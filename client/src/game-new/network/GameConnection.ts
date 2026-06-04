@@ -1,0 +1,71 @@
+import type { ServerMessage } from "../../shared/types";
+
+export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
+
+export type GameConnectionOptions = {
+  characterId: string;
+  accessToken: string;
+  onStatus: (status: ConnectionStatus) => void;
+  onMessage: (message: ServerMessage) => void;
+};
+
+export class GameConnection {
+  private socket?: WebSocket;
+
+  constructor(private readonly options: GameConnectionOptions) {}
+
+  connect() {
+    this.options.onStatus("connecting");
+
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    this.socket = socket;
+
+    socket.addEventListener("open", () => {
+      this.options.onStatus("online");
+      this.send({
+        type: "enter_world",
+        payload: {
+          characterId: this.options.characterId,
+          accessToken: this.options.accessToken
+        }
+      });
+    });
+
+    socket.addEventListener("message", (event) => {
+      const message = parseServerMessage(String(event.data));
+      if (message) {
+        this.options.onMessage(message);
+      }
+    });
+
+    socket.addEventListener("close", () => {
+      this.options.onStatus("offline");
+    });
+
+    socket.addEventListener("error", () => {
+      this.options.onStatus("error");
+    });
+  }
+
+  close() {
+    this.socket?.close();
+    this.socket = undefined;
+  }
+
+  private send(message: unknown) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    this.socket.send(JSON.stringify(message));
+  }
+}
+
+function parseServerMessage(raw: string): ServerMessage | undefined {
+  try {
+    return JSON.parse(raw) as ServerMessage;
+  } catch {
+    return undefined;
+  }
+}

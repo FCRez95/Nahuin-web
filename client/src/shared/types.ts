@@ -46,6 +46,7 @@ export type DevPlayerResponse = {
   position: Vec2;
   stats: PlayerStats;
   characterLevel: Progress;
+  equipment?: PlayerEquipment;
 };
 
 export type PlayerState = DevPlayerResponse & {
@@ -53,6 +54,17 @@ export type PlayerState = DevPlayerResponse & {
   currentMana: number;
   selectedTargetId?: string;
 };
+
+export type PlayerEquipment = {
+  head?: string;
+  chest?: string;
+  legs?: string;
+  feet?: string;
+  mainHand?: string;
+  offHand?: string;
+};
+
+export type PlayerSnapshot = PlayerState;
 
 export type MonsterSnapshot = {
   monsterId: string;
@@ -67,6 +79,7 @@ export type WorldSnapshotMessage = {
   type: "world_snapshot";
   payload: {
     zoneId: string;
+    player?: PlayerSnapshot;
     monsters: MonsterSnapshot[];
   };
 };
@@ -185,6 +198,13 @@ export type LootContainerRemovedMessage = {
   };
 };
 
+export type EnterWorldFailedMessage = {
+  type: "enter_world_failed";
+  payload: {
+    reason: string;
+  };
+};
+
 export type ServerMessage =
   | WorldSnapshotMessage
   | MonsterStateMessage
@@ -196,6 +216,7 @@ export type ServerMessage =
   | PlayerCorrectionMessage
   | LootContainerMessage
   | LootContainerRemovedMessage
+  | EnterWorldFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

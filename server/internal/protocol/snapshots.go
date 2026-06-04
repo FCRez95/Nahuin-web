@@ -22,18 +22,52 @@ func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
 	}
 }
 
-func BuildWorldSnapshot(zoneID string, monsters []world.RuntimeMonster) WorldSnapshotMessage {
+func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
+	return PlayerSnapshot{
+		PlayerID:       player.PlayerID,
+		Name:           player.Name,
+		ZoneID:         player.ZoneID,
+		Position:       player.Position,
+		Stats:          player.Stats,
+		CharacterLevel: player.CharacterLevel,
+		CurrentHP:      player.CurrentHP,
+		CurrentMana:    player.CurrentMana,
+		Equipment:      player.Equipment,
+	}
+}
+
+func BuildWorldSnapshot(
+	zoneID string,
+	monsters []world.RuntimeMonster,
+	player *world.RuntimePlayer,
+) WorldSnapshotMessage {
 	snapshots := make([]MonsterSnapshot, 0, len(monsters))
 
 	for _, monster := range monsters {
 		snapshots = append(snapshots, MonsterToSnapshot(monster))
 	}
 
+	var playerSnapshot *PlayerSnapshot
+	if player != nil {
+		snapshot := PlayerToSnapshot(*player)
+		playerSnapshot = &snapshot
+	}
+
 	return WorldSnapshotMessage{
 		Type: "world_snapshot",
 		Payload: WorldSnapshotPayload{
 			ZoneID:   zoneID,
+			Player:   playerSnapshot,
 			Monsters: snapshots,
+		},
+	}
+}
+
+func BuildEnterWorldFailedMessage(reason string) EnterWorldFailedMessage {
+	return EnterWorldFailedMessage{
+		Type: "enter_world_failed",
+		Payload: EnterWorldFailedPayload{
+			Reason: reason,
 		},
 	}
 }

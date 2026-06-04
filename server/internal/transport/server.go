@@ -13,6 +13,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+type CharacterLoader interface {
+	LoadRuntimePlayer(ctx context.Context, characterID string, accessToken string) (*world.RuntimePlayer, error)
+}
+
 type Client struct {
 	Conn     *websocket.Conn
 	WriteMu  sync.Mutex
@@ -21,6 +25,7 @@ type Client struct {
 
 type Server struct {
 	State                       *world.State
+	CharacterLoader             CharacterLoader
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}

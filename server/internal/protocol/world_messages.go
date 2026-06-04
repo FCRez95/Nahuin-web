@@ -13,6 +13,7 @@ type MonsterSnapshot struct {
 
 type WorldSnapshotPayload struct {
 	ZoneID   string            `json:"zoneId"`
+	Player   *PlayerSnapshot   `json:"player,omitempty"`
 	Monsters []MonsterSnapshot `json:"monsters"`
 }
 

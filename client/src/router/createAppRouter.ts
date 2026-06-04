@@ -117,6 +117,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
 
     routeCleanup = createGameClientPage(options.root, {
       characterId: selectedCharacterId,
+      accessToken: session.access_token,
       onBackToCharacters: () => {
         window.localStorage.removeItem("nahuin.selectedCharacterId");
         navigate("/characters");

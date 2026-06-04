@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/transport"
 	"nahuin/server/internal/world"
 )
@@ -18,6 +19,12 @@ func main() {
 	}
 	state.SetGameplayMap(gameplayMap)
 	server := transport.NewServer(state)
+	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
+		server.CharacterLoader = characterStore
+		log.Printf("supabase character loader enabled")
+	} else {
+		log.Printf("supabase character loader disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
+	}
 	log.Printf("player speed validation enabled: %t", server.ValidatePlayerMovementSpeed)
 
 	go server.StartGameLoop(context.Background())

@@ -15,16 +15,42 @@ import (
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var playerID string
 
-	if err := json.Unmarshal(payloadBytes, &playerID); err != nil {
-		log.Printf("invalid enter_world payload: %v", err)
-		return nil
+	if err := json.Unmarshal(payloadBytes, &playerID); err == nil {
+		s.SetClientPlayerID(client, playerID)
+
+		s.State.InitializeZone1Monsters()
+
+		var playerSnapshot *world.RuntimePlayer
+		if player, ok := s.State.PlayerCopy(playerID); ok {
+			playerSnapshot = &player
+		}
+
+		snapshot := protocol.BuildWorldSnapshot("zone_1", s.State.MonsterCopies(), playerSnapshot)
+		return s.WriteJSON(ctx, client, snapshot)
 	}
 
-	s.SetClientPlayerID(client, playerID)
+	var payload protocol.EnterWorldPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		log.Printf("invalid enter_world payload: %v", err)
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("invalid enter_world payload"))
+	}
 
+	if s.CharacterLoader == nil {
+		log.Printf("enter_world failed: character loader is not configured")
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
+	}
+
+	player, err := s.CharacterLoader.LoadRuntimePlayer(ctx, payload.CharacterID, payload.AccessToken)
+	if err != nil {
+		log.Printf("enter_world failed. character=%s reason=%v", payload.CharacterID, err)
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage(err.Error()))
+	}
+
+	s.State.AddOrUpdatePlayer(player)
+	s.SetClientPlayerID(client, player.PlayerID)
 	s.State.InitializeZone1Monsters()
 
-	snapshot := protocol.BuildWorldSnapshot("zone_1", s.State.MonsterCopies())
+	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopies(), player)
 	return s.WriteJSON(ctx, client, snapshot)
 }
 

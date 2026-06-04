@@ -2,6 +2,7 @@ import { GameClient } from "./GameClient";
 
 export type GameClientPageOptions = {
   characterId: string;
+  accessToken: string;
   onBackToCharacters: () => void | Promise<void>;
 };
 
@@ -12,6 +13,7 @@ export function createGameClientPage(
   const client = new GameClient({
     root,
     characterId: options.characterId,
+    accessToken: options.accessToken,
     onBackToCharacters: options.onBackToCharacters
   });
 

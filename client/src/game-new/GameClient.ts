@@ -1,18 +1,24 @@
 import { TILE_SIZE } from "../game/constants";
+import type { GameplayMap, ServerMessage, WorldSnapshotMessage } from "../shared/types";
 import { createPixiGameApp, type PixiGameApp } from "./app/createPixiGameApp";
 import { loadGameAssets } from "./assets/loadGameAssets";
+import { renderInitialSnapshot } from "./entities/renderInitialSnapshot";
 import { loadMap } from "./map/loadMap";
 import { renderMap } from "./map/renderMap";
+import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 
 export type GameClientOptions = {
   root: HTMLDivElement;
   characterId: string;
+  accessToken: string;
   onBackToCharacters: () => void | Promise<void>;
 };
 
 export class GameClient {
   private destroyed = false;
   private pixi?: PixiGameApp;
+  private map?: GameplayMap;
+  private connection?: GameConnection;
   private statusEl?: HTMLElement;
   private removeEventHandlers?: () => void;
 
@@ -40,9 +46,10 @@ export class GameClient {
         return;
       }
 
+      this.map = map;
       renderMap(pixi.tileLayer, map, assets);
       this.centerMap(pixi, map.width * TILE_SIZE, map.height * TILE_SIZE);
-      this.setStatus(`Map ready: ${map.zoneId}`);
+      this.connect();
     } catch (error) {
       this.setStatus(error instanceof Error ? error.message : String(error), "error");
       throw error;
@@ -53,6 +60,8 @@ export class GameClient {
     this.destroyed = true;
     this.removeEventHandlers?.();
     this.removeEventHandlers = undefined;
+    this.connection?.close();
+    this.connection = undefined;
 
     try {
       this.pixi?.destroy();
@@ -95,6 +104,66 @@ export class GameClient {
     this.removeEventHandlers = () => {
       backButton?.removeEventListener("click", onClick);
     };
+  }
+
+  private connect() {
+    this.connection = new GameConnection({
+      characterId: this.options.characterId,
+      accessToken: this.options.accessToken,
+      onStatus: (status) => {
+        this.setConnectionStatus(status);
+      },
+      onMessage: (message) => {
+        this.handleServerMessage(message);
+      }
+    });
+    this.connection.connect();
+  }
+
+  private handleServerMessage(message: ServerMessage) {
+    switch (message.type) {
+      case "world_snapshot":
+        this.applyWorldSnapshot(message as WorldSnapshotMessage);
+        return;
+      case "enter_world_failed":
+        this.setStatus(
+          String((message.payload as { reason?: string } | undefined)?.reason ?? "Could not enter world"),
+          "error"
+        );
+        return;
+      default:
+        return;
+    }
+  }
+
+  private applyWorldSnapshot(message: WorldSnapshotMessage) {
+    if (!this.pixi || !this.map) {
+      return;
+    }
+
+    renderInitialSnapshot(this.pixi.entityLayer, this.map, message.payload);
+
+    const playerName = message.payload.player?.name ?? "character";
+    this.setStatus(`${playerName} entered ${message.payload.zoneId}: ${message.payload.monsters.length} monsters`);
+  }
+
+  private setConnectionStatus(status: ConnectionStatus) {
+    switch (status) {
+      case "connecting":
+        this.setStatus("Connecting to world");
+        return;
+      case "online":
+        this.setStatus("Entering world");
+        return;
+      case "offline":
+        if (!this.destroyed) {
+          this.setStatus("Disconnected", "error");
+        }
+        return;
+      case "error":
+        this.setStatus("WebSocket error", "error");
+        return;
+    }
   }
 
   private centerMap(pixi: PixiGameApp, mapWidth: number, mapHeight: number) {

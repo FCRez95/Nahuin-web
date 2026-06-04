@@ -54,20 +54,7 @@ type RuntimePlayer struct {
 
 func BuildDevPlayer() *RuntimePlayer {
 	characterLevel := character.NewProgress(2, character.ExperienceToNextCharacterLevel(1))
-	stats := character.PlayerStats{
-		MaxHP:              100,
-		MaxMana:            100,
-		BaseAttackPower:    1,
-		BaseAttackInterval: 3.0,
-		BaseAttackRange:    1,
-		BaseMovementSpeed:  1,
-		BaseDodgeChance:    0.02,
-		BaseBlockChance:    0.02,
-		BaseDefense:        1,
-		HPRegen:            0.5,
-		ManaRegen:          0.5,
-		Skills:             character.NewDefaultSkills(),
-	}
+	stats := character.NewDefaultPlayerStats()
 
 	return &RuntimePlayer{
 		PlayerID:       "player_1",

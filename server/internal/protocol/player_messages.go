@@ -16,6 +16,32 @@ type DevPlayerResponse struct {
 	Equipment      content.PlayerEquipment `json:"equipment"`
 }
 
+type PlayerSnapshot struct {
+	PlayerID       string                  `json:"playerId"`
+	Name           string                  `json:"name"`
+	ZoneID         string                  `json:"zoneId"`
+	Position       world.Position          `json:"position"`
+	Stats          character.PlayerStats   `json:"stats"`
+	CharacterLevel character.Progress      `json:"characterLevel"`
+	CurrentHP      int                     `json:"currentHp"`
+	CurrentMana    int                     `json:"currentMana"`
+	Equipment      content.PlayerEquipment `json:"equipment"`
+}
+
+type EnterWorldPayload struct {
+	CharacterID string `json:"characterId"`
+	AccessToken string `json:"accessToken"`
+}
+
+type EnterWorldFailedPayload struct {
+	Reason string `json:"reason"`
+}
+
+type EnterWorldFailedMessage struct {
+	Type    string                  `json:"type"`
+	Payload EnterWorldFailedPayload `json:"payload"`
+}
+
 type PlayerPositionPayload struct {
 	PlayerID string  `json:"playerId"`
 	X        float64 `json:"x"`
