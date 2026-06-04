@@ -217,6 +217,228 @@ input:focus {
   font-weight: 800;
 }
 
+.characters-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow-y: auto;
+  background:
+    linear-gradient(135deg, rgba(13, 17, 23, 0.9), rgba(23, 38, 43, 0.84)),
+    url("/assets/terrain/stone.png");
+  background-size: auto, 128px 128px;
+}
+
+.characters-view {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+}
+
+.characters-panel {
+  display: grid;
+  gap: 16px;
+  width: min(560px, 100%);
+  border: 1px solid rgba(245, 248, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(12, 17, 25, 0.88);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.38);
+  padding: 22px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.characters-panel h1 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.characters-header,
+.characters-toolbar,
+.character-actions,
+.character-create-form > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.characters-toolbar p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ghost-button {
+  border-color: rgba(245, 248, 255, 0.12);
+  background: rgba(8, 13, 21, 0.48);
+}
+
+.danger-button {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(127, 29, 29, 0.62);
+}
+
+.character-create-form {
+  display: grid;
+  gap: 12px;
+  border: 1px solid rgba(245, 248, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(8, 13, 21, 0.44);
+  padding: 12px;
+}
+
+.character-create-form[hidden] {
+  display: none;
+}
+
+.character-create-form label {
+  display: grid;
+  gap: 7px;
+  color: #dbe7f3;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.characters-list {
+  display: grid;
+  gap: 8px;
+}
+
+.character-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  width: 100%;
+  text-align: left;
+}
+
+.character-row.is-selected {
+  border-color: rgba(45, 212, 191, 0.72);
+  background: rgba(20, 83, 75, 0.44);
+}
+
+.character-row strong,
+.character-row small {
+  display: block;
+}
+
+.character-row strong {
+  overflow: hidden;
+  color: #f8fafc;
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+
+.character-row small {
+  margin-top: 3px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.character-row > span:last-child {
+  color: #bef264;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.characters-empty {
+  border: 1px dashed rgba(245, 248, 255, 0.18);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+}
+
+.characters-empty p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.new-game-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow-y: auto;
+  background:
+    linear-gradient(135deg, rgba(13, 17, 23, 0.92), rgba(23, 38, 43, 0.86)),
+    url("/assets/terrain/dirt.png");
+  background-size: auto, 128px 128px;
+}
+
+.new-game-view {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+}
+
+.new-game-panel {
+  display: grid;
+  gap: 14px;
+  width: min(460px, 100%);
+  border: 1px solid rgba(245, 248, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(12, 17, 25, 0.88);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.38);
+  padding: 22px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.new-game-panel h1,
+.new-game-copy {
+  margin: 0;
+}
+
+.new-game-panel h1 {
+  color: #f8fafc;
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.new-game-copy {
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.new-game-meta {
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(245, 248, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(8, 13, 21, 0.44);
+  padding: 12px;
+}
+
+.new-game-meta span {
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.new-game-meta strong {
+  overflow: hidden;
+  color: #bef264;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 520px) {
   .auth-view {
     place-items: stretch;
@@ -243,6 +465,49 @@ input:focus {
 
   .install-card button {
     width: 100%;
+  }
+
+  .characters-view {
+    place-items: stretch;
+    align-content: start;
+  }
+
+  .characters-panel {
+    width: 100%;
+    padding: 18px;
+  }
+
+  .characters-panel h1 {
+    font-size: 24px;
+  }
+
+  .characters-header,
+  .characters-toolbar,
+  .character-actions,
+  .character-create-form > div {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .characters-header button,
+  .characters-toolbar button,
+  .character-actions button,
+  .character-create-form button {
+    width: 100%;
+  }
+
+  .new-game-view {
+    place-items: stretch;
+    align-content: center;
+  }
+
+  .new-game-panel {
+    width: 100%;
+    padding: 18px;
+  }
+
+  .new-game-panel h1 {
+    font-size: 24px;
   }
 }
 

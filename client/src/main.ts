@@ -1,12 +1,10 @@
 import "./styles.css";
-import { createAuthPage } from "./auth/createAuthPage";
 import {
   createNahuinSupabaseClient,
-  loadCurrentSession,
   readSupabaseConfig
 } from "./auth/supabaseClient";
-import { NahuinWebClient } from "./game/NahuinWebClient";
 import { registerServiceWorker } from "./registerServiceWorker";
+import { createAppRouter } from "./router/createAppRouter";
 
 const root = requireRoot();
 registerServiceWorker();
@@ -23,28 +21,10 @@ async function startApp() {
     ? createNahuinSupabaseClient(supabaseConfig)
     : undefined;
 
-  if (supabase) {
-    const session = await loadCurrentSession(supabase);
-    if (session) {
-      await startGame();
-      return;
-    }
-  }
-
-  createAuthPage(root, {
-    supabase,
-    onAuthenticated: async () => {
-      await startGame();
-    }
-  });
-}
-
-async function startGame() {
-  root.replaceChildren();
-  root.className = "";
-
-  const client = new NahuinWebClient();
-  await client.start();
+  createAppRouter({
+    root,
+    supabase
+  }).start();
 }
 
 function requireRoot() {

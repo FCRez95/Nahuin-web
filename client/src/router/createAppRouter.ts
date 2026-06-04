@@ -1,0 +1,165 @@
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { createAuthPage } from "../auth/createAuthPage";
+import { loadCurrentSession } from "../auth/supabaseClient";
+import { createCharactersPage } from "../characters/createCharactersPage";
+import { createNewGameClientPage } from "../game/createNewGameClientPage";
+import { NahuinWebClient } from "../game/NahuinWebClient";
+
+type AppRouterOptions = {
+  root: HTMLDivElement;
+  supabase?: SupabaseClient;
+};
+
+type RoutePath = "/" | "/auth" | "/characters" | "/game" | "/game1";
+
+export type AppRouter = {
+  start: () => void;
+  navigate: (path: RoutePath, options?: { replace?: boolean }) => void;
+};
+
+export function createAppRouter(options: AppRouterOptions): AppRouter {
+  let renderToken = 0;
+
+  const navigate = (path: RoutePath, routeOptions: { replace?: boolean } = {}) => {
+    if (window.location.pathname === path) {
+      void renderCurrentRoute();
+      return;
+    }
+
+    if (routeOptions.replace) {
+      window.history.replaceState({}, "", path);
+    } else {
+      window.history.pushState({}, "", path);
+    }
+
+    void renderCurrentRoute();
+  };
+
+  const renderCurrentRoute = async () => {
+    const token = renderToken + 1;
+    renderToken = token;
+
+    const session = await currentSession(options.supabase);
+    if (token !== renderToken) {
+      return;
+    }
+
+    switch (normalizePath(window.location.pathname)) {
+      case "/":
+        navigate(session ? "/characters" : "/auth", { replace: true });
+        return;
+      case "/auth":
+        renderAuthRoute(session);
+        return;
+      case "/characters":
+        renderCharactersRoute(session);
+        return;
+      case "/game":
+        renderGameRoute(session);
+        return;
+      case "/game1":
+        await renderGame1Route(session);
+        return;
+      default:
+        navigate("/", { replace: true });
+    }
+  };
+
+  const renderAuthRoute = (session: Session | null) => {
+    if (session) {
+      navigate("/characters", { replace: true });
+      return;
+    }
+
+    createAuthPage(options.root, {
+      supabase: options.supabase,
+      onAuthenticated: () => {
+        navigate("/characters", { replace: true });
+      }
+    });
+  };
+
+  const renderCharactersRoute = (session: Session | null) => {
+    if (!options.supabase || !session) {
+      navigate("/auth", { replace: true });
+      return;
+    }
+
+    createCharactersPage(options.root, {
+      supabase: options.supabase,
+      session,
+      onEnterWorld: (character) => {
+        window.localStorage.setItem("nahuin.selectedCharacterId", character.id);
+        navigate("/game");
+      },
+      onSignOut: async () => {
+        window.localStorage.removeItem("nahuin.selectedCharacterId");
+        navigate("/auth", { replace: true });
+      }
+    });
+  };
+
+  const renderGameRoute = (session: Session | null) => {
+    if (!session) {
+      navigate("/auth", { replace: true });
+      return;
+    }
+
+    const selectedCharacterId = window.localStorage.getItem("nahuin.selectedCharacterId");
+    if (!selectedCharacterId) {
+      navigate("/characters", { replace: true });
+      return;
+    }
+
+    createNewGameClientPage(options.root, {
+      characterId: selectedCharacterId,
+      onBackToCharacters: () => {
+        navigate("/characters");
+      }
+    });
+  };
+
+  const renderGame1Route = async (session: Session | null) => {
+    if (!session) {
+      navigate("/auth", { replace: true });
+      return;
+    }
+
+    options.root.replaceChildren();
+    options.root.className = "";
+
+    const client = new NahuinWebClient();
+    await client.start();
+  };
+
+  const start = () => {
+    window.addEventListener("popstate", () => {
+      void renderCurrentRoute();
+    });
+
+    void renderCurrentRoute();
+  };
+
+  return { start, navigate };
+}
+
+async function currentSession(supabase: SupabaseClient | undefined) {
+  if (!supabase) {
+    return null;
+  }
+
+  return loadCurrentSession(supabase);
+}
+
+function normalizePath(pathname: string): RoutePath | "unknown" {
+  switch (pathname) {
+    case "/":
+    case "/auth":
+    case "/characters":
+    case "/game":
+    case "/game1":
+      return pathname;
+    default:
+      return "unknown";
+  }
+}
