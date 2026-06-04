@@ -5,6 +5,7 @@ import { setDisplayPosition } from "../map/coordinates";
 
 export type MonsterView = {
   container: Container;
+  selection: Graphics;
   hpFill: Graphics;
   snapshot: MonsterSnapshot;
   startPosition: Vec2;
@@ -23,6 +24,11 @@ export function createMonsterView(
   }
 
   const container = new Container();
+  const selection = new Graphics()
+    .circle(0, 0, TILE_SIZE * 0.43)
+    .stroke({ color: 0xfacc15, width: 3, alpha: 0.95 });
+  selection.visible = false;
+
   const body = new Graphics()
     .circle(0, 0, TILE_SIZE * MONSTER_RADIUS)
     .fill(monsterColor(snapshot.monsterType))
@@ -34,12 +40,13 @@ export function createMonsterView(
     .stroke({ color: 0x020617, width: 1 });
   const hpFill = new Graphics();
 
-  container.addChild(body, hpBack, hpFill);
+  container.addChild(selection, body, hpBack, hpFill);
   setDisplayPosition(container, map, snapshot.position);
   entityLayer.addChild(container);
 
   const view: MonsterView = {
     container,
+    selection,
     hpFill,
     snapshot,
     startPosition: { ...snapshot.position },
@@ -93,8 +100,18 @@ export function updateMonsterHealth(view: MonsterView) {
     : 0;
   view.hpFill
     .clear()
-    .roundRect(-20, -31, 40 * ratio, 5, 2)
-    .fill(0xef4444);
+      .roundRect(-20, -31, 40 * ratio, 5, 2)
+      .fill(0xef4444);
+}
+
+export function setMonsterHealth(view: MonsterView, currentHp: number, maxHp: number) {
+  view.snapshot.currentHp = currentHp;
+  view.snapshot.maxHp = maxHp;
+  updateMonsterHealth(view);
+}
+
+export function setMonsterSelected(view: MonsterView, selected: boolean) {
+  view.selection.visible = selected;
 }
 
 export function removeMonsterView(view: MonsterView) {

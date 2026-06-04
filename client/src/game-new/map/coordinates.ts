@@ -10,6 +10,13 @@ export function worldToStage(map: GameplayMap, position: Vec2): Vec2 {
   };
 }
 
+export function stageToWorld(map: GameplayMap, position: Vec2): Vec2 {
+  return {
+    x: position.x / TILE_SIZE - 0.5,
+    y: map.height - position.y / TILE_SIZE - 0.5
+  };
+}
+
 export function setDisplayPosition(
   container: { position: { set: (x: number, y: number) => void } },
   map: GameplayMap,

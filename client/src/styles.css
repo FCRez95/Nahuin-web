@@ -446,6 +446,80 @@ input:focus {
   text-overflow: ellipsis;
 }
 
+.game-client-vitals {
+  display: grid;
+  gap: 7px;
+}
+
+.game-client-resource {
+  display: grid;
+  gap: 4px;
+}
+
+.game-client-resource-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.game-client-resource-row span,
+.game-client-resource-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-resource-row strong {
+  color: #f8fafc;
+}
+
+.game-client-resource-track {
+  display: block;
+  overflow: hidden;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  box-shadow: inset 0 0 0 1px rgba(248, 250, 252, 0.12);
+}
+
+.game-client-resource-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 120ms ease;
+}
+
+.game-client-resource-fill-hp {
+  background: #ef4444;
+}
+
+.game-client-resource-fill-mana {
+  background: #38bdf8;
+}
+
+.game-client-target {
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.64);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-target[data-active="true"] {
+  border-color: rgba(250, 204, 21, 0.62);
+  color: #fde68a;
+}
+
 .game-client-status {
   color: #cbd5e1;
   font-size: 12px;

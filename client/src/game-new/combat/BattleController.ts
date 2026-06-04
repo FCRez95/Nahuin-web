@@ -1,0 +1,85 @@
+import type {
+  AttackResultMessage,
+  MonsterAttackResultMessage,
+  Vec2
+} from "../../shared/types";
+import type { GameScene } from "../scene/GameScene";
+import type { TargetController } from "../targeting/TargetController";
+import type { GameShell } from "../ui/GameShell";
+
+export type BattleControllerOptions = {
+  scene: GameScene;
+  shell: GameShell;
+  targetController: TargetController;
+};
+
+export class BattleController {
+  constructor(private readonly options: BattleControllerOptions) {}
+
+  applyAttackResult(message: AttackResultMessage) {
+    const payload = message.payload;
+    if (!payload.accepted) {
+      this.options.shell.setStatus(payload.reason ?? "Attack rejected", "error");
+      return;
+    }
+
+    const target = this.options.scene.monsterById(payload.targetId);
+    const targetPosition = target?.targetPosition;
+
+    if (payload.dodged || payload.blocked) {
+      this.showAt(targetPosition, payload.dodged ? "DODGED" : "BLOCKED", 0xfacc15);
+      return;
+    }
+
+    const updatedTarget = this.options.scene.updateMonsterHealth(
+      payload.targetId,
+      payload.monsterCurrentHp,
+      payload.monsterMaxHp
+    );
+    this.showAt(targetPosition ?? updatedTarget?.targetPosition, String(payload.damage), 0xffedd5);
+
+    if (payload.killed) {
+      this.options.scene.removeMonster(payload.targetId);
+      this.options.targetController.handleMonsterRemoved(payload.targetId);
+      return;
+    }
+
+    this.options.targetController.syncWithScene();
+  }
+
+  applyMonsterAttackResult(message: MonsterAttackResultMessage) {
+    const payload = message.payload;
+    const player = this.options.scene.playerSnapshot();
+    if (!player || payload.playerId !== player.playerId) {
+      return;
+    }
+
+    if (payload.dodged || payload.blocked) {
+      this.options.scene.showFloatingText(
+        player.position,
+        payload.dodged ? "DODGED" : "BLOCKED",
+        0x93c5fd
+      );
+      return;
+    }
+
+    const updatedPlayer = this.options.scene.updatePlayerVitals(
+      payload.playerCurrentHp,
+      payload.playerMaxHp
+    );
+    if (!updatedPlayer) {
+      return;
+    }
+
+    this.options.shell.setPlayer(updatedPlayer);
+    this.options.scene.showFloatingText(updatedPlayer.position, String(payload.damage), 0xfca5a5);
+  }
+
+  private showAt(position: Vec2 | undefined, text: string, color: number) {
+    if (!position) {
+      return;
+    }
+
+    this.options.scene.showFloatingText(position, text, color);
+  }
+}

@@ -65,6 +65,25 @@ export class GameConnection {
     });
   }
 
+  sendSelectTarget(playerId: string, targetId: string) {
+    this.send({
+      type: "select_target",
+      payload: {
+        playerId,
+        targetId
+      }
+    });
+  }
+
+  sendClearTarget(playerId: string) {
+    this.send({
+      type: "clear_target",
+      payload: {
+        playerId
+      }
+    });
+  }
+
   private send(message: unknown) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;

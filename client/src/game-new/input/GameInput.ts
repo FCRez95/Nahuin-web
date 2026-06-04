@@ -243,5 +243,7 @@ export class GameInput {
 }
 
 function isInteractiveTarget(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest("button,input,select,textarea,a"));
+  return target instanceof Element && Boolean(
+    target.closest("button,input,select,textarea,a,[data-game-ui]")
+  );
 }

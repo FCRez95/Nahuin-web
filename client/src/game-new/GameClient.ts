@@ -1,14 +1,18 @@
 import type { Ticker } from "pixi.js";
 import type {
+  AttackResultMessage,
+  MonsterAttackResultMessage,
   MonsterStateMessage,
   PlayerCorrectionMessage,
   ServerMessage,
   WorldSnapshotMessage
 } from "../shared/types";
+import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
 import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 import { PlayerController } from "./player/PlayerController";
 import { GameScene } from "./scene/GameScene";
+import { TargetController } from "./targeting/TargetController";
 import { GameShell } from "./ui/GameShell";
 
 export type GameClientOptions = {
@@ -25,6 +29,8 @@ export class GameClient {
   private scene?: GameScene;
   private connection?: GameConnection;
   private playerController?: PlayerController;
+  private targetController?: TargetController;
+  private battleController?: BattleController;
   private removeTickerHandler?: () => void;
 
   constructor(private readonly options: GameClientOptions) {}
@@ -38,7 +44,11 @@ export class GameClient {
     this.shell = shell;
     shell.mount();
 
-    const input = new GameInput(this.options.root);
+    const input = new GameInput(this.options.root, {
+      onSceneTap: (tap) => {
+        this.targetController?.handleSceneTap(tap);
+      }
+    });
     this.input = input;
 
     const scene = new GameScene();
@@ -60,6 +70,16 @@ export class GameClient {
         input,
         connection
       });
+      this.targetController = new TargetController({
+        scene,
+        connection,
+        shell
+      });
+      this.battleController = new BattleController({
+        scene,
+        shell,
+        targetController: this.targetController
+      });
       this.startTicker(scene);
       connection.connect();
     } catch (error) {
@@ -77,6 +97,8 @@ export class GameClient {
     this.connection?.close();
     this.connection = undefined;
     this.playerController = undefined;
+    this.targetController = undefined;
+    this.battleController = undefined;
 
     try {
       this.scene?.destroy();
@@ -119,6 +141,13 @@ export class GameClient {
         return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);
+        this.targetController?.syncWithScene();
+        return;
+      case "attack_result":
+        this.battleController?.applyAttackResult(message as AttackResultMessage);
+        return;
+      case "monster_attack_result":
+        this.battleController?.applyMonsterAttackResult(message as MonsterAttackResultMessage);
         return;
       case "player_position_correction":
         this.playerController?.applyCorrection(message as PlayerCorrectionMessage);
@@ -136,6 +165,8 @@ export class GameClient {
 
   private applyWorldSnapshot(message: WorldSnapshotMessage) {
     this.scene?.applyWorldSnapshot(message.payload);
+    this.shell?.setPlayer(this.scene?.playerSnapshot());
+    this.targetController?.syncWithScene();
     this.playerController?.resetLastSentPosition();
 
     const playerName = message.payload.player?.name ?? "character";

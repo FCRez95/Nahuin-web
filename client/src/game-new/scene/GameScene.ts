@@ -16,13 +16,22 @@ import {
 } from "../entities/renderInitialSnapshot";
 import {
   createWalkabilityIndex,
+  distance,
+  stageToWorld,
   setDisplayPosition,
   type WalkabilityIndex
 } from "../map/coordinates";
 import { loadMap } from "../map/loadMap";
 import { renderMap } from "../map/renderMap";
+import { FloatingTextController } from "../effects/FloatingTextController";
 import { MonsterController } from "../monsters/MonsterController";
-import type { MonsterView } from "../monsters/monsterViews";
+import {
+  isDeadMonster,
+  removeMonsterView,
+  setMonsterHealth,
+  setMonsterSelected,
+  type MonsterView
+} from "../monsters/monsterViews";
 
 export type SceneMovementState = {
   player: PlayerSnapshot;
@@ -36,6 +45,7 @@ export class GameScene {
   private map?: GameplayMap;
   private walkabilityIndex?: WalkabilityIndex;
   private camera?: CameraController;
+  private floatingTexts?: FloatingTextController;
   private monsterController?: MonsterController;
   private player?: PlayerSnapshot;
   private playerView?: PlayerView;
@@ -54,6 +64,7 @@ export class GameScene {
     this.map = map;
     this.walkabilityIndex = createWalkabilityIndex(map);
     this.camera = new CameraController(pixi, map);
+    this.floatingTexts = new FloatingTextController(pixi.effectLayer, map);
 
     renderMap(pixi.tileLayer, map, assets);
     this.monsterController = new MonsterController({
@@ -73,6 +84,8 @@ export class GameScene {
     this.map = undefined;
     this.walkabilityIndex = undefined;
     this.camera = undefined;
+    this.floatingTexts?.destroy();
+    this.floatingTexts = undefined;
     this.monsterController = undefined;
     this.player = undefined;
     this.playerView = undefined;
@@ -139,6 +152,88 @@ export class GameScene {
     return this.player;
   }
 
+  screenToWorld(clientX: number, clientY: number): Vec2 | undefined {
+    if (!this.pixi || !this.map) {
+      return undefined;
+    }
+
+    const bounds = this.pixi.app.canvas.getBoundingClientRect();
+    const screenPosition = {
+      x: clientX - bounds.left,
+      y: clientY - bounds.top
+    };
+    const stagePosition = {
+      x: screenPosition.x - this.pixi.world.x,
+      y: screenPosition.y - this.pixi.world.y
+    };
+
+    return stageToWorld(this.map, stagePosition);
+  }
+
+  findMonsterAt(position: Vec2) {
+    let closest: MonsterView | undefined;
+    let closestDistance = Number.POSITIVE_INFINITY;
+
+    for (const monster of this.monsters.values()) {
+      if (isDeadMonster(monster.snapshot)) {
+        continue;
+      }
+
+      const monsterDistance = distance(position, monster.targetPosition);
+      if (monsterDistance < 0.6 && monsterDistance < closestDistance) {
+        closest = monster;
+        closestDistance = monsterDistance;
+      }
+    }
+
+    return closest;
+  }
+
+  monsterById(monsterId: string) {
+    return this.monsters.get(monsterId);
+  }
+
+  setSelectedMonster(monsterId?: string) {
+    for (const monster of this.monsters.values()) {
+      setMonsterSelected(monster, monster.snapshot.monsterId === monsterId);
+    }
+  }
+
+  updateMonsterHealth(monsterId: string, currentHp: number, maxHp: number) {
+    const monster = this.monsters.get(monsterId);
+    if (!monster) {
+      return undefined;
+    }
+
+    setMonsterHealth(monster, currentHp, maxHp);
+    return monster;
+  }
+
+  removeMonster(monsterId: string) {
+    const monster = this.monsters.get(monsterId);
+    if (!monster) {
+      return false;
+    }
+
+    removeMonsterView(monster);
+    this.monsters.delete(monsterId);
+    return true;
+  }
+
+  updatePlayerVitals(currentHp: number, maxHp: number) {
+    if (!this.player) {
+      return undefined;
+    }
+
+    this.player.currentHp = currentHp;
+    this.player.stats.maxHp = maxHp;
+    return this.player;
+  }
+
+  showFloatingText(position: Vec2, text: string, color: number) {
+    this.floatingTexts?.show(position, text, color);
+  }
+
   onTick(handler: (ticker: Ticker) => void) {
     if (!this.pixi) {
       throw new Error("Pixi scene is not loaded");
@@ -156,6 +251,7 @@ export class GameScene {
 
   tick(deltaSeconds: number) {
     this.monsterController?.tick(deltaSeconds);
+    this.floatingTexts?.tick(deltaSeconds);
   }
 
   private bindCameraResize(pixi: PixiGameApp) {
