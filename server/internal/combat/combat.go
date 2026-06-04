@@ -1,0 +1,237 @@
+package combat
+
+import (
+	"log"
+	"math/rand"
+	"time"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
+)
+
+const (
+	minDamageMultiplier = 0.8
+	maxDamageMultiplier = 1.2
+	minimumDamage       = 0
+)
+
+type defensiveRollResult struct {
+	Dodged  bool
+	Blocked bool
+}
+
+type PlayerAttackOutcome struct {
+	AttackResult         protocol.AttackResultPayload
+	CharacterLeveledUp   bool
+	SkillLeveledUp       bool
+	CreatedLootContainer *world.LootContainer
+}
+
+func rollDefensiveResult(targetStats character.FinalBattleStats) defensiveRollResult {
+	if rand.Float64() < targetStats.DodgeChance {
+		return defensiveRollResult{
+			Dodged: true,
+		}
+	}
+
+	if rand.Float64() < targetStats.BlockChance {
+		return defensiveRollResult{
+			Blocked: true,
+		}
+	}
+
+	return defensiveRollResult{}
+}
+
+func calculateRolledDamage(
+	attackerStats character.FinalBattleStats,
+	targetStats character.FinalBattleStats,
+) int {
+	rawDamageRange := attackerStats.AttackPower * (maxDamageMultiplier - minDamageMultiplier)
+	rawDamage := attackerStats.AttackPower*minDamageMultiplier + rand.Float64()*rawDamageRange
+
+	finalDamage := int(rawDamage - targetStats.Defense)
+	if finalDamage < minimumDamage {
+		return minimumDamage
+	}
+
+	return finalDamage
+}
+
+func processPlayerAttackLocked(
+	state *world.State,
+	player *world.RuntimePlayer,
+	monster *world.RuntimeMonster,
+) (PlayerAttackOutcome, bool) {
+	if player == nil || monster == nil {
+		return PlayerAttackOutcome{}, false
+	}
+
+	if player.CurrentHP <= 0 {
+		return PlayerAttackOutcome{}, false
+	}
+
+	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
+		player.SelectedTargetID = ""
+		return PlayerAttackOutcome{}, false
+	}
+
+	playerFinalStats := character.CalculatePlayerFinalBattleStats(
+		player.Stats,
+		player.CharacterLevel,
+		player.Equipment,
+		content.HasShieldEquipped(player.Equipment),
+	)
+	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
+
+	now := time.Now().UnixMilli()
+	attackIntervalMs := int64(playerFinalStats.AttackInterval * 1000)
+
+	if player.LastAttackUnix > 0 && now-player.LastAttackUnix < attackIntervalMs {
+		return PlayerAttackOutcome{}, false
+	}
+
+	distance := world.DistanceBetween(player.Position, monster.Position)
+	if distance > playerFinalStats.AttackRange {
+		return PlayerAttackOutcome{}, false
+	}
+
+	defensiveResult := rollDefensiveResult(monsterFinalStats)
+
+	if defensiveResult.Dodged || defensiveResult.Blocked {
+		player.LastAttackUnix = now
+
+		attackResult := protocol.AttackResultPayload{
+			Accepted:         true,
+			PlayerID:         player.PlayerID,
+			TargetID:         monster.MonsterID,
+			Damage:           0,
+			MonsterCurrentHP: monster.CurrentHP,
+			MonsterMaxHP:     monster.Stats.MaxHP,
+			Killed:           false,
+			Dodged:           defensiveResult.Dodged,
+			Blocked:          defensiveResult.Blocked,
+		}
+
+		return PlayerAttackOutcome{
+			AttackResult: attackResult,
+		}, true
+	}
+
+	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats)
+	monster.CurrentHP -= damage
+
+	skillLeveledUp := false
+	if damage > 0 {
+		weaponSkillType := content.WeaponSkillUnarmedCombat
+		if mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(player.Equipment); hasMainHandWeapon {
+			weaponSkillType = mainHandWeapon.WeaponSkillType
+		}
+
+		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, weaponSkillType)
+	}
+
+	characterLeveledUp := false
+	var createdLootContainer *world.LootContainer
+	if monster.CurrentHP <= 0 {
+		monster.CurrentHP = 0
+		monster.State = "dead"
+		player.SelectedTargetID = ""
+
+		xpReward := monster.Stats.ExperienceReward
+		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
+
+		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster)
+	}
+
+	player.LastAttackUnix = now
+
+	attackResult := protocol.AttackResultPayload{
+		Accepted:         true,
+		PlayerID:         player.PlayerID,
+		TargetID:         monster.MonsterID,
+		Damage:           damage,
+		MonsterCurrentHP: monster.CurrentHP,
+		MonsterMaxHP:     monster.Stats.MaxHP,
+		Killed:           monster.State == world.MonsterStateDead,
+		Dodged:           false,
+		Blocked:          false,
+	}
+
+	return PlayerAttackOutcome{
+		AttackResult:         attackResult,
+		SkillLeveledUp:       skillLeveledUp,
+		CharacterLeveledUp:   characterLeveledUp,
+		CreatedLootContainer: createdLootContainer,
+	}, true
+}
+
+func createLootContainerForMonsterLocked(
+	state *world.State,
+	player *world.RuntimePlayer,
+	monster *world.RuntimeMonster,
+) *world.LootContainer {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rolls := world.RollLoot(monster.MonsterType, rng)
+
+	if len(rolls) == 0 {
+		return nil
+	}
+
+	containerID := state.NextLootContainerID(monster.MonsterID)
+
+	container := world.NewLootContainer(
+		containerID,
+		player.ZoneID,
+		monster.MonsterID,
+		monster.Position,
+		rolls,
+	)
+
+	if container == nil || container.IsEmpty() {
+		return nil
+	}
+
+	state.AddLootContainer(container)
+	log.Printf(
+		"created loot container %s from monster %s with %d item(s)",
+		container.ContainerID,
+		monster.MonsterID,
+		len(container.Items),
+	)
+	return container
+}
+
+func ProcessPlayerAutoAttacks(state *world.State) []PlayerAttackOutcome {
+	state.Lock()
+	defer state.Unlock()
+
+	outcomes := []PlayerAttackOutcome{}
+
+	for _, player := range state.Players {
+		if player == nil {
+			continue
+		}
+
+		if player.SelectedTargetID == "" {
+			continue
+		}
+
+		monster, monsterExists := state.Monsters[player.SelectedTargetID]
+		if !monsterExists {
+			player.SelectedTargetID = ""
+			continue
+		}
+
+		outcome, attacked := processPlayerAttackLocked(state, player, monster)
+		if !attacked {
+			continue
+		}
+
+		outcomes = append(outcomes, outcome)
+	}
+
+	return outcomes
+}

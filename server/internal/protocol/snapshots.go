@@ -1,0 +1,171 @@
+package protocol
+
+import (
+	"math"
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
+	"nahuin/server/internal/world"
+)
+
+func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
+	return MonsterSnapshot{
+		MonsterID:   monster.MonsterID,
+		MonsterType: monster.MonsterType,
+		Position: world.Position{
+			X: roundPosition(monster.Position.X),
+			Y: roundPosition(monster.Position.Y),
+		},
+		CurrentHP: monster.CurrentHP,
+		MaxHP:     monster.Stats.MaxHP,
+		State:     monster.State,
+	}
+}
+
+func BuildWorldSnapshot(zoneID string, monsters []world.RuntimeMonster) WorldSnapshotMessage {
+	snapshots := make([]MonsterSnapshot, 0, len(monsters))
+
+	for _, monster := range monsters {
+		snapshots = append(snapshots, MonsterToSnapshot(monster))
+	}
+
+	return WorldSnapshotMessage{
+		Type: "world_snapshot",
+		Payload: WorldSnapshotPayload{
+			ZoneID:   zoneID,
+			Monsters: snapshots,
+		},
+	}
+}
+
+func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessage {
+	snapshots := make([]MonsterSnapshot, 0, len(monsters))
+
+	for _, monster := range monsters {
+		snapshots = append(snapshots, MonsterToSnapshot(monster))
+	}
+
+	return MonsterStateMessage{
+		Type: "monster_state",
+		Payload: MonsterStatePayload{
+			Monsters: snapshots,
+		},
+	}
+}
+
+func roundPosition(value float64) float64 {
+	return math.Round(value*100) / 100
+}
+
+func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummaryResponse {
+	finalStats := character.CalculatePlayerFinalBattleStats(
+		player.Stats,
+		player.CharacterLevel,
+		player.Equipment,
+		content.HasShieldEquipped(player.Equipment),
+	)
+
+	return CharacterSummaryResponse{
+		PlayerID:         player.PlayerID,
+		Name:             player.Name,
+		ZoneID:           player.ZoneID,
+		CharacterLevel:   player.CharacterLevel,
+		CurrentHP:        player.CurrentHP,
+		MaxHP:            finalStats.MaxHP,
+		CurrentMana:      player.CurrentMana,
+		MaxMana:          finalStats.MaxMana,
+		Skills:           player.Stats.Skills,
+		FinalBattleStats: finalStats,
+		Equipment:        player.Equipment,
+		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
+		Inventory:        BuildInventorySummary(player.Inventory),
+	}
+}
+
+func BuildLootContainerSpawnedMessage(container *world.LootContainer) LootContainerSpawnedMessage {
+	if container == nil {
+		return LootContainerSpawnedMessage{
+			Type: "loot_container_spawned",
+		}
+	}
+
+	return LootContainerSpawnedMessage{
+		Type:    "loot_container_spawned",
+		Payload: *container,
+	}
+}
+
+func BuildLootContainerUpdatedMessage(container *world.LootContainer) LootContainerUpdatedMessage {
+	if container == nil {
+		return LootContainerUpdatedMessage{
+			Type: "loot_container_updated",
+		}
+	}
+
+	return LootContainerUpdatedMessage{
+		Type:    "loot_container_updated",
+		Payload: *container,
+	}
+}
+
+func BuildLootContainerRemovedMessage(containerID string) LootContainerRemovedMessage {
+	return LootContainerRemovedMessage{
+		Type: "loot_container_removed",
+		Payload: LootContainerRemovedPayload{
+			ContainerID: containerID,
+		},
+	}
+}
+
+func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSummary {
+	summary := make([]InventoryItemSummary, 0, len(items))
+
+	for _, inventoryItem := range items {
+		definition, ok := content.GetItemDefinition(inventoryItem.ItemID)
+		if !ok {
+			continue
+		}
+
+		summary = append(summary, InventoryItemSummary{
+			InstanceID: inventoryItem.InstanceID,
+			Quantity:   inventoryItem.Quantity,
+			Definition: definition,
+		})
+	}
+
+	return summary
+}
+
+func BuildSpellCreatedMessage(playerID string, preparedSpell magic.PreparedSpell) SpellCreatedMessage {
+	return SpellCreatedMessage{
+		Type: "spell_created",
+		Payload: SpellCreatedPayload{
+			PlayerID:    playerID,
+			SpellID:     preparedSpell.SpellID,
+			DisplayName: preparedSpell.DisplayName,
+			AimType:     string(preparedSpell.AimType),
+			ManaCost:    preparedSpell.ManaCost,
+			Range:       preparedSpell.Range,
+			Cooldown:    preparedSpell.CooldownSeconds,
+			DamageMin:   preparedSpell.DamageMin,
+			DamageMax:   preparedSpell.DamageMax,
+		},
+	}
+}
+
+func BuildSpellCreationFailedMessage(playerID string, reason string) SpellCreationFailedMessage {
+	return SpellCreationFailedMessage{
+		Type: "spell_creation_failed",
+		Payload: SpellCreationFailedPayload{
+			PlayerID: playerID,
+			Reason:   reason,
+		},
+	}
+}
+
+func BuildSpellResultMessage(payload SpellResultPayload) SpellResultMessage {
+	return SpellResultMessage{
+		Type:    "spell_result",
+		Payload: payload,
+	}
+}

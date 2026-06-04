@@ -1,0 +1,161 @@
+package character
+
+import (
+	"math"
+	"nahuin/server/internal/content"
+)
+
+const (
+	hpPerLevel            = 8
+	manaPerLevel          = 5
+	attackPowerPerLevel   = 1.0
+	defensePerLevel       = 0.5
+	dodgeChancePerLevel   = 0.0015
+	blockChancePerLevel   = 0.0015
+	movementSpeedPerLevel = 0.02
+
+	maxLevelMovementSpeedBonus = 1.5
+
+	attackPowerPerSkillLevel             = 0.04
+	defensePerShieldSkillLevel           = 0.02
+	dodgeChancePerSkillLevel             = 0.006
+	blockChancePerSkillLevel             = 0.006
+	runningSpeedPerSkillLevel            = 0.02
+	attackIntervalReductionPerSkillLevel = 0.005
+	maxAttackIntervalReduction           = 0.5
+
+	maxDodgeChance       = 0.45
+	maxBlockChance       = 0.45
+	maxRunningSpeedBonus = 1.5
+
+	shieldDefensivePenalty = 0.5
+)
+
+type FinalBattleStats struct {
+	MaxHP          int     `json:"maxHp"`
+	MaxMana        int     `json:"maxMana"`
+	AttackPower    float64 `json:"attackPower"`
+	Defense        float64 `json:"defense"`
+	DodgeChance    float64 `json:"dodgeChance"`
+	BlockChance    float64 `json:"blockChance"`
+	AttackInterval float64 `json:"attackInterval"`
+	AttackRange    float64 `json:"attackRange"`
+	MovementSpeed  float64 `json:"movementSpeed"`
+}
+
+func CalculatePlayerFinalBattleStats(
+	stats PlayerStats,
+	characterLevel Progress,
+	equipment content.PlayerEquipment,
+	hasShield bool,
+) FinalBattleStats {
+	equipmentBonuses := content.CalculateEquipmentStatBonuses(equipment)
+	mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(equipment)
+
+	levelBonus := math.Max(float64(characterLevel.Level-1), 0)
+	levelMovementBonus := math.Min(levelBonus*movementSpeedPerLevel, maxLevelMovementSpeedBonus)
+
+	levelAdjustedAttackPower := float64(stats.BaseAttackPower+equipmentBonuses.AttackPowerBonus) + levelBonus*attackPowerPerLevel
+	levelAdjustedDefense := float64(stats.BaseDefense+equipmentBonuses.DefenseBonus) + levelBonus*defensePerLevel
+	levelAdjustedDodgeChance := stats.BaseDodgeChance + levelBonus*dodgeChancePerLevel
+	levelAdjustedBlockChance := stats.BaseBlockChance + levelBonus*blockChancePerLevel
+	levelAdjustedMovementSpeed := stats.BaseMovementSpeed + levelMovementBonus
+
+	weaponSkillType := content.WeaponSkillUnarmedCombat
+	baseAttackInterval := stats.BaseAttackInterval
+	attackRange := stats.BaseAttackRange
+
+	if hasMainHandWeapon {
+		weaponSkillType = mainHandWeapon.WeaponSkillType
+		baseAttackInterval = mainHandWeapon.AttackInterval
+		attackRange = mainHandWeapon.AttackRange
+	}
+
+	attackSkillLevel := attackSkillLevelForWeapon(
+		stats.Skills,
+		equipmentBonuses.SkillBonuses,
+		weaponSkillType,
+	)
+
+	attackInterval := calculateAttackInterval(baseAttackInterval, attackSkillLevel)
+	attackMultiplier := 1 + float64(attackSkillLevel)*attackPowerPerSkillLevel
+
+	shieldSkillLevel := float64(effectiveSkillLevel(stats.Skills.Shield, equipmentBonuses.SkillBonuses.Shield))
+	defenseMultiplier := 1 + shieldSkillLevel*defensePerShieldSkillLevel
+
+	rawDodgeChance := math.Min(
+		levelAdjustedDodgeChance+float64(effectiveSkillLevel(stats.Skills.Dodging, equipmentBonuses.SkillBonuses.Dodging))*dodgeChancePerSkillLevel,
+		maxDodgeChance,
+	)
+
+	rawBlockChance := math.Min(
+		levelAdjustedBlockChance+float64(effectiveSkillLevel(stats.Skills.Blocking, equipmentBonuses.SkillBonuses.Blocking))*blockChancePerSkillLevel,
+		maxBlockChance,
+	)
+
+	dodgeChance := rawDodgeChance
+	blockChance := rawBlockChance
+
+	if hasShield {
+		dodgeChance *= shieldDefensivePenalty
+	} else {
+		blockChance *= shieldDefensivePenalty
+	}
+
+	runningSpeedBonus := math.Min(
+		float64(effectiveSkillLevel(stats.Skills.Running, equipmentBonuses.SkillBonuses.Running))*runningSpeedPerSkillLevel,
+		maxRunningSpeedBonus,
+	)
+
+	return FinalBattleStats{
+		MaxHP:          stats.MaxHP + int(levelBonus)*hpPerLevel,
+		MaxMana:        stats.MaxMana + int(levelBonus)*manaPerLevel,
+		AttackPower:    levelAdjustedAttackPower * attackMultiplier,
+		Defense:        levelAdjustedDefense * defenseMultiplier,
+		DodgeChance:    dodgeChance,
+		BlockChance:    blockChance,
+		AttackInterval: attackInterval,
+		AttackRange:    attackRange,
+		MovementSpeed:  levelAdjustedMovementSpeed * (1 + runningSpeedBonus),
+	}
+}
+
+func normalizedProgressLevel(progress Progress) int {
+	if progress.Level < 1 {
+		return 1
+	}
+
+	return progress.Level
+}
+
+func effectiveSkillLevel(progress Progress, bonus int) int {
+	return normalizedProgressLevel(progress) + bonus
+}
+
+func attackSkillLevelForWeapon(
+	skills Skills,
+	bonuses content.SkillBonuses,
+	weaponSkillType content.WeaponSkillType,
+) int {
+	switch weaponSkillType {
+	case content.WeaponSkillAxeFighting:
+		return effectiveSkillLevel(skills.AxeFighting, bonuses.AxeFighting)
+	case content.WeaponSkillSwordFighting:
+		return effectiveSkillLevel(skills.SwordFighting, bonuses.SwordFighting)
+	case content.WeaponSkillClubFighting:
+		return effectiveSkillLevel(skills.ClubFighting, bonuses.ClubFighting)
+	case content.WeaponSkillDistanceFighting:
+		return effectiveSkillLevel(skills.DistanceFighting, bonuses.DistanceFighting)
+	case content.WeaponSkillMagic:
+		return effectiveSkillLevel(skills.Magic, bonuses.Magic)
+	case content.WeaponSkillUnarmedCombat:
+		return effectiveSkillLevel(skills.UnarmedCombat, bonuses.UnarmedCombat)
+	default:
+		return effectiveSkillLevel(skills.UnarmedCombat, bonuses.UnarmedCombat)
+	}
+}
+
+func calculateAttackInterval(baseInterval float64, skillLevel int) float64 {
+	reduction := math.Min(float64(skillLevel)*attackIntervalReductionPerSkillLevel, maxAttackIntervalReduction)
+	return baseInterval * (1 - reduction)
+}

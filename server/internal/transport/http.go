@@ -1,0 +1,71 @@
+package transport
+
+import (
+	"encoding/json"
+	"log"
+	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
+	"net/http"
+)
+
+func (s *Server) HealthzHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func (s *Server) DevPlayerHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	player := world.BuildDevPlayer()
+	s.State.AddOrUpdatePlayer(player)
+
+	response := protocol.DevPlayerResponse{
+		PlayerID:       player.PlayerID,
+		Name:           player.Name,
+		ZoneID:         player.ZoneID,
+		Position:       player.Position,
+		Stats:          player.Stats,
+		CharacterLevel: player.CharacterLevel,
+		Equipment:      player.Equipment,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	err := json.NewEncoder(w).Encode(response)
+	if err != nil {
+		log.Printf("failed to encode dev player response: %v", err)
+	}
+}
+
+func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	playerID := r.URL.Query().Get("playerId")
+	if playerID == "" {
+		http.Error(w, "missing playerId", http.StatusBadRequest)
+		return
+	}
+
+	player, ok := s.State.PlayerCopy(playerID)
+	if !ok {
+		http.Error(w, "player not found", http.StatusNotFound)
+		return
+	}
+
+	response := protocol.BuildCharacterSummaryResponse(&player)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Printf("failed to encode character summary response: %v", err)
+	}
+}

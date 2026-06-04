@@ -1,0 +1,7 @@
+./character_messages.go
+./combat_messages.go
+./envelop.go
+./loot_messages.go
+./player_messages.go
+./snapshots.go
+./world_messages.go

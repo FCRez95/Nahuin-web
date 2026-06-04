@@ -1,0 +1,89 @@
+package transport
+
+import (
+	"context"
+	"time"
+
+	"nahuin/server/internal/combat"
+	"nahuin/server/internal/protocol"
+)
+
+const monsterMovementTick = 100 * time.Millisecond
+
+func (s *Server) StartGameLoop(ctx context.Context) {
+	ticker := time.NewTicker(monsterMovementTick)
+	defer ticker.Stop()
+
+	lastTick := time.Now()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case now := <-ticker.C:
+			deltaSeconds := now.Sub(lastTick).Seconds()
+			lastTick = now
+
+			changed := s.State.UpdateMonsterMovement(deltaSeconds)
+			if changed {
+				message := protocol.BuildMonsterStateMessage(s.State.MonsterCopies())
+				s.State.MonsterCopies()
+				s.BroadcastJSON(ctx, message)
+			}
+
+			attackOutcomes := combat.ProcessMonsterAttacks(s.State)
+			for _, outcome := range attackOutcomes {
+				s.BroadcastJSON(ctx, protocol.MonsterAttackResultMessage{
+					Type:    "monster_attack_result",
+					Payload: outcome.AttackResult,
+				})
+
+				s.sendLevelUpNotifications(
+					ctx,
+					outcome.AttackResult.PlayerID,
+					false,
+					outcome.SkillLeveledUp,
+				)
+			}
+
+			playerAttackOutcomes := combat.ProcessPlayerAutoAttacks(s.State)
+			for _, outcome := range playerAttackOutcomes {
+				s.BroadcastJSON(ctx, protocol.AttackResultMessage{
+					Type:    "attack_result",
+					Payload: outcome.AttackResult,
+				})
+
+				if outcome.CreatedLootContainer != nil {
+					s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
+				}
+
+				s.sendLevelUpNotifications(
+					ctx,
+					outcome.AttackResult.PlayerID,
+					outcome.CharacterLeveledUp,
+					outcome.SkillLeveledUp,
+				)
+			}
+		}
+	}
+}
+
+func (s *Server) sendLevelUpNotifications(
+	ctx context.Context,
+	playerID string,
+	characterLeveledUp bool,
+	skillLeveledUp bool,
+) {
+	if characterLeveledUp {
+		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
+			Type: "character_level_up",
+		})
+	}
+
+	if skillLeveledUp {
+		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
+			Type: "skill_level_up",
+		})
+	}
+}

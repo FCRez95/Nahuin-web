@@ -1,0 +1,243 @@
+import type { Container, Graphics, Sprite, Text } from "pixi.js";
+
+export type Vec2 = {
+  x: number;
+  y: number;
+};
+
+export type Progress = {
+  level: number;
+  currentExperience: number;
+  experienceToNext: number;
+};
+
+export type Skills = {
+  running?: Progress;
+  dodging?: Progress;
+  blocking?: Progress;
+  unarmedCombat?: Progress;
+  axeFighting?: Progress;
+  swordFighting?: Progress;
+  clubFighting?: Progress;
+  distanceFighting?: Progress;
+  shield?: Progress;
+  magic?: Progress;
+};
+
+export type PlayerStats = {
+  maxHp: number;
+  maxMana: number;
+  baseAttackPower: number;
+  baseAttackInterval: number;
+  baseAttackRange: number;
+  baseMovementSpeed: number;
+  baseDodgeChance: number;
+  baseBlockChance: number;
+  baseDefense: number;
+  hpRegen: number;
+  manaRegen: number;
+  skills?: Skills;
+};
+
+export type DevPlayerResponse = {
+  playerId: string;
+  name: string;
+  zoneId: string;
+  position: Vec2;
+  stats: PlayerStats;
+  characterLevel: Progress;
+};
+
+export type PlayerState = DevPlayerResponse & {
+  currentHp: number;
+  currentMana: number;
+  selectedTargetId?: string;
+};
+
+export type MonsterSnapshot = {
+  monsterId: string;
+  monsterType: string;
+  position: Vec2;
+  currentHp: number;
+  maxHp: number;
+  state: string;
+};
+
+export type WorldSnapshotMessage = {
+  type: "world_snapshot";
+  payload: {
+    zoneId: string;
+    monsters: MonsterSnapshot[];
+  };
+};
+
+export type MonsterStateMessage = {
+  type: "monster_state";
+  payload: {
+    monsters: MonsterSnapshot[];
+  };
+};
+
+export type AttackResultMessage = {
+  type: "attack_result";
+  payload: {
+    accepted: boolean;
+    playerId: string;
+    targetId: string;
+    damage: number;
+    monsterCurrentHp: number;
+    monsterMaxHp: number;
+    killed: boolean;
+    dodged: boolean;
+    blocked: boolean;
+    reason?: string;
+  };
+};
+
+export type MonsterAttackResultMessage = {
+  type: "monster_attack_result";
+  payload: {
+    monsterId: string;
+    playerId: string;
+    damage: number;
+    playerCurrentHp: number;
+    playerMaxHp: number;
+    killed: boolean;
+    dodged: boolean;
+    blocked: boolean;
+  };
+};
+
+export type SpellCreatedMessage = {
+  type: "spell_created";
+  payload: {
+    playerId: string;
+    spellId: string;
+    displayName: string;
+    aimType: string;
+    manaCost: number;
+    range: number;
+    cooldown: number;
+    damageMin: number;
+    damageMax: number;
+  };
+};
+
+export type SpellCreationFailedMessage = {
+  type: "spell_creation_failed";
+  payload: {
+    playerId: string;
+    reason: string;
+  };
+};
+
+export type SpellResultMessage = {
+  type: "spell_result";
+  payload: {
+    playerId: string;
+    spellId: string;
+    displayName: string;
+    targetId: string;
+    damage: number;
+    monsterCurrentHp: number;
+    monsterMaxHp: number;
+    killed: boolean;
+  };
+};
+
+export type PlayerCorrectionMessage = {
+  type: "player_position_correction";
+  payload: {
+    playerId: string;
+    x: number;
+    y: number;
+    reason: string;
+  };
+};
+
+export type LootItem = {
+  instanceId: string;
+  itemId: string;
+  name: string;
+  itemType: string;
+  quantity: number;
+};
+
+export type LootContainerPayload = {
+  containerId: string;
+  zoneId: string;
+  sourceMonsterId: string;
+  position: Vec2;
+  items: LootItem[];
+};
+
+export type LootContainerMessage = {
+  type:
+    | "loot_container_spawned"
+    | "loot_container_updated";
+  payload: LootContainerPayload;
+};
+
+export type LootContainerRemovedMessage = {
+  type: "loot_container_removed";
+  payload: {
+    containerId: string;
+  };
+};
+
+export type ServerMessage =
+  | WorldSnapshotMessage
+  | MonsterStateMessage
+  | AttackResultMessage
+  | MonsterAttackResultMessage
+  | SpellCreatedMessage
+  | SpellCreationFailedMessage
+  | SpellResultMessage
+  | PlayerCorrectionMessage
+  | LootContainerMessage
+  | LootContainerRemovedMessage
+  | { type: string; payload?: unknown };
+
+export type MapTile = {
+  x: number;
+  y: number;
+  tileId: string;
+  walkable: boolean;
+};
+
+export type GameplayMap = {
+  zoneId: string;
+  width: number;
+  height: number;
+  originX: number;
+  originY: number;
+  tiles: MapTile[];
+};
+
+export type MonsterView = {
+  container: Container;
+  body: Graphics;
+  selection: Graphics;
+  hpFill: Graphics;
+  nameText: Text;
+  snapshot: MonsterSnapshot;
+  startPosition: Vec2;
+  targetPosition: Vec2;
+  interpolationTimer: number;
+  isInterpolating: boolean;
+  loadVelocity?: Vec2;
+  loadCaster?: boolean;
+  loadNextCastAt?: number;
+};
+
+export type LootView = {
+  container: Container;
+  sprite: Sprite;
+  payload: LootContainerPayload;
+};
+
+export type FloatingText = {
+  container: Container;
+  text: Text;
+  elapsed: number;
+};

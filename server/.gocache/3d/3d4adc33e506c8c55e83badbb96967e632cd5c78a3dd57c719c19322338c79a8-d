@@ -1,0 +1,7 @@
+./battle_stats.go
+./equipment.go
+./inventory.go
+./progression.go
+./skills.go
+./stats.go
+./xp.go

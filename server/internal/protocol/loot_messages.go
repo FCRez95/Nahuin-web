@@ -1,0 +1,29 @@
+package protocol
+
+import "nahuin/server/internal/world"
+
+type LootContainerSpawnedMessage struct {
+	Type    string              `json:"type"`
+	Payload world.LootContainer `json:"payload"`
+}
+
+type PickupLootPayload struct {
+	PlayerID       string `json:"playerId"`
+	ContainerID    string `json:"containerId"`
+	ItemInstanceID string `json:"itemInstanceId,omitempty"`
+	PickupAll      bool   `json:"pickupAll"`
+}
+
+type LootContainerUpdatedMessage struct {
+	Type    string              `json:"type"`
+	Payload world.LootContainer `json:"payload"`
+}
+
+type LootContainerRemovedPayload struct {
+	ContainerID string `json:"containerId"`
+}
+
+type LootContainerRemovedMessage struct {
+	Type    string                      `json:"type"`
+	Payload LootContainerRemovedPayload `json:"payload"`
+}

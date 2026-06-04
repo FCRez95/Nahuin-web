@@ -1,0 +1,5 @@
+./item.go
+./item_registry.go
+./loot.go
+./monster.go
+./starter_loadout.go
