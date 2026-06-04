@@ -6,8 +6,10 @@ import {
   readSupabaseConfig
 } from "./auth/supabaseClient";
 import { NahuinWebClient } from "./game/NahuinWebClient";
+import { registerServiceWorker } from "./registerServiceWorker";
 
 const root = requireRoot();
+registerServiceWorker();
 
 startApp().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);

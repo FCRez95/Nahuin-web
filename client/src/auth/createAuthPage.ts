@@ -1,4 +1,5 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { bindInstallPrompt } from "../pwa/installPrompt";
 
 type AuthMode = "login" | "signup";
 
@@ -32,6 +33,13 @@ export function createAuthPage(root: HTMLDivElement, options: AuthPageOptions) {
           <button type="submit" data-auth-submit>Log in</button>
           <p class="auth-message" data-auth-message role="status"></p>
         </form>
+        <div class="install-card" data-install-card hidden>
+          <div>
+            <p>Install Nahuin</p>
+            <span data-install-status>Install Nahuin for a full-screen mobile experience.</span>
+          </div>
+          <button type="button" data-install-button>Install</button>
+        </div>
       </section>
     </main>
   `;
@@ -98,6 +106,8 @@ export function createAuthPage(root: HTMLDivElement, options: AuthPageOptions) {
       setLoading(form, submitButton, false, mode);
     }
   });
+
+  bindInstallPrompt(root);
 }
 
 function updateMode(
