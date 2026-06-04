@@ -370,6 +370,7 @@ input:focus {
   inset: 0;
   overflow: hidden;
   background: #0d1117;
+  touch-action: none;
 }
 
 .game-client-stage {
@@ -785,6 +786,24 @@ input:focus {
   background: rgba(45, 212, 191, 0.86);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.34);
   transform: translate(-50%, -50%);
+}
+
+.touch-joystick-dynamic {
+  display: block;
+  left: 0;
+  top: 0;
+  bottom: auto;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.92);
+  transition:
+    opacity 100ms ease,
+    transform 100ms ease;
+}
+
+.touch-joystick-dynamic.is-active {
+  opacity: 1;
+  transform: scale(1);
 }
 
 @media (max-width: 720px) {

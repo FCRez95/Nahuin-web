@@ -28,7 +28,7 @@ export class GameShell {
           <p class="game-client-status" data-game-status>Booting renderer</p>
         </section>
       </div>
-      <div class="touch-joystick" data-touch-joystick aria-label="Movement joystick">
+      <div class="touch-joystick touch-joystick-dynamic" data-touch-joystick aria-label="Movement joystick">
         <div class="touch-joystick-knob" data-touch-joystick-knob></div>
       </div>
     `;
