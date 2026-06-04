@@ -1,5 +1,6 @@
 import type { Ticker } from "pixi.js";
 import type {
+  MonsterStateMessage,
   PlayerCorrectionMessage,
   ServerMessage,
   WorldSnapshotMessage
@@ -106,13 +107,18 @@ export class GameClient {
   }
 
   private tick(ticker: Ticker) {
-    this.playerController?.tick(ticker.deltaMS / 1000);
+    const deltaSeconds = ticker.deltaMS / 1000;
+    this.playerController?.tick(deltaSeconds);
+    this.scene?.tick(deltaSeconds);
   }
 
   private handleServerMessage(message: ServerMessage) {
     switch (message.type) {
       case "world_snapshot":
         this.applyWorldSnapshot(message as WorldSnapshotMessage);
+        return;
+      case "monster_state":
+        this.scene?.applyMonsterState(message as MonsterStateMessage);
         return;
       case "player_position_correction":
         this.playerController?.applyCorrection(message as PlayerCorrectionMessage);

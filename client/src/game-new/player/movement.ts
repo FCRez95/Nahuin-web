@@ -1,11 +1,11 @@
 import { MONSTER_RADIUS, PLAYER_RADIUS } from "../../game/constants";
 import type { GameplayMap, PlayerSnapshot, Vec2 } from "../../shared/types";
-import type { SnapshotMonsterView } from "../entities/renderInitialSnapshot";
 import {
   distance,
   isWalkablePosition,
   type WalkabilityIndex
 } from "../map/coordinates";
+import type { MonsterView } from "../monsters/monsterViews";
 
 export type PlayerMovementContext = {
   player: PlayerSnapshot;
@@ -13,7 +13,7 @@ export type PlayerMovementContext = {
   deltaSeconds: number;
   map: GameplayMap;
   walkabilityIndex: WalkabilityIndex;
-  monsters: Map<string, SnapshotMonsterView>;
+  monsters: Map<string, MonsterView>;
 };
 
 export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undefined {

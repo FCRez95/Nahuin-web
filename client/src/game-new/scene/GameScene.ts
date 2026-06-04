@@ -4,6 +4,7 @@ import type {
   PlayerCorrectionMessage,
   PlayerSnapshot,
   Vec2,
+  MonsterStateMessage,
   WorldSnapshotMessage
 } from "../../shared/types";
 import { createPixiGameApp, type PixiGameApp } from "../app/createPixiGameApp";
@@ -12,7 +13,6 @@ import { CameraController } from "../camera/CameraController";
 import {
   renderInitialSnapshot,
   type PlayerView,
-  type SnapshotMonsterView
 } from "../entities/renderInitialSnapshot";
 import {
   createWalkabilityIndex,
@@ -21,12 +21,14 @@ import {
 } from "../map/coordinates";
 import { loadMap } from "../map/loadMap";
 import { renderMap } from "../map/renderMap";
+import { MonsterController } from "../monsters/MonsterController";
+import type { MonsterView } from "../monsters/monsterViews";
 
 export type SceneMovementState = {
   player: PlayerSnapshot;
   map: GameplayMap;
   walkabilityIndex: WalkabilityIndex;
-  monsters: Map<string, SnapshotMonsterView>;
+  monsters: Map<string, MonsterView>;
 };
 
 export class GameScene {
@@ -34,9 +36,10 @@ export class GameScene {
   private map?: GameplayMap;
   private walkabilityIndex?: WalkabilityIndex;
   private camera?: CameraController;
+  private monsterController?: MonsterController;
   private player?: PlayerSnapshot;
   private playerView?: PlayerView;
-  private monsters = new Map<string, SnapshotMonsterView>();
+  private monsters = new Map<string, MonsterView>();
   private removeResizeHandler?: () => void;
 
   async load(stage: HTMLElement) {
@@ -53,6 +56,11 @@ export class GameScene {
     this.camera = new CameraController(pixi, map);
 
     renderMap(pixi.tileLayer, map, assets);
+    this.monsterController = new MonsterController({
+      entityLayer: pixi.entityLayer,
+      map,
+      monsters: this.monsters
+    });
     this.updateCamera();
     this.bindCameraResize(pixi);
   }
@@ -65,6 +73,7 @@ export class GameScene {
     this.map = undefined;
     this.walkabilityIndex = undefined;
     this.camera = undefined;
+    this.monsterController = undefined;
     this.player = undefined;
     this.playerView = undefined;
     this.monsters.clear();
@@ -79,7 +88,12 @@ export class GameScene {
     this.player = snapshot.player;
     this.playerView = views.player;
     this.monsters = views.monsters;
+    this.monsterController?.replace(this.monsters);
     this.updateCamera();
+  }
+
+  applyMonsterState(message: MonsterStateMessage) {
+    this.monsterController?.applySnapshots(message.payload.monsters);
   }
 
   applyPlayerCorrection(message: PlayerCorrectionMessage) {
@@ -138,6 +152,10 @@ export class GameScene {
 
   updateCamera() {
     this.camera?.update(this.playerView?.container);
+  }
+
+  tick(deltaSeconds: number) {
+    this.monsterController?.tick(deltaSeconds);
   }
 
   private bindCameraResize(pixi: PixiGameApp) {
