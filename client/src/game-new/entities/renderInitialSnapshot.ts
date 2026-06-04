@@ -6,24 +6,54 @@ import type {
   PlayerSnapshot,
   WorldSnapshotMessage
 } from "../../shared/types";
+import { setDisplayPosition } from "../map/coordinates";
+
+export type PlayerView = {
+  container: Container;
+  snapshot: PlayerSnapshot;
+};
+
+export type SnapshotMonsterView = {
+  container: Container;
+  snapshot: MonsterSnapshot;
+  targetPosition: { x: number; y: number };
+};
+
+export type SnapshotViews = {
+  player?: PlayerView;
+  monsters: Map<string, SnapshotMonsterView>;
+};
 
 export function renderInitialSnapshot(
   entityLayer: Container,
   map: GameplayMap,
   snapshot: WorldSnapshotMessage["payload"]
-) {
+): SnapshotViews {
   clearLayer(entityLayer);
 
+  const views: SnapshotViews = {
+    monsters: new Map()
+  };
+
   if (snapshot.player) {
-    renderPlayer(entityLayer, map, snapshot.player);
+    views.player = renderPlayer(entityLayer, map, snapshot.player);
   }
 
   for (const monster of snapshot.monsters) {
-    renderMonster(entityLayer, map, monster);
+    const view = renderMonster(entityLayer, map, monster);
+    if (view) {
+      views.monsters.set(monster.monsterId, view);
+    }
   }
+
+  return views;
 }
 
-function renderPlayer(entityLayer: Container, map: GameplayMap, player: PlayerSnapshot) {
+function renderPlayer(
+  entityLayer: Container,
+  map: GameplayMap,
+  player: PlayerSnapshot
+): PlayerView {
   const container = new Container();
   const body = new Graphics()
     .circle(0, 0, TILE_SIZE * PLAYER_RADIUS)
@@ -34,13 +64,21 @@ function renderPlayer(entityLayer: Container, map: GameplayMap, player: PlayerSn
   label.y = -TILE_SIZE * 0.42;
 
   container.addChild(body, label);
-  container.position.set(...worldToStage(map, player.position));
+  setDisplayPosition(container, map, player.position);
   entityLayer.addChild(container);
+  return {
+    container,
+    snapshot: player
+  };
 }
 
-function renderMonster(entityLayer: Container, map: GameplayMap, monster: MonsterSnapshot) {
+function renderMonster(
+  entityLayer: Container,
+  map: GameplayMap,
+  monster: MonsterSnapshot
+): SnapshotMonsterView | undefined {
   if (monster.currentHp <= 0 || monster.state === "dead") {
-    return;
+    return undefined;
   }
 
   const container = new Container();
@@ -61,8 +99,13 @@ function renderMonster(entityLayer: Container, map: GameplayMap, monster: Monste
     .fill(0xef4444);
 
   container.addChild(body, hpBack, hpFill);
-  container.position.set(...worldToStage(map, monster.position));
+  setDisplayPosition(container, map, monster.position);
   entityLayer.addChild(container);
+  return {
+    container,
+    snapshot: monster,
+    targetPosition: { ...monster.position }
+  };
 }
 
 function clearLayer(layer: Container) {
@@ -84,13 +127,6 @@ function createLabel(text: string, fill: string) {
   });
   label.anchor.set(0.5, 1);
   return label;
-}
-
-function worldToStage(map: GameplayMap, position: { x: number; y: number }): [number, number] {
-  return [
-    (position.x + 0.5) * TILE_SIZE,
-    (map.height - position.y - 0.5) * TILE_SIZE
-  ];
 }
 
 function monsterColor(monsterType: string) {

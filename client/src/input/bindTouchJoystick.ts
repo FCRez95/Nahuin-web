@@ -33,28 +33,41 @@ export function bindTouchJoystick(
     joystickKnobEl.style.transform = "translate(-50%, -50%)";
   };
 
-  joystickEl.addEventListener("pointerdown", (event) => {
+  const onPointerDown = (event: PointerEvent) => {
     activePointerId = event.pointerId;
     joystickEl.setPointerCapture(event.pointerId);
     updateVector(event);
-  });
+  };
 
-  joystickEl.addEventListener("pointermove", (event) => {
+  const onPointerMove = (event: PointerEvent) => {
     if (event.pointerId !== activePointerId) {
       return;
     }
     updateVector(event);
-  });
+  };
 
-  joystickEl.addEventListener("pointerup", (event) => {
+  const onPointerUp = (event: PointerEvent) => {
     if (event.pointerId === activePointerId) {
       resetVector();
     }
-  });
+  };
 
-  joystickEl.addEventListener("pointercancel", (event) => {
+  const onPointerCancel = (event: PointerEvent) => {
     if (event.pointerId === activePointerId) {
       resetVector();
     }
-  });
+  };
+
+  joystickEl.addEventListener("pointerdown", onPointerDown);
+  joystickEl.addEventListener("pointermove", onPointerMove);
+  joystickEl.addEventListener("pointerup", onPointerUp);
+  joystickEl.addEventListener("pointercancel", onPointerCancel);
+
+  return () => {
+    joystickEl.removeEventListener("pointerdown", onPointerDown);
+    joystickEl.removeEventListener("pointermove", onPointerMove);
+    joystickEl.removeEventListener("pointerup", onPointerUp);
+    joystickEl.removeEventListener("pointercancel", onPointerCancel);
+    resetVector();
+  };
 }

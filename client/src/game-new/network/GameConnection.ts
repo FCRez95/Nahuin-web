@@ -1,4 +1,5 @@
 import type { ServerMessage } from "../../shared/types";
+import type { Vec2 } from "../../shared/types";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
 
@@ -51,6 +52,17 @@ export class GameConnection {
   close() {
     this.socket?.close();
     this.socket = undefined;
+  }
+
+  sendPlayerPosition(playerId: string, position: Vec2) {
+    this.send({
+      type: "player_position",
+      payload: {
+        playerId,
+        x: position.x,
+        y: position.y
+      }
+    });
   }
 
   private send(message: unknown) {
