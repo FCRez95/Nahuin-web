@@ -1,6 +1,7 @@
 import type { Ticker } from "pixi.js";
 import type {
   GameplayMap,
+  LootContainerPayload,
   PlayerCorrectionMessage,
   PlayerSnapshot,
   Vec2,
@@ -24,6 +25,7 @@ import {
 import { loadMap } from "../map/loadMap";
 import { renderMap } from "../map/renderMap";
 import { FloatingTextController } from "../effects/FloatingTextController";
+import { LootSceneController } from "../loot/LootSceneController";
 import { MonsterController } from "../monsters/MonsterController";
 import {
   isDeadMonster,
@@ -46,6 +48,7 @@ export class GameScene {
   private walkabilityIndex?: WalkabilityIndex;
   private camera?: CameraController;
   private floatingTexts?: FloatingTextController;
+  private lootController?: LootSceneController;
   private monsterController?: MonsterController;
   private player?: PlayerSnapshot;
   private playerView?: PlayerView;
@@ -65,6 +68,11 @@ export class GameScene {
     this.walkabilityIndex = createWalkabilityIndex(map);
     this.camera = new CameraController(pixi, map);
     this.floatingTexts = new FloatingTextController(pixi.effectLayer, map);
+    this.lootController = new LootSceneController({
+      lootLayer: pixi.lootLayer,
+      lootTexture: assets.lootTexture,
+      map
+    });
 
     renderMap(pixi.tileLayer, map, assets);
     this.monsterController = new MonsterController({
@@ -86,6 +94,8 @@ export class GameScene {
     this.camera = undefined;
     this.floatingTexts?.destroy();
     this.floatingTexts = undefined;
+    this.lootController?.destroy();
+    this.lootController = undefined;
     this.monsterController = undefined;
     this.player = undefined;
     this.playerView = undefined;
@@ -191,6 +201,22 @@ export class GameScene {
 
   monsterById(monsterId: string) {
     return this.monsters.get(monsterId);
+  }
+
+  applyLootContainer(payload: LootContainerPayload) {
+    return this.lootController?.applyContainer(payload);
+  }
+
+  removeLootContainer(containerId: string) {
+    return this.lootController?.removeContainer(containerId) ?? false;
+  }
+
+  findLootAt(position: Vec2) {
+    return this.lootController?.findAt(position);
+  }
+
+  lootById(containerId: string) {
+    return this.lootController?.container(containerId);
   }
 
   setSelectedMonster(monsterId?: string) {

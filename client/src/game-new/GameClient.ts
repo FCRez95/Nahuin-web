@@ -1,6 +1,8 @@
 import type { Ticker } from "pixi.js";
 import type {
   AttackResultMessage,
+  LootContainerMessage,
+  LootContainerRemovedMessage,
   MonsterAttackResultMessage,
   MonsterStateMessage,
   PlayerCorrectionMessage,
@@ -9,8 +11,10 @@ import type {
 } from "../shared/types";
 import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
+import { LootController } from "./loot/LootController";
 import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 import { PlayerController } from "./player/PlayerController";
+import { ProgressionController } from "./progression/ProgressionController";
 import { GameScene } from "./scene/GameScene";
 import { TargetController } from "./targeting/TargetController";
 import { GameShell } from "./ui/GameShell";
@@ -31,6 +35,8 @@ export class GameClient {
   private playerController?: PlayerController;
   private targetController?: TargetController;
   private battleController?: BattleController;
+  private progressionController?: ProgressionController;
+  private lootController?: LootController;
   private removeTickerHandler?: () => void;
 
   constructor(private readonly options: GameClientOptions) {}
@@ -46,6 +52,9 @@ export class GameClient {
 
     const input = new GameInput(this.options.root, {
       onSceneTap: (tap) => {
+        if (this.lootController?.handleSceneTap(tap)) {
+          return;
+        }
         this.targetController?.handleSceneTap(tap);
       }
     });
@@ -80,6 +89,23 @@ export class GameClient {
         shell,
         targetController: this.targetController
       });
+      this.progressionController = new ProgressionController({
+        scene,
+        shell
+      });
+      this.lootController = new LootController({
+        scene,
+        connection,
+        shell
+      });
+      shell.bindLootActions({
+        onPickAll: () => {
+          this.lootController?.pickAll();
+        },
+        onClose: () => {
+          this.lootController?.closeLoot();
+        }
+      });
       this.startTicker(scene);
       connection.connect();
     } catch (error) {
@@ -99,6 +125,8 @@ export class GameClient {
     this.playerController = undefined;
     this.targetController = undefined;
     this.battleController = undefined;
+    this.progressionController = undefined;
+    this.lootController = undefined;
 
     try {
       this.scene?.destroy();
@@ -151,6 +179,19 @@ export class GameClient {
         return;
       case "player_position_correction":
         this.playerController?.applyCorrection(message as PlayerCorrectionMessage);
+        return;
+      case "loot_container_spawned":
+      case "loot_container_updated":
+        this.lootController?.applyContainer(message as LootContainerMessage);
+        return;
+      case "loot_container_removed":
+        this.lootController?.removeContainer(message as LootContainerRemovedMessage);
+        return;
+      case "character_level_up":
+        this.progressionController?.applyCharacterLevelUp();
+        return;
+      case "skill_level_up":
+        this.progressionController?.applySkillLevelUp();
         return;
       case "enter_world_failed":
         this.shell?.setStatus(

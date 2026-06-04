@@ -198,6 +198,14 @@ export type LootContainerRemovedMessage = {
   };
 };
 
+export type CharacterLevelUpMessage = {
+  type: "character_level_up";
+};
+
+export type SkillLevelUpMessage = {
+  type: "skill_level_up";
+};
+
 export type EnterWorldFailedMessage = {
   type: "enter_world_failed";
   payload: {
@@ -216,6 +224,8 @@ export type ServerMessage =
   | PlayerCorrectionMessage
   | LootContainerMessage
   | LootContainerRemovedMessage
+  | CharacterLevelUpMessage
+  | SkillLevelUpMessage
   | EnterWorldFailedMessage
   | { type: string; payload?: unknown };
 

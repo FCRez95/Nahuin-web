@@ -1,4 +1,8 @@
-import type { MonsterSnapshot, PlayerSnapshot } from "../../shared/types";
+import type {
+  LootContainerPayload,
+  MonsterSnapshot,
+  PlayerSnapshot
+} from "../../shared/types";
 
 export type GameShellOptions = {
   root: HTMLDivElement;
@@ -15,7 +19,12 @@ export class GameShell {
   private manaFillEl?: HTMLElement;
   private manaValueEl?: HTMLElement;
   private selectedTargetEl?: HTMLElement;
+  private lootPanelEl?: HTMLElement;
+  private lootListEl?: HTMLElement;
+  private pickAllButton?: HTMLButtonElement;
+  private closeLootButton?: HTMLButtonElement;
   private removeBackHandler?: () => void;
+  private removeLootActionHandlers?: () => void;
 
   constructor(private readonly options: GameShellOptions) {}
 
@@ -58,6 +67,16 @@ export class GameShell {
           <p class="game-client-status" data-game-status>Booting renderer</p>
         </section>
       </div>
+      <section class="game-client-loot-panel" data-game-ui data-loot-panel hidden aria-label="Loot">
+        <div class="game-client-loot-header">
+          <h2>Loot</h2>
+          <button type="button" data-close-loot>Close</button>
+        </div>
+        <div class="game-client-loot-list" data-loot-list></div>
+        <div class="game-client-loot-actions">
+          <button type="button" data-pick-all>Pick All</button>
+        </div>
+      </section>
       <div class="touch-joystick touch-joystick-dynamic" data-touch-joystick aria-label="Movement joystick">
         <div class="touch-joystick-knob" data-touch-joystick-knob></div>
       </div>
@@ -71,6 +90,10 @@ export class GameShell {
     this.manaFillEl = this.options.root.querySelector<HTMLElement>("[data-mana-fill]") ?? undefined;
     this.manaValueEl = this.options.root.querySelector<HTMLElement>("[data-mana-value]") ?? undefined;
     this.selectedTargetEl = this.options.root.querySelector<HTMLElement>("[data-selected-target]") ?? undefined;
+    this.lootPanelEl = this.options.root.querySelector<HTMLElement>("[data-loot-panel]") ?? undefined;
+    this.lootListEl = this.options.root.querySelector<HTMLElement>("[data-loot-list]") ?? undefined;
+    this.pickAllButton = this.options.root.querySelector<HTMLButtonElement>("[data-pick-all]") ?? undefined;
+    this.closeLootButton = this.options.root.querySelector<HTMLButtonElement>("[data-close-loot]") ?? undefined;
 
     const backButton = this.options.root.querySelector<HTMLButtonElement>(
       "[data-back-to-characters]"
@@ -136,9 +159,75 @@ export class GameShell {
     this.selectedTargetEl.dataset.active = "true";
   }
 
+  setLootContainer(payload: LootContainerPayload | undefined) {
+    if (!this.lootPanelEl || !this.lootListEl) {
+      return;
+    }
+
+    this.lootPanelEl.hidden = !payload;
+    this.lootListEl.replaceChildren();
+
+    if (!payload) {
+      if (this.pickAllButton) {
+        this.pickAllButton.disabled = true;
+      }
+      return;
+    }
+
+    const items = payload.items ?? [];
+    if (this.pickAllButton) {
+      this.pickAllButton.disabled = items.length === 0;
+    }
+
+    if (items.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "game-client-loot-empty";
+      empty.textContent = "Empty";
+      this.lootListEl.append(empty);
+      return;
+    }
+
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "game-client-loot-item";
+
+      const name = document.createElement("span");
+      name.textContent = item.name;
+
+      const quantity = document.createElement("strong");
+      quantity.textContent = String(item.quantity);
+
+      row.append(name, quantity);
+      this.lootListEl.append(row);
+    }
+  }
+
+  bindLootActions(options: {
+    onPickAll: () => void;
+    onClose: () => void;
+  }) {
+    this.removeLootActionHandlers?.();
+
+    const onPickAll = () => {
+      options.onPickAll();
+    };
+    const onClose = () => {
+      options.onClose();
+    };
+
+    this.pickAllButton?.addEventListener("click", onPickAll);
+    this.closeLootButton?.addEventListener("click", onClose);
+    this.removeLootActionHandlers = () => {
+      this.pickAllButton?.removeEventListener("click", onPickAll);
+      this.closeLootButton?.removeEventListener("click", onClose);
+    };
+  }
+
   destroy() {
     this.removeBackHandler?.();
     this.removeBackHandler = undefined;
+    this.removeLootActionHandlers?.();
+    this.removeLootActionHandlers = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }

@@ -84,6 +84,17 @@ export class GameConnection {
     });
   }
 
+  sendPickupLoot(playerId: string, containerId: string, pickupAll: boolean) {
+    this.send({
+      type: "pickup_loot",
+      payload: {
+        playerId,
+        containerId,
+        pickupAll
+      }
+    });
+  }
+
   private send(message: unknown) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;
