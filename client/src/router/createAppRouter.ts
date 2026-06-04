@@ -2,8 +2,8 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createAuthPage } from "../auth/createAuthPage";
 import { loadCurrentSession } from "../auth/supabaseClient";
 import { createCharactersPage } from "../characters/createCharactersPage";
-import { createNewGameClientPage } from "../game/createNewGameClientPage";
 import { NahuinWebClient } from "../game/NahuinWebClient";
+import { createGameClientPage } from "../game-new/createGameClientPage";
 
 type AppRouterOptions = {
   root: HTMLDivElement;
@@ -19,6 +19,7 @@ export type AppRouter = {
 
 export function createAppRouter(options: AppRouterOptions): AppRouter {
   let renderToken = 0;
+  let routeCleanup: (() => void) | undefined;
 
   const navigate = (path: RoutePath, routeOptions: { replace?: boolean } = {}) => {
     if (window.location.pathname === path) {
@@ -71,6 +72,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
       return;
     }
 
+    clearCurrentRoute();
     createAuthPage(options.root, {
       supabase: options.supabase,
       onAuthenticated: () => {
@@ -85,6 +87,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
       return;
     }
 
+    clearCurrentRoute();
     createCharactersPage(options.root, {
       supabase: options.supabase,
       session,
@@ -105,15 +108,17 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
       return;
     }
 
+    clearCurrentRoute();
     const selectedCharacterId = window.localStorage.getItem("nahuin.selectedCharacterId");
     if (!selectedCharacterId) {
       navigate("/characters", { replace: true });
       return;
     }
 
-    createNewGameClientPage(options.root, {
+    routeCleanup = createGameClientPage(options.root, {
       characterId: selectedCharacterId,
       onBackToCharacters: () => {
+        window.localStorage.removeItem("nahuin.selectedCharacterId");
         navigate("/characters");
       }
     });
@@ -125,6 +130,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
       return;
     }
 
+    clearCurrentRoute();
     options.root.replaceChildren();
     options.root.className = "";
 
@@ -141,6 +147,16 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
   };
 
   return { start, navigate };
+
+  function clearCurrentRoute() {
+    const cleanup = routeCleanup;
+    routeCleanup = undefined;
+    try {
+      cleanup?.();
+    } catch (error) {
+      console.error("Route cleanup failed", error);
+    }
+  }
 }
 
 async function currentSession(supabase: SupabaseClient | undefined) {

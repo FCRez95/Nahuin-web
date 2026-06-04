@@ -365,78 +365,103 @@ input:focus {
   font-size: 14px;
 }
 
-.new-game-shell {
-  min-height: 100vh;
-  min-height: 100svh;
-  overflow-y: auto;
-  background:
-    linear-gradient(135deg, rgba(13, 17, 23, 0.92), rgba(23, 38, 43, 0.86)),
-    url("/assets/terrain/dirt.png");
-  background-size: auto, 128px 128px;
+.game-client-shell {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #0d1117;
 }
 
-.new-game-view {
-  display: grid;
-  min-height: 100vh;
-  min-height: 100svh;
-  place-items: center;
-  padding:
-    max(18px, env(safe-area-inset-top))
-    max(18px, env(safe-area-inset-right))
-    max(18px, env(safe-area-inset-bottom))
-    max(18px, env(safe-area-inset-left));
+.game-client-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 
-.new-game-panel {
+.game-client-overlay {
+  position: fixed;
+  z-index: 2;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.game-client-panel {
   display: grid;
-  gap: 14px;
-  width: min(460px, 100%);
+  gap: 10px;
+  width: min(330px, calc(100vw - 126px));
   border: 1px solid rgba(245, 248, 255, 0.14);
   border-radius: 8px;
-  background: rgba(12, 17, 25, 0.88);
-  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.38);
-  padding: 22px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(12, 17, 25, 0.76);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  padding: 12px;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
-.new-game-panel h1,
-.new-game-copy {
+.game-client-kicker,
+.game-client-panel h1,
+.game-client-status {
   margin: 0;
 }
 
-.new-game-panel h1 {
+.game-client-kicker {
+  color: #2dd4bf;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.game-client-panel h1 {
+  margin-top: 3px;
   color: #f8fafc;
-  font-size: 28px;
-  line-height: 1.1;
+  font-size: 17px;
+  line-height: 1.15;
 }
 
-.new-game-copy {
-  color: #cbd5e1;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.new-game-meta {
+.game-client-meta {
   display: grid;
-  gap: 5px;
-  border: 1px solid rgba(245, 248, 255, 0.12);
-  border-radius: 8px;
-  background: rgba(8, 13, 21, 0.44);
-  padding: 12px;
+  gap: 3px;
+  min-width: 0;
 }
 
-.new-game-meta span {
+.game-client-meta span {
   color: #94a3b8;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
 }
 
-.new-game-meta strong {
+.game-client-meta strong {
   overflow: hidden;
   color: #bef264;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.25;
   text-overflow: ellipsis;
+}
+
+.game-client-status {
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.game-client-status[data-tone="error"] {
+  color: #fca5a5;
+}
+
+.game-client-back {
+  flex: 0 0 auto;
+  border-color: rgba(45, 212, 191, 0.48);
+  background: rgba(20, 83, 75, 0.64);
+  font-weight: 800;
+  min-width: 72px;
+  pointer-events: auto;
 }
 
 @media (max-width: 520px) {
@@ -496,18 +521,23 @@ input:focus {
     width: 100%;
   }
 
-  .new-game-view {
-    place-items: stretch;
-    align-content: center;
+  .game-client-overlay {
+    right: max(10px, env(safe-area-inset-right));
+    left: max(10px, env(safe-area-inset-left));
+    gap: 8px;
   }
 
-  .new-game-panel {
-    width: 100%;
-    padding: 18px;
+  .game-client-panel {
+    width: min(100%, calc(100vw - 116px));
+    padding: 10px;
   }
 
-  .new-game-panel h1 {
-    font-size: 24px;
+  .game-client-panel h1 {
+    font-size: 15px;
+  }
+
+  .game-client-back {
+    padding-inline: 10px;
   }
 }
 
