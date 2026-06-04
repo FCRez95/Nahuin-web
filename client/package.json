@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.107.0",
     "pixi.js": "^8.14.0"
   },
   "devDependencies": {
