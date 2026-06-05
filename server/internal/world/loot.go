@@ -7,11 +7,12 @@ import (
 )
 
 type LootItemInstance struct {
-	InstanceID string           `json:"instanceId"`
-	ItemID     string           `json:"itemId"`
-	Name       string           `json:"name"`
-	ItemType   content.ItemType `json:"itemType"`
-	Quantity   int              `json:"quantity"`
+	InstanceID string                 `json:"instanceId"`
+	ItemID     string                 `json:"itemId"`
+	Name       string                 `json:"name"`
+	ItemType   content.ItemType       `json:"itemType"`
+	Quantity   int                    `json:"quantity"`
+	Definition content.ItemDefinition `json:"definition"`
 }
 
 type LootContainer struct {
@@ -56,6 +57,7 @@ func NewLootContainer(
 			Name:       item.Name,
 			ItemType:   item.ItemType,
 			Quantity:   roll.Quantity,
+			Definition: item,
 		})
 	}
 
