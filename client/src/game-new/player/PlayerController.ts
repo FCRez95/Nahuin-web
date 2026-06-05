@@ -1,7 +1,7 @@
 import {
   MIN_POSITION_SEND_DISTANCE,
   POSITION_SEND_INTERVAL_MS
-} from "../../game/constants";
+} from "../constants";
 import type { PlayerCorrectionMessage, Vec2 } from "../../shared/types";
 import type { GameInput } from "../input/GameInput";
 import { distance } from "../map/coordinates";

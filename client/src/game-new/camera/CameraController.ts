@@ -1,4 +1,4 @@
-import { TILE_SIZE } from "../../game/constants";
+import { TILE_SIZE } from "../constants";
 import type { GameplayMap } from "../../shared/types";
 import type { PixiGameApp } from "../app/createPixiGameApp";
 import { clamp } from "../map/coordinates";

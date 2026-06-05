@@ -1,4 +1,4 @@
-import { MONSTER_RADIUS, PLAYER_RADIUS } from "../../game/constants";
+import { MONSTER_RADIUS, PLAYER_RADIUS } from "../constants";
 import type { GameplayMap, PlayerSnapshot, Vec2 } from "../../shared/types";
 import {
   distance,

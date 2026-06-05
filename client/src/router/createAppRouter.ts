@@ -2,7 +2,6 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createAuthPage } from "../auth/createAuthPage";
 import { loadCurrentSession } from "../auth/supabaseClient";
 import { createCharactersPage } from "../characters/createCharactersPage";
-import { NahuinWebClient } from "../game/NahuinWebClient";
 import { createGameClientPage } from "../game-new/createGameClientPage";
 
 type AppRouterOptions = {
@@ -10,7 +9,7 @@ type AppRouterOptions = {
   supabase?: SupabaseClient;
 };
 
-type RoutePath = "/" | "/auth" | "/characters" | "/game" | "/game1";
+type RoutePath = "/" | "/auth" | "/characters" | "/game";
 
 export type AppRouter = {
   start: () => void;
@@ -57,9 +56,6 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
         return;
       case "/game":
         renderGameRoute(session);
-        return;
-      case "/game1":
-        await renderGame1Route(session);
         return;
       default:
         navigate("/", { replace: true });
@@ -125,20 +121,6 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
     });
   };
 
-  const renderGame1Route = async (session: Session | null) => {
-    if (!session) {
-      navigate("/auth", { replace: true });
-      return;
-    }
-
-    clearCurrentRoute();
-    options.root.replaceChildren();
-    options.root.className = "";
-
-    const client = new NahuinWebClient();
-    await client.start();
-  };
-
   const start = () => {
     window.addEventListener("popstate", () => {
       void renderCurrentRoute();
@@ -174,7 +156,6 @@ function normalizePath(pathname: string): RoutePath | "unknown" {
     case "/auth":
     case "/characters":
     case "/game":
-    case "/game1":
       return pathname;
     default:
       return "unknown";

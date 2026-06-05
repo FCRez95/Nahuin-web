@@ -3,7 +3,7 @@ import {
   DAMAGE_OFFSET_Y,
   FLOATING_TEXT_LIFETIME,
   TILE_SIZE
-} from "../../game/constants";
+} from "../constants";
 import type { GameplayMap, Vec2 } from "../../shared/types";
 import { setDisplayPosition } from "../map/coordinates";
 

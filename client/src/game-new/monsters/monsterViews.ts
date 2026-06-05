@@ -1,5 +1,5 @@
 import { Container, Graphics } from "pixi.js";
-import { INTERPOLATION_DURATION, MONSTER_RADIUS, TILE_SIZE } from "../../game/constants";
+import { INTERPOLATION_DURATION, MONSTER_RADIUS, TILE_SIZE } from "../constants";
 import type { GameplayMap, MonsterSnapshot, Vec2 } from "../../shared/types";
 import { setDisplayPosition } from "../map/coordinates";
 

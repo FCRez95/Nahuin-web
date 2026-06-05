@@ -1,5 +1,5 @@
 import { Container, Sprite } from "pixi.js";
-import { TILE_SIZE } from "../../game/constants";
+import { TILE_SIZE } from "../constants";
 import type { GameplayMap } from "../../shared/types";
 import type { GameAssets } from "../assets/loadGameAssets";
 

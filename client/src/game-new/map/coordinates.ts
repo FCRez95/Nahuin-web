@@ -1,4 +1,4 @@
-import { TILE_SIZE } from "../../game/constants";
+import { TILE_SIZE } from "../constants";
 import type { GameplayMap, Vec2 } from "../../shared/types";
 
 export type WalkabilityIndex = Map<string, boolean>;

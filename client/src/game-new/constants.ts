@@ -6,10 +6,3 @@ export const MIN_POSITION_SEND_DISTANCE = 0.05;
 export const INTERPOLATION_DURATION = 0.12;
 export const FLOATING_TEXT_LIFETIME = 0.8;
 export const DAMAGE_OFFSET_Y = 0.9;
-
-export const DEFAULT_LOAD_TEST_CAST_RATIO = 0.6;
-export const LOAD_TEST_DEFAULT_COUNT = 500;
-export const LOAD_TEST_MAX_COUNT = 5000;
-export const LOAD_TEST_MONSTER_SPEED = 1.15;
-export const LOAD_TEST_EFFECT_INTERVAL_MIN = 0.65;
-export const LOAD_TEST_EFFECT_INTERVAL_MAX = 1.8;

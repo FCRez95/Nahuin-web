@@ -1,5 +1,5 @@
 import { Container, Sprite, Texture } from "pixi.js";
-import { TILE_SIZE } from "../../game/constants";
+import { TILE_SIZE } from "../constants";
 import type { GameplayMap, LootContainerPayload, Vec2 } from "../../shared/types";
 import {
   distance,

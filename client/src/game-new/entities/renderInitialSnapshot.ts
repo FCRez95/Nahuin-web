@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import { PLAYER_RADIUS, TILE_SIZE } from "../../game/constants";
+import { PLAYER_RADIUS, TILE_SIZE } from "../constants";
 import type {
   GameplayMap,
   PlayerSnapshot,
