@@ -64,6 +64,26 @@ export type PlayerEquipment = {
   offHand?: string;
 };
 
+export type EquipmentSlot =
+  | "head"
+  | "chest"
+  | "legs"
+  | "feet"
+  | "main_hand"
+  | "off_hand";
+
+export type FinalBattleStats = {
+  maxHp: number;
+  maxMana: number;
+  attackPower: number;
+  defense: number;
+  dodgeChance: number;
+  blockChance: number;
+  attackInterval: number;
+  attackRange: number;
+  movementSpeed: number;
+};
+
 export type PlayerSnapshot = PlayerState;
 
 export type MonsterSnapshot = {
@@ -186,7 +206,7 @@ export type ItemDefinition = {
   name: string;
   itemType: string;
   requiredLevel: number;
-  allowedSlots: string[];
+  allowedSlots: EquipmentSlot[];
   attackPowerBonus: number;
   defenseBonus: number;
   attackInterval: number;
@@ -203,6 +223,28 @@ export type LootItem = {
   itemType: string;
   quantity: number;
   definition?: ItemDefinition;
+};
+
+export type InventoryItemSummary = {
+  instanceId: string;
+  quantity: number;
+  definition: ItemDefinition;
+};
+
+export type CharacterSummaryResponse = {
+  playerId: string;
+  name: string;
+  zoneId: string;
+  characterLevel: Progress;
+  currentHp: number;
+  maxHp: number;
+  currentMana: number;
+  maxMana: number;
+  skills: Skills;
+  finalBattleStats: FinalBattleStats;
+  equipment: PlayerEquipment;
+  equippedItems: ItemDefinition[];
+  inventory: InventoryItemSummary[];
 };
 
 export type LootContainerPayload = {
@@ -235,6 +277,10 @@ export type SkillLevelUpMessage = {
   type: "skill_level_up";
 };
 
+export type CharacterRefreshRequiredMessage = {
+  type: "character_refresh_required";
+};
+
 export type EnterWorldFailedMessage = {
   type: "enter_world_failed";
   payload: {
@@ -255,6 +301,7 @@ export type ServerMessage =
   | LootContainerRemovedMessage
   | CharacterLevelUpMessage
   | SkillLevelUpMessage
+  | CharacterRefreshRequiredMessage
   | EnterWorldFailedMessage
   | { type: string; payload?: unknown };
 

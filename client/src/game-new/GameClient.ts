@@ -1,6 +1,7 @@
 import type { Ticker } from "pixi.js";
 import type {
   AttackResultMessage,
+  CharacterRefreshRequiredMessage,
   LootContainerMessage,
   LootContainerRemovedMessage,
   MonsterAttackResultMessage,
@@ -9,6 +10,7 @@ import type {
   ServerMessage,
   WorldSnapshotMessage
 } from "../shared/types";
+import { CharacterController } from "./character/CharacterController";
 import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
@@ -37,6 +39,7 @@ export class GameClient {
   private battleController?: BattleController;
   private progressionController?: ProgressionController;
   private lootController?: LootController;
+  private characterController?: CharacterController;
   private removeTickerHandler?: () => void;
 
   constructor(private readonly options: GameClientOptions) {}
@@ -98,6 +101,11 @@ export class GameClient {
         connection,
         shell
       });
+      this.characterController = new CharacterController({
+        shell,
+        connection,
+        getPlayer: () => this.scene?.playerSnapshot()
+      });
       shell.bindLootActions({
         onPickAll: () => {
           this.lootController?.pickAll();
@@ -133,6 +141,8 @@ export class GameClient {
     this.battleController = undefined;
     this.progressionController = undefined;
     this.lootController = undefined;
+    this.characterController?.destroy();
+    this.characterController = undefined;
 
     try {
       this.scene?.destroy();
@@ -195,9 +205,14 @@ export class GameClient {
         return;
       case "character_level_up":
         this.progressionController?.applyCharacterLevelUp();
+        this.characterController?.refreshIfOpen();
         return;
       case "skill_level_up":
         this.progressionController?.applySkillLevelUp();
+        this.characterController?.refreshIfOpen();
+        return;
+      case "character_refresh_required":
+        this.applyCharacterRefreshRequired(message as CharacterRefreshRequiredMessage);
         return;
       case "enter_world_failed":
         this.shell?.setStatus(
@@ -210,11 +225,16 @@ export class GameClient {
     }
   }
 
+  private applyCharacterRefreshRequired(_message: CharacterRefreshRequiredMessage) {
+    this.characterController?.refreshIfOpen();
+  }
+
   private applyWorldSnapshot(message: WorldSnapshotMessage) {
     this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.targetController?.syncWithScene();
     this.playerController?.resetLastSentPosition();
+    this.characterController?.refreshIfOpen();
 
     const playerName = message.payload.player?.name ?? "character";
     this.shell?.setStatus(

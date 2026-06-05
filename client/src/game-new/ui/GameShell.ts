@@ -3,6 +3,11 @@ import type {
   MonsterSnapshot,
   PlayerSnapshot
 } from "../../shared/types";
+import {
+  CharacterModal,
+  type CharacterModalActions,
+  type CharacterModalState
+} from "./CharacterModal";
 import { LootModal, type LootModalActions } from "./LootModal";
 
 export type GameShellOptions = {
@@ -21,6 +26,7 @@ export class GameShell {
   private manaValueEl?: HTMLElement;
   private selectedTargetEl?: HTMLElement;
   private lootModal?: LootModal;
+  private characterModal?: CharacterModal;
   private removeBackHandler?: () => void;
 
   constructor(private readonly options: GameShellOptions) {}
@@ -63,6 +69,9 @@ export class GameShell {
           </div>
           <p class="game-client-status" data-game-status>Booting renderer</p>
         </section>
+        <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Character">
+          <img src="/assets/ui/character_btn.png" alt="" draggable="false" />
+        </button>
       </div>
       <div class="touch-joystick touch-joystick-dynamic" data-touch-joystick aria-label="Movement joystick">
         <div class="touch-joystick-knob" data-touch-joystick-knob></div>
@@ -71,6 +80,8 @@ export class GameShell {
 
     this.lootModal = new LootModal(this.options.root);
     this.lootModal.mount();
+    this.characterModal = new CharacterModal(this.options.root);
+    this.characterModal.mount();
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
@@ -153,11 +164,21 @@ export class GameShell {
     this.lootModal?.bindActions(options);
   }
 
+  setCharacterState(state: CharacterModalState) {
+    this.characterModal?.setState(state);
+  }
+
+  bindCharacterActions(options: CharacterModalActions) {
+    this.characterModal?.bindActions(options);
+  }
+
   destroy() {
     this.removeBackHandler?.();
     this.removeBackHandler = undefined;
     this.lootModal?.destroy();
     this.lootModal = undefined;
+    this.characterModal?.destroy();
+    this.characterModal = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }

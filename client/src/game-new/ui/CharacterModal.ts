@@ -1,0 +1,621 @@
+import type {
+  CharacterSummaryResponse,
+  EquipmentSlot,
+  InventoryItemSummary,
+  ItemDefinition,
+  Progress,
+  Skills
+} from "../../shared/types";
+import {
+  appendMetadata,
+  formatItemType,
+  formatNumber,
+  formatPercent,
+  itemDetailRows,
+  itemImageUrl
+} from "./itemDetails";
+
+export type CharacterModalTab = "overview" | "equipment";
+
+export type CharacterModalState = {
+  open: boolean;
+  activeTab: CharacterModalTab;
+  loading?: boolean;
+  error?: string;
+  pendingAction?: boolean;
+  summary?: CharacterSummaryResponse;
+  selectedEquipmentSlot?: EquipmentSlot;
+  selectedInventoryItemId?: string;
+};
+
+export type CharacterModalActions = {
+  onOpen: () => void;
+  onClose: () => void;
+  onSelectTab: (tab: CharacterModalTab) => void;
+  onSelectEquipmentSlot: (slot: EquipmentSlot) => void;
+  onSelectInventoryItem: (instanceId: string) => void;
+  onEquipSelected: () => void;
+  onUnequipSelected: () => void;
+};
+
+const equipmentSlots: Array<{
+  slot: EquipmentSlot;
+  label: string;
+  area: string;
+}> = [
+  { slot: "head", label: "Head", area: "head" },
+  { slot: "chest", label: "Chest", area: "chest" },
+  { slot: "legs", label: "Legs", area: "legs" },
+  { slot: "feet", label: "Feet", area: "feet" },
+  { slot: "main_hand", label: "Main Hand", area: "main" },
+  { slot: "off_hand", label: "Off Hand", area: "off" }
+];
+
+const skillRows: Array<{ key: keyof Skills; label: string }> = [
+  { key: "running", label: "Running" },
+  { key: "dodging", label: "Dodging" },
+  { key: "blocking", label: "Blocking" },
+  { key: "unarmedCombat", label: "Unarmed" },
+  { key: "axeFighting", label: "Axe" },
+  { key: "swordFighting", label: "Sword" },
+  { key: "clubFighting", label: "Club" },
+  { key: "distanceFighting", label: "Distance" },
+  { key: "shield", label: "Shield" },
+  { key: "magic", label: "Magic" }
+];
+
+export class CharacterModal {
+  private openButton?: HTMLButtonElement;
+  private backdropEl?: HTMLElement;
+  private titleEl?: HTMLElement;
+  private contentEl?: HTMLElement;
+  private tabButtons: HTMLButtonElement[] = [];
+  private closeButton?: HTMLButtonElement;
+  private removeActionHandlers?: () => void;
+  private state: CharacterModalState = {
+    open: false,
+    activeTab: "overview"
+  };
+
+  constructor(private readonly root: HTMLElement) {}
+
+  mount() {
+    this.root.insertAdjacentHTML("beforeend", `
+      <div class="game-client-character-backdrop" data-game-ui data-character-panel hidden>
+        <section class="game-client-character-modal" data-game-ui role="dialog" aria-modal="true" aria-label="Character">
+          <header class="game-client-character-header">
+            <div class="game-client-character-topbar">
+              <h2 data-character-title>Character</h2>
+              <nav class="game-client-character-tabs" aria-label="Character sections">
+                <button type="button" data-character-tab="overview">Overview</button>
+                <button type="button" data-character-tab="equipment">Equipment</button>
+              </nav>
+              <button type="button" class="game-client-character-close" data-close-character aria-label="Close">X</button>
+            </div>
+            <div class="game-client-character-rule" aria-hidden="true">
+              <span class="game-client-character-rule-mark"></span>
+            </div>
+          </header>
+          <div class="game-client-character-content" data-character-content></div>
+        </section>
+      </div>
+    `);
+
+    this.openButton = this.root.querySelector<HTMLButtonElement>("[data-open-character]") ?? undefined;
+    this.backdropEl = this.root.querySelector<HTMLElement>("[data-character-panel]") ?? undefined;
+    this.titleEl = this.root.querySelector<HTMLElement>("[data-character-title]") ?? undefined;
+    this.contentEl = this.root.querySelector<HTMLElement>("[data-character-content]") ?? undefined;
+    this.tabButtons = Array.from(
+      this.root.querySelectorAll<HTMLButtonElement>("[data-character-tab]")
+    );
+    this.closeButton = this.root.querySelector<HTMLButtonElement>("[data-close-character]") ?? undefined;
+    this.render();
+  }
+
+  setState(state: CharacterModalState) {
+    this.state = state;
+    this.render();
+  }
+
+  bindActions(actions: CharacterModalActions) {
+    this.removeActionHandlers?.();
+
+    const onOpen = () => {
+      actions.onOpen();
+    };
+    const onClose = () => {
+      actions.onClose();
+    };
+    const onTabClick = (event: Event) => {
+      const target = event.currentTarget as HTMLButtonElement;
+      const tab = target.dataset.characterTab;
+      if (tab === "overview" || tab === "equipment") {
+        actions.onSelectTab(tab);
+      }
+    };
+    const onContentClick = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : undefined;
+      const equipmentSlot = target?.closest<HTMLElement>("[data-equipment-slot]")?.dataset
+        .equipmentSlot;
+      const inventoryItemId = target?.closest<HTMLElement>("[data-inventory-item-id]")?.dataset
+        .inventoryItemId;
+
+      if (equipmentSlot) {
+        actions.onSelectEquipmentSlot(equipmentSlot as EquipmentSlot);
+        return;
+      }
+
+      if (inventoryItemId) {
+        actions.onSelectInventoryItem(inventoryItemId);
+        return;
+      }
+
+      if (target?.closest("[data-equip-selected]")) {
+        actions.onEquipSelected();
+        return;
+      }
+
+      if (target?.closest("[data-unequip-selected]")) {
+        actions.onUnequipSelected();
+      }
+    };
+
+    this.openButton?.addEventListener("click", onOpen);
+    this.closeButton?.addEventListener("click", onClose);
+    for (const tabButton of this.tabButtons) {
+      tabButton.addEventListener("click", onTabClick);
+    }
+    this.contentEl?.addEventListener("click", onContentClick);
+
+    this.removeActionHandlers = () => {
+      this.openButton?.removeEventListener("click", onOpen);
+      this.closeButton?.removeEventListener("click", onClose);
+      for (const tabButton of this.tabButtons) {
+        tabButton.removeEventListener("click", onTabClick);
+      }
+      this.contentEl?.removeEventListener("click", onContentClick);
+    };
+  }
+
+  destroy() {
+    this.removeActionHandlers?.();
+    this.removeActionHandlers = undefined;
+    this.backdropEl?.remove();
+    this.openButton = undefined;
+    this.backdropEl = undefined;
+    this.titleEl = undefined;
+    this.contentEl = undefined;
+    this.tabButtons = [];
+    this.closeButton = undefined;
+  }
+
+  private render() {
+    if (!this.backdropEl || !this.contentEl) {
+      return;
+    }
+
+    this.backdropEl.hidden = !this.state.open;
+    for (const tabButton of this.tabButtons) {
+      tabButton.classList.toggle(
+        "is-active",
+        tabButton.dataset.characterTab === this.state.activeTab
+      );
+    }
+
+    this.renderHeader();
+    this.contentEl.replaceChildren();
+
+    if (!this.state.open) {
+      return;
+    }
+
+    if (this.state.loading && !this.state.summary) {
+      this.contentEl.append(this.renderMessage("Loading character..."));
+      return;
+    }
+
+    if (this.state.error && !this.state.summary) {
+      this.contentEl.append(this.renderMessage(this.state.error, "error"));
+      return;
+    }
+
+    if (!this.state.summary) {
+      this.contentEl.append(this.renderMessage("Character data is not available yet."));
+      return;
+    }
+
+    if (this.state.activeTab === "overview") {
+      this.contentEl.append(this.renderOverview(this.state.summary));
+      return;
+    }
+
+    this.contentEl.append(this.renderEquipment(this.state.summary));
+  }
+
+  private renderHeader() {
+    const summary = this.state.summary;
+    if (this.titleEl) {
+      this.titleEl.textContent = summary
+        ? `${summary.name} - Level ${summary.characterLevel.level}`
+        : "Character";
+    }
+  }
+
+  private renderOverview(summary: CharacterSummaryResponse) {
+    const view = document.createElement("div");
+    view.className = "game-client-character-overview";
+
+    const bars = document.createElement("section");
+    bars.className = "game-client-character-bars";
+    bars.append(
+      createResourceBar("Life", summary.currentHp, summary.maxHp, "hp"),
+      createResourceBar("Mana", summary.currentMana, summary.maxMana, "mana"),
+      createResourceBar(
+        "Experience",
+        summary.characterLevel.currentExperience,
+        summary.characterLevel.experienceToNext,
+        "xp"
+      )
+    );
+
+    const columns = document.createElement("div");
+    columns.className = "game-client-character-overview-columns";
+
+    const stats = document.createElement("section");
+    stats.className = "game-client-character-card";
+    stats.append(sectionTitle("Battle Stats"), this.renderBattleStats(summary));
+
+    const skills = document.createElement("section");
+    skills.className = "game-client-character-card";
+    skills.append(sectionTitle("Skills"), this.renderSkills(summary.skills));
+
+    columns.append(stats, skills);
+    view.append(bars, columns);
+    return view;
+  }
+
+  private renderBattleStats(summary: CharacterSummaryResponse) {
+    const stats = summary.finalBattleStats;
+    const list = document.createElement("dl");
+    list.className = "game-client-character-stat-list";
+
+    const rows = [
+      ["Max Life", String(stats.maxHp)],
+      ["Max Mana", String(stats.maxMana)],
+      ["Attack", formatNumber(stats.attackPower)],
+      ["Defense", formatNumber(stats.defense)],
+      ["Dodge", formatPercent(stats.dodgeChance)],
+      ["Block", formatPercent(stats.blockChance)],
+      ["Attack Speed", `${formatNumber(stats.attackInterval)}s`],
+      ["Range", formatNumber(stats.attackRange)],
+      ["Move Speed", formatNumber(stats.movementSpeed)]
+    ];
+
+    for (const [label, value] of rows) {
+      appendMetadata(list, label, value);
+    }
+
+    return list;
+  }
+
+  private renderSkills(skills: Skills) {
+    const list = document.createElement("div");
+    list.className = "game-client-character-skill-list";
+
+    for (const row of skillRows) {
+      list.append(createSkillRow(row.label, skills[row.key]));
+    }
+
+    return list;
+  }
+
+  private renderEquipment(summary: CharacterSummaryResponse) {
+    const view = document.createElement("div");
+    view.className = "game-client-character-equipment-view";
+
+    const equipment = document.createElement("section");
+    equipment.className = "game-client-character-equipment-column";
+    equipment.append(sectionTitle("Equipment"), this.renderEquippedSlots(summary));
+
+    const details = document.createElement("section");
+    details.className = "game-client-character-details-column";
+    details.append(sectionTitle("Details"), this.renderSelectedDetails(summary));
+
+    const inventory = document.createElement("section");
+    inventory.className = "game-client-character-inventory-column";
+    inventory.append(sectionTitle("Inventory"), this.renderInventory(summary));
+
+    view.append(equipment, details, inventory);
+    return view;
+  }
+
+  private renderEquippedSlots(summary: CharacterSummaryResponse) {
+    const layout = document.createElement("div");
+    layout.className = "game-client-character-equipment-body";
+
+    for (const slot of equipmentSlots) {
+      const item = equippedItemForSlot(summary, slot.slot);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `game-client-character-gear-slot${this.state.selectedEquipmentSlot === slot.slot ? " is-selected" : ""}`;
+      button.dataset.equipmentSlot = slot.slot;
+      button.style.gridArea = slot.area;
+      button.ariaLabel = item ? `${slot.label}: ${item.name}` : `${slot.label}: empty`;
+
+      const label = document.createElement("span");
+      label.className = "game-client-character-slot-label";
+      label.textContent = slot.label;
+
+      if (item) {
+        const image = document.createElement("img");
+        image.src = itemImageUrl(item.itemId);
+        image.alt = "";
+        image.draggable = false;
+        button.append(image, label);
+      } else {
+        button.classList.add("is-empty");
+        button.append(label);
+      }
+
+      layout.append(button);
+    }
+
+    return layout;
+  }
+
+  private renderSelectedDetails(summary: CharacterSummaryResponse) {
+    const content = document.createElement("div");
+    content.className = "game-client-character-details";
+
+    const inventoryItem = this.state.selectedInventoryItemId
+      ? inventoryItemForInstance(summary, this.state.selectedInventoryItemId)
+      : undefined;
+
+    if (inventoryItem) {
+      content.append(
+        this.renderItemDetails(inventoryItem.definition, inventoryItem.quantity),
+        this.renderEquipAction(inventoryItem)
+      );
+      return content;
+    }
+
+    const selectedSlot = this.state.selectedEquipmentSlot;
+    const equippedItem = selectedSlot ? equippedItemForSlot(summary, selectedSlot) : undefined;
+
+    if (selectedSlot && equippedItem) {
+      content.append(
+        this.renderItemDetails(equippedItem),
+        this.renderUnequipAction(selectedSlot)
+      );
+      return content;
+    }
+
+    if (selectedSlot) {
+      const empty = document.createElement("div");
+      empty.className = "game-client-character-detail-empty";
+      empty.append(
+        elementWithText("h4", `${equipmentSlotLabel(selectedSlot)} Slot`),
+        elementWithText("p", "Empty")
+      );
+      content.append(empty);
+      return content;
+    }
+
+    const empty = document.createElement("div");
+    empty.className = "game-client-character-detail-empty";
+    empty.append(
+      elementWithText("h4", "Select an item"),
+      elementWithText("p", "Tap equipment or inventory to view details.")
+    );
+    content.append(empty);
+    return content;
+  }
+
+  private renderItemDetails(definition: ItemDefinition, quantity?: number) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "game-client-character-item-details";
+
+    const title = document.createElement("h4");
+    title.textContent = definition.name;
+
+    const metadata = document.createElement("dl");
+    metadata.className = "game-client-character-detail-meta";
+    for (const row of itemDetailRows({
+      itemId: definition.itemId,
+      name: definition.name,
+      itemType: definition.itemType,
+      quantity,
+      definition
+    })) {
+      appendMetadata(metadata, row.label, row.value);
+    }
+
+    wrapper.append(title, metadata);
+    return wrapper;
+  }
+
+  private renderEquipAction(item: InventoryItemSummary) {
+    const slot = targetSlotForInventoryItem(item, this.state.selectedEquipmentSlot);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "game-client-character-action-button";
+    button.dataset.equipSelected = "true";
+    button.disabled = !slot || Boolean(this.state.pendingAction);
+    button.textContent = slot
+      ? `Equip to ${equipmentSlotLabel(slot)}`
+      : "Cannot Equip";
+    return button;
+  }
+
+  private renderUnequipAction(slot: EquipmentSlot) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "game-client-character-action-button";
+    button.dataset.unequipSelected = "true";
+    button.disabled = Boolean(this.state.pendingAction);
+    button.textContent = `Unequip ${equipmentSlotLabel(slot)}`;
+    return button;
+  }
+
+  private renderInventory(summary: CharacterSummaryResponse) {
+    const grid = document.createElement("div");
+    grid.className = "game-client-character-inventory-grid game-client-loot-slot-grid";
+
+    if (summary.inventory.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "game-client-character-empty";
+      empty.textContent = "Empty";
+      return empty;
+    }
+
+    for (const item of summary.inventory) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `game-client-loot-slot game-client-character-inventory-slot${this.state.selectedInventoryItemId === item.instanceId ? " is-selected" : ""}`;
+      button.dataset.inventoryItemId = item.instanceId;
+      button.ariaLabel = item.definition.name;
+
+      const image = document.createElement("img");
+      image.src = itemImageUrl(item.definition.itemId);
+      image.alt = "";
+      image.draggable = false;
+
+      const quantity = document.createElement("span");
+      quantity.className = "game-client-loot-quantity";
+      quantity.textContent = String(item.quantity);
+
+      button.append(image, quantity);
+      grid.append(button);
+    }
+
+    return grid;
+  }
+
+  private renderMessage(message: string, tone: "default" | "error" = "default") {
+    const element = document.createElement("p");
+    element.className = "game-client-character-message";
+    element.dataset.tone = tone;
+    element.textContent = message;
+    return element;
+  }
+}
+
+function createResourceBar(
+  label: string,
+  current: number,
+  max: number,
+  tone: "hp" | "mana" | "xp"
+) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "game-client-character-bar";
+
+  const row = document.createElement("div");
+  row.className = "game-client-character-bar-row";
+  row.append(elementWithText("span", label), elementWithText("strong", `${current}/${max}`));
+
+  const track = document.createElement("span");
+  track.className = "game-client-character-bar-track";
+
+  const fill = document.createElement("span");
+  fill.className = `game-client-character-bar-fill game-client-character-bar-fill-${tone}`;
+  fill.style.width = `${Math.round(progressRatio(current, max) * 100)}%`;
+
+  track.append(fill);
+  wrapper.append(row, track);
+  return wrapper;
+}
+
+function createSkillRow(label: string, progress: Progress | undefined) {
+  const current = progress?.currentExperience ?? 0;
+  const max = progress?.experienceToNext ?? 0;
+
+  const row = document.createElement("div");
+  row.className = "game-client-character-skill";
+
+  const header = document.createElement("div");
+  header.className = "game-client-character-skill-header";
+  header.append(
+    elementWithText("span", label),
+    elementWithText("strong", `Lv ${progress?.level ?? 1}`)
+  );
+
+  const track = document.createElement("span");
+  track.className = "game-client-character-skill-track";
+  const fill = document.createElement("span");
+  fill.style.width = `${Math.round(progressRatio(current, max) * 100)}%`;
+  track.append(fill);
+
+  row.append(header, track);
+  return row;
+}
+
+function sectionTitle(text: string) {
+  const title = document.createElement("h3");
+  title.textContent = text;
+  return title;
+}
+
+function equippedItemForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {
+  const itemId = itemIdForSlot(summary, slot);
+  if (!itemId) {
+    return undefined;
+  }
+
+  return summary.equippedItems.find((item) => item.itemId === itemId);
+}
+
+function inventoryItemForInstance(summary: CharacterSummaryResponse, instanceId: string) {
+  return summary.inventory.find((item) => item.instanceId === instanceId);
+}
+
+export function targetSlotForInventoryItem(
+  item: InventoryItemSummary,
+  preferredSlot?: EquipmentSlot
+) {
+  if (
+    preferredSlot &&
+    item.definition.allowedSlots.includes(preferredSlot)
+  ) {
+    return preferredSlot;
+  }
+
+  return item.definition.allowedSlots[0];
+}
+
+function itemIdForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {
+  switch (slot) {
+    case "head":
+      return summary.equipment.head;
+    case "chest":
+      return summary.equipment.chest;
+    case "legs":
+      return summary.equipment.legs;
+    case "feet":
+      return summary.equipment.feet;
+    case "main_hand":
+      return summary.equipment.mainHand;
+    case "off_hand":
+      return summary.equipment.offHand;
+  }
+}
+
+function equipmentSlotLabel(slot: EquipmentSlot) {
+  return equipmentSlots.find((entry) => entry.slot === slot)?.label ?? formatItemType(slot);
+}
+
+function progressRatio(current: number, max: number) {
+  if (max <= 0) {
+    return 0;
+  }
+
+  return Math.max(0, Math.min(current / max, 1));
+}
+
+function elementWithText<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  text: string
+) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}

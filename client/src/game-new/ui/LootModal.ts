@@ -1,8 +1,8 @@
 import type {
-  ItemDefinition,
   LootContainerPayload,
   LootItem
 } from "../../shared/types";
+import { appendMetadata, itemDetailRows, itemImageUrl } from "./itemDetails";
 
 export type LootModalActions = {
   onPickAll: () => void;
@@ -26,10 +26,14 @@ export class LootModal {
     this.root.insertAdjacentHTML("beforeend", `
       <div class="game-client-loot-backdrop" data-game-ui data-loot-panel hidden>
         <section class="game-client-loot-modal" data-game-ui role="dialog" aria-modal="true" aria-label="Loot">
-          <button type="button" class="game-client-loot-close" data-close-loot aria-label="Close">X</button>
           <header class="game-client-loot-modal-header">
-            <h2>Loot</h2>
-            <div class="game-client-loot-rule" aria-hidden="true"></div>
+            <div class="game-client-loot-topbar">
+              <h2>Loot</h2>
+              <button type="button" class="game-client-loot-close" data-close-loot aria-label="Close">X</button>
+            </div>
+            <div class="game-client-loot-rule" aria-hidden="true">
+              <span class="game-client-loot-rule-mark"></span>
+            </div>
           </header>
           <div class="game-client-loot-modal-body">
             <section class="game-client-loot-items-column" aria-label="Loot items">
@@ -207,124 +211,4 @@ export class LootModal {
       this.pickAllButton.disabled = !canPickAll;
     }
   }
-}
-
-function appendMetadata(parent: HTMLDListElement, label: string, value: string) {
-  const term = document.createElement("dt");
-  term.textContent = label;
-  const detail = document.createElement("dd");
-  detail.textContent = value;
-  parent.append(term, detail);
-}
-
-function itemDetailRows(item: LootItem) {
-  const definition = item.definition;
-  const rows = [
-    detailRow("Type", formatItemType(definition?.itemType ?? item.itemType)),
-    detailRow("Quantity", String(item.quantity))
-  ];
-
-  if (!definition) {
-    rows.push(detailRow("Item ID", item.itemId));
-    return rows;
-  }
-
-  rows.push(
-    detailRow("Required Level", String(definition.requiredLevel)),
-    detailRow("Slot", formatList(definition.allowedSlots))
-  );
-
-  addPositiveNumber(rows, "Attack", definition.attackPowerBonus, true);
-  addPositiveNumber(rows, "Defense", definition.defenseBonus, true);
-
-  if (definition.attackInterval > 0) {
-    rows.push(detailRow("Attack Interval", `${formatNumber(definition.attackInterval)}s`));
-  }
-
-  if (definition.attackRange > 0) {
-    rows.push(detailRow("Attack Range", formatNumber(definition.attackRange)));
-  }
-
-  if (definition.weaponSkillType && definition.weaponSkillType !== "none") {
-    rows.push(detailRow("Weapon Skill", formatItemType(definition.weaponSkillType)));
-  }
-
-  if (definition.twoHanded) {
-    rows.push(detailRow("Hands", "Two-handed"));
-  }
-
-  for (const bonus of skillBonusRows(definition)) {
-    rows.push(bonus);
-  }
-
-  rows.push(detailRow("Item ID", definition.itemId));
-  return rows;
-}
-
-function skillBonusRows(definition: ItemDefinition) {
-  const bonuses = definition.skillBonuses;
-  if (!bonuses) {
-    return [];
-  }
-
-  const rows = [
-    detailRow("Running", bonuses.running),
-    detailRow("Dodging", bonuses.dodging),
-    detailRow("Blocking", bonuses.blocking),
-    detailRow("Unarmed", bonuses.unarmedCombat),
-    detailRow("Axe", bonuses.axeFighting),
-    detailRow("Sword", bonuses.swordFighting),
-    detailRow("Club", bonuses.clubFighting),
-    detailRow("Distance", bonuses.distanceFighting),
-    detailRow("Shield", bonuses.shield),
-    detailRow("Magic", bonuses.magic)
-  ];
-
-  return rows
-    .filter((row) => Number(row.value) !== 0)
-    .map((row) => detailRow(`${row.label} Skill`, `+${row.value}`));
-}
-
-function addPositiveNumber(
-  rows: ReturnType<typeof detailRow>[],
-  label: string,
-  value: number,
-  showSign = false
-) {
-  if (value <= 0) {
-    return;
-  }
-
-  rows.push(detailRow(label, `${showSign ? "+" : ""}${formatNumber(value)}`));
-}
-
-function detailRow(label: string, value: string | number) {
-  return {
-    label,
-    value: String(value)
-  };
-}
-
-function itemImageUrl(itemId: string) {
-  return `/assets/items/${encodeURIComponent(itemId)}.png`;
-}
-
-function formatList(values: string[]) {
-  if (values.length === 0) {
-    return "-";
-  }
-
-  return values.map(formatItemType).join(", ");
-}
-
-function formatItemType(itemType: string) {
-  return itemType
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function formatNumber(value: number) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
 }

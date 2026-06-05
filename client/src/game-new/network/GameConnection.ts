@@ -1,5 +1,5 @@
 import type { ServerMessage } from "../../shared/types";
-import type { Vec2 } from "../../shared/types";
+import type { EquipmentSlot, Vec2 } from "../../shared/types";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
 
@@ -97,6 +97,27 @@ export class GameConnection {
         containerId,
         ...(itemInstanceId ? { itemInstanceId } : {}),
         pickupAll
+      }
+    });
+  }
+
+  sendEquipItem(playerId: string, inventoryItemId: string, equipmentSlot: EquipmentSlot) {
+    this.send({
+      type: "equip_item",
+      payload: {
+        playerId,
+        inventoryItemId,
+        equipmentSlot
+      }
+    });
+  }
+
+  sendUnequipItem(playerId: string, equipmentSlot: EquipmentSlot) {
+    this.send({
+      type: "unequip_item",
+      payload: {
+        playerId,
+        equipmentSlot
       }
     });
   }

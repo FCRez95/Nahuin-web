@@ -395,7 +395,7 @@ input:focus {
 .game-client-panel {
   display: grid;
   gap: 10px;
-  width: min(330px, calc(100vw - 126px));
+  width: min(330px, calc(100vw - 192px));
   border: 1px solid rgba(245, 248, 255, 0.14);
   border-radius: 8px;
   background: rgba(12, 17, 25, 0.76);
@@ -539,6 +539,29 @@ input:focus {
   pointer-events: auto;
 }
 
+.game-client-character-button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  min-height: 54px;
+  margin-left: auto;
+  border-color: rgba(255, 242, 184, 0.26);
+  background: rgba(11, 24, 31, 0.7);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+  padding: 7px;
+  pointer-events: auto;
+}
+
+.game-client-character-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 .game-client-loot-backdrop {
   position: fixed;
   z-index: 5;
@@ -567,7 +590,7 @@ input:focus {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: clamp(8px, 1.6vh, 16px);
+  gap: 5px;
   width: min(1180px, 100%);
   max-width: 100%;
   height: min(720px, 100%);
@@ -582,41 +605,49 @@ input:focus {
     0 22px 54px rgba(0, 0, 0, 0.48),
     inset 0 0 0 1px rgba(255, 244, 196, 0.08);
   color: #feeebf;
-  padding: clamp(16px, 2.6vw, 34px);
+  padding: 10px;
 }
 
 .game-client-loot-close {
-  position: absolute;
-  top: clamp(10px, 1.8vw, 18px);
-  right: clamp(10px, 1.8vw, 18px);
-  z-index: 1;
-  min-width: 44px;
+  position: static;
+  min-width: 38px;
+  min-height: 34px;
   border-color: rgba(255, 209, 166, 0.36);
   background: #ef6b66;
   color: #fff7ed;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1;
 }
 
 .game-client-loot-modal-header {
   display: grid;
-  gap: clamp(6px, 1.2vh, 10px);
-  padding-inline: clamp(44px, 7vw, 82px);
-  text-align: center;
+  gap: 6px;
+}
+
+.game-client-loot-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
 }
 
 .game-client-loot-modal-header h2 {
   margin: 0;
+  overflow: hidden;
   color: #fff2b8;
-  font-size: clamp(28px, 3.8vw, 44px);
-  font-weight: 400;
-  line-height: 1;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.12;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .game-client-loot-rule {
   position: relative;
-  height: 14px;
+  height: 10px;
+  margin-top: 1px;
 }
 
 .game-client-loot-rule::before,
@@ -624,7 +655,7 @@ input:focus {
   content: "";
   position: absolute;
   top: 50%;
-  width: calc(50% - 30px);
+  width: calc(50% - 22px);
   height: 2px;
   background: linear-gradient(
     90deg,
@@ -635,22 +666,22 @@ input:focus {
   );
 }
 
+.game-client-loot-rule-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(238, 224, 176, 0.8);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
 .game-client-loot-rule::before {
   left: 0;
 }
 
 .game-client-loot-rule::after {
   right: 0;
-}
-
-.game-client-loot-rule {
-  background:
-    radial-gradient(circle at center, rgba(238, 224, 176, 0.9) 0 4px, transparent 5px),
-    linear-gradient(45deg, transparent 43%, rgba(238, 224, 176, 0.9) 44% 56%, transparent 57%),
-    linear-gradient(-45deg, transparent 43%, rgba(238, 224, 176, 0.9) 44% 56%, transparent 57%);
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: 18px 18px, 30px 30px, 30px 30px;
 }
 
 .game-client-loot-modal-body {
@@ -664,7 +695,7 @@ input:focus {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: clamp(6px, 1vw, 12px);
+  padding: 8px;
 }
 
 .game-client-loot-items-column {
@@ -679,18 +710,18 @@ input:focus {
 .game-client-loot-items-column h3,
 .game-client-loot-detail h3,
 .game-client-loot-detail-empty h3 {
-  margin: 0 0 12px;
+  margin: 0 0 9px;
   color: #fff2b8;
-  font-size: clamp(23px, 2.8vw, 32px);
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 800;
   line-height: 1.12;
 }
 
 .game-client-loot-slot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(54px, 8vw, 82px), clamp(54px, 8vw, 82px)));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(46px, 6.4vw, 72px), clamp(46px, 6.4vw, 72px)));
   align-content: start;
-  gap: clamp(8px, 1.4vw, 14px);
+  gap: 7px;
 }
 
 .game-client-loot-slot {
@@ -698,7 +729,7 @@ input:focus {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  width: clamp(54px, 8vw, 82px);
+  width: clamp(46px, 6.4vw, 72px);
   border: 0;
   border-radius: 5px;
   outline: none;
@@ -740,16 +771,16 @@ input:focus {
 
 .game-client-loot-quantity {
   position: absolute;
-  right: 5px;
+  right: 4px;
   bottom: 4px;
-  min-width: 18px;
+  min-width: 16px;
   border: 1px solid rgba(255, 242, 184, 0.3);
   border-radius: 999px;
   background: rgba(2, 6, 23, 0.76);
   color: #fff7d6;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  line-height: 17px;
+  line-height: 15px;
   padding-inline: 4px;
   pointer-events: none;
 }
@@ -797,7 +828,7 @@ input:focus {
   grid-template-rows: auto minmax(0, max-content);
   justify-items: center;
   align-content: center;
-  gap: 10px;
+  gap: 9px;
   width: min(100%, 420px);
   min-height: 100%;
   max-height: 100%;
@@ -825,12 +856,12 @@ input:focus {
 .game-client-loot-detail-meta {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 7px 11px;
   width: max-content;
   max-width: 100%;
   margin: 0;
   color: #ecd8ad;
-  font-size: 15px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -848,28 +879,530 @@ input:focus {
 .game-client-loot-empty {
   margin: 0;
   color: #ecd8ad;
-  font-size: 16px;
+  font-size: 12px;
 }
 
 .game-client-loot-modal-actions {
   display: flex;
   justify-content: center;
-  gap: clamp(12px, 4vw, 64px);
-  padding-bottom: clamp(4px, 1vh, 10px);
+  gap: 10px;
+  padding-bottom: 0;
 }
 
 .game-client-loot-modal-actions button {
-  min-width: min(240px, 42vw);
+  min-width: min(180px, 42vw);
   border: 1px solid rgba(255, 242, 184, 0.18);
   background: rgba(112, 112, 112, 0.9);
   color: #f8fafc;
-  font-size: clamp(14px, 2vw, 22px);
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: normal;
 }
 
 .game-client-loot-modal-actions button:not(:disabled) {
   background: rgba(107, 92, 68, 0.94);
   color: #fff2b8;
+}
+
+.game-client-character-backdrop {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+  background: rgba(2, 6, 23, 0.48);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.game-client-character-backdrop[hidden] {
+  display: none;
+}
+
+.game-client-character-modal {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 5px;
+  width: min(1220px, 100%);
+  max-width: 100%;
+  height: min(760px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(237, 214, 156, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(rgba(4, 29, 38, 0.76), rgba(4, 20, 31, 0.86)),
+    url("/assets/ui/common/main_panel_texture.png") center / cover;
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(255, 244, 196, 0.08);
+  color: #feeebf;
+  padding: 10px;
+}
+
+.game-client-character-close {
+  position: static;
+  min-width: 38px;
+  min-height: 34px;
+  border-color: rgba(255, 209, 166, 0.36);
+  background: #ef6b66;
+  color: #fff7ed;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.game-client-character-header {
+  display: grid;
+  gap: 6px;
+}
+
+.game-client-character-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.game-client-character-header h2,
+.game-client-character-card h3,
+.game-client-character-equipment-column h3,
+.game-client-character-details-column h3,
+.game-client-character-inventory-column h3 {
+  margin: 0;
+}
+
+.game-client-character-header h2 {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: #fff2b8;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.12;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-character-rule {
+  position: relative;
+  height: 10px;
+  margin-top: 1px;
+}
+
+.game-client-character-rule::before,
+.game-client-character-rule::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: calc(50% - 22px);
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(238, 224, 176, 0.46),
+    rgba(238, 224, 176, 0.82),
+    transparent
+  );
+}
+
+.game-client-character-rule-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(238, 224, 176, 0.8);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.game-client-character-rule::before {
+  left: 0;
+}
+
+.game-client-character-rule::after {
+  right: 0;
+}
+
+.game-client-character-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.game-client-character-tabs button {
+  min-height: 32px;
+  border-color: rgba(255, 242, 184, 0.18);
+  background: rgba(20, 30, 36, 0.58);
+  color: #ecd8ad;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 14px;
+}
+
+.game-client-character-tabs button.is-active {
+  border-color: rgba(255, 242, 184, 0.52);
+  background: rgba(107, 92, 68, 0.84);
+  color: #fff2b8;
+}
+
+.game-client-character-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.game-client-character-message {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  margin: 0;
+  color: #ecd8ad;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.game-client-character-message[data-tone="error"] {
+  color: #fca5a5;
+}
+
+.game-client-character-overview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+}
+
+.game-client-character-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.game-client-character-bar,
+.game-client-character-card,
+.game-client-character-equipment-column,
+.game-client-character-details-column,
+.game-client-character-inventory-column {
+  min-width: 0;
+  border: 1px solid rgba(255, 242, 184, 0.13);
+  border-radius: 8px;
+  background: rgba(2, 18, 27, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 196, 0.04);
+}
+
+.game-client-character-bar {
+  display: grid;
+  gap: 5px;
+  padding: 7px 8px;
+}
+
+.game-client-character-bar-row,
+.game-client-character-skill-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: #ecd8ad;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.game-client-character-bar-row span,
+.game-client-character-bar-row strong,
+.game-client-character-skill-header span,
+.game-client-character-skill-header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-character-bar-row strong,
+.game-client-character-skill-header strong {
+  color: #fff7d6;
+}
+
+.game-client-character-bar-track,
+.game-client-character-skill-track {
+  display: block;
+  overflow: hidden;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(3, 10, 18, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(255, 242, 184, 0.12);
+}
+
+.game-client-character-bar-fill,
+.game-client-character-skill-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.game-client-character-bar-fill-hp {
+  background: #ef4444;
+}
+
+.game-client-character-bar-fill-mana {
+  background: #38bdf8;
+}
+
+.game-client-character-bar-fill-xp,
+.game-client-character-skill-track span {
+  background: #bef264;
+}
+
+.game-client-character-overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 10px;
+  min-height: 0;
+}
+
+.game-client-character-card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 9px;
+  overflow: hidden;
+  padding: 10px;
+}
+
+.game-client-character-card h3,
+.game-client-character-equipment-column h3,
+.game-client-character-details-column h3,
+.game-client-character-inventory-column h3 {
+  color: #fff2b8;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.game-client-character-stat-list,
+.game-client-character-detail-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 11px;
+  min-width: 0;
+  margin: 0;
+  color: #ecd8ad;
+  font-size: 12px;
+}
+
+.game-client-character-stat-list {
+  align-content: start;
+  overflow: auto;
+}
+
+.game-client-character-stat-list dt,
+.game-client-character-detail-meta dt {
+  color: rgba(255, 242, 184, 0.72);
+  font-weight: 800;
+}
+
+.game-client-character-stat-list dd,
+.game-client-character-detail-meta dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.game-client-character-skill-list {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.game-client-character-skill {
+  display: grid;
+  gap: 4px;
+}
+
+.game-client-character-equipment-view {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+}
+
+.game-client-character-equipment-column,
+.game-client-character-details-column,
+.game-client-character-inventory-column {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 5px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.game-client-character-equipment-body {
+  display: grid;
+  grid-template-areas:
+    ". head ."
+    "main chest off"
+    ". legs ."
+    ". feet .";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+.game-client-character-gear-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: min(60px, 100%);
+  min-height: 0;
+  border: 0;
+  border-radius: 5px;
+  outline: none;
+  background: url("/assets/ui/common/item_slot.png") center / 100% 100% no-repeat;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  color: #fff2b8;
+  padding: 10%;
+  transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-client-character-gear-slot:hover,
+.game-client-character-gear-slot:active,
+.game-client-character-gear-slot:focus,
+.game-client-character-gear-slot:focus-visible {
+  border: 0;
+  background: url("/assets/ui/common/item_slot.png") center / 100% 100% no-repeat;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  outline: none;
+  transform: none;
+}
+
+.game-client-character-gear-slot.is-selected,
+.game-client-character-gear-slot.is-selected:hover,
+.game-client-character-gear-slot.is-selected:active,
+.game-client-character-gear-slot.is-selected:focus,
+.game-client-character-gear-slot.is-selected:focus-visible {
+  background-image: url("/assets/ui/common/selected_item_slot.png");
+  transform: none;
+}
+
+.game-client-character-gear-slot img {
+  display: block;
+  max-width: 82%;
+  max-height: 78%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.game-client-character-slot-label {
+  color: #fff2b8;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.game-client-character-gear-slot:not(.is-empty) .game-client-character-slot-label {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  left: 4px;
+}
+
+.game-client-character-details {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-height: 0;
+}
+
+.game-client-character-item-details {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: center;
+  gap: 9px;
+  min-height: 0;
+  overflow: hidden;
+  color: #f9e7bd;
+  text-align: center;
+}
+
+.game-client-character-item-details h4,
+.game-client-character-detail-empty h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #fff2b8;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.game-client-character-detail-meta {
+  min-height: 0;
+  width: max-content;
+  max-width: 100%;
+  justify-self: center;
+  overflow: auto;
+  text-align: left;
+}
+
+.game-client-character-detail-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 100%;
+  color: #ecd8ad;
+  text-align: center;
+}
+
+.game-client-character-detail-empty p,
+.game-client-character-empty {
+  margin: 0;
+  color: #ecd8ad;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.game-client-character-action-button {
+  width: 100%;
+  border: 1px solid rgba(255, 242, 184, 0.18);
+  background: rgba(107, 92, 68, 0.94);
+  color: #fff2b8;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.game-client-character-inventory-grid {
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+}
+
+.game-client-character-inventory-slot {
+  width: clamp(46px, 6.4vw, 72px);
 }
 
 @media (max-width: 520px) {
@@ -936,7 +1469,7 @@ input:focus {
   }
 
   .game-client-panel {
-    width: min(100%, calc(100vw - 116px));
+    width: min(100%, calc(100vw - 174px));
     padding: 10px;
   }
 
@@ -946,6 +1479,13 @@ input:focus {
 
   .game-client-back {
     padding-inline: 10px;
+  }
+
+  .game-client-character-button {
+    width: 48px;
+    height: 48px;
+    min-height: 48px;
+    padding: 6px;
   }
 
   .game-client-loot-backdrop {
@@ -961,20 +1501,26 @@ input:focus {
     max-width: 100%;
     height: min(720px, 100%);
     max-height: 100%;
-    gap: 8px;
-    padding: 14px;
+    gap: 6px;
+    padding: 10px;
   }
 
-  .game-client-loot-modal-header {
-    padding-inline: 42px;
+  .game-client-loot-close {
+    min-width: 34px;
+    min-height: 32px;
+    font-size: 14px;
+  }
+
+  .game-client-loot-topbar {
+    gap: 5px;
   }
 
   .game-client-loot-modal-header h2 {
-    font-size: clamp(26px, 7vw, 38px);
+    font-size: 13px;
   }
 
   .game-client-loot-rule {
-    height: 12px;
+    height: 10px;
   }
 
   .game-client-loot-modal-body {
@@ -983,16 +1529,132 @@ input:focus {
 
   .game-client-loot-items-column,
   .game-client-loot-detail-column {
-    padding: 4px;
+    padding: 6px;
   }
 
   .game-client-loot-modal-actions {
-    gap: 10px;
+    gap: 6px;
   }
 
   .game-client-loot-modal-actions button {
     flex: 1 1 0;
     min-width: 0;
+    font-size: 11px;
+    padding: 8px 7px;
+  }
+
+  .game-client-loot-slot-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(34px, 9vw, 46px), clamp(34px, 9vw, 46px)));
+    gap: 5px;
+  }
+
+  .game-client-loot-slot {
+    width: clamp(34px, 9vw, 46px);
+  }
+
+  .game-client-loot-items-column h3,
+  .game-client-loot-detail h3,
+  .game-client-loot-detail-empty h3 {
+    font-size: 12px;
+  }
+
+  .game-client-loot-detail-meta {
+    gap: 5px 7px;
+    font-size: 10px;
+  }
+
+  .game-client-character-backdrop {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .game-client-character-modal {
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .game-client-character-close {
+    min-width: 34px;
+    min-height: 32px;
+    font-size: 14px;
+  }
+
+  .game-client-character-topbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 5px;
+  }
+
+  .game-client-character-header h2 {
+    font-size: 13px;
+  }
+
+  .game-client-character-tabs button {
+    min-height: 30px;
+    font-size: 11px;
+    padding: 6px 7px;
+  }
+
+  .game-client-character-bars {
+    gap: 5px;
+  }
+
+  .game-client-character-bar {
+    padding: 6px;
+  }
+
+  .game-client-character-overview-columns,
+  .game-client-character-equipment-view {
+    gap: 6px;
+  }
+
+  .game-client-character-card,
+  .game-client-character-equipment-column,
+  .game-client-character-details-column,
+  .game-client-character-inventory-column {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .game-client-character-card h3,
+  .game-client-character-equipment-column h3,
+  .game-client-character-details-column h3,
+  .game-client-character-inventory-column h3 {
+    font-size: 12px;
+  }
+
+  .game-client-character-stat-list,
+  .game-client-character-detail-meta {
+    gap: 5px 7px;
+    font-size: 10px;
+  }
+
+  .game-client-character-bar-row,
+  .game-client-character-skill-header {
+    font-size: 9px;
+  }
+
+  .game-client-character-item-details h4,
+  .game-client-character-detail-empty h4 {
+    font-size: 14px;
+  }
+
+  .game-client-character-equipment-body {
+    gap: 4px;
+  }
+
+  .game-client-character-gear-slot {
+    width: min(44px, 100%);
+  }
+
+  .game-client-character-slot-label {
+    font-size: 8px;
+  }
+
+  .game-client-character-inventory-slot {
+    width: clamp(34px, 9vw, 46px);
   }
 }
 
