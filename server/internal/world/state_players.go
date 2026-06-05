@@ -55,6 +55,7 @@ type RuntimePlayer struct {
 func BuildDevPlayer() *RuntimePlayer {
 	characterLevel := character.NewProgress(2, character.ExperienceToNextCharacterLevel(1))
 	stats := character.NewDefaultPlayerStats()
+	stats.Skills.AxeFighting = character.NewProgressPointer(15, character.ExperienceToNextSkillLevel(15))
 
 	return &RuntimePlayer{
 		PlayerID:       "player_1",
@@ -303,7 +304,10 @@ func (s *State) PlayerMagicBuildData(playerID string) ([]magic.MarkID, int, bool
 	}
 
 	ownedMarks := append([]magic.MarkID(nil), player.OwnedMarks...)
-	magicLevel := player.Stats.Skills.Magic.Level
+	magicLevel := 0
+	if player.Stats.Skills.Magic != nil {
+		magicLevel = player.Stats.Skills.Magic.Level
+	}
 
 	return ownedMarks, magicLevel, true
 }

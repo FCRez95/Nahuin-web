@@ -16,6 +16,12 @@ type PlayerStats struct {
 }
 
 func NewDefaultPlayerStats() PlayerStats {
+	stats := NewBasePlayerStats()
+	stats.Skills = NewDefaultSkills()
+	return stats
+}
+
+func NewBasePlayerStats() PlayerStats {
 	return PlayerStats{
 		MaxHP:              100,
 		MaxMana:            100,
@@ -28,6 +34,5 @@ func NewDefaultPlayerStats() PlayerStats {
 		BaseDefense:        1,
 		HPRegen:            0.5,
 		ManaRegen:          0.5,
-		Skills:             NewDefaultSkills(),
 	}
 }

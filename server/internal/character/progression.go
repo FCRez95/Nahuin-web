@@ -14,6 +14,11 @@ func NewProgress(level int, experienceToNext int) Progress {
 	}
 }
 
+func NewProgressPointer(level int, experienceToNext int) *Progress {
+	progress := NewProgress(level, experienceToNext)
+	return &progress
+}
+
 func ExperienceToNextCharacterLevel(level int) int {
 	return 100 * level * level
 }

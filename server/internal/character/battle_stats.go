@@ -120,15 +120,15 @@ func CalculatePlayerFinalBattleStats(
 	}
 }
 
-func normalizedProgressLevel(progress Progress) int {
-	if progress.Level < 1 {
-		return 1
+func normalizedProgressLevel(progress *Progress) int {
+	if progress == nil || progress.Level < 1 {
+		return 0
 	}
 
 	return progress.Level
 }
 
-func effectiveSkillLevel(progress Progress, bonus int) int {
+func effectiveSkillLevel(progress *Progress, bonus int) int {
 	return normalizedProgressLevel(progress) + bonus
 }
 

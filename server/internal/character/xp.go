@@ -14,43 +14,56 @@ func AwardCharacterXP(characterLevel *Progress, amount int) bool {
 }
 
 func AwardUnarmedCombatXP(skills *Skills) bool {
-	return awardProgressXP(&skills.UnarmedCombat, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+	return awardProgressXP(ensureProgress(&skills.UnarmedCombat), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 }
 
 func AwardWeaponSkillXP(skills *Skills, weaponSkillType content.WeaponSkillType) bool {
 	switch weaponSkillType {
 	case content.WeaponSkillAxeFighting:
-		return awardProgressXP(&skills.AxeFighting, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.AxeFighting), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillSwordFighting:
-		return awardProgressXP(&skills.SwordFighting, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.SwordFighting), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillClubFighting:
-		return awardProgressXP(&skills.ClubFighting, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.ClubFighting), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillDistanceFighting:
-		return awardProgressXP(&skills.DistanceFighting, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.DistanceFighting), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillMagic:
-		return awardProgressXP(&skills.Magic, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.Magic), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillUnarmedCombat:
-		return awardProgressXP(&skills.UnarmedCombat, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.UnarmedCombat), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	default:
-		return awardProgressXP(&skills.UnarmedCombat, weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return awardProgressXP(ensureProgress(&skills.UnarmedCombat), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	}
 }
 
 func AwardShieldXP(skills *Skills) bool {
-	return awardProgressXP(&skills.Shield, shieldSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+	return awardProgressXP(ensureProgress(&skills.Shield), shieldSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 }
 
 func AwardDodgingXP(skills *Skills) bool {
-	return awardProgressXP(&skills.Dodging, dodgingXPPerSuccessfulDodge, ExperienceToNextSkillLevel)
+	return awardProgressXP(ensureProgress(&skills.Dodging), dodgingXPPerSuccessfulDodge, ExperienceToNextSkillLevel)
 }
 
 func AwardBlockingXP(skills *Skills) bool {
-	return awardProgressXP(&skills.Blocking, blockingXPPerSuccessfulBlock, ExperienceToNextSkillLevel)
+	return awardProgressXP(ensureProgress(&skills.Blocking), blockingXPPerSuccessfulBlock, ExperienceToNextSkillLevel)
+}
+
+func ensureProgress(progress **Progress) *Progress {
+	if *progress == nil {
+		*progress = NewProgressPointer(1, ExperienceToNextSkillLevel(1))
+	}
+
+	return *progress
 }
 
 func awardProgressXP(progress *Progress, amount int, experienceToNextFunc func(int) int) bool {
 	if progress == nil || amount <= 0 {
 		return false
+	}
+
+	if progress.Level <= 0 {
+		progress.Level = 1
+		progress.ExperienceToNext = experienceToNextFunc(progress.Level)
 	}
 
 	startingLevel := progress.Level

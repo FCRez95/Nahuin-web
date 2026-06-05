@@ -115,7 +115,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		return nil, err
 	}
 
-	stats := character.NewDefaultPlayerStats()
+	stats := character.NewBasePlayerStats()
 	applySkillRows(&stats.Skills, skills)
 
 	characterLevel := character.Progress{
@@ -124,7 +124,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		ExperienceToNext:  character.ExperienceToNextCharacterLevel(characterRecord.Level),
 	}
 
-	equipment := content.NewStarterEquipment()
+	equipment := content.PlayerEquipment{}
 	for _, equipmentRow := range equipmentRows {
 		equipment.SetItemIDForSlot(content.EquipmentSlot(equipmentRow.Slot), equipmentRow.ItemID)
 	}
@@ -306,11 +306,8 @@ func (store *SupabaseCharacterStore) get(
 
 func applySkillRows(skills *character.Skills, rows []characterSkillRow) {
 	for _, row := range rows {
-		progress := character.Progress{
-			Level:             row.Level,
-			CurrentExperience: row.CurrentExperience,
-			ExperienceToNext:  character.ExperienceToNextSkillLevel(row.Level),
-		}
+		progress := character.NewProgressPointer(row.Level, character.ExperienceToNextSkillLevel(row.Level))
+		progress.CurrentExperience = row.CurrentExperience
 
 		switch row.SkillID {
 		case "running":
