@@ -303,7 +303,19 @@ export class CharacterModal {
     list.className = "game-client-character-skill-list";
 
     for (const row of skillRows) {
-      list.append(createSkillRow(row.label, skills[row.key]));
+      const progress = skills[row.key];
+      if (!progress || progress.level <= 0) {
+        continue;
+      }
+
+      list.append(createSkillRow(row.label, progress));
+    }
+
+    if (list.childElementCount === 0) {
+      const empty = document.createElement("p");
+      empty.className = "game-client-character-empty";
+      empty.textContent = "No learned skills";
+      list.append(empty);
     }
 
     return list;
@@ -535,8 +547,8 @@ function createSkillRow(label: string, progress: Progress | undefined) {
   const header = document.createElement("div");
   header.className = "game-client-character-skill-header";
   header.append(
-    elementWithText("span", label),
-    elementWithText("strong", `Lv ${progress?.level ?? 1}`)
+    elementWithText("span", `${label} - Level ${progress?.level ?? 0}`),
+    elementWithText("strong", `${current}/${max}`)
   );
 
   const track = document.createElement("span");
