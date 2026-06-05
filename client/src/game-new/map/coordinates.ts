@@ -53,8 +53,8 @@ export function isWalkablePosition(
   ];
 
   return points.every((point) => {
-    const cellX = Math.floor(point.x);
-    const cellY = Math.floor(point.y);
+    const cellX = Math.floor(point.x + 0.5);
+    const cellY = Math.floor(point.y + 0.5);
     return walkabilityIndex.get(`${cellX},${cellY}`) === true;
   });
 }
