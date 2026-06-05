@@ -14,6 +14,7 @@ type MonsterSnapshot struct {
 type WorldSnapshotPayload struct {
 	ZoneID   string            `json:"zoneId"`
 	Player   *PlayerSnapshot   `json:"player,omitempty"`
+	Players  []PlayerSnapshot  `json:"players"`
 	Monsters []MonsterSnapshot `json:"monsters"`
 }
 
@@ -29,4 +30,19 @@ type MonsterStatePayload struct {
 type MonsterStateMessage struct {
 	Type    string              `json:"type"`
 	Payload MonsterStatePayload `json:"payload"`
+}
+
+type PlayerStateMessage struct {
+	Type    string         `json:"type"`
+	Payload PlayerSnapshot `json:"payload"`
+}
+
+type PlayerLeftPayload struct {
+	PlayerID string `json:"playerId"`
+	ZoneID   string `json:"zoneId"`
+}
+
+type PlayerLeftMessage struct {
+	Type    string            `json:"type"`
+	Payload PlayerLeftPayload `json:"payload"`
 }

@@ -4,6 +4,9 @@ import type {
   LootContainerPayload,
   PlayerCorrectionMessage,
   PlayerSnapshot,
+  PlayerJoinedMessage,
+  PlayerLeftMessage,
+  PlayerMovedMessage,
   Vec2,
   MonsterStateMessage,
   WorldSnapshotMessage
@@ -12,14 +15,21 @@ import { createPixiGameApp, type PixiGameApp } from "../app/createPixiGameApp";
 import { loadGameAssets } from "../assets/loadGameAssets";
 import { CameraController } from "../camera/CameraController";
 import {
-  renderInitialSnapshot,
-  type PlayerView,
+  renderInitialSnapshot
 } from "../entities/renderInitialSnapshot";
+import {
+  createPlayerView,
+  removePlayerView,
+  setPlayerViewPosition,
+  setPlayerViewVitals,
+  updatePlayerInterpolation,
+  updatePlayerViewForSnapshot,
+  type PlayerView
+} from "../entities/playerViews";
 import {
   createWalkabilityIndex,
   distance,
   stageToWorld,
-  setDisplayPosition,
   type WalkabilityIndex
 } from "../map/coordinates";
 import { loadMap } from "../map/loadMap";
@@ -40,6 +50,7 @@ export type SceneMovementState = {
   map: GameplayMap;
   walkabilityIndex: WalkabilityIndex;
   monsters: Map<string, MonsterView>;
+  players: Map<string, PlayerView>;
 };
 
 export class GameScene {
@@ -52,6 +63,7 @@ export class GameScene {
   private monsterController?: MonsterController;
   private player?: PlayerSnapshot;
   private playerView?: PlayerView;
+  private remotePlayers = new Map<string, PlayerView>();
   private monsters = new Map<string, MonsterView>();
   private removeResizeHandler?: () => void;
 
@@ -99,6 +111,7 @@ export class GameScene {
     this.monsterController = undefined;
     this.player = undefined;
     this.playerView = undefined;
+    this.remotePlayers.clear();
     this.monsters.clear();
   }
 
@@ -110,6 +123,7 @@ export class GameScene {
     const views = renderInitialSnapshot(this.pixi.entityLayer, this.map, snapshot);
     this.player = snapshot.player;
     this.playerView = views.player;
+    this.remotePlayers = views.players;
     this.monsters = views.monsters;
     this.monsterController?.replace(this.monsters);
     this.updateCamera();
@@ -117,6 +131,24 @@ export class GameScene {
 
   applyMonsterState(message: MonsterStateMessage) {
     this.monsterController?.applySnapshots(message.payload.monsters);
+  }
+
+  applyPlayerJoined(message: PlayerJoinedMessage) {
+    this.applyRemotePlayerSnapshot(message.payload);
+  }
+
+  applyPlayerMoved(message: PlayerMovedMessage) {
+    this.applyRemotePlayerSnapshot(message.payload);
+  }
+
+  applyPlayerLeft(message: PlayerLeftMessage) {
+    const view = this.remotePlayers.get(message.payload.playerId);
+    if (!view) {
+      return;
+    }
+
+    removePlayerView(view);
+    this.remotePlayers.delete(message.payload.playerId);
   }
 
   applyPlayerCorrection(message: PlayerCorrectionMessage) {
@@ -140,7 +172,7 @@ export class GameScene {
     }
 
     this.player.position = position;
-    setDisplayPosition(this.playerView.container, this.map, this.player.position);
+    setPlayerViewPosition(this.playerView, this.map, this.player.position);
     this.updateCamera();
     return true;
   }
@@ -154,7 +186,8 @@ export class GameScene {
       player: this.player,
       map: this.map,
       walkabilityIndex: this.walkabilityIndex,
-      monsters: this.monsters
+      monsters: this.monsters,
+      players: this.remotePlayers
     };
   }
 
@@ -256,6 +289,16 @@ export class GameScene {
     return this.player;
   }
 
+  updateRemotePlayerVitals(playerId: string, currentHp: number, maxHp: number) {
+    const view = this.remotePlayers.get(playerId);
+    if (!view) {
+      return undefined;
+    }
+
+    setPlayerViewVitals(view, currentHp, maxHp);
+    return view.snapshot;
+  }
+
   showFloatingText(position: Vec2, text: string, color: number) {
     this.floatingTexts?.show(position, text, color);
   }
@@ -277,7 +320,37 @@ export class GameScene {
 
   tick(deltaSeconds: number) {
     this.monsterController?.tick(deltaSeconds);
+    this.tickRemotePlayers(deltaSeconds);
     this.floatingTexts?.tick(deltaSeconds);
+  }
+
+  private applyRemotePlayerSnapshot(snapshot: PlayerSnapshot | undefined) {
+    if (!snapshot || !this.pixi || !this.map) {
+      return;
+    }
+
+    if (this.player && snapshot.playerId === this.player.playerId) {
+      return;
+    }
+
+    const existing = this.remotePlayers.get(snapshot.playerId);
+    if (existing) {
+      updatePlayerViewForSnapshot(existing, this.map, snapshot);
+      return;
+    }
+
+    const view = createPlayerView(this.pixi.entityLayer, this.map, snapshot, "remote");
+    this.remotePlayers.set(snapshot.playerId, view);
+  }
+
+  private tickRemotePlayers(deltaSeconds: number) {
+    if (!this.map) {
+      return;
+    }
+
+    for (const player of this.remotePlayers.values()) {
+      updatePlayerInterpolation(player, this.map, deltaSeconds);
+    }
   }
 
   private bindCameraResize(pixi: PixiGameApp) {

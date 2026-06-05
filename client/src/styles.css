@@ -488,9 +488,18 @@ input:focus {
 
 .game-client-status {
   margin: 0;
+  max-width: min(300px, 34vw);
+  min-height: 36px;
+  border: 1px solid rgba(245, 248, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(12, 17, 25, 0.68);
   color: #cbd5e1;
   font-size: 12px;
   line-height: 1.35;
+  padding: 8px 10px;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .game-client-status[data-tone="error"] {
@@ -1453,6 +1462,13 @@ input:focus {
   .game-client-back {
     min-width: 58px;
     padding-inline: 10px;
+  }
+
+  .game-client-status {
+    max-width: min(210px, 36vw);
+    min-height: 34px;
+    font-size: 11px;
+    padding: 7px 8px;
   }
 
   .game-client-character-button {

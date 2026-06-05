@@ -51,6 +51,14 @@ export class BattleController {
     const payload = message.payload;
     const player = this.options.scene.playerSnapshot();
     if (!player || payload.playerId !== player.playerId) {
+      const remotePlayer = this.options.scene.updateRemotePlayerVitals(
+        payload.playerId,
+        payload.playerCurrentHp,
+        payload.playerMaxHp
+      );
+      if (remotePlayer && !payload.dodged && !payload.blocked) {
+        this.options.scene.showFloatingText(remotePlayer.position, String(payload.damage), 0xfca5a5);
+      }
       return;
     }
 

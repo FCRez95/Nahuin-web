@@ -40,11 +40,17 @@ func BuildWorldSnapshot(
 	zoneID string,
 	monsters []world.RuntimeMonster,
 	player *world.RuntimePlayer,
+	players []world.RuntimePlayer,
 ) WorldSnapshotMessage {
 	snapshots := make([]MonsterSnapshot, 0, len(monsters))
 
 	for _, monster := range monsters {
 		snapshots = append(snapshots, MonsterToSnapshot(monster))
+	}
+
+	playerSnapshots := make([]PlayerSnapshot, 0, len(players))
+	for _, otherPlayer := range players {
+		playerSnapshots = append(playerSnapshots, PlayerToSnapshot(otherPlayer))
 	}
 
 	var playerSnapshot *PlayerSnapshot
@@ -58,6 +64,7 @@ func BuildWorldSnapshot(
 		Payload: WorldSnapshotPayload{
 			ZoneID:   zoneID,
 			Player:   playerSnapshot,
+			Players:  playerSnapshots,
 			Monsters: snapshots,
 		},
 	}
@@ -83,6 +90,36 @@ func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessa
 		Type: "monster_state",
 		Payload: MonsterStatePayload{
 			Monsters: snapshots,
+		},
+	}
+}
+
+func BuildPlayerJoinedMessage(player *world.RuntimePlayer) PlayerStateMessage {
+	if player == nil {
+		return PlayerStateMessage{
+			Type: "player_joined",
+		}
+	}
+
+	return PlayerStateMessage{
+		Type:    "player_joined",
+		Payload: PlayerToSnapshot(*player),
+	}
+}
+
+func BuildPlayerMovedMessage(player world.RuntimePlayer) PlayerStateMessage {
+	return PlayerStateMessage{
+		Type:    "player_moved",
+		Payload: PlayerToSnapshot(player),
+	}
+}
+
+func BuildPlayerLeftMessage(playerID string, zoneID string) PlayerLeftMessage {
+	return PlayerLeftMessage{
+		Type: "player_left",
+		Payload: PlayerLeftPayload{
+			PlayerID: playerID,
+			ZoneID:   zoneID,
 		},
 	}
 }

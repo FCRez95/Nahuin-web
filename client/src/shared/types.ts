@@ -100,6 +100,7 @@ export type WorldSnapshotMessage = {
   payload: {
     zoneId: string;
     player?: PlayerSnapshot;
+    players: PlayerSnapshot[];
     monsters: MonsterSnapshot[];
   };
 };
@@ -108,6 +109,24 @@ export type MonsterStateMessage = {
   type: "monster_state";
   payload: {
     monsters: MonsterSnapshot[];
+  };
+};
+
+export type PlayerJoinedMessage = {
+  type: "player_joined";
+  payload: PlayerSnapshot;
+};
+
+export type PlayerMovedMessage = {
+  type: "player_moved";
+  payload: PlayerSnapshot;
+};
+
+export type PlayerLeftMessage = {
+  type: "player_left";
+  payload: {
+    playerId: string;
+    zoneId: string;
   };
 };
 
@@ -291,6 +310,9 @@ export type EnterWorldFailedMessage = {
 export type ServerMessage =
   | WorldSnapshotMessage
   | MonsterStateMessage
+  | PlayerJoinedMessage
+  | PlayerMovedMessage
+  | PlayerLeftMessage
   | AttackResultMessage
   | MonsterAttackResultMessage
   | SpellCreatedMessage

@@ -84,6 +84,23 @@ func (s *State) AddOrUpdatePlayer(player *RuntimePlayer) {
 	s.Players[player.PlayerID] = player
 }
 
+func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	player, ok := s.Players[playerID]
+	if !ok || player == nil {
+		return RuntimePlayer{}, false
+	}
+
+	playerCopy := *player
+	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
+	playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
+
+	delete(s.Players, playerID)
+	return playerCopy, true
+}
+
 func (s *State) UpdatePlayerPosition(
 	playerID string,
 	position Position,
@@ -251,6 +268,40 @@ func (s *State) PlayerCopy(playerID string) (RuntimePlayer, bool) {
 	playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
 
 	return playerCopy, true
+}
+
+func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []RuntimePlayer {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	players := make([]RuntimePlayer, 0)
+	for _, player := range s.Players {
+		if player == nil || player.ZoneID != zoneID || player.PlayerID == excludedPlayerID {
+			continue
+		}
+
+		playerCopy := *player
+		playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
+		playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
+		players = append(players, playerCopy)
+	}
+
+	return players
+}
+
+func (s *State) PlayerIDsInZone(zoneID string) map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	playerIDs := make(map[string]bool)
+	for _, player := range s.Players {
+		if player == nil || player.ZoneID != zoneID {
+			continue
+		}
+		playerIDs[player.PlayerID] = true
+	}
+
+	return playerIDs
 }
 
 func (player *RuntimePlayer) PlayerOwnsMark(markID magic.MarkID) bool {

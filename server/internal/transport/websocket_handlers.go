@@ -10,13 +10,17 @@ import (
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
+
+	"github.com/coder/websocket"
 )
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var playerID string
 
 	if err := json.Unmarshal(payloadBytes, &playerID); err == nil {
-		s.SetClientPlayerID(client, playerID)
+		if !s.TrySetClientPlayerID(client, playerID) {
+			return s.rejectDuplicatePlayerSession(ctx, client)
+		}
 
 		s.State.InitializeZone1Monsters()
 
@@ -25,7 +29,8 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			playerSnapshot = &player
 		}
 
-		snapshot := protocol.BuildWorldSnapshot("zone_1", s.State.MonsterCopies(), playerSnapshot)
+		otherPlayers := s.State.PlayerCopiesInZone("zone_1", playerID)
+		snapshot := protocol.BuildWorldSnapshot("zone_1", s.State.MonsterCopies(), playerSnapshot, otherPlayers)
 		return s.WriteJSON(ctx, client, snapshot)
 	}
 
@@ -40,21 +45,46 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
 	}
 
+	if !s.TrySetClientPlayerID(client, payload.CharacterID) {
+		return s.rejectDuplicatePlayerSession(ctx, client)
+	}
+
 	player, err := s.CharacterLoader.LoadRuntimePlayer(ctx, payload.CharacterID, payload.AccessToken)
 	if err != nil {
+		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world failed. character=%s reason=%v", payload.CharacterID, err)
 		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage(err.Error()))
 	}
 
 	s.State.AddOrUpdatePlayer(player)
-	s.SetClientPlayerID(client, player.PlayerID)
 	s.State.InitializeZone1Monsters()
 
-	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopies(), player)
-	return s.WriteJSON(ctx, client, snapshot)
+	otherPlayers := s.State.PlayerCopiesInZone(player.ZoneID, player.PlayerID)
+	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopies(), player, otherPlayers)
+	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
+		return err
+	}
+
+	s.BroadcastJSONToZoneExcept(
+		ctx,
+		player.ZoneID,
+		player.PlayerID,
+		protocol.BuildPlayerJoinedMessage(player),
+	)
+	return nil
 }
 
-func (s *Server) handlePlayerPosition(ctx context.Context, payloadBytes json.RawMessage) {
+func (s *Server) rejectDuplicatePlayerSession(ctx context.Context, client *Client) error {
+	err := s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character already online"))
+	if client.Conn != nil {
+		if closeErr := client.Conn.Close(websocket.StatusPolicyViolation, "character already online"); closeErr != nil {
+			log.Printf("duplicate player close error: %v", closeErr)
+		}
+	}
+	return err
+}
+
+func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.PlayerPositionPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -62,8 +92,14 @@ func (s *Server) handlePlayerPosition(ctx context.Context, payloadBytes json.Raw
 		return
 	}
 
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("position update before enter_world")
+		return
+	}
+
 	result := s.State.UpdatePlayerPosition(
-		payload.PlayerID,
+		playerID,
 		world.Position{
 			X: payload.X,
 			Y: payload.Y,
@@ -74,34 +110,45 @@ func (s *Server) handlePlayerPosition(ctx context.Context, payloadBytes json.Raw
 	)
 
 	if !result.PlayerFound {
-		log.Printf("position update for unknown player: %s", payload.PlayerID)
+		log.Printf("position update for unknown player: %s", playerID)
 		return
 	}
 
 	if result.Accepted {
+		player, ok := s.State.PlayerCopy(playerID)
+		if ok {
+			s.BroadcastJSONToZoneExcept(
+				ctx,
+				player.ZoneID,
+				player.PlayerID,
+				protocol.BuildPlayerMovedMessage(player),
+			)
+		}
 		return
 	}
 
 	log.Printf(
 		"position correction. player=%s reason=%s x=%.2f y=%.2f",
-		payload.PlayerID,
+		playerID,
 		result.Reason,
 		result.CorrectedPosition.X,
 		result.CorrectedPosition.Y,
 	)
 
-	s.WriteJSONToPlayer(
+	if err := s.WriteJSON(
 		ctx,
-		payload.PlayerID,
+		client,
 		protocol.BuildPlayerPositionCorrectionMessage(
-			payload.PlayerID,
+			playerID,
 			result.CorrectedPosition,
 			result.Reason,
 		),
-	)
+	); err != nil {
+		log.Printf("player correction write error: %v", err)
+	}
 }
 
-func (s *Server) handleSelectTarget(payloadBytes json.RawMessage) {
+func (s *Server) handleSelectTarget(client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.SelectTargetPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -109,31 +156,42 @@ func (s *Server) handleSelectTarget(payloadBytes json.RawMessage) {
 		return
 	}
 
-	if !s.State.SetPlayerTarget(payload.PlayerID, payload.TargetID) {
-		log.Printf("failed to select target. player=%s target=%s", payload.PlayerID, payload.TargetID)
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("select_target before enter_world")
 		return
 	}
 
-	log.Printf("player %s selected target %s", payload.PlayerID, payload.TargetID)
+	if !s.State.SetPlayerTarget(playerID, payload.TargetID) {
+		log.Printf("failed to select target. player=%s target=%s", playerID, payload.TargetID)
+		return
+	}
+
+	log.Printf("player %s selected target %s", playerID, payload.TargetID)
 }
 
-func (s *Server) handleClearTarget(payloadBytes json.RawMessage) {
+func (s *Server) handleClearTarget(client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.ClearTargetPayload
-
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid clear_target payload: %v", err)
 		return
 	}
 
-	if !s.State.ClearPlayerTarget(payload.PlayerID) {
-		log.Printf("failed to clear target. player=%s", payload.PlayerID)
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("clear_target before enter_world")
 		return
 	}
 
-	log.Printf("player %s cleared target", payload.PlayerID)
+	if !s.State.ClearPlayerTarget(playerID) {
+		log.Printf("failed to clear target. player=%s", playerID)
+		return
+	}
+
+	log.Printf("player %s cleared target", playerID)
 }
 
-func (s *Server) handlePickupLoot(ctx context.Context, payloadBytes json.RawMessage) {
+func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.PickupLootPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -141,8 +199,14 @@ func (s *Server) handlePickupLoot(ctx context.Context, payloadBytes json.RawMess
 		return
 	}
 
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("pickup_loot before enter_world")
+		return
+	}
+
 	result := s.State.PickupLoot(
-		payload.PlayerID,
+		playerID,
 		payload.ContainerID,
 		payload.ItemInstanceID,
 		payload.PickupAll,
@@ -151,7 +215,7 @@ func (s *Server) handlePickupLoot(ctx context.Context, payloadBytes json.RawMess
 	if !result.PickedUp {
 		log.Printf(
 			"pickup_loot ignored. player=%s container=%s item=%s pickupAll=%t",
-			payload.PlayerID,
+			playerID,
 			payload.ContainerID,
 			payload.ItemInstanceID,
 			payload.PickupAll,
@@ -161,7 +225,7 @@ func (s *Server) handlePickupLoot(ctx context.Context, payloadBytes json.RawMess
 
 	log.Printf(
 		"pickup_loot success. player=%s container=%s item=%s pickupAll=%t",
-		payload.PlayerID,
+		playerID,
 		payload.ContainerID,
 		payload.ItemInstanceID,
 		payload.PickupAll,
@@ -176,7 +240,7 @@ func (s *Server) handlePickupLoot(ctx context.Context, payloadBytes json.RawMess
 	}
 }
 
-func (s *Server) handleEquipItem(ctx context.Context, payloadBytes json.RawMessage) {
+func (s *Server) handleEquipItem(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.EquipItemPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -184,25 +248,31 @@ func (s *Server) handleEquipItem(ctx context.Context, payloadBytes json.RawMessa
 		return
 	}
 
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("equip_item before enter_world")
+		return
+	}
+
 	success := s.State.EquipItem(
-		payload.PlayerID,
+		playerID,
 		payload.InventoryItemID,
 		content.EquipmentSlot(payload.EquipmentSlot),
 	)
 
 	if success {
-		log.Printf("equip_item success. player=%s item=%s slot=%s", payload.PlayerID, payload.InventoryItemID, payload.EquipmentSlot)
+		log.Printf("equip_item success. player=%s item=%s slot=%s", playerID, payload.InventoryItemID, payload.EquipmentSlot)
 
-		s.WriteJSONToPlayer(ctx, payload.PlayerID, protocol.Message{
+		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
 			Type: "character_refresh_required",
 		})
 		return
 	}
 
-	log.Printf("equip_item ignored. player=%s item=%s slot=%s", payload.PlayerID, payload.InventoryItemID, payload.EquipmentSlot)
+	log.Printf("equip_item ignored. player=%s item=%s slot=%s", playerID, payload.InventoryItemID, payload.EquipmentSlot)
 }
 
-func (s *Server) handleUnequipItem(ctx context.Context, payloadBytes json.RawMessage) {
+func (s *Server) handleUnequipItem(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.UnequipItemPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -210,21 +280,27 @@ func (s *Server) handleUnequipItem(ctx context.Context, payloadBytes json.RawMes
 		return
 	}
 
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("unequip_item before enter_world")
+		return
+	}
+
 	success := s.State.UnequipItem(
-		payload.PlayerID,
+		playerID,
 		content.EquipmentSlot(payload.EquipmentSlot),
 	)
 
 	if success {
-		log.Printf("unequip_item success. player=%s slot=%s", payload.PlayerID, payload.EquipmentSlot)
+		log.Printf("unequip_item success. player=%s slot=%s", playerID, payload.EquipmentSlot)
 
-		s.WriteJSONToPlayer(ctx, payload.PlayerID, protocol.Message{
+		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
 			Type: "character_refresh_required",
 		})
 		return
 	}
 
-	log.Printf("unequip_item ignored. player=%s slot=%s", payload.PlayerID, payload.EquipmentSlot)
+	log.Printf("unequip_item ignored. player=%s slot=%s", playerID, payload.EquipmentSlot)
 }
 
 func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -235,14 +311,20 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload"))
 	}
 
-	ownedMarks, magicLevel, ok := s.State.PlayerMagicBuildData(payload.PlayerID)
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("create_spell before enter_world")
+		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage("", "player not in world"))
+	}
+
+	ownedMarks, magicLevel, ok := s.State.PlayerMagicBuildData(playerID)
 	if !ok {
-		log.Printf("create_spell failed. player not found: %s", payload.PlayerID)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(payload.PlayerID, "player not found"))
+		log.Printf("create_spell failed. player not found: %s", playerID)
+		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found"))
 	}
 
 	request := magic.SpellBuildRequest{
-		PlayerID:    payload.PlayerID,
+		PlayerID:    playerID,
 		Marks:       magicMarkIDsFromStrings(payload.Marks),
 		ManaCharged: payload.ManaCharged,
 		MagicLevel:  magicLevel,
@@ -250,24 +332,24 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	result, err := magic.BuildPreparedSpell(request, ownedMarks)
 	if err != nil {
-		log.Printf("create_spell failed. player=%s reason=%v", payload.PlayerID, err)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(payload.PlayerID, err.Error()))
+		log.Printf("create_spell failed. player=%s reason=%v", playerID, err)
+		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, err.Error()))
 	}
 
-	if !s.State.PreparePlayerSpell(payload.PlayerID, result.PreparedSpell) {
-		log.Printf("create_spell failed. could not store prepared spell. player=%s", payload.PlayerID)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(payload.PlayerID, "could not store prepared spell"))
+	if !s.State.PreparePlayerSpell(playerID, result.PreparedSpell) {
+		log.Printf("create_spell failed. could not store prepared spell. player=%s", playerID)
+		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, "could not store prepared spell"))
 	}
 
 	log.Printf(
 		"create_spell success. player=%s spell=%s damage=%d-%d",
-		payload.PlayerID,
+		playerID,
 		result.PreparedSpell.SpellID,
 		result.PreparedSpell.DamageMin,
 		result.PreparedSpell.DamageMax,
 	)
 
-	return s.WriteJSON(ctx, client, protocol.BuildSpellCreatedMessage(payload.PlayerID, result.PreparedSpell))
+	return s.WriteJSON(ctx, client, protocol.BuildSpellCreatedMessage(playerID, result.PreparedSpell))
 }
 
 func magicMarkIDsFromStrings(markStrings []string) []magic.MarkID {
@@ -280,7 +362,7 @@ func magicMarkIDsFromStrings(markStrings []string) []magic.MarkID {
 	return marks
 }
 
-func (s *Server) handleCastSpell(ctx context.Context, payloadBytes json.RawMessage) {
+func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
 	var payload protocol.SpellCastPayload
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
@@ -288,9 +370,15 @@ func (s *Server) handleCastSpell(ctx context.Context, payloadBytes json.RawMessa
 		return
 	}
 
-	outcome, casted := combat.ProcessPreparedSpellCast(s.State, payload.PlayerID)
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("spell_cast before enter_world")
+		return
+	}
+
+	outcome, casted := combat.ProcessPreparedSpellCast(s.State, playerID)
 	if !casted {
-		log.Printf("spell_cast ignored. player=%s", payload.PlayerID)
+		log.Printf("spell_cast ignored. player=%s", playerID)
 		return
 	}
 

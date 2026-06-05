@@ -7,6 +7,9 @@ import type {
   MonsterAttackResultMessage,
   MonsterStateMessage,
   PlayerCorrectionMessage,
+  PlayerJoinedMessage,
+  PlayerLeftMessage,
+  PlayerMovedMessage,
   ServerMessage,
   WorldSnapshotMessage
 } from "../shared/types";
@@ -41,6 +44,7 @@ export class GameClient {
   private lootController?: LootController;
   private characterController?: CharacterController;
   private removeTickerHandler?: () => void;
+  private enterWorldFailed = false;
 
   constructor(private readonly options: GameClientOptions) {}
 
@@ -187,6 +191,15 @@ export class GameClient {
         this.scene?.applyMonsterState(message as MonsterStateMessage);
         this.targetController?.syncWithScene();
         return;
+      case "player_joined":
+        this.scene?.applyPlayerJoined(message as PlayerJoinedMessage);
+        return;
+      case "player_moved":
+        this.scene?.applyPlayerMoved(message as PlayerMovedMessage);
+        return;
+      case "player_left":
+        this.scene?.applyPlayerLeft(message as PlayerLeftMessage);
+        return;
       case "attack_result":
         this.battleController?.applyAttackResult(message as AttackResultMessage);
         return;
@@ -215,6 +228,7 @@ export class GameClient {
         this.applyCharacterRefreshRequired(message as CharacterRefreshRequiredMessage);
         return;
       case "enter_world_failed":
+        this.enterWorldFailed = true;
         this.shell?.setStatus(
           String((message.payload as { reason?: string } | undefined)?.reason ?? "Could not enter world"),
           "error"
@@ -251,7 +265,7 @@ export class GameClient {
         this.shell?.setStatus("Entering world");
         return;
       case "offline":
-        if (!this.destroyed) {
+        if (!this.destroyed && !this.enterWorldFailed) {
           this.shell?.setStatus("Disconnected", "error");
         }
         return;

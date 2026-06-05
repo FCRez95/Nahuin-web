@@ -21,9 +21,25 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := s.RegisterClient(conn)
-	defer s.UnregisterClient(client)
 
 	ctx := context.Background()
+	defer func() {
+		playerID, wasActive := s.UnregisterClient(client)
+		if !wasActive {
+			return
+		}
+
+		player, removed := s.State.RemovePlayer(playerID)
+		if !removed {
+			return
+		}
+
+		s.BroadcastJSONToZone(
+			ctx,
+			player.ZoneID,
+			protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
+		)
+	}()
 
 	err = s.WriteJSON(ctx, client, protocol.Message{
 		Type:    "welcome",
@@ -49,21 +65,21 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		case "enter_world":
 			err = s.handleEnterWorld(ctx, client, msg.Payload)
 		case "player_position":
-			s.handlePlayerPosition(ctx, msg.Payload)
+			s.handlePlayerPosition(ctx, client, msg.Payload)
 		case "select_target":
-			s.handleSelectTarget(msg.Payload)
+			s.handleSelectTarget(client, msg.Payload)
 		case "clear_target":
-			s.handleClearTarget(msg.Payload)
+			s.handleClearTarget(client, msg.Payload)
 		case "pickup_loot":
-			s.handlePickupLoot(ctx, msg.Payload)
+			s.handlePickupLoot(ctx, client, msg.Payload)
 		case "equip_item":
-			s.handleEquipItem(ctx, msg.Payload)
+			s.handleEquipItem(ctx, client, msg.Payload)
 		case "unequip_item":
-			s.handleUnequipItem(ctx, msg.Payload)
+			s.handleUnequipItem(ctx, client, msg.Payload)
 		case "create_spell":
 			err = s.handleCreateSpell(ctx, client, msg.Payload)
 		case "spell_cast":
-			s.handleCastSpell(ctx, msg.Payload)
+			s.handleCastSpell(ctx, client, msg.Payload)
 		default:
 			err = s.WriteJSON(ctx, client, protocol.Message{
 				Type:    "echo",

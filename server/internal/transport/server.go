@@ -29,6 +29,7 @@ type Server struct {
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}
+	playerClients               map[string]*Client
 }
 
 func NewServer(state *world.State) *Server {
@@ -36,6 +37,7 @@ func NewServer(state *world.State) *Server {
 		State:                       state,
 		ValidatePlayerMovementSpeed: envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
 		clients:                     map[*Client]struct{}{},
+		playerClients:               map[string]*Client{},
 	}
 }
 
@@ -65,10 +67,19 @@ func (s *Server) RegisterClient(conn *websocket.Conn) *Client {
 	return client
 }
 
-func (s *Server) UnregisterClient(client *Client) {
+func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	s.clientsMu.Lock()
+	playerID := client.PlayerID
 	delete(s.clients, client)
+	if playerID != "" && s.playerClients[playerID] == client {
+		delete(s.playerClients, playerID)
+		client.PlayerID = ""
+		s.clientsMu.Unlock()
+		return playerID, true
+	}
 	s.clientsMu.Unlock()
+
+	return "", false
 }
 
 func (s *Server) WriteJSON(ctx context.Context, client *Client, message any) error {
@@ -95,11 +106,36 @@ func (s *Server) BroadcastJSON(ctx context.Context, message any) {
 	}
 }
 
-func (s *Server) SetClientPlayerID(client *Client, playerID string) {
+func (s *Server) TrySetClientPlayerID(client *Client, playerID string) bool {
+	playerID = strings.TrimSpace(playerID)
+	if playerID == "" {
+		return false
+	}
+
 	s.clientsMu.Lock()
 	defer s.clientsMu.Unlock()
 
+	if client.PlayerID != "" && client.PlayerID != playerID {
+		return false
+	}
+
+	if existingClient := s.playerClients[playerID]; existingClient != nil && existingClient != client {
+		return false
+	}
+
 	client.PlayerID = playerID
+	s.playerClients[playerID] = client
+	return true
+}
+
+func (s *Server) ReleaseClientPlayerID(client *Client) {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+
+	if client.PlayerID != "" && s.playerClients[client.PlayerID] == client {
+		delete(s.playerClients, client.PlayerID)
+	}
+	client.PlayerID = ""
 }
 
 func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message any) {
@@ -117,6 +153,39 @@ func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message
 	for _, client := range clients {
 		if err := s.WriteJSON(ctx, client, message); err != nil {
 			log.Printf("player write error: %v", err)
+		}
+	}
+}
+
+func (s *Server) BroadcastJSONToZone(ctx context.Context, zoneID string, message any) {
+	s.BroadcastJSONToZoneExcept(ctx, zoneID, "", message)
+}
+
+func (s *Server) BroadcastJSONToZoneExcept(
+	ctx context.Context,
+	zoneID string,
+	excludedPlayerID string,
+	message any,
+) {
+	playerIDs := s.State.PlayerIDsInZone(zoneID)
+	if excludedPlayerID != "" {
+		delete(playerIDs, excludedPlayerID)
+	}
+
+	s.clientsMu.RLock()
+
+	clients := make([]*Client, 0, len(playerIDs))
+	for client := range s.clients {
+		if playerIDs[client.PlayerID] {
+			clients = append(clients, client)
+		}
+	}
+
+	s.clientsMu.RUnlock()
+
+	for _, client := range clients {
+		if err := s.WriteJSON(ctx, client, message); err != nil {
+			log.Printf("zone broadcast write error: %v", err)
 		}
 	}
 }

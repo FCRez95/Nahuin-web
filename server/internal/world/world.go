@@ -1,6 +1,9 @@
 package world
 
 func (s *State) InitializeZone1Monsters() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if len(s.Monsters) > 0 {
 		return
 	}

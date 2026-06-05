@@ -5,6 +5,7 @@ import {
   isWalkablePosition,
   type WalkabilityIndex
 } from "../map/coordinates";
+import type { PlayerView } from "../entities/playerViews";
 import type { MonsterView } from "../monsters/monsterViews";
 
 export type PlayerMovementContext = {
@@ -14,10 +15,11 @@ export type PlayerMovementContext = {
   map: GameplayMap;
   walkabilityIndex: WalkabilityIndex;
   monsters: Map<string, MonsterView>;
+  players: Map<string, PlayerView>;
 };
 
 export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undefined {
-  const { player, input, deltaSeconds, map, walkabilityIndex, monsters } = context;
+  const { player, input, deltaSeconds, map, walkabilityIndex, monsters, players } = context;
   if (input.x === 0 && input.y === 0) {
     return undefined;
   }
@@ -37,7 +39,27 @@ export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undef
       continue;
     }
 
-    if (distance(position, monster.targetPosition) < PLAYER_RADIUS + MONSTER_RADIUS) {
+    if (isMovementBlockedByBody(
+      player.position,
+      position,
+      monster.targetPosition,
+      PLAYER_RADIUS + MONSTER_RADIUS
+    )) {
+      return undefined;
+    }
+  }
+
+  for (const otherPlayer of players.values()) {
+    if (otherPlayer.snapshot.currentHp <= 0) {
+      continue;
+    }
+
+    if (isMovementBlockedByBody(
+      player.position,
+      position,
+      otherPlayer.targetPosition,
+      PLAYER_RADIUS * 2
+    )) {
       return undefined;
     }
   }
@@ -56,4 +78,23 @@ export function finalMovementSpeed(player: PlayerSnapshot) {
   const runningLevel = player.stats.skills?.running?.level ?? 0;
   const runningSpeedBonus = Math.min(runningLevel * 0.02, 1.5);
   return levelAdjustedMovementSpeed * (1 + runningSpeedBonus);
+}
+
+function isMovementBlockedByBody(
+  currentPosition: Vec2,
+  nextPosition: Vec2,
+  bodyPosition: Vec2,
+  minDistance: number
+) {
+  const nextDistance = distance(nextPosition, bodyPosition);
+  if (nextDistance >= minDistance) {
+    return false;
+  }
+
+  const currentDistance = distance(currentPosition, bodyPosition);
+  if (currentDistance < minDistance && nextDistance + 0.001 >= currentDistance) {
+    return false;
+  }
+
+  return true;
 }
