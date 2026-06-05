@@ -34,8 +34,8 @@ export class LootSceneController {
     const container = new Container();
     const sprite = new Sprite(this.options.lootTexture);
     sprite.anchor.set(0.5);
-    sprite.width = TILE_SIZE * 0.46;
-    sprite.height = TILE_SIZE * 0.46;
+    sprite.width = TILE_SIZE;
+    sprite.height = TILE_SIZE;
     container.addChild(sprite);
     setDisplayPosition(container, this.options.map, payload.position);
     this.options.lootLayer.addChild(container);

@@ -19,12 +19,13 @@ export type GameShellOptions = {
 export class GameShell {
   private statusEl?: HTMLElement;
   private playerVitalsEl?: HTMLElement;
-  private playerNameEl?: HTMLElement;
   private hpFillEl?: HTMLElement;
   private hpValueEl?: HTMLElement;
   private manaFillEl?: HTMLElement;
   private manaValueEl?: HTMLElement;
   private selectedTargetEl?: HTMLElement;
+  private targetHpFillEl?: HTMLElement;
+  private targetHpValueEl?: HTMLElement;
   private lootModal?: LootModal;
   private characterModal?: CharacterModal;
   private removeBackHandler?: () => void;
@@ -37,19 +38,11 @@ export class GameShell {
       <div class="game-client-stage" data-game-stage></div>
       <div class="game-client-overlay">
         <button type="button" class="game-client-back" data-game-ui data-back-to-characters>Back</button>
-        <section class="game-client-panel" data-game-ui aria-label="Game status">
-          <div>
-            <p class="game-client-kicker">Nahuin</p>
-            <h1>Entering World</h1>
-          </div>
-          <div class="game-client-meta">
-            <span>Character</span>
-            <strong>${escapeHtml(this.options.characterId)}</strong>
-          </div>
-          <div class="game-client-vitals" data-player-vitals hidden>
+        <div class="game-client-hud-row">
+          <section class="game-client-panel" data-game-ui data-player-vitals hidden aria-label="Player status">
             <div class="game-client-resource">
               <div class="game-client-resource-row">
-                <span data-player-name>Character</span>
+                <span>HP</span>
                 <strong data-hp-value>0/0</strong>
               </div>
               <span class="game-client-resource-track">
@@ -65,10 +58,20 @@ export class GameShell {
                 <span class="game-client-resource-fill game-client-resource-fill-mana" data-mana-fill></span>
               </span>
             </div>
-            <div class="game-client-target" data-selected-target>No target</div>
-          </div>
-          <p class="game-client-status" data-game-status>Booting renderer</p>
-        </section>
+          </section>
+          <section class="game-client-target-panel" data-game-ui data-selected-target hidden aria-label="Selected target">
+            <div class="game-client-target-name" data-target-name>Target</div>
+            <div class="game-client-resource">
+              <div class="game-client-resource-row">
+                <span>HP</span>
+                <strong data-target-hp-value>0/0</strong>
+              </div>
+              <span class="game-client-resource-track">
+                <span class="game-client-resource-fill game-client-resource-fill-hp" data-target-hp-fill></span>
+              </span>
+            </div>
+          </section>
+        </div>
         <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Character">
           <img src="/assets/ui/character_btn.png" alt="" draggable="false" />
         </button>
@@ -85,12 +88,13 @@ export class GameShell {
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
-    this.playerNameEl = this.options.root.querySelector<HTMLElement>("[data-player-name]") ?? undefined;
     this.hpFillEl = this.options.root.querySelector<HTMLElement>("[data-hp-fill]") ?? undefined;
     this.hpValueEl = this.options.root.querySelector<HTMLElement>("[data-hp-value]") ?? undefined;
     this.manaFillEl = this.options.root.querySelector<HTMLElement>("[data-mana-fill]") ?? undefined;
     this.manaValueEl = this.options.root.querySelector<HTMLElement>("[data-mana-value]") ?? undefined;
     this.selectedTargetEl = this.options.root.querySelector<HTMLElement>("[data-selected-target]") ?? undefined;
+    this.targetHpFillEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-fill]") ?? undefined;
+    this.targetHpValueEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-value]") ?? undefined;
 
     const backButton = this.options.root.querySelector<HTMLButtonElement>(
       "[data-back-to-characters]"
@@ -133,9 +137,6 @@ export class GameShell {
     }
 
     this.playerVitalsEl.hidden = false;
-    if (this.playerNameEl) {
-      this.playerNameEl.textContent = `${player.name} L${player.characterLevel.level}`;
-    }
     this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.stats.maxHp);
     this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.stats.maxMana);
   }
@@ -146,14 +147,21 @@ export class GameShell {
     }
 
     if (!monster) {
-      this.selectedTargetEl.textContent = "No target";
-      this.selectedTargetEl.dataset.active = "false";
+      this.selectedTargetEl.hidden = true;
       return;
     }
 
-    this.selectedTargetEl.textContent =
-      `${monster.monsterType} ${monster.currentHp}/${monster.maxHp}`;
-    this.selectedTargetEl.dataset.active = "true";
+    this.selectedTargetEl.hidden = false;
+    const targetNameEl = this.selectedTargetEl.querySelector<HTMLElement>("[data-target-name]");
+    if (targetNameEl) {
+      targetNameEl.textContent = monster.monsterType;
+    }
+    this.updateResource(
+      this.targetHpFillEl,
+      this.targetHpValueEl,
+      monster.currentHp,
+      monster.maxHp
+    );
   }
 
   setLootContainer(payload: LootContainerPayload | undefined, selectedItemInstanceId?: string) {
@@ -197,23 +205,4 @@ export class GameShell {
       valueEl.textContent = `${Math.max(0, current)}/${Math.max(0, max)}`;
     }
   }
-}
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "\"":
-        return "&quot;";
-      case "'":
-        return "&#39;";
-      default:
-        return character;
-    }
-  });
 }

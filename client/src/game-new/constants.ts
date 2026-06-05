@@ -1,4 +1,4 @@
-export const TILE_SIZE = 64;
+export const TILE_SIZE = 44;
 export const PLAYER_RADIUS = 0.35;
 export const MONSTER_RADIUS = 0.35;
 export const POSITION_SEND_INTERVAL_MS = 150;

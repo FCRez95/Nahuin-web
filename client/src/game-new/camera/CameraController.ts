@@ -26,7 +26,7 @@ export class CameraController {
     }
 
     const targetX = this.pixi.app.screen.width * 0.5 - target.x;
-    const targetY = this.pixi.app.screen.height * 0.5 - target.y;
+    const targetY = this.pixi.app.screen.height * 0.58 - target.y;
     this.pixi.world.x = Math.round(clamp(targetX, minX, 0));
     this.pixi.world.y = Math.round(clamp(targetY, minY, 0));
   }
