@@ -16,6 +16,7 @@ export type LootControllerOptions = {
 
 export class LootController {
   private selectedLootId?: string;
+  private selectedItemInstanceId?: string;
 
   constructor(private readonly options: LootControllerOptions) {}
 
@@ -37,7 +38,9 @@ export class LootController {
   applyContainer(message: LootContainerMessage) {
     const view = this.options.scene.applyLootContainer(message.payload);
     if (this.selectedLootId === message.payload.containerId) {
-      this.options.shell.setLootContainer(view?.payload ?? message.payload);
+      const payload = view?.payload ?? message.payload;
+      this.ensureSelectedItemExists(payload);
+      this.options.shell.setLootContainer(payload, this.selectedItemInstanceId);
     }
   }
 
@@ -57,13 +60,52 @@ export class LootController {
     this.options.connection.sendPickupLoot(player.playerId, this.selectedLootId, true);
   }
 
+  pickSelected() {
+    const player = this.options.scene.playerSnapshot();
+    if (!player || !this.selectedLootId || !this.selectedItemInstanceId) {
+      return;
+    }
+
+    this.options.connection.sendPickupLoot(
+      player.playerId,
+      this.selectedLootId,
+      false,
+      this.selectedItemInstanceId
+    );
+  }
+
+  selectItem(itemInstanceId: string) {
+    if (!this.selectedLootId) {
+      return;
+    }
+
+    const loot = this.options.scene.lootById(this.selectedLootId);
+    if (!loot?.payload.items.some((item) => item.instanceId === itemInstanceId)) {
+      return;
+    }
+
+    this.selectedItemInstanceId = itemInstanceId;
+    this.options.shell.setLootContainer(loot.payload, this.selectedItemInstanceId);
+  }
+
   closeLoot() {
     this.selectedLootId = undefined;
-    this.options.shell.setLootContainer(undefined);
+    this.selectedItemInstanceId = undefined;
+    this.options.shell.setLootContainer(undefined, undefined);
   }
 
   private openLoot(payload: LootContainerPayload) {
     this.selectedLootId = payload.containerId;
-    this.options.shell.setLootContainer(payload);
+    this.selectedItemInstanceId = undefined;
+    this.options.shell.setLootContainer(payload, this.selectedItemInstanceId);
+  }
+
+  private ensureSelectedItemExists(payload: LootContainerPayload) {
+    if (
+      this.selectedItemInstanceId &&
+      !payload.items.some((item) => item.instanceId === this.selectedItemInstanceId)
+    ) {
+      this.selectedItemInstanceId = undefined;
+    }
   }
 }

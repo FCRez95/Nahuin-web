@@ -168,12 +168,41 @@ export type PlayerCorrectionMessage = {
   };
 };
 
+export type SkillBonuses = {
+  running: number;
+  dodging: number;
+  blocking: number;
+  unarmedCombat: number;
+  axeFighting: number;
+  swordFighting: number;
+  clubFighting: number;
+  distanceFighting: number;
+  shield: number;
+  magic: number;
+};
+
+export type ItemDefinition = {
+  itemId: string;
+  name: string;
+  itemType: string;
+  requiredLevel: number;
+  allowedSlots: string[];
+  attackPowerBonus: number;
+  defenseBonus: number;
+  attackInterval: number;
+  attackRange: number;
+  weaponSkillType: string;
+  twoHanded: boolean;
+  skillBonuses: SkillBonuses;
+};
+
 export type LootItem = {
   instanceId: string;
   itemId: string;
   name: string;
   itemType: string;
   quantity: number;
+  definition?: ItemDefinition;
 };
 
 export type LootContainerPayload = {

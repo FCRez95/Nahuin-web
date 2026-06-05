@@ -84,12 +84,18 @@ export class GameConnection {
     });
   }
 
-  sendPickupLoot(playerId: string, containerId: string, pickupAll: boolean) {
+  sendPickupLoot(
+    playerId: string,
+    containerId: string,
+    pickupAll: boolean,
+    itemInstanceId?: string
+  ) {
     this.send({
       type: "pickup_loot",
       payload: {
         playerId,
         containerId,
+        ...(itemInstanceId ? { itemInstanceId } : {}),
         pickupAll
       }
     });

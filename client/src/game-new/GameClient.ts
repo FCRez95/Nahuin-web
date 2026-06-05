@@ -102,6 +102,12 @@ export class GameClient {
         onPickAll: () => {
           this.lootController?.pickAll();
         },
+        onPickSelected: () => {
+          this.lootController?.pickSelected();
+        },
+        onSelectItem: (itemInstanceId) => {
+          this.lootController?.selectItem(itemInstanceId);
+        },
         onClose: () => {
           this.lootController?.closeLoot();
         }

@@ -539,85 +539,337 @@ input:focus {
   pointer-events: auto;
 }
 
-.game-client-loot-panel {
+.game-client-loot-backdrop {
   position: fixed;
-  z-index: 3;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 5;
+  inset: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
   display: grid;
-  gap: 10px;
-  width: min(340px, calc(100vw - 24px));
-  max-height: min(45vh, 360px);
-  overflow: auto;
-  border: 1px solid rgba(245, 248, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(12, 17, 25, 0.86);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
-  padding: 12px;
+  place-items: center;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+  background: rgba(2, 6, 23, 0.46);
+  overflow: hidden;
   pointer-events: auto;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
-.game-client-loot-panel[hidden] {
+.game-client-loot-backdrop[hidden] {
   display: none;
 }
 
-.game-client-loot-header,
-.game-client-loot-actions,
-.game-client-loot-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.game-client-loot-header {
-  justify-content: space-between;
-}
-
-.game-client-loot-header h2 {
-  margin: 0;
-  color: #f8fafc;
-  font-size: 15px;
-  line-height: 1.2;
-}
-
-.game-client-loot-list {
+.game-client-loot-modal {
+  position: relative;
   display: grid;
-  gap: 7px;
-}
-
-.game-client-loot-item {
-  justify-content: space-between;
-  min-height: 36px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.66);
-  color: #dbe7f3;
-  font-size: 13px;
-  padding: 8px 9px;
-}
-
-.game-client-loot-item span {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(8px, 1.6vh, 16px);
+  width: min(1180px, 100%);
+  max-width: 100%;
+  height: min(720px, 100%);
+  max-height: 100%;
   overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 1px solid rgba(237, 214, 156, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(rgba(4, 29, 38, 0.72), rgba(4, 20, 31, 0.84)),
+    url("/assets/ui/common/main_panel_texture.png") center / cover;
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(255, 244, 196, 0.08);
+  color: #feeebf;
+  padding: clamp(16px, 2.6vw, 34px);
 }
 
-.game-client-loot-item strong {
-  color: #bef264;
-  font-size: 12px;
+.game-client-loot-close {
+  position: absolute;
+  top: clamp(10px, 1.8vw, 18px);
+  right: clamp(10px, 1.8vw, 18px);
+  z-index: 1;
+  min-width: 44px;
+  border-color: rgba(255, 209, 166, 0.36);
+  background: #ef6b66;
+  color: #fff7ed;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.game-client-loot-modal-header {
+  display: grid;
+  gap: clamp(6px, 1.2vh, 10px);
+  padding-inline: clamp(44px, 7vw, 82px);
+  text-align: center;
+}
+
+.game-client-loot-modal-header h2 {
+  margin: 0;
+  color: #fff2b8;
+  font-size: clamp(28px, 3.8vw, 44px);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.game-client-loot-rule {
+  position: relative;
+  height: 14px;
+}
+
+.game-client-loot-rule::before,
+.game-client-loot-rule::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: calc(50% - 30px);
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(238, 224, 176, 0.46),
+    rgba(238, 224, 176, 0.82),
+    transparent
+  );
+}
+
+.game-client-loot-rule::before {
+  left: 0;
+}
+
+.game-client-loot-rule::after {
+  right: 0;
+}
+
+.game-client-loot-rule {
+  background:
+    radial-gradient(circle at center, rgba(238, 224, 176, 0.9) 0 4px, transparent 5px),
+    linear-gradient(45deg, transparent 43%, rgba(238, 224, 176, 0.9) 44% 56%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, rgba(238, 224, 176, 0.9) 44% 56%, transparent 57%);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 18px 18px, 30px 30px, 30px 30px;
+}
+
+.game-client-loot-modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.game-client-loot-items-column,
+.game-client-loot-detail-column {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(6px, 1vw, 12px);
+}
+
+.game-client-loot-items-column {
+  overflow: auto;
+}
+
+.game-client-loot-detail-column {
+  display: grid;
+  justify-items: center;
+}
+
+.game-client-loot-items-column h3,
+.game-client-loot-detail h3,
+.game-client-loot-detail-empty h3 {
+  margin: 0 0 12px;
+  color: #fff2b8;
+  font-size: clamp(23px, 2.8vw, 32px);
+  font-weight: 500;
+  line-height: 1.12;
+}
+
+.game-client-loot-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(54px, 8vw, 82px), clamp(54px, 8vw, 82px)));
+  align-content: start;
+  gap: clamp(8px, 1.4vw, 14px);
+}
+
+.game-client-loot-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: clamp(54px, 8vw, 82px);
+  border: 0;
+  border-radius: 5px;
+  outline: none;
+  background: url("/assets/ui/common/item_slot.png") center / 100% 100% no-repeat;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  color: inherit;
+  padding: 10%;
+  transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-client-loot-slot:hover,
+.game-client-loot-slot:active,
+.game-client-loot-slot:focus,
+.game-client-loot-slot:focus-visible {
+  border: 0;
+  background: url("/assets/ui/common/item_slot.png") center / 100% 100% no-repeat;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  outline: none;
+  transform: none;
+}
+
+.game-client-loot-slot.is-selected,
+.game-client-loot-slot.is-selected:hover,
+.game-client-loot-slot.is-selected:active,
+.game-client-loot-slot.is-selected:focus,
+.game-client-loot-slot.is-selected:focus-visible {
+  background-image: url("/assets/ui/common/selected_item_slot.png");
+  transform: none;
+}
+
+.game-client-loot-slot img {
+  display: block;
+  max-width: 86%;
+  max-height: 86%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.game-client-loot-quantity {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  min-width: 18px;
+  border: 1px solid rgba(255, 242, 184, 0.3);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.76);
+  color: #fff7d6;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 17px;
+  padding-inline: 4px;
+  pointer-events: none;
+}
+
+.game-client-loot-divider {
+  position: relative;
+  min-height: 100%;
+}
+
+.game-client-loot-divider::before {
+  content: "";
+  position: absolute;
+  inset: 18px 50%;
+  width: 1px;
+  background: linear-gradient(
+    transparent,
+    rgba(238, 224, 176, 0.72) 12%,
+    rgba(238, 224, 176, 0.35) 50%,
+    rgba(238, 224, 176, 0.72) 88%,
+    transparent
+  );
+}
+
+.game-client-loot-divider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(238, 224, 176, 0.8);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.game-client-loot-detail-empty {
+  display: grid;
+  min-height: 100%;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+
+.game-client-loot-detail {
+  display: grid;
+  grid-template-rows: auto minmax(0, max-content);
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  width: min(100%, 420px);
+  min-height: 100%;
+  max-height: 100%;
+  margin-inline: auto;
+  color: #f9e7bd;
+  text-align: center;
+}
+
+.game-client-loot-detail h3 {
+  max-width: 100%;
+  margin: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  padding-block: 0.18em;
+  line-height: 1.35;
+}
+
+.game-client-loot-detail-stats {
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  padding-inline: 2px;
+}
+
+.game-client-loot-detail-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  color: #ecd8ad;
+  font-size: 15px;
+  text-align: left;
+}
+
+.game-client-loot-detail-meta dt {
+  color: rgba(255, 242, 184, 0.7);
+  font-weight: 700;
+}
+
+.game-client-loot-detail-meta dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .game-client-loot-empty {
   margin: 0;
-  color: #94a3b8;
-  font-size: 13px;
+  color: #ecd8ad;
+  font-size: 16px;
 }
 
-.game-client-loot-actions {
-  justify-content: flex-end;
+.game-client-loot-modal-actions {
+  display: flex;
+  justify-content: center;
+  gap: clamp(12px, 4vw, 64px);
+  padding-bottom: clamp(4px, 1vh, 10px);
+}
+
+.game-client-loot-modal-actions button {
+  min-width: min(240px, 42vw);
+  border: 1px solid rgba(255, 242, 184, 0.18);
+  background: rgba(112, 112, 112, 0.9);
+  color: #f8fafc;
+  font-size: clamp(14px, 2vw, 22px);
+  font-weight: 600;
+}
+
+.game-client-loot-modal-actions button:not(:disabled) {
+  background: rgba(107, 92, 68, 0.94);
+  color: #fff2b8;
 }
 
 @media (max-width: 520px) {
@@ -696,12 +948,51 @@ input:focus {
     padding-inline: 10px;
   }
 
-  .game-client-loot-panel {
-    right: max(10px, env(safe-area-inset-right));
-    bottom: max(10px, env(safe-area-inset-bottom));
-    left: max(10px, env(safe-area-inset-left));
-    width: auto;
-    max-height: 42vh;
+  .game-client-loot-backdrop {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .game-client-loot-modal {
+    width: 100%;
+    max-width: 100%;
+    height: min(720px, 100%);
+    max-height: 100%;
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .game-client-loot-modal-header {
+    padding-inline: 42px;
+  }
+
+  .game-client-loot-modal-header h2 {
+    font-size: clamp(26px, 7vw, 38px);
+  }
+
+  .game-client-loot-rule {
+    height: 12px;
+  }
+
+  .game-client-loot-modal-body {
+    grid-template-columns: minmax(0, 0.9fr) 18px minmax(0, 1.1fr);
+  }
+
+  .game-client-loot-items-column,
+  .game-client-loot-detail-column {
+    padding: 4px;
+  }
+
+  .game-client-loot-modal-actions {
+    gap: 10px;
+  }
+
+  .game-client-loot-modal-actions button {
+    flex: 1 1 0;
+    min-width: 0;
   }
 }
 
