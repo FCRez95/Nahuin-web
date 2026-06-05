@@ -2,6 +2,7 @@ package world
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 )
 
@@ -63,8 +64,8 @@ func (m *GameplayMap) IsWalkableCell(x int, y int) bool {
 
 func PositionToCell(position Position) Cell {
 	return Cell{
-		X: int(position.X),
-		Y: int(position.Y),
+		X: int(math.Floor(position.X + 0.5)),
+		Y: int(math.Floor(position.Y + 0.5)),
 	}
 }
 
