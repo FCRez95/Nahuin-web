@@ -353,47 +353,219 @@ Fire > Attack can now learn Aim Marks.
 The player still needs to earn specific aim marks, such as Projectile or Cone.
 ```
 
-## 8. Allowed Mark Pools By Path
+## 8. Mark Compatibility Graph
 
-Not every specialization path allows every aim mark or every extra effect mark.
+Not every mark can connect to every other mark. The boundaries between marks should be defined as a directed compatibility graph.
 
-Allowed marks must be recorded per elemental crystal mark, per specialization mark, and per tier. This means the game needs design data for each path.
+The graph describes which marks are compatible with each other. It does not describe what a character already knows. Learned marks, specialization depth, magic level, and Manacore progress are separate character progression data.
+
+### How To Fill This Section
+
+Use the tables below to define every compatibility connection between:
+
+- Elemental Crystal Marks and Specialization Marks
+- Elemental Crystal Marks and Aim Marks
+- Elemental Crystal Marks and Extra Effect Marks
+- Specialization Marks and Aim Marks
+- Specialization Marks and Extra Effect Marks
+- Aim Marks and Extra Effect Marks
+
+Use `TBD` for undecided connections. Use `None` when a mark intentionally connects to nothing in that category. Use `All` only when a mark intentionally allows every current mark in that category.
+
+When a new specialization, aim mark, or extra effect mark is added to the magic system, this section should be updated so the new mark has explicit graph connections.
+
+### Available Mark Reference
+
+Current elemental crystal marks:
+
+```text
+Fire
+Air
+Earth
+Water
+```
+
+Current specialization marks:
+
+```text
+Attack
+Buff
+Mobility
+Utility
+Heal
+```
+
+Current aim marks:
+
+```text
+Selected Target
+Self
+Projectile
+Line
+Cone
+Area
+Stripe
+Ground Point
+```
+
+Current extra effect marks:
+
+```text
+Burn
+Slow
+Push
+Root
+Regenerate
+Pierce
+Lingering
+Chain
+Pull
+Duration
+Enhance
+```
+
+### Compatibility Rule
+
+At each step of spell creation, the next available marks are the marks compatible with all relevant marks already chosen.
+
+Specialization selection uses:
+
+```text
+Elemental Crystal Mark -> Specialization Mark
+```
+
+Aim selection uses:
+
+```text
+Elemental Crystal Mark -> Aim Mark
+Specialization Mark -> Aim Mark
+```
+
+Extra effect selection uses:
+
+```text
+Elemental Crystal Mark -> Extra Effect Mark
+Specialization Mark -> Extra Effect Mark
+Aim Mark -> Extra Effect Mark
+```
 
 Example:
 
 ```text
-Fire > Attack
-  Tier 2 Aim Marks:
-    Selected Target
-    Projectile
-    Cone
+Selected path:
+Fire > Attack > Cone
 
-Earth > Attack
-  Tier 2 Aim Marks:
-    Selected Target
-    Line
-    Stripe
-    Ground Point
+Fire allows these Extra Effect Marks:
+Burn, Push, Pierce
+
+Attack allows these Extra Effect Marks:
+Burn, Pierce, Chain
+
+Cone allows these Extra Effect Marks:
+Burn, Slow
+
+Available Extra Effect Marks:
+Burn
 ```
 
-In this example, Fire Attack can learn Cone after being deepened once, but Earth Attack cannot. Earth Attack can learn Stripe or Ground Point instead.
+Burn is available because it is compatible with Fire, Attack, and Cone. Push is blocked by Attack and Cone. Pierce is blocked by Cone. Slow is blocked by Fire and Attack.
 
-This rule keeps each element-specialization path distinct. Even when two paths share the same specialization, their deeper marks can be different.
+### Path Overrides
 
-### Allowed Mark Pool Format
+The compatibility graph should handle normal restrictions. Rare special cases can be handled with path overrides.
 
-Each path should eventually have an explicit allowed mark table.
+Use path overrides only when pairwise compatibility is not enough.
 
-Suggested format:
+Example:
 
-| Element | Specialization | Tier | Allowed Marks |
-| --- | --- | --- | --- |
-| Fire | Attack | Aim | Selected Target, Projectile, Cone |
-| Fire | Attack | Extra Effect | Burn, Push, Pierce |
-| Earth | Attack | Aim | Selected Target, Line, Stripe, Ground Point |
-| Earth | Attack | Extra Effect | Root, Push, Pierce |
+```text
+Fire allows Burn.
+Attack allows Burn.
+Area allows Burn.
 
-This table is example structure, not a final balance list.
+But Fire > Attack > Area > Burn is too strong.
+Add a path override to deny that exact path.
+```
+
+### Element To Specialization Connections
+
+These connections define which specialization marks can be bound to each elemental crystal mark.
+
+| Elemental Crystal Mark | Compatible Specialization Marks | Notes |
+| --- | --- | --- |
+| Fire | Attack, Buff, Mobility, Utility | TBD |
+| Air | Attack, Buff, Mobility, Utility | TBD |
+| Earth | Attack, Buff, Mobility, Utility | TBD |
+| Water | Attack, Buff, Heal, Utility | TBD |
+
+### Element To Aim Connections
+
+These connections filter which aim marks can be used with each elemental crystal mark.
+
+| Elemental Crystal Mark | Compatible Aim Marks | Notes |
+| --- | --- | --- |
+| Fire | Selected Target, Projectile, Line, Cone, Area, Ground Point, Self, Stripe | TBD |
+| Air | Selected Target, Projectile, Line, Cone, Area, Ground Point, Self, Stripe | TBD |
+| Earth | Selected Target, Projectile, Line, Cone, Area, Ground Point, Self, Stripe | TBD |
+| Water | Selected Target, Projectile, Line, Cone, Area, Ground Point, Self, Stripe | TBD |
+
+### Element To Extra Effect Connections
+
+These connections filter which extra effect marks can be used with each elemental crystal mark. This does not allow the spell to skip specialization or aim; it only filters extra effect availability when that tier is reached.
+
+| Elemental Crystal Mark | Compatible Extra Effect Marks | Notes |
+| --- | --- | --- |
+| Fire | Burn, Push, Lingering, Chain, Duration, Enhance | TBD |
+| Air | Pull, Push, Pierce, Chain, Duration, Enhance | TBD |
+| Earth | Root, Push, Lingering, Slow, Duration, Enhance | TBD |
+| Water | Pull, Push, Pierce, Chain, Slow, Lingering, Regenerate, Duration, Enhance | TBD |
+
+### Specialization To Aim Connections
+
+These connections filter which aim marks can be used with each specialization mark.
+
+| Specialization Mark | Compatible Aim Marks | Notes |
+| --- | --- | --- |
+| Attack | Selected Target, Projectile, Line, Cone, Area, Ground Point, Self, Stripe | TBD |
+| Buff | Area, Ground Point, Self | TBD |
+| Mobility | Line, Ground Point | TBD |
+| Heal | Self, Area, Ground Point | TBD |
+| Utility | TBD | TBD |
+
+### Specialization To Extra Effect Connections
+
+These connections filter which extra effect marks can be used with each specialization mark.
+
+| Specialization Mark | Compatible Extra Effect Marks | Notes |
+| --- | --- | --- |
+| Attack | Burn, Push, Pull, Root, Slow, Pierce, Lingering, Chain | TBD |
+| Buff | Regenerate, Duration, Enhance | TBD |
+| Mobility | Push, Enhance | TBD |
+| Heal | Enhance, Regenerate, Chain | TBD |
+| Utility | TBD | TBD |
+
+### Aim To Extra Effect Connections
+
+These connections filter which extra effect marks can be used after each aim mark.
+
+| Aim Mark | Compatible Extra Effect Marks | Notes |
+| --- | --- | --- |
+| Selected Target | Burn, Push, Pull, Root, Slow, Pierce, Chain | TBD |
+| Self | Duration, Enhance, Regenerate | TBD |
+| Projectile | Burn, Push, Pull, Root, Slow, Pierce, Chain | TBD |
+| Line | Push, Pull, Root, Slow, Lingering | TBD |
+| Cone | Burn, Push, Pull, Root, Slow, Lingering | TBD |
+| Area | Push, Pull, Root, Slow, Lingering, Regenerate | TBD |
+| Stripe | Root, Slow, Lingering | TBD |
+| Ground Point | Burn, Root, Slow, Lingering, Enhance, Duration, Chain, Regenerate | TBD |
+
+### Path Override Template
+
+Use this table for specific exceptions after the normal compatibility graph is applied.
+
+| Spell Path Or Pattern | Rule | Notes |
+| --- | --- | --- |
+| TBD | Allow or Deny | TBD |
 
 ### Eligibility Rule
 
@@ -402,14 +574,14 @@ A mark is eligible to be learned when all of these are true:
 - The player owns the elemental crystal mark.
 - The player has the specialization bound to that elemental crystal mark.
 - The specialization path has been deepened enough to unlock the mark's tier.
-- The mark belongs to that path's allowed mark pool.
+- The mark is compatible with the relevant previous marks in the graph.
 - The player does not know the mark yet, or the mark can receive another instance or level.
 
 Example:
 
 ```text
 The player has Fire > Attack at Tier 2.
-The player can learn allowed Fire Attack Aim Marks.
+The player can learn Aim Marks compatible with both Fire and Attack.
 The player cannot learn Fire Attack Extra Effect Marks yet.
 The player cannot learn Earth Attack Aim Marks unless he also owns Earth > Attack at Tier 2.
 ```
@@ -426,8 +598,8 @@ Fire > Attack at Tier 2
 Water > Buff at Tier 2
 
 Eligible learning pool:
-Allowed Fire Attack Aim Marks
-Allowed Water Buff Aim Marks
+Aim Marks compatible with Fire and Attack
+Aim Marks compatible with Water and Buff
 ```
 
 The Manacore process can then randomly assign mark instances from this combined eligible pool.
@@ -478,7 +650,7 @@ A spell is valid when all of these are true:
 - The player has the chosen specialization bound to that elemental crystal mark.
 - The player has deepened the path enough to use every included tier.
 - The player has learned each selected mark for that path.
-- Each selected aim or extra effect mark belongs to that path's allowed mark pool.
+- Each selected aim or extra effect mark is compatible with the relevant previous marks in the graph.
 - The selected marks follow the allowed order.
 - The combination is supported by design rules and implementation.
 
@@ -596,7 +768,7 @@ When the player's drag reaches a specialization mark, that specialization become
 At that moment:
 
 - The other specialization marks disappear.
-- The learned and usable aim marks allowed for the chosen element-specialization path appear around or above the chosen specialization mark.
+- The learned and usable aim marks compatible with the chosen element-specialization path appear around or above the chosen specialization mark.
 - Mana continues charging while the player continues the gesture.
 
 Example:
@@ -606,7 +778,7 @@ Current gesture path:
 Fire > Attack
 
 Fire Buff disappears.
-Learned allowed Fire Attack Aim Marks appear:
+Learned compatible Fire Attack Aim Marks appear:
 Selected Target
 Projectile
 Cone
@@ -621,7 +793,7 @@ If the player drags into an aim mark, that aim mark becomes part of the spell pa
 At that moment:
 
 - Other aim marks disappear.
-- If the path has enough depth, the learned and usable extra effect marks allowed for that path appear.
+- If the path has enough depth, the learned and usable extra effect marks compatible with the current path appear.
 - Mana continues charging.
 
 Example:
@@ -630,13 +802,13 @@ Example:
 Current gesture path:
 Fire > Attack > Cone
 
-Learned allowed Fire Attack Extra Effect Marks appear:
+Learned compatible Fire Attack Extra Effect Marks appear:
 Burn
 Push
-Pierce
+Lingering
 ```
 
-The player can release after choosing an aim mark, or continue dragging into an extra effect mark if the path allows it.
+The player can release after choosing an aim mark, or continue dragging into an extra effect mark if the graph allows it.
 
 ### Releasing The Gesture
 
@@ -675,7 +847,7 @@ To actually earn marks, the player must engage with the game world. The current 
 Hunt monsters
 Obtain Manacores as drops
 Bring or use Manacores with a Gateway Crystal
-Randomly receive mark instances from the eligible learning pool
+Randomly receive mark instances from the graph-compatible eligible learning pool
 Accumulate mark progress
 Increase mark level or unlock the mark
 ```
@@ -688,17 +860,17 @@ Possible flow:
 
 1. The player uses one or more Manacores near a gateway crystal.
 2. The game gathers every mark the player is currently eligible to learn.
-3. The game randomly assigns a few instances from that eligible mark pool.
+3. The game randomly assigns a few instances from that graph-compatible eligible mark pool.
 4. Each assigned instance gives progress toward learning a new mark, improving a known mark, or strengthening a known mark.
 5. If enough instances or progress are accumulated, the mark is unlocked or leveled.
 
-The player does not directly choose the exact mark awarded by a Manacore. The character's owned elemental crystal marks, specialization bonds, specialization depth, and allowed mark pools determine what can appear in the random result.
+The player does not directly choose the exact mark awarded by a Manacore. The character's owned elemental crystal marks, specialization bonds, specialization depth, learned marks, and compatibility graph determine what can appear in the random result.
 
 Example:
 
 ```text
 The player has Fire > Attack at Tier 2.
-Fire Attack allows Projectile and Cone as Aim Marks.
+Projectile and Cone are compatible with both Fire and Attack.
 The player uses a Manacore near a gateway crystal.
 The random result can include Projectile instances or Cone instances.
 ```
@@ -711,8 +883,8 @@ Fire > Attack at Tier 2
 Water > Buff at Tier 2
 
 The eligible Manacore pool includes:
-Allowed Fire Attack Aim Marks
-Allowed Water Buff Aim Marks
+Aim Marks compatible with Fire and Attack
+Aim Marks compatible with Water and Buff
 
 The random result can assign instances from either path.
 ```
@@ -925,8 +1097,8 @@ A future implementation will likely need to represent:
 - Specialization depth per bond
 - Learned aim marks per bond
 - Learned extra effect marks per bond
-- Allowed aim mark pools per element-specialization path
-- Allowed extra effect mark pools per element-specialization path
+- Mark compatibility graph edges
+- Path overrides for rare graph exceptions
 - Mark levels or mark progress
 - Mark instances awarded by Manacores
 - Manacore inventory and Manacore spending
@@ -944,22 +1116,45 @@ CharacterMagic
           AimMarks:
             Projectile: Level 1
             Cone: Level 1
-          AllowedAimMarks:
-            Selected Target
-            Projectile
-            Cone
           ExtraEffectMarks:
             Burn: Locked
-          AllowedExtraEffectMarks:
-            Burn
-            Push
-            Pierce
         Buff
           Depth: 1
     Water
       Specializations
         Buff
           Depth: 1
+
+CompatibilityGraph
+  ElementToSpecialization:
+    Fire:
+      Attack
+      Buff
+  ElementToAim:
+    Fire:
+      Projectile
+      Cone
+  SpecializationToAim:
+    Attack:
+      Selected Target
+      Projectile
+      Cone
+  ElementToExtraEffect:
+    Fire:
+      Burn
+      Push
+      Pierce
+  SpecializationToExtraEffect:
+    Attack:
+      Burn
+      Pierce
+      Chain
+  AimToExtraEffect:
+    Cone:
+      Burn
+      Slow
+  PathOverrides:
+    Fire > Attack > Area > Burn: Deny
 ```
 
 ### Spell Creation Validation
@@ -970,7 +1165,7 @@ Spell validation should check:
 - The specialization exists for that elemental crystal mark.
 - The specialization depth allows each selected tier.
 - The player has learned each selected deeper mark.
-- The selected aim and extra effect marks are allowed for that element-specialization path.
+- The selected aim and extra effect marks are compatible with the relevant previous marks in the graph.
 - The mark chain follows the correct order.
 - The combination maps to a supported spell behavior.
 
@@ -1010,21 +1205,16 @@ These questions should be answered as the system moves from design into implemen
 - Should Healing be part of Buff, part of Water, or its own Restoration specialization?
 - Should Control be its own specialization or represented through extra effect marks?
 
-### Aim Marks
+### Mark Connections
 
-- What is the first official list of aim marks?
-- Are aim marks shared across all specializations, or does each specialization have its own aim list?
-- Should some aim marks be element-specific?
-- Can any spell skip aim and go directly to an extra effect?
-- What is the official allowed aim mark pool for each element-specialization path?
+Mark connection decisions should be filled in Section 8, Mark Compatibility Graph.
 
-### Extra Effect Marks
+That section should answer:
 
-- Are Burn, Slow, Push, and Root the first official extra effect marks?
-- Are extra effects universal, element-limited, or specialization-limited?
-- Can a spell have more than one extra effect mark later?
-- Should extra effect marks have chance-based activation, guaranteed activation, or both?
-- What is the official allowed extra effect mark pool for each element-specialization path?
+- Which specialization marks are compatible with each elemental crystal mark.
+- Which aim marks are compatible with each elemental crystal mark and each specialization mark.
+- Which extra effect marks are compatible with each elemental crystal mark, specialization mark, and aim mark.
+- Whether rare path overrides are needed after graph compatibility is applied.
 
 ### Costs And Limits
 
@@ -1076,9 +1266,9 @@ The recommended first playable scope is:
 - Four extra effect concepts: Burn, Slow, Push, Root
 - Magic level milestones every 10 levels
 - Specialization depth stored per element-specialization path
-- Allowed aim mark pools stored per element-specialization path
-- Allowed extra effect mark pools stored per element-specialization path
-- Random Manacore mark instance assignment from eligible pools
+- Mark compatibility graph stored for mark-to-mark restrictions
+- Path overrides stored for rare graph exceptions
+- Random Manacore mark instance assignment from graph-compatible eligible pools
 - Mobile battle canvas gesture flow for selecting spell paths
 - Manacores as monster drops, even if the first version only tracks them simply
 
