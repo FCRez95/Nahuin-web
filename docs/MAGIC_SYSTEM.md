@@ -353,7 +353,88 @@ Fire > Attack can now learn Aim Marks.
 The player still needs to earn specific aim marks, such as Projectile or Cone.
 ```
 
-## 8. Spell Creation Rules
+## 8. Allowed Mark Pools By Path
+
+Not every specialization path allows every aim mark or every extra effect mark.
+
+Allowed marks must be recorded per elemental crystal mark, per specialization mark, and per tier. This means the game needs design data for each path.
+
+Example:
+
+```text
+Fire > Attack
+  Tier 2 Aim Marks:
+    Selected Target
+    Projectile
+    Cone
+
+Earth > Attack
+  Tier 2 Aim Marks:
+    Selected Target
+    Line
+    Stripe
+    Ground Point
+```
+
+In this example, Fire Attack can learn Cone after being deepened once, but Earth Attack cannot. Earth Attack can learn Stripe or Ground Point instead.
+
+This rule keeps each element-specialization path distinct. Even when two paths share the same specialization, their deeper marks can be different.
+
+### Allowed Mark Pool Format
+
+Each path should eventually have an explicit allowed mark table.
+
+Suggested format:
+
+| Element | Specialization | Tier | Allowed Marks |
+| --- | --- | --- | --- |
+| Fire | Attack | Aim | Selected Target, Projectile, Cone |
+| Fire | Attack | Extra Effect | Burn, Push, Pierce |
+| Earth | Attack | Aim | Selected Target, Line, Stripe, Ground Point |
+| Earth | Attack | Extra Effect | Root, Push, Pierce |
+
+This table is example structure, not a final balance list.
+
+### Eligibility Rule
+
+A mark is eligible to be learned when all of these are true:
+
+- The player owns the elemental crystal mark.
+- The player has the specialization bound to that elemental crystal mark.
+- The specialization path has been deepened enough to unlock the mark's tier.
+- The mark belongs to that path's allowed mark pool.
+- The player does not know the mark yet, or the mark can receive another instance or level.
+
+Example:
+
+```text
+The player has Fire > Attack at Tier 2.
+The player can learn allowed Fire Attack Aim Marks.
+The player cannot learn Fire Attack Extra Effect Marks yet.
+The player cannot learn Earth Attack Aim Marks unless he also owns Earth > Attack at Tier 2.
+```
+
+### Cross-Path Learning Pool
+
+When the player uses a Manacore near a gateway crystal, the game should gather all eligible marks from all paths the character currently has access to.
+
+Example:
+
+```text
+Known paths:
+Fire > Attack at Tier 2
+Water > Buff at Tier 2
+
+Eligible learning pool:
+Allowed Fire Attack Aim Marks
+Allowed Water Buff Aim Marks
+```
+
+The Manacore process can then randomly assign mark instances from this combined eligible pool.
+
+If gateway crystals later need to filter learning by element, region, rarity, or crystal type, that should be added as an extra restriction on top of this base eligibility rule.
+
+## 9. Spell Creation Rules
 
 Spell creation is the act of choosing a valid chain of marks.
 
@@ -397,6 +478,7 @@ A spell is valid when all of these are true:
 - The player has the chosen specialization bound to that elemental crystal mark.
 - The player has deepened the path enough to use every included tier.
 - The player has learned each selected mark for that path.
+- Each selected aim or extra effect mark belongs to that path's allowed mark pool.
 - The selected marks follow the allowed order.
 - The combination is supported by design rules and implementation.
 
@@ -469,7 +551,121 @@ Spell power should eventually be affected by:
 
 The current implementation already uses mana charged and magic level for basic elemental attack damage. Future implementation should extend this idea to deeper mark chains.
 
-## 9. Learning New Marks
+## 10. Using Magic In Gameplay
+
+The player uses magic through a battle canvas positioned near the right thumb on mobile.
+
+In its idle state, the battle canvas is partially faded and displays only the marks for the player's elemental crystals.
+
+Example idle state:
+
+```text
+Fire
+Water
+Air
+Earth
+```
+
+### Touching An Elemental Mark
+
+When the player touches one elemental crystal mark, spell creation begins.
+
+At that moment:
+
+- Mana starts charging into the spell.
+- The other elemental crystal marks disappear.
+- The specialization marks bound to the touched elemental mark appear around or above it.
+
+Example:
+
+```text
+The player touches Fire.
+Mana starts charging.
+Water, Air, and Earth disappear.
+Fire's available specialization marks appear:
+Attack
+Buff
+```
+
+The player keeps touching the battle canvas and drags toward the desired specialization mark.
+
+### Choosing A Specialization Mark
+
+When the player's drag reaches a specialization mark, that specialization becomes part of the spell path.
+
+At that moment:
+
+- The other specialization marks disappear.
+- The learned and usable aim marks allowed for the chosen element-specialization path appear around or above the chosen specialization mark.
+- Mana continues charging while the player continues the gesture.
+
+Example:
+
+```text
+Current gesture path:
+Fire > Attack
+
+Fire Buff disappears.
+Learned allowed Fire Attack Aim Marks appear:
+Selected Target
+Projectile
+Cone
+```
+
+The player can release at this point to create the basic spell, or continue dragging into an aim mark if the path has been deepened enough and the player has learned aim marks for it.
+
+### Choosing Aim And Extra Effect Marks
+
+If the player drags into an aim mark, that aim mark becomes part of the spell path.
+
+At that moment:
+
+- Other aim marks disappear.
+- If the path has enough depth, the learned and usable extra effect marks allowed for that path appear.
+- Mana continues charging.
+
+Example:
+
+```text
+Current gesture path:
+Fire > Attack > Cone
+
+Learned allowed Fire Attack Extra Effect Marks appear:
+Burn
+Push
+Pierce
+```
+
+The player can release after choosing an aim mark, or continue dragging into an extra effect mark if the path allows it.
+
+### Releasing The Gesture
+
+When the player releases his finger, the current valid mark path is submitted as the spell being created.
+
+Valid release examples:
+
+```text
+Fire > Attack
+Fire > Attack > Cone
+Fire > Attack > Cone > Burn
+```
+
+If the current path is not valid, the spell should fail cleanly or the UI should prevent release from submitting it.
+
+### Interaction Principles
+
+The battle canvas should make spell construction feel like drawing a magical path rather than clicking a menu.
+
+Important rules:
+
+- The player starts from an elemental crystal mark.
+- Each drag step reveals only marks that can validly follow the current path.
+- Marks outside the current branch disappear to reduce noise.
+- Mana charges while the spell is being shaped.
+- Longer or deeper spell paths may require more commitment, time, risk, or mana.
+- The UI should never show marks that the player has not learned or cannot currently use.
+
+## 11. Learning New Marks
 
 Unlocking a tier is not the same as learning the marks inside that tier.
 
@@ -479,7 +675,7 @@ To actually earn marks, the player must engage with the game world. The current 
 Hunt monsters
 Obtain Manacores as drops
 Bring or use Manacores with a Gateway Crystal
-Attempt to learn a new mark or improve a known mark
+Randomly receive mark instances from the eligible learning pool
 Accumulate mark progress
 Increase mark level or unlock the mark
 ```
@@ -490,15 +686,40 @@ The Manacore process should involve a gateway crystal because gateway crystals a
 
 Possible flow:
 
-1. The player chooses an eligible element-specialization path.
-2. The player chooses a mark tier that is unlocked for that path.
-3. The player spends one or more Manacores at a compatible gateway crystal.
-4. The game rolls or calculates progress toward a learnable mark.
-5. The player either learns a new mark, improves progress toward a mark, or strengthens a known mark.
+1. The player uses one or more Manacores near a gateway crystal.
+2. The game gathers every mark the player is currently eligible to learn.
+3. The game randomly assigns a few instances from that eligible mark pool.
+4. Each assigned instance gives progress toward learning a new mark, improving a known mark, or strengthening a known mark.
+5. If enough instances or progress are accumulated, the mark is unlocked or leveled.
+
+The player does not directly choose the exact mark awarded by a Manacore. The character's owned elemental crystal marks, specialization bonds, specialization depth, and allowed mark pools determine what can appear in the random result.
+
+Example:
+
+```text
+The player has Fire > Attack at Tier 2.
+Fire Attack allows Projectile and Cone as Aim Marks.
+The player uses a Manacore near a gateway crystal.
+The random result can include Projectile instances or Cone instances.
+```
+
+Another example:
+
+```text
+The player has:
+Fire > Attack at Tier 2
+Water > Buff at Tier 2
+
+The eligible Manacore pool includes:
+Allowed Fire Attack Aim Marks
+Allowed Water Buff Aim Marks
+
+The random result can assign instances from either path.
+```
 
 ### Learning Restrictions
 
-A player should only be able to learn marks that belong to an unlocked tier for the selected path.
+A player should only be able to learn marks that belong to an unlocked tier for an eligible element-specialization path.
 
 Example:
 
@@ -526,7 +747,7 @@ Possible mark-level benefits:
 
 This needs a final balance pass later.
 
-## 10. Magic Level Progression
+## 12. Magic Level Progression
 
 Magic level represents the character's overall growth as a magic user.
 
@@ -592,7 +813,7 @@ The player receives Water.
 The player chooses one specialization to bind to Water.
 ```
 
-## 11. Character Magic Growth Examples
+## 13. Character Magic Growth Examples
 
 ### Example 1: Focused Fire Attacker
 
@@ -614,7 +835,7 @@ Unlocked access:
 Fire > Attack > Aim Marks
 ```
 
-The player hunts monsters, obtains Manacores, and uses a Fire Gateway Crystal to learn Projectile.
+The player hunts monsters, obtains Manacores, and uses a Fire Gateway Crystal until he randomly receives enough Projectile instances to learn the mark.
 
 Known path:
 
@@ -673,7 +894,7 @@ Water > Attack remains Tier 1.
 
 This preserves the identity of each element-specialization path.
 
-## 12. Implementation Notes
+## 14. Implementation Notes
 
 This section exists to keep future implementation aligned with the design.
 
@@ -704,7 +925,10 @@ A future implementation will likely need to represent:
 - Specialization depth per bond
 - Learned aim marks per bond
 - Learned extra effect marks per bond
+- Allowed aim mark pools per element-specialization path
+- Allowed extra effect mark pools per element-specialization path
 - Mark levels or mark progress
+- Mark instances awarded by Manacores
 - Manacore inventory and Manacore spending
 - Gateway crystal interactions
 
@@ -720,8 +944,16 @@ CharacterMagic
           AimMarks:
             Projectile: Level 1
             Cone: Level 1
+          AllowedAimMarks:
+            Selected Target
+            Projectile
+            Cone
           ExtraEffectMarks:
             Burn: Locked
+          AllowedExtraEffectMarks:
+            Burn
+            Push
+            Pierce
         Buff
           Depth: 1
     Water
@@ -738,6 +970,7 @@ Spell validation should check:
 - The specialization exists for that elemental crystal mark.
 - The specialization depth allows each selected tier.
 - The player has learned each selected deeper mark.
+- The selected aim and extra effect marks are allowed for that element-specialization path.
 - The mark chain follows the correct order.
 - The combination maps to a supported spell behavior.
 
@@ -751,7 +984,22 @@ Elemental Crystal Mark + Specialization Mark
 
 Future implementation should expand spell creation to support optional third and fourth marks.
 
-## 13. Open Design Questions
+### Magic Use UI
+
+The mobile battle canvas should be driven by the same spell creation validation data as the server.
+
+The client needs to know:
+
+- Which elemental crystal marks the player owns.
+- Which specialization marks are bound to each elemental crystal mark.
+- Which aim marks are learned and usable for the selected path.
+- Which extra effect marks are learned and usable for the selected path.
+- Which marks are valid next choices for the current gesture path.
+- How much mana has been charged during the gesture.
+
+The server should still validate the submitted spell path, even if the client only displays valid marks.
+
+## 15. Open Design Questions
 
 These questions should be answered as the system moves from design into implementation.
 
@@ -768,6 +1016,7 @@ These questions should be answered as the system moves from design into implemen
 - Are aim marks shared across all specializations, or does each specialization have its own aim list?
 - Should some aim marks be element-specific?
 - Can any spell skip aim and go directly to an extra effect?
+- What is the official allowed aim mark pool for each element-specialization path?
 
 ### Extra Effect Marks
 
@@ -775,6 +1024,7 @@ These questions should be answered as the system moves from design into implemen
 - Are extra effects universal, element-limited, or specialization-limited?
 - Can a spell have more than one extra effect mark later?
 - Should extra effect marks have chance-based activation, guaranteed activation, or both?
+- What is the official allowed extra effect mark pool for each element-specialization path?
 
 ### Costs And Limits
 
@@ -788,8 +1038,10 @@ These questions should be answered as the system moves from design into implemen
 
 - Do different monsters drop different Manacore types?
 - Are Manacores elemental, neutral, tiered, or monster-family based?
-- Does learning a mark involve randomness, guaranteed progress, or both?
-- Can players target a specific mark, or do they discover marks semi-randomly?
+- How many mark instances does one Manacore assign?
+- Does each assigned instance give guaranteed progress, random progress, or both?
+- Can players influence the random pool, or only expand it by developing more paths?
+- Does the nearby gateway crystal filter the eligible pool by element, rarity, region, or crystal type?
 
 ### Mark Levels
 
@@ -805,7 +1057,15 @@ These questions should be answered as the system moves from design into implemen
 - Are there rare gateway crystals with unique mark pools?
 - Can gateway crystals offer higher-tier challenges later?
 
-## 14. First Version Scope
+### Magic Use UI
+
+- Exactly where should the battle canvas sit on different mobile screen sizes?
+- How many marks can comfortably appear around a selected mark?
+- Does releasing on the elemental mark create the default specialization spell, or must the player always drag to a specialization?
+- Can the player cancel by dragging away from the battle canvas?
+- How should the UI communicate invalid paths, insufficient mana, or unavailable marks?
+
+## 16. First Version Scope
 
 The recommended first playable scope is:
 
@@ -816,6 +1076,10 @@ The recommended first playable scope is:
 - Four extra effect concepts: Burn, Slow, Push, Root
 - Magic level milestones every 10 levels
 - Specialization depth stored per element-specialization path
+- Allowed aim mark pools stored per element-specialization path
+- Allowed extra effect mark pools stored per element-specialization path
+- Random Manacore mark instance assignment from eligible pools
+- Mobile battle canvas gesture flow for selecting spell paths
 - Manacores as monster drops, even if the first version only tracks them simply
 
 This gives the system enough structure to grow without requiring every mark, element, and specialization to be final immediately.
