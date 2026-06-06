@@ -1,6 +1,10 @@
 package world
 
-import "testing"
+import (
+	"testing"
+
+	"nahuin/server/internal/magic"
+)
 
 func TestUpdatePlayerPositionBlocksOtherPlayers(t *testing.T) {
 	state := NewState()
@@ -43,6 +47,84 @@ func TestUpdatePlayerPositionAllowsOverlappingPlayersToMoveApart(t *testing.T) {
 	}
 	if !result.Accepted {
 		t.Fatalf("expected overlapping player to move apart, got reason %q", result.Reason)
+	}
+}
+
+func TestBeginPlayerSpellCreationSpendsAllRemainingManaWhenRequestIsTooHigh(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	player.CurrentMana = 7
+	player.PreparedSpell = &magic.PreparedSpell{SpellID: "old_spell"}
+	state.AddOrUpdatePlayer(player)
+
+	result := state.BeginPlayerSpellCreation("player-1", 20)
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if result.ManaSpent != 7 {
+		t.Fatalf("expected to spend all remaining mana, got %d", result.ManaSpent)
+	}
+	if result.CurrentMana != 0 {
+		t.Fatalf("expected current mana 0, got %d", result.CurrentMana)
+	}
+
+	playerCopy, ok := state.PlayerCopy("player-1")
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.CurrentMana != 0 {
+		t.Fatalf("expected stored current mana 0, got %d", playerCopy.CurrentMana)
+	}
+	if playerCopy.PreparedSpell != nil {
+		t.Fatalf("expected previous prepared spell to be cleared, got %+v", playerCopy.PreparedSpell)
+	}
+}
+
+func TestFailPlayerSpellCreationAppliesBacklashDamage(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	player.CurrentHP = 12
+	player.CurrentMana = 0
+	state.AddOrUpdatePlayer(player)
+
+	result := state.FailPlayerSpellCreation("player-1", 20)
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if result.BacklashDamage != 20 {
+		t.Fatalf("expected backlash damage 20, got %d", result.BacklashDamage)
+	}
+	if result.CurrentHP != 0 {
+		t.Fatalf("expected hp to clamp to 0, got %d", result.CurrentHP)
+	}
+	if !result.PlayerKilled {
+		t.Fatal("expected player to be killed by backlash")
+	}
+}
+
+func TestCompletePlayerSpellCreationStoresPreparedSpellWithoutChangingMana(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	player.CurrentMana = 14
+	state.AddOrUpdatePlayer(player)
+
+	result := state.CompletePlayerSpellCreation(
+		"player-1",
+		magic.PreparedSpell{SpellID: "fire_attack"},
+	)
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if result.CurrentMana != 14 {
+		t.Fatalf("expected mana to remain 14, got %d", result.CurrentMana)
+	}
+
+	playerCopy, ok := state.PlayerCopy("player-1")
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.PreparedSpell == nil || playerCopy.PreparedSpell.SpellID != "fire_attack" {
+		t.Fatalf("expected stored prepared spell, got %+v", playerCopy.PreparedSpell)
 	}
 }
 

@@ -11,12 +11,16 @@ import type {
   PlayerLeftMessage,
   PlayerMovedMessage,
   ServerMessage,
+  SpellCreatedMessage,
+  SpellCreationFailedMessage,
+  SpellResultMessage,
   WorldSnapshotMessage
 } from "../shared/types";
 import { CharacterController } from "./character/CharacterController";
 import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
+import { MagicController } from "./magic/MagicController";
 import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
@@ -43,6 +47,7 @@ export class GameClient {
   private progressionController?: ProgressionController;
   private lootController?: LootController;
   private characterController?: CharacterController;
+  private magicController?: MagicController;
   private removeTickerHandler?: () => void;
   private enterWorldFailed = false;
 
@@ -110,6 +115,13 @@ export class GameClient {
         connection,
         getPlayer: () => this.scene?.playerSnapshot()
       });
+      this.magicController = new MagicController({
+        shell,
+        connection,
+        scene,
+        getPlayer: () => this.scene?.playerSnapshot(),
+        getSelectedTargetId: () => this.targetController?.selectedTarget()
+      });
       shell.bindLootActions({
         onPickAll: () => {
           this.lootController?.pickAll();
@@ -147,6 +159,8 @@ export class GameClient {
     this.lootController = undefined;
     this.characterController?.destroy();
     this.characterController = undefined;
+    this.magicController?.destroy();
+    this.magicController = undefined;
 
     try {
       this.scene?.destroy();
@@ -206,6 +220,16 @@ export class GameClient {
       case "monster_attack_result":
         this.battleController?.applyMonsterAttackResult(message as MonsterAttackResultMessage);
         return;
+      case "spell_created":
+        this.magicController?.applySpellCreated(message as SpellCreatedMessage);
+        return;
+      case "spell_creation_failed":
+        this.magicController?.applySpellCreationFailed(message as SpellCreationFailedMessage);
+        return;
+      case "spell_result":
+        this.magicController?.applySpellResult(message as SpellResultMessage);
+        this.battleController?.applySpellResult(message as SpellResultMessage);
+        return;
       case "player_position_correction":
         this.playerController?.applyCorrection(message as PlayerCorrectionMessage);
         return;
@@ -219,10 +243,12 @@ export class GameClient {
       case "character_level_up":
         this.progressionController?.applyCharacterLevelUp();
         this.characterController?.refreshIfOpen();
+        this.magicController?.refreshCharacterSummary();
         return;
       case "skill_level_up":
         this.progressionController?.applySkillLevelUp();
         this.characterController?.refreshIfOpen();
+        this.magicController?.refreshCharacterSummary();
         return;
       case "character_refresh_required":
         this.applyCharacterRefreshRequired(message as CharacterRefreshRequiredMessage);
@@ -241,11 +267,13 @@ export class GameClient {
 
   private applyCharacterRefreshRequired(_message: CharacterRefreshRequiredMessage) {
     this.characterController?.refreshIfOpen();
+    this.magicController?.refreshCharacterSummary();
   }
 
   private applyWorldSnapshot(message: WorldSnapshotMessage) {
     this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
+    this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();
     this.playerController?.resetLastSentPosition();
     this.characterController?.refreshIfOpen();

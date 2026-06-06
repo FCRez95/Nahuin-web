@@ -16,6 +16,8 @@ type SpellCreatedPayload struct {
 	DisplayName string  `json:"displayName"`
 	AimType     string  `json:"aimType"`
 	ManaCost    int     `json:"manaCost"`
+	CurrentHP   int     `json:"currentHp"`
+	CurrentMana int     `json:"currentMana"`
 	Range       float64 `json:"range"`
 	Cooldown    float64 `json:"cooldown"`
 	DamageMin   int     `json:"damageMin"`
@@ -28,8 +30,12 @@ type SpellCreatedMessage struct {
 }
 
 type SpellCreationFailedPayload struct {
-	PlayerID string `json:"playerId"`
-	Reason   string `json:"reason"`
+	PlayerID       string `json:"playerId"`
+	Reason         string `json:"reason"`
+	CurrentHP      int    `json:"currentHp"`
+	CurrentMana    int    `json:"currentMana"`
+	BacklashDamage int    `json:"backlashDamage"`
+	PlayerKilled   bool   `json:"playerKilled"`
 }
 
 type SpellCreationFailedMessage struct {

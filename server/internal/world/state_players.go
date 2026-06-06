@@ -34,6 +34,29 @@ type PlayerPositionUpdateResult struct {
 	Reason            string
 }
 
+type SpellCreationStartResult struct {
+	PlayerFound bool
+	OwnedMarks  []magic.MarkID
+	MagicLevel  int
+	ManaSpent   int
+	CurrentHP   int
+	CurrentMana int
+}
+
+type SpellCreationFailureResult struct {
+	PlayerFound    bool
+	CurrentHP      int
+	CurrentMana    int
+	BacklashDamage int
+	PlayerKilled   bool
+}
+
+type SpellCreationSuccessResult struct {
+	PlayerFound bool
+	CurrentHP   int
+	CurrentMana int
+}
+
 type RuntimePlayer struct {
 	PlayerID         string                    `json:"playerId"`
 	Name             string                    `json:"name"`
@@ -343,6 +366,96 @@ func (s *State) PreparePlayerSpell(playerID string, preparedSpell magic.Prepared
 
 	player.PreparedSpell = &preparedSpell
 	return true
+}
+
+func (s *State) BeginPlayerSpellCreation(
+	playerID string,
+	requestedMana int,
+) SpellCreationStartResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	player, ok := s.Players[playerID]
+	if !ok || player == nil || player.CurrentHP <= 0 {
+		return SpellCreationStartResult{}
+	}
+
+	manaSpent := requestedMana
+	if manaSpent < 0 {
+		manaSpent = 0
+	}
+	if manaSpent > player.CurrentMana {
+		manaSpent = player.CurrentMana
+	}
+
+	player.CurrentMana -= manaSpent
+	player.PreparedSpell = nil
+
+	ownedMarks := append([]magic.MarkID(nil), player.OwnedMarks...)
+	magicLevel := 0
+	if player.Stats.Skills.Magic != nil {
+		magicLevel = player.Stats.Skills.Magic.Level
+	}
+
+	return SpellCreationStartResult{
+		PlayerFound: true,
+		OwnedMarks:  ownedMarks,
+		MagicLevel:  magicLevel,
+		ManaSpent:   manaSpent,
+		CurrentHP:   player.CurrentHP,
+		CurrentMana: player.CurrentMana,
+	}
+}
+
+func (s *State) FailPlayerSpellCreation(
+	playerID string,
+	backlashDamage int,
+) SpellCreationFailureResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	player, ok := s.Players[playerID]
+	if !ok || player == nil {
+		return SpellCreationFailureResult{}
+	}
+
+	if backlashDamage < 0 {
+		backlashDamage = 0
+	}
+
+	player.CurrentHP -= backlashDamage
+	if player.CurrentHP < 0 {
+		player.CurrentHP = 0
+	}
+	player.PreparedSpell = nil
+
+	return SpellCreationFailureResult{
+		PlayerFound:    true,
+		CurrentHP:      player.CurrentHP,
+		CurrentMana:    player.CurrentMana,
+		BacklashDamage: backlashDamage,
+		PlayerKilled:   player.CurrentHP <= 0,
+	}
+}
+
+func (s *State) CompletePlayerSpellCreation(
+	playerID string,
+	preparedSpell magic.PreparedSpell,
+) SpellCreationSuccessResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	player, ok := s.Players[playerID]
+	if !ok || player == nil || player.CurrentHP <= 0 {
+		return SpellCreationSuccessResult{}
+	}
+
+	player.PreparedSpell = &preparedSpell
+	return SpellCreationSuccessResult{
+		PlayerFound: true,
+		CurrentHP:   player.CurrentHP,
+		CurrentMana: player.CurrentMana,
+	}
 }
 
 func (s *State) PlayerMagicBuildData(playerID string) ([]magic.MarkID, int, bool) {

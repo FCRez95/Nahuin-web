@@ -9,6 +9,7 @@ import {
   type CharacterModalState
 } from "./CharacterModal";
 import { LootModal, type LootModalActions } from "./LootModal";
+import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./MagicPanel";
 
 export type GameShellOptions = {
   root: HTMLDivElement;
@@ -28,6 +29,7 @@ export class GameShell {
   private targetHpValueEl?: HTMLElement;
   private lootModal?: LootModal;
   private characterModal?: CharacterModal;
+  private magicPanel?: MagicPanel;
   private removeBackHandler?: () => void;
 
   constructor(private readonly options: GameShellOptions) {}
@@ -72,6 +74,7 @@ export class GameShell {
             </div>
           </section>
         </div>
+        <p class="game-client-status" data-game-ui data-game-status role="status"></p>
         <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Character">
           <img src="/assets/ui/character_btn.png" alt="" draggable="false" />
         </button>
@@ -85,6 +88,8 @@ export class GameShell {
     this.lootModal.mount();
     this.characterModal = new CharacterModal(this.options.root);
     this.characterModal.mount();
+    this.magicPanel = new MagicPanel(this.options.root);
+    this.magicPanel.mount();
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
@@ -180,6 +185,14 @@ export class GameShell {
     this.characterModal?.bindActions(options);
   }
 
+  setMagicState(state: MagicPanelState) {
+    this.magicPanel?.setState(state);
+  }
+
+  bindMagicActions(options: MagicPanelActions) {
+    this.magicPanel?.bindActions(options);
+  }
+
   destroy() {
     this.removeBackHandler?.();
     this.removeBackHandler = undefined;
@@ -187,6 +200,8 @@ export class GameShell {
     this.lootModal = undefined;
     this.characterModal?.destroy();
     this.characterModal = undefined;
+    this.magicPanel?.destroy();
+    this.magicPanel = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }

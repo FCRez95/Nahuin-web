@@ -1,6 +1,7 @@
 import type {
   AttackResultMessage,
   MonsterAttackResultMessage,
+  SpellResultMessage,
   Vec2
 } from "../../shared/types";
 import type { GameScene } from "../scene/GameScene";
@@ -81,6 +82,27 @@ export class BattleController {
 
     this.options.shell.setPlayer(updatedPlayer);
     this.options.scene.showFloatingText(updatedPlayer.position, String(payload.damage), 0xfca5a5);
+  }
+
+  applySpellResult(message: SpellResultMessage) {
+    const payload = message.payload;
+    const target = this.options.scene.monsterById(payload.targetId);
+    const targetPosition = target?.targetPosition;
+
+    const updatedTarget = this.options.scene.updateMonsterHealth(
+      payload.targetId,
+      payload.monsterCurrentHp,
+      payload.monsterMaxHp
+    );
+    this.showAt(targetPosition ?? updatedTarget?.targetPosition, String(payload.damage), 0xc4b5fd);
+
+    if (payload.killed) {
+      this.options.scene.removeMonster(payload.targetId);
+      this.options.targetController.handleMonsterRemoved(payload.targetId);
+      return;
+    }
+
+    this.options.targetController.syncWithScene();
   }
 
   private showAt(position: Vec2 | undefined, text: string, color: number) {

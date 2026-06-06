@@ -122,6 +122,26 @@ export class GameConnection {
     });
   }
 
+  sendCreateSpell(playerId: string, marks: string[], manaCharged: number) {
+    this.send({
+      type: "create_spell",
+      payload: {
+        playerId,
+        marks,
+        manaCharged
+      }
+    });
+  }
+
+  sendCastSpell(playerId: string) {
+    this.send({
+      type: "spell_cast",
+      payload: {
+        playerId
+      }
+    });
+  }
+
   private send(message: unknown) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;

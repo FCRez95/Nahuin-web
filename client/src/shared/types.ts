@@ -168,6 +168,8 @@ export type SpellCreatedMessage = {
     displayName: string;
     aimType: string;
     manaCost: number;
+    currentHp: number;
+    currentMana: number;
     range: number;
     cooldown: number;
     damageMin: number;
@@ -180,6 +182,10 @@ export type SpellCreationFailedMessage = {
   payload: {
     playerId: string;
     reason: string;
+    currentHp: number;
+    currentMana: number;
+    backlashDamage: number;
+    playerKilled: boolean;
   };
 };
 
@@ -250,6 +256,12 @@ export type InventoryItemSummary = {
   definition: ItemDefinition;
 };
 
+export type CharacterMarkSummary = {
+  markId: string;
+  name: string;
+  category: "crystal" | "function" | string;
+};
+
 export type CharacterSummaryResponse = {
   playerId: string;
   name: string;
@@ -264,6 +276,7 @@ export type CharacterSummaryResponse = {
   equipment: PlayerEquipment;
   equippedItems: ItemDefinition[];
   inventory: InventoryItemSummary[];
+  marks: CharacterMarkSummary[];
 };
 
 export type LootContainerPayload = {

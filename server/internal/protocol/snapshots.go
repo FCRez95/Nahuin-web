@@ -150,6 +150,7 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		Equipment:        player.Equipment,
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
+		Marks:            BuildCharacterMarkSummary(player.OwnedMarks),
 	}
 }
 
@@ -207,7 +208,31 @@ func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSumma
 	return summary
 }
 
-func BuildSpellCreatedMessage(playerID string, preparedSpell magic.PreparedSpell) SpellCreatedMessage {
+func BuildCharacterMarkSummary(marks []magic.MarkID) []CharacterMarkSummary {
+	summary := make([]CharacterMarkSummary, 0, len(marks))
+
+	for _, markID := range marks {
+		definition, ok := magic.GetMarkDefinition(markID)
+		if !ok {
+			continue
+		}
+
+		summary = append(summary, CharacterMarkSummary{
+			MarkID:   string(definition.MarkID),
+			Name:     definition.Name,
+			Category: string(definition.Category),
+		})
+	}
+
+	return summary
+}
+
+func BuildSpellCreatedMessage(
+	playerID string,
+	preparedSpell magic.PreparedSpell,
+	currentHP int,
+	currentMana int,
+) SpellCreatedMessage {
 	return SpellCreatedMessage{
 		Type: "spell_created",
 		Payload: SpellCreatedPayload{
@@ -216,6 +241,8 @@ func BuildSpellCreatedMessage(playerID string, preparedSpell magic.PreparedSpell
 			DisplayName: preparedSpell.DisplayName,
 			AimType:     string(preparedSpell.AimType),
 			ManaCost:    preparedSpell.ManaCost,
+			CurrentHP:   currentHP,
+			CurrentMana: currentMana,
 			Range:       preparedSpell.Range,
 			Cooldown:    preparedSpell.CooldownSeconds,
 			DamageMin:   preparedSpell.DamageMin,
@@ -224,12 +251,23 @@ func BuildSpellCreatedMessage(playerID string, preparedSpell magic.PreparedSpell
 	}
 }
 
-func BuildSpellCreationFailedMessage(playerID string, reason string) SpellCreationFailedMessage {
+func BuildSpellCreationFailedMessage(
+	playerID string,
+	reason string,
+	currentHP int,
+	currentMana int,
+	backlashDamage int,
+	playerKilled bool,
+) SpellCreationFailedMessage {
 	return SpellCreationFailedMessage{
 		Type: "spell_creation_failed",
 		Payload: SpellCreationFailedPayload{
-			PlayerID: playerID,
-			Reason:   reason,
+			PlayerID:       playerID,
+			Reason:         reason,
+			CurrentHP:      currentHP,
+			CurrentMana:    currentMana,
+			BacklashDamage: backlashDamage,
+			PlayerKilled:   playerKilled,
 		},
 	}
 }

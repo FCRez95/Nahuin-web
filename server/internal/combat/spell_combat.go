@@ -47,10 +47,6 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		return SpellCastOutcome{}, false
 	}
 
-	if player.CurrentMana < spell.ManaCost {
-		return SpellCastOutcome{}, false
-	}
-
 	now := time.Now().UnixMilli()
 	cooldownMs := int64(spell.CooldownSeconds * 1000)
 
@@ -65,8 +61,8 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 
 	damage := rollSpellDamage(spell.DamageMin, spell.DamageMax)
 
-	player.CurrentMana -= spell.ManaCost
 	spell.LastCastUnix = now
+	player.PreparedSpell = nil
 
 	monster.CurrentHP -= damage
 

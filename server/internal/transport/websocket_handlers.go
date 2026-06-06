@@ -308,48 +308,95 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid create_spell payload: %v", err)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload"))
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload", 0, 0, 0, false),
+		)
 	}
 
 	playerID := client.PlayerID
 	if playerID == "" {
 		log.Printf("create_spell before enter_world")
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage("", "player not in world"))
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage("", "player not in world", 0, 0, 0, false),
+		)
 	}
 
-	ownedMarks, magicLevel, ok := s.State.PlayerMagicBuildData(playerID)
-	if !ok {
+	creation := s.State.BeginPlayerSpellCreation(playerID, payload.ManaCharged)
+	if !creation.PlayerFound {
 		log.Printf("create_spell failed. player not found: %s", playerID)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found"))
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false),
+		)
 	}
 
 	request := magic.SpellBuildRequest{
 		PlayerID:    playerID,
 		Marks:       magicMarkIDsFromStrings(payload.Marks),
-		ManaCharged: payload.ManaCharged,
-		MagicLevel:  magicLevel,
+		ManaCharged: creation.ManaSpent,
+		MagicLevel:  creation.MagicLevel,
 	}
 
-	result, err := magic.BuildPreparedSpell(request, ownedMarks)
+	result, err := magic.BuildPreparedSpell(request, creation.OwnedMarks)
 	if err != nil {
+		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
 		log.Printf("create_spell failed. player=%s reason=%v", playerID, err)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, err.Error()))
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage(
+				playerID,
+				err.Error(),
+				failure.CurrentHP,
+				failure.CurrentMana,
+				failure.BacklashDamage,
+				failure.PlayerKilled,
+			),
+		)
 	}
 
-	if !s.State.PreparePlayerSpell(playerID, result.PreparedSpell) {
+	success := s.State.CompletePlayerSpellCreation(playerID, result.PreparedSpell)
+	if !success.PlayerFound {
+		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
 		log.Printf("create_spell failed. could not store prepared spell. player=%s", playerID)
-		return s.WriteJSON(ctx, client, protocol.BuildSpellCreationFailedMessage(playerID, "could not store prepared spell"))
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage(
+				playerID,
+				"could not store prepared spell",
+				failure.CurrentHP,
+				failure.CurrentMana,
+				failure.BacklashDamage,
+				failure.PlayerKilled,
+			),
+		)
 	}
 
 	log.Printf(
-		"create_spell success. player=%s spell=%s damage=%d-%d",
+		"create_spell success. player=%s spell=%s mana_spent=%d damage=%d-%d",
 		playerID,
 		result.PreparedSpell.SpellID,
+		creation.ManaSpent,
 		result.PreparedSpell.DamageMin,
 		result.PreparedSpell.DamageMax,
 	)
 
-	return s.WriteJSON(ctx, client, protocol.BuildSpellCreatedMessage(playerID, result.PreparedSpell))
+	return s.WriteJSON(
+		ctx,
+		client,
+		protocol.BuildSpellCreatedMessage(
+			playerID,
+			result.PreparedSpell,
+			success.CurrentHP,
+			success.CurrentMana,
+		),
+	)
 }
 
 func magicMarkIDsFromStrings(markStrings []string) []magic.MarkID {
