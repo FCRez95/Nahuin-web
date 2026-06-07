@@ -31,6 +31,7 @@ export class GameShell {
   private preparedSpell?: PreparedSpellHudState;
   private preparedSpellError?: string;
   private playerVitalsEl?: HTMLElement;
+  private playerNameEl?: HTMLElement;
   private hpFillEl?: HTMLElement;
   private hpValueEl?: HTMLElement;
   private manaFillEl?: HTMLElement;
@@ -57,23 +58,28 @@ export class GameShell {
       <div class="game-client-overlay">
         <div class="game-client-hud-row">
           <section class="game-client-panel" data-game-ui data-player-vitals hidden aria-label="Player status">
-            <div class="game-client-resource">
-              <div class="game-client-resource-row">
-                <span>HP</span>
-                <strong data-hp-value>0/0</strong>
+            <div class="game-client-panel-main">
+              <div class="game-client-player-name" data-player-name>Player</div>
+              <div class="game-client-player-resources">
+                <div class="game-client-resource">
+                  <div class="game-client-resource-row">
+                    <span>HP</span>
+                    <strong data-hp-value>0/0</strong>
+                  </div>
+                  <span class="game-client-resource-track">
+                    <span class="game-client-resource-fill game-client-resource-fill-hp" data-hp-fill></span>
+                  </span>
+                </div>
+                <div class="game-client-resource">
+                  <div class="game-client-resource-row">
+                    <span>Mana</span>
+                    <strong data-mana-value>0/0</strong>
+                  </div>
+                  <span class="game-client-resource-track">
+                    <span class="game-client-resource-fill game-client-resource-fill-mana" data-mana-fill></span>
+                  </span>
+                </div>
               </div>
-              <span class="game-client-resource-track">
-                <span class="game-client-resource-fill game-client-resource-fill-hp" data-hp-fill></span>
-              </span>
-            </div>
-            <div class="game-client-resource">
-              <div class="game-client-resource-row">
-                <span>Mana</span>
-                <strong data-mana-value>0/0</strong>
-              </div>
-              <span class="game-client-resource-track">
-                <span class="game-client-resource-fill game-client-resource-fill-mana" data-mana-fill></span>
-              </span>
             </div>
             <div class="game-client-effects" data-player-effects aria-label="Player effects">
               <span class="game-client-effects-label">Status</span>
@@ -83,15 +89,17 @@ export class GameShell {
             </div>
           </section>
           <section class="game-client-target-panel" data-game-ui data-selected-target hidden aria-label="Selected target">
-            <div class="game-client-target-name" data-target-name>Target</div>
-            <div class="game-client-resource">
-              <div class="game-client-resource-row">
-                <span>HP</span>
-                <strong data-target-hp-value>0/0</strong>
+            <div class="game-client-target-main">
+              <div class="game-client-target-name" data-target-name>Target</div>
+              <div class="game-client-resource">
+                <div class="game-client-resource-row">
+                  <span>HP</span>
+                  <strong data-target-hp-value>0/0</strong>
+                </div>
+                <span class="game-client-resource-track">
+                  <span class="game-client-resource-fill game-client-resource-fill-hp" data-target-hp-fill></span>
+                </span>
               </div>
-              <span class="game-client-resource-track">
-                <span class="game-client-resource-fill game-client-resource-fill-hp" data-target-hp-fill></span>
-              </span>
             </div>
             <div class="game-client-target-effects" aria-label="Target effects">
               <span class="game-client-effects-label">Status</span>
@@ -120,6 +128,7 @@ export class GameShell {
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
+    this.playerNameEl = this.options.root.querySelector<HTMLElement>("[data-player-name]") ?? undefined;
     this.hpFillEl = this.options.root.querySelector<HTMLElement>("[data-hp-fill]") ?? undefined;
     this.hpValueEl = this.options.root.querySelector<HTMLElement>("[data-hp-value]") ?? undefined;
     this.manaFillEl = this.options.root.querySelector<HTMLElement>("[data-mana-fill]") ?? undefined;
@@ -166,6 +175,9 @@ export class GameShell {
 
     this.playerSnapshot = player;
     this.playerVitalsEl.hidden = false;
+    if (this.playerNameEl) {
+      this.playerNameEl.textContent = player.name;
+    }
     this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.stats.maxHp);
     this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.stats.maxMana);
     this.renderPlayerEffects(player);

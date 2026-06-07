@@ -31,6 +31,7 @@ export function createPlayerView(
     `${player.name} L${player.characterLevel.level}`,
     role === "local" ? "#e0f2fe" : "#dbeafe"
   );
+  label.visible = role !== "local";
   label.y = -TILE_SIZE * 0.42;
 
   container.addChild(body, label);
@@ -54,7 +55,9 @@ export function updatePlayerViewForSnapshot(
   snapshot: PlayerSnapshot
 ) {
   view.snapshot = snapshot;
-  view.label.text = `${snapshot.name} L${snapshot.characterLevel.level}`;
+  if (view.label.visible) {
+    view.label.text = `${snapshot.name} L${snapshot.characterLevel.level}`;
+  }
   view.startPosition = currentPlayerWorldPosition(map, view);
   view.targetPosition = { ...snapshot.position };
   view.interpolationTimer = 0;

@@ -439,9 +439,9 @@ input:focus {
 .game-client-overlay {
   position: fixed;
   z-index: 2;
-  top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
-  left: max(12px, env(safe-area-inset-left));
+  top: max(5px, env(safe-area-inset-top));
+  right: max(5px, env(safe-area-inset-right));
+  left: max(5px, env(safe-area-inset-left));
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
@@ -460,7 +460,9 @@ input:focus {
 .game-client-panel,
 .game-client-target-panel {
   display: grid;
-  gap: 7px;
+  grid-template-columns: minmax(0, 1fr) minmax(54px, auto);
+  align-items: end;
+  gap: 8px;
   border: 1px solid rgba(245, 248, 255, 0.14);
   border-radius: 8px;
   background: rgba(12, 17, 25, 0.76);
@@ -472,9 +474,7 @@ input:focus {
 }
 
 .game-client-panel {
-  grid-template-columns: minmax(58px, 1fr) minmax(58px, 1fr) minmax(54px, auto);
-  align-items: end;
-  width: clamp(210px, 31vw, 294px);
+  width: clamp(260px, 34vw, 350px);
 }
 
 .game-client-panel[hidden],
@@ -606,25 +606,60 @@ input:focus {
   color: #94a3b8;
 }
 
-.game-client-target-panel {
-  width: clamp(138px, 19vw, 182px);
-  border-color: rgba(250, 204, 21, 0.34);
+.game-client-panel-main,
+.game-client-target-main {
+  display: grid;
+  min-width: 0;
 }
 
+.game-client-panel-main {
+  gap: 0;
+}
+
+.game-client-target-main {
+  gap: 0;
+}
+
+.game-client-player-resources {
+  display: grid;
+  grid-template-columns: minmax(58px, 1fr) minmax(58px, 1fr);
+  gap: 7px;
+  min-width: 0;
+}
+
+.game-client-player-name,
 .game-client-target-name {
   overflow: hidden;
-  color: #fde68a;
-  font-size: 11px;
   font-weight: 900;
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.game-client-player-name {
+  color: #e0f2fe;
+  font-size: 11px;
+}
+
+.game-client-target-panel {
+  width: clamp(204px, 26vw, 272px);
+  border-color: rgba(250, 204, 21, 0.34);
+}
+
+.game-client-target-name {
+  color: #fde68a;
+  font-size: 11px;
+}
+
 .game-client-target-effects {
   display: grid;
   gap: 4px;
   min-width: 0;
+}
+
+.game-client-panel > .game-client-effects .game-client-effects-list,
+.game-client-target-effects .game-client-effects-list {
+  justify-content: flex-end;
 }
 
 .game-client-status {
@@ -2116,16 +2151,22 @@ input:focus {
 
   .game-client-panel {
     width: min(100%, 244px);
-    grid-template-columns: minmax(52px, 1fr) minmax(52px, 1fr) minmax(48px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(48px, auto);
     padding: 7px;
   }
 
+  .game-client-player-resources {
+    grid-template-columns: minmax(52px, 1fr) minmax(52px, 1fr);
+    gap: 5px;
+  }
+
   .game-client-target-panel {
-    width: clamp(112px, 28vw, 154px);
+    width: clamp(184px, 46vw, 224px);
     padding: 7px;
   }
 
   .game-client-resource-row,
+  .game-client-player-name,
   .game-client-target-name,
   .game-client-effects-label {
     font-size: 9px;
