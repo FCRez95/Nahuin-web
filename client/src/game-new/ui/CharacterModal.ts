@@ -47,6 +47,7 @@ export type CharacterModalState = {
 export type CharacterModalActions = {
   onOpen: () => void;
   onClose: () => void;
+  onExit: () => void | Promise<void>;
   onSelectTab: (tab: CharacterModalTab) => void;
   onSelectEquipmentSlot: (slot: EquipmentSlot) => void;
   onSelectInventoryItem: (instanceId: string) => void;
@@ -91,6 +92,7 @@ export class CharacterModal {
   private titleEl?: HTMLElement;
   private contentEl?: HTMLElement;
   private tabButtons: HTMLButtonElement[] = [];
+  private exitButton?: HTMLButtonElement;
   private closeButton?: HTMLButtonElement;
   private removeActionHandlers?: () => void;
   private state: CharacterModalState = {
@@ -112,6 +114,7 @@ export class CharacterModal {
                 <button type="button" data-character-tab="equipment">Equipment</button>
                 <button type="button" data-character-tab="magic-marks">Magic Marks</button>
               </nav>
+              <button type="button" class="game-client-character-exit" data-exit-character>Exit</button>
               <button type="button" class="game-client-character-close" data-close-character aria-label="Close">X</button>
             </div>
             <div class="game-client-character-rule" aria-hidden="true">
@@ -130,6 +133,7 @@ export class CharacterModal {
     this.tabButtons = Array.from(
       this.root.querySelectorAll<HTMLButtonElement>("[data-character-tab]")
     );
+    this.exitButton = this.root.querySelector<HTMLButtonElement>("[data-exit-character]") ?? undefined;
     this.closeButton = this.root.querySelector<HTMLButtonElement>("[data-close-character]") ?? undefined;
     this.render();
   }
@@ -147,6 +151,9 @@ export class CharacterModal {
     };
     const onClose = () => {
       actions.onClose();
+    };
+    const onExit = () => {
+      void actions.onExit();
     };
     const onTabClick = (event: Event) => {
       const target = event.currentTarget as HTMLButtonElement;
@@ -219,6 +226,7 @@ export class CharacterModal {
 
     this.openButton?.addEventListener("click", onOpen);
     this.closeButton?.addEventListener("click", onClose);
+    this.exitButton?.addEventListener("click", onExit);
     for (const tabButton of this.tabButtons) {
       tabButton.addEventListener("click", onTabClick);
     }
@@ -227,6 +235,7 @@ export class CharacterModal {
     this.removeActionHandlers = () => {
       this.openButton?.removeEventListener("click", onOpen);
       this.closeButton?.removeEventListener("click", onClose);
+      this.exitButton?.removeEventListener("click", onExit);
       for (const tabButton of this.tabButtons) {
         tabButton.removeEventListener("click", onTabClick);
       }
@@ -243,6 +252,7 @@ export class CharacterModal {
     this.titleEl = undefined;
     this.contentEl = undefined;
     this.tabButtons = [];
+    this.exitButton = undefined;
     this.closeButton = undefined;
   }
 

@@ -410,6 +410,17 @@ export type EnterWorldFailedMessage = {
   };
 };
 
+export type SaveAndLeaveWorldSucceededMessage = {
+  type: "save_and_leave_world_succeeded";
+};
+
+export type SaveAndLeaveWorldFailedMessage = {
+  type: "save_and_leave_world_failed";
+  payload: {
+    reason: string;
+  };
+};
+
 export type ServerMessage =
   | WorldSnapshotMessage
   | MonsterStateMessage
@@ -429,6 +440,8 @@ export type ServerMessage =
   | CharacterRefreshRequiredMessage
   | MagicSpecializationPointSpendFailedMessage
   | EnterWorldFailedMessage
+  | SaveAndLeaveWorldSucceededMessage
+  | SaveAndLeaveWorldFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

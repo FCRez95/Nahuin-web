@@ -54,6 +54,16 @@ export class GameConnection {
     this.socket = undefined;
   }
 
+  isOpen() {
+    return this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  sendSaveAndLeaveWorld() {
+    return this.send({
+      type: "save_and_leave_world"
+    });
+  }
+
   sendPlayerPosition(playerId: string, position: Vec2) {
     this.send({
       type: "player_position",
@@ -156,10 +166,11 @@ export class GameConnection {
 
   private send(message: unknown) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      return;
+      return false;
     }
 
     this.socket.send(JSON.stringify(message));
+    return true;
   }
 }
 

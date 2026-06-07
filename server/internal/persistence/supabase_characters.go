@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,6 +66,60 @@ type characterMagicPathRow struct {
 }
 
 type characterLearnedMagicMarkRow struct {
+	MarkCategory    string `json:"mark_category"`
+	MarkID          string `json:"mark_id"`
+	Unlocked        bool   `json:"unlocked"`
+	Level           int    `json:"level"`
+	CurrentProgress int    `json:"current_progress"`
+	ProgressToNext  int    `json:"progress_to_next"`
+}
+
+type saveRuntimeCharacterStatePayload struct {
+	CharacterID               string                             `json:"p_character_id"`
+	ZoneID                    string                             `json:"p_zone_id"`
+	PositionX                 float64                            `json:"p_position_x"`
+	PositionY                 float64                            `json:"p_position_y"`
+	Level                     int                                `json:"p_level"`
+	CurrentExperience         int                                `json:"p_current_experience"`
+	CurrentHP                 int                                `json:"p_current_hp"`
+	CurrentMana               int                                `json:"p_current_mana"`
+	MagicSpecializationPoints int                                `json:"p_magic_specialization_points"`
+	Skills                    []characterSkillSaveRow            `json:"p_skills"`
+	Equipment                 []characterEquipmentSaveRow        `json:"p_equipment"`
+	Inventory                 []characterInventorySaveRow        `json:"p_inventory"`
+	ElementalMarks            []characterElementalMarkSaveRow    `json:"p_elemental_marks"`
+	MagicPaths                []characterMagicPathSaveRow        `json:"p_magic_paths"`
+	LearnedMagicMarks         []characterLearnedMagicMarkSaveRow `json:"p_learned_magic_marks"`
+}
+
+type characterSkillSaveRow struct {
+	SkillID           string `json:"skill_id"`
+	Level             int    `json:"level"`
+	CurrentExperience int    `json:"current_experience"`
+}
+
+type characterEquipmentSaveRow struct {
+	Slot   string `json:"slot"`
+	ItemID string `json:"item_id"`
+}
+
+type characterInventorySaveRow struct {
+	ItemID   string `json:"item_id"`
+	Quantity int    `json:"quantity"`
+}
+
+type characterElementalMarkSaveRow struct {
+	ElementMarkID string `json:"element_mark_id"`
+	AcquiredAt    string `json:"acquired_at,omitempty"`
+}
+
+type characterMagicPathSaveRow struct {
+	ElementMarkID        string `json:"element_mark_id"`
+	SpecializationMarkID string `json:"specialization_mark_id"`
+	Depth                int    `json:"depth"`
+}
+
+type characterLearnedMagicMarkSaveRow struct {
 	MarkCategory    string `json:"mark_category"`
 	MarkID          string `json:"mark_id"`
 	Unlocked        bool   `json:"unlocked"`
@@ -179,6 +234,49 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		Magic:                     characterMagic,
 		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
 	}, nil
+}
+
+func (store *SupabaseCharacterStore) SaveRuntimePlayer(
+	ctx context.Context,
+	player *world.RuntimePlayer,
+	accessToken string,
+) error {
+	accessToken = strings.TrimSpace(accessToken)
+	if player == nil {
+		return errors.New("missing player")
+	}
+	if strings.TrimSpace(player.PlayerID) == "" {
+		return errors.New("missing character id")
+	}
+	if accessToken == "" {
+		return errors.New("missing access token")
+	}
+
+	payload := saveRuntimeCharacterStatePayload{
+		CharacterID:               player.PlayerID,
+		ZoneID:                    player.ZoneID,
+		PositionX:                 player.Position.X,
+		PositionY:                 player.Position.Y,
+		Level:                     player.CharacterLevel.Level,
+		CurrentExperience:         player.CharacterLevel.CurrentExperience,
+		CurrentHP:                 player.CurrentHP,
+		CurrentMana:               player.CurrentMana,
+		MagicSpecializationPoints: player.MagicSpecializationPoints,
+		Skills:                    buildSkillSaveRows(player.Stats.Skills),
+		Equipment:                 buildEquipmentSaveRows(player.Equipment),
+		Inventory:                 buildInventorySaveRows(player.Inventory),
+		ElementalMarks:            buildElementalMarkSaveRows(player.Magic.OwnedElements),
+		MagicPaths:                buildMagicPathSaveRows(player.Magic.Paths),
+		LearnedMagicMarks:         buildLearnedMagicMarkSaveRows(player.Magic.LearnedMarks),
+	}
+
+	if err := store.rpc(ctx, "save_runtime_character_state", accessToken, payload); err != nil {
+		return err
+	}
+
+	fmt.Printf("Saved character %s with %d skills, %d equipment items, %d inventory items, and %d magic paths\n",
+		player.Name, len(payload.Skills), len(payload.Equipment), len(payload.Inventory), len(payload.MagicPaths))
+	return nil
 }
 
 func (store *SupabaseCharacterStore) loadCharacter(
@@ -415,6 +513,42 @@ func (store *SupabaseCharacterStore) get(
 	return nil
 }
 
+func (store *SupabaseCharacterStore) rpc(
+	ctx context.Context,
+	functionName string,
+	accessToken string,
+	payload any,
+) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal supabase %s payload: %w", functionName, err)
+	}
+
+	requestURL := fmt.Sprintf("%s/rest/v1/rpc/%s", store.baseURL, functionName)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Prefer", "return=minimal")
+	request.Header.Set("apikey", store.anonKey)
+	request.Header.Set("Authorization", "Bearer "+accessToken)
+
+	response, err := store.httpClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("supabase %s rpc failed: %s", functionName, response.Status)
+	}
+
+	return nil
+}
+
 func applySkillRows(skills *character.Skills, rows []characterSkillRow) {
 	for _, row := range rows {
 		progress := character.NewProgressPointer(row.Level, character.ExperienceToNextSkillLevel(row.Level))
@@ -443,6 +577,147 @@ func applySkillRows(skills *character.Skills, rows []characterSkillRow) {
 			skills.Magic = progress
 		}
 	}
+}
+
+func buildSkillSaveRows(skills character.Skills) []characterSkillSaveRow {
+	rows := []characterSkillSaveRow{}
+	rows = appendSkillSaveRow(rows, "running", skills.Running)
+	rows = appendSkillSaveRow(rows, "dodging", skills.Dodging)
+	rows = appendSkillSaveRow(rows, "blocking", skills.Blocking)
+	rows = appendSkillSaveRow(rows, "unarmed_combat", skills.UnarmedCombat)
+	rows = appendSkillSaveRow(rows, "axe_fighting", skills.AxeFighting)
+	rows = appendSkillSaveRow(rows, "sword_fighting", skills.SwordFighting)
+	rows = appendSkillSaveRow(rows, "club_fighting", skills.ClubFighting)
+	rows = appendSkillSaveRow(rows, "distance_fighting", skills.DistanceFighting)
+	rows = appendSkillSaveRow(rows, "shield", skills.Shield)
+	rows = appendSkillSaveRow(rows, "magic", skills.Magic)
+	return rows
+}
+
+func appendSkillSaveRow(
+	rows []characterSkillSaveRow,
+	skillID string,
+	progress *character.Progress,
+) []characterSkillSaveRow {
+	if progress == nil {
+		return rows
+	}
+
+	return append(rows, characterSkillSaveRow{
+		SkillID:           skillID,
+		Level:             progress.Level,
+		CurrentExperience: progress.CurrentExperience,
+	})
+}
+
+func buildEquipmentSaveRows(equipment content.PlayerEquipment) []characterEquipmentSaveRow {
+	itemIDsBySlot := map[content.EquipmentSlot]string{
+		content.EquipmentSlotHead:     equipment.Head,
+		content.EquipmentSlotChest:    equipment.Chest,
+		content.EquipmentSlotLegs:     equipment.Legs,
+		content.EquipmentSlotFeet:     equipment.Feet,
+		content.EquipmentSlotMainHand: equipment.MainHand,
+		content.EquipmentSlotOffHand:  equipment.OffHand,
+	}
+
+	rows := make([]characterEquipmentSaveRow, 0, len(itemIDsBySlot))
+	for _, slot := range []content.EquipmentSlot{
+		content.EquipmentSlotHead,
+		content.EquipmentSlotChest,
+		content.EquipmentSlotLegs,
+		content.EquipmentSlotFeet,
+		content.EquipmentSlotMainHand,
+		content.EquipmentSlotOffHand,
+	} {
+		itemID := strings.TrimSpace(itemIDsBySlot[slot])
+		if itemID == "" {
+			continue
+		}
+
+		rows = append(rows, characterEquipmentSaveRow{
+			Slot:   string(slot),
+			ItemID: itemID,
+		})
+	}
+	return rows
+}
+
+func buildInventorySaveRows(inventory []character.InventoryItem) []characterInventorySaveRow {
+	rows := make([]characterInventorySaveRow, 0, len(inventory))
+	for _, item := range inventory {
+		itemID := strings.TrimSpace(item.ItemID)
+		if itemID == "" || item.Quantity <= 0 {
+			continue
+		}
+
+		rows = append(rows, characterInventorySaveRow{
+			ItemID:   itemID,
+			Quantity: item.Quantity,
+		})
+	}
+	return rows
+}
+
+func buildElementalMarkSaveRows(
+	marks []magic.CharacterElementalMark,
+) []characterElementalMarkSaveRow {
+	rows := make([]characterElementalMarkSaveRow, 0, len(marks))
+	for _, mark := range marks {
+		markID := strings.TrimSpace(string(mark.ElementMarkID))
+		if markID == "" {
+			continue
+		}
+
+		row := characterElementalMarkSaveRow{
+			ElementMarkID: markID,
+		}
+		if mark.AcquiredAtUnix > 0 {
+			row.AcquiredAt = time.UnixMilli(mark.AcquiredAtUnix).UTC().Format(time.RFC3339Nano)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func buildMagicPathSaveRows(paths []magic.CharacterMagicPath) []characterMagicPathSaveRow {
+	rows := make([]characterMagicPathSaveRow, 0, len(paths))
+	for _, path := range paths {
+		elementMarkID := strings.TrimSpace(string(path.ElementMarkID))
+		specializationMarkID := strings.TrimSpace(string(path.SpecializationMarkID))
+		if elementMarkID == "" || specializationMarkID == "" || path.Depth <= 0 {
+			continue
+		}
+
+		rows = append(rows, characterMagicPathSaveRow{
+			ElementMarkID:        elementMarkID,
+			SpecializationMarkID: specializationMarkID,
+			Depth:                path.Depth,
+		})
+	}
+	return rows
+}
+
+func buildLearnedMagicMarkSaveRows(
+	marks []magic.CharacterLearnedMark,
+) []characterLearnedMagicMarkSaveRow {
+	rows := make([]characterLearnedMagicMarkSaveRow, 0, len(marks))
+	for _, mark := range marks {
+		markCategory := strings.TrimSpace(string(mark.MarkCategory))
+		markID := strings.TrimSpace(string(mark.MarkID))
+		if markCategory == "" || markID == "" {
+			continue
+		}
+
+		rows = append(rows, characterLearnedMagicMarkSaveRow{
+			MarkCategory:    markCategory,
+			MarkID:          markID,
+			Unlocked:        mark.Unlocked,
+			Level:           mark.Level,
+			CurrentProgress: mark.CurrentProgress,
+			ProgressToNext:  mark.ProgressToNext,
+		})
+	}
+	return rows
 }
 
 func parseTimestampMillis(value string) int64 {

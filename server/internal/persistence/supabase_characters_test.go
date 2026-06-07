@@ -3,7 +3,10 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
+	"nahuin/server/internal/world"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,6 +104,128 @@ func TestLoadRuntimePlayerLoadsRegisteredInventoryItems(t *testing.T) {
 	}
 }
 
+func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
+	var payload saveRuntimeCharacterStatePayload
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("expected POST, got %s", r.Method)
+		}
+		if r.URL.Path != "/rest/v1/rpc/save_runtime_character_state" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Fatalf("unexpected authorization header: %q", r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("apikey") != "anon-key" {
+			t.Fatalf("unexpected apikey header: %q", r.Header.Get("apikey"))
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode save payload: %v", err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	stats := character.NewBasePlayerStats()
+	stats.Skills.AxeFighting = character.NewProgressPointer(3, character.ExperienceToNextSkillLevel(3))
+	stats.Skills.AxeFighting.CurrentExperience = 25
+	stats.Skills.Magic = character.NewProgressPointer(2, character.ExperienceToNextSkillLevel(2))
+	stats.Skills.Magic.CurrentExperience = 15
+
+	store := NewSupabaseCharacterStore(server.URL, "anon-key")
+	err := store.SaveRuntimePlayer(context.Background(), &world.RuntimePlayer{
+		PlayerID:       "character-1",
+		Name:           "Noahk",
+		ZoneID:         "zone_1",
+		Position:       world.Position{X: 31.5, Y: 42.25},
+		CurrentHP:      82,
+		CurrentMana:    44,
+		Stats:          stats,
+		CharacterLevel: character.Progress{Level: 4, CurrentExperience: 75},
+		Equipment: content.PlayerEquipment{
+			MainHand: "battle_axe",
+			OffHand:  "wooden_shield",
+		},
+		Inventory: []character.InventoryItem{{
+			InstanceID: "inventory-item-1",
+			ItemID:     "cloth_boots",
+			Quantity:   2,
+		}},
+		Magic: magic.CharacterMagicState{
+			OwnedElements: []magic.CharacterElementalMark{{
+				ElementMarkID:  magic.MarkFire,
+				AcquiredAtUnix: 1710000000000,
+			}},
+			Paths: []magic.CharacterMagicPath{{
+				ElementMarkID:        magic.MarkFire,
+				SpecializationMarkID: magic.MarkAttack,
+				Depth:                2,
+			}},
+			LearnedMarks: []magic.CharacterLearnedMark{{
+				MarkCategory:    magic.MarkCategoryAim,
+				MarkID:          magic.MarkProjectile,
+				Unlocked:        true,
+				Level:           2,
+				CurrentProgress: 7,
+				ProgressToNext:  20,
+			}},
+		},
+		MagicSpecializationPoints: 1,
+	}, "test-token")
+	if err != nil {
+		t.Fatalf("SaveRuntimePlayer returned error: %v", err)
+	}
+
+	if payload.CharacterID != "character-1" {
+		t.Fatalf("expected character-1, got %q", payload.CharacterID)
+	}
+	if payload.PositionX != 31.5 || payload.PositionY != 42.25 {
+		t.Fatalf("expected saved position 31.5/42.25, got %.2f/%.2f", payload.PositionX, payload.PositionY)
+	}
+	if payload.Level != 4 || payload.CurrentExperience != 75 {
+		t.Fatalf("expected saved level 4 xp 75, got level %d xp %d", payload.Level, payload.CurrentExperience)
+	}
+	if payload.CurrentHP != 82 || payload.CurrentMana != 44 {
+		t.Fatalf("expected saved hp/mana 82/44, got %d/%d", payload.CurrentHP, payload.CurrentMana)
+	}
+	if payload.MagicSpecializationPoints != 1 {
+		t.Fatalf("expected 1 magic specialization point, got %d", payload.MagicSpecializationPoints)
+	}
+	if len(payload.Skills) != 2 {
+		t.Fatalf("expected 2 saved skills, got %d", len(payload.Skills))
+	}
+	if !hasSkillSaveRow(payload.Skills, "axe_fighting", 3, 25) {
+		t.Fatalf("expected saved axe skill row, got %+v", payload.Skills)
+	}
+	if len(payload.Equipment) != 2 {
+		t.Fatalf("expected 2 equipment rows, got %d", len(payload.Equipment))
+	}
+	if !hasEquipmentSaveRow(payload.Equipment, "main_hand", "battle_axe") {
+		t.Fatalf("expected saved battle axe equipment row, got %+v", payload.Equipment)
+	}
+	if len(payload.Inventory) != 1 ||
+		payload.Inventory[0].ItemID != "cloth_boots" ||
+		payload.Inventory[0].Quantity != 2 {
+		t.Fatalf("expected saved cloth boots inventory row, got %+v", payload.Inventory)
+	}
+	if len(payload.ElementalMarks) != 1 || payload.ElementalMarks[0].ElementMarkID != "fire" {
+		t.Fatalf("expected saved fire element mark, got %+v", payload.ElementalMarks)
+	}
+	if len(payload.MagicPaths) != 1 ||
+		payload.MagicPaths[0].ElementMarkID != "fire" ||
+		payload.MagicPaths[0].SpecializationMarkID != "attack" ||
+		payload.MagicPaths[0].Depth != 2 {
+		t.Fatalf("expected saved fire attack path, got %+v", payload.MagicPaths)
+	}
+	if len(payload.LearnedMagicMarks) != 1 ||
+		payload.LearnedMagicMarks[0].MarkCategory != "aim" ||
+		payload.LearnedMagicMarks[0].MarkID != "projectile" ||
+		!payload.LearnedMagicMarks[0].Unlocked {
+		t.Fatalf("expected saved learned projectile mark, got %+v", payload.LearnedMagicMarks)
+	}
+}
+
 func newTestCharacterStore(
 	t *testing.T,
 	skillRows []characterSkillRow,
@@ -159,4 +284,29 @@ func assertSkillsJSON(t *testing.T, skills any, expected string) {
 	if strings.TrimSpace(string(skillsJSON)) != expected {
 		t.Fatalf("expected skills JSON %s, got %s", expected, skillsJSON)
 	}
+}
+
+func hasSkillSaveRow(
+	rows []characterSkillSaveRow,
+	skillID string,
+	level int,
+	currentExperience int,
+) bool {
+	for _, row := range rows {
+		if row.SkillID == skillID &&
+			row.Level == level &&
+			row.CurrentExperience == currentExperience {
+			return true
+		}
+	}
+	return false
+}
+
+func hasEquipmentSaveRow(rows []characterEquipmentSaveRow, slot string, itemID string) bool {
+	for _, row := range rows {
+		if row.Slot == slot && row.ItemID == itemID {
+			return true
+		}
+	}
+	return false
 }

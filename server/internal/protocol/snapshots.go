@@ -82,6 +82,21 @@ func BuildEnterWorldFailedMessage(reason string) EnterWorldFailedMessage {
 	}
 }
 
+func BuildSaveAndLeaveWorldSucceededMessage() SaveAndLeaveWorldSucceededMessage {
+	return SaveAndLeaveWorldSucceededMessage{
+		Type: "save_and_leave_world_succeeded",
+	}
+}
+
+func BuildSaveAndLeaveWorldFailedMessage(reason string) SaveAndLeaveWorldFailedMessage {
+	return SaveAndLeaveWorldFailedMessage{
+		Type: "save_and_leave_world_failed",
+		Payload: SaveAndLeaveWorldFailedPayload{
+			Reason: reason,
+		},
+	}
+}
+
 func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessage {
 	snapshots := make([]MonsterSnapshot, 0, len(monsters))
 

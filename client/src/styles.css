@@ -742,15 +742,6 @@ input:focus {
   white-space: nowrap;
 }
 
-.game-client-back {
-  flex: 0 0 auto;
-  border-color: rgba(45, 212, 191, 0.48);
-  background: rgba(20, 83, 75, 0.64);
-  font-weight: 800;
-  min-width: 72px;
-  pointer-events: auto;
-}
-
 .game-client-character-button {
   display: grid;
   flex: 0 0 auto;
@@ -1382,10 +1373,24 @@ input:focus {
   padding: 10px;
 }
 
+.game-client-character-exit,
 .game-client-character-close {
   position: static;
-  min-width: 38px;
   min-height: 34px;
+  border-color: rgba(255, 209, 166, 0.36);
+  color: #fff7ed;
+  font-weight: 800;
+}
+
+.game-client-character-exit {
+  min-width: 58px;
+  background: rgba(20, 83, 75, 0.74);
+  font-size: 12px;
+  padding: 7px 12px;
+}
+
+.game-client-character-close {
+  min-width: 38px;
   border-color: rgba(255, 209, 166, 0.36);
   background: #ef6b66;
   color: #fff7ed;
@@ -1401,7 +1406,7 @@ input:focus {
 
 .game-client-character-topbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto auto;
   align-items: center;
   gap: 10px;
 }
@@ -1471,6 +1476,7 @@ input:focus {
 .game-client-character-tabs {
   display: flex;
   flex-wrap: wrap;
+  justify-self: center;
   justify-content: center;
   gap: 6px;
   min-width: 0;
@@ -2132,11 +2138,6 @@ input:focus {
     font-size: 8px;
   }
 
-  .game-client-back {
-    min-width: 58px;
-    padding-inline: 10px;
-  }
-
   .game-client-status {
     max-width: min(210px, 36vw);
     min-height: 34px;
@@ -2306,14 +2307,21 @@ input:focus {
     padding: 10px;
   }
 
+  .game-client-character-exit,
   .game-client-character-close {
     min-width: 34px;
     min-height: 32px;
     font-size: 14px;
   }
 
+  .game-client-character-exit {
+    min-width: 52px;
+    font-size: 11px;
+    padding: 6px 9px;
+  }
+
   .game-client-character-topbar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto auto;
     gap: 5px;
   }
 

@@ -21,9 +21,10 @@ func main() {
 	server := transport.NewServer(state)
 	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
 		server.CharacterLoader = characterStore
-		log.Printf("supabase character loader enabled")
+		server.CharacterSaver = characterStore
+		log.Printf("supabase character persistence enabled")
 	} else {
-		log.Printf("supabase character loader disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
+		log.Printf("supabase character persistence disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
 	}
 	log.Printf("player speed validation enabled: %t", server.ValidatePlayerMovementSpeed)
 

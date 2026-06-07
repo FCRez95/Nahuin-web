@@ -64,6 +64,8 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			err = s.WriteJSON(ctx, client, protocol.Message{Type: "pong"})
 		case "enter_world":
 			err = s.handleEnterWorld(ctx, client, msg.Payload)
+		case "save_and_leave_world":
+			err = s.handleSaveAndLeaveWorld(ctx, client)
 		case "player_position":
 			s.handlePlayerPosition(ctx, client, msg.Payload)
 		case "select_target":

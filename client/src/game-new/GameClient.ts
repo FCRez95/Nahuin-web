@@ -11,6 +11,7 @@ import type {
   PlayerJoinedMessage,
   PlayerLeftMessage,
   PlayerMovedMessage,
+  SaveAndLeaveWorldFailedMessage,
   ServerMessage,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
@@ -32,6 +33,11 @@ import { ProgressionController } from "./progression/ProgressionController";
 import { GameScene } from "./scene/GameScene";
 import { TargetController } from "./targeting/TargetController";
 import { GameShell } from "./ui/GameShell";
+
+type SaveAndLeaveResult = {
+  saved: boolean;
+  reason?: string;
+};
 
 export type GameClientOptions = {
   root: HTMLDivElement;
@@ -56,6 +62,11 @@ export class GameClient {
   private mobileGameMode?: MobileGameModeController;
   private removeTickerHandler?: () => void;
   private enterWorldFailed = false;
+  private saveAndLeaveInFlight = false;
+  private pendingSaveAndLeave?: {
+    resolve: (result: SaveAndLeaveResult) => void;
+    timeoutId: number;
+  };
 
   constructor(private readonly options: GameClientOptions) {}
 
@@ -63,7 +74,7 @@ export class GameClient {
     const shell = new GameShell({
       root: this.options.root,
       characterId: this.options.characterId,
-      onBackToCharacters: this.options.onBackToCharacters
+      onBackToCharacters: () => this.saveAndBackToCharacters()
     });
     this.shell = shell;
     shell.mount();
@@ -162,6 +173,10 @@ export class GameClient {
     this.mobileGameMode = undefined;
     this.connection?.close();
     this.connection = undefined;
+    this.resolveSaveAndLeave({
+      saved: false,
+      reason: "Game closed before character was saved"
+    });
     this.playerController = undefined;
     this.targetController = undefined;
     this.battleController = undefined;
@@ -275,9 +290,89 @@ export class GameClient {
           "error"
         );
         return;
+      case "save_and_leave_world_succeeded":
+        this.resolveSaveAndLeave({ saved: true });
+        return;
+      case "save_and_leave_world_failed":
+        this.resolveSaveAndLeave({
+          saved: false,
+          reason: (message as SaveAndLeaveWorldFailedMessage).payload.reason
+        });
+        return;
       default:
         return;
     }
+  }
+
+  private async saveAndBackToCharacters() {
+    if (this.saveAndLeaveInFlight) {
+      return;
+    }
+
+    if (this.enterWorldFailed || !this.scene?.playerSnapshot()) {
+      await this.options.onBackToCharacters();
+      return;
+    }
+
+    if (!this.connection?.isOpen()) {
+      this.shell?.setStatus("Could not save character: disconnected", "error");
+      return;
+    }
+
+    this.saveAndLeaveInFlight = true;
+    this.shell?.setStatus("Saving character");
+
+    const resultPromise = this.waitForSaveAndLeave();
+    if (!this.connection.sendSaveAndLeaveWorld()) {
+      this.resolveSaveAndLeave({
+        saved: false,
+        reason: "Could not send save request"
+      });
+    }
+
+    const result = await resultPromise;
+    if (!result.saved) {
+      this.saveAndLeaveInFlight = false;
+      this.shell?.setStatus(
+        `Could not save character: ${result.reason ?? "unknown error"}`,
+        "error"
+      );
+      return;
+    }
+
+    await this.options.onBackToCharacters();
+  }
+
+  private waitForSaveAndLeave() {
+    this.resolveSaveAndLeave({
+      saved: false,
+      reason: "Superseded by a newer save request"
+    });
+
+    return new Promise<SaveAndLeaveResult>((resolve) => {
+      const timeoutId = window.setTimeout(() => {
+        this.resolveSaveAndLeave({
+          saved: false,
+          reason: "save timed out"
+        });
+      }, 10000);
+
+      this.pendingSaveAndLeave = {
+        resolve,
+        timeoutId
+      };
+    });
+  }
+
+  private resolveSaveAndLeave(result: SaveAndLeaveResult) {
+    const pending = this.pendingSaveAndLeave;
+    if (!pending) {
+      return;
+    }
+
+    this.pendingSaveAndLeave = undefined;
+    window.clearTimeout(pending.timeoutId);
+    pending.resolve(result);
   }
 
   private applyCharacterRefreshRequired(_message: CharacterRefreshRequiredMessage) {
@@ -308,6 +403,13 @@ export class GameClient {
         this.shell?.setStatus("Entering world");
         return;
       case "offline":
+        if (this.saveAndLeaveInFlight) {
+          this.resolveSaveAndLeave({
+            saved: false,
+            reason: "disconnected while saving"
+          });
+          return;
+        }
         if (!this.destroyed && !this.enterWorldFailed) {
           this.shell?.setStatus("Disconnected", "error");
         }

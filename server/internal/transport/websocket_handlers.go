@@ -57,6 +57,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	}
 
 	s.State.AddOrUpdatePlayer(player)
+	client.AccessToken = payload.AccessToken
 	s.State.InitializeZone1Monsters()
 
 	otherPlayers := s.State.PlayerCopiesInZone(player.ZoneID, player.PlayerID)
@@ -72,6 +73,62 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		protocol.BuildPlayerJoinedMessage(player),
 	)
 	return nil
+}
+
+func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
+	playerID := client.PlayerID
+	if playerID == "" {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSaveAndLeaveWorldFailedMessage("player not in world"),
+		)
+	}
+
+	if s.CharacterSaver == nil {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSaveAndLeaveWorldFailedMessage("character saver is not configured"),
+		)
+	}
+
+	if client.AccessToken == "" {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSaveAndLeaveWorldFailedMessage("missing access token"),
+		)
+	}
+
+	player, removed := s.State.RemovePlayer(playerID)
+	if !removed {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSaveAndLeaveWorldFailedMessage("player not found"),
+		)
+	}
+
+	if err := s.CharacterSaver.SaveRuntimePlayer(ctx, &player, client.AccessToken); err != nil {
+		s.State.AddOrUpdatePlayer(&player)
+		log.Printf("save_and_leave_world failed. player=%s reason=%v", playerID, err)
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSaveAndLeaveWorldFailedMessage(err.Error()),
+		)
+	}
+
+	s.ReleaseClientPlayerID(client)
+	s.BroadcastJSONToZone(
+		ctx,
+		player.ZoneID,
+		protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
+	)
+
+	log.Printf("save_and_leave_world success. player=%s", playerID)
+	return s.WriteJSON(ctx, client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
 }
 
 func (s *Server) rejectDuplicatePlayerSession(ctx context.Context, client *Client) error {

@@ -54,6 +54,19 @@ type EnterWorldFailedMessage struct {
 	Payload EnterWorldFailedPayload `json:"payload"`
 }
 
+type SaveAndLeaveWorldFailedPayload struct {
+	Reason string `json:"reason"`
+}
+
+type SaveAndLeaveWorldFailedMessage struct {
+	Type    string                         `json:"type"`
+	Payload SaveAndLeaveWorldFailedPayload `json:"payload"`
+}
+
+type SaveAndLeaveWorldSucceededMessage struct {
+	Type string `json:"type"`
+}
+
 type PlayerPositionPayload struct {
 	PlayerID string  `json:"playerId"`
 	X        float64 `json:"x"`

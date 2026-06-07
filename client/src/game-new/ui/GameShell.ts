@@ -16,6 +16,7 @@ import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./Magi
 import { formatNumber } from "./itemDetails";
 
 type PreparedSpellHudState = SpellCreatedMessage["payload"];
+type CharacterModalControllerActions = Omit<CharacterModalActions, "onExit">;
 
 export type GameShellOptions = {
   root: HTMLDivElement;
@@ -46,7 +47,6 @@ export class GameShell {
   private lootModal?: LootModal;
   private characterModal?: CharacterModal;
   private magicPanel?: MagicPanel;
-  private removeBackHandler?: () => void;
 
   constructor(private readonly options: GameShellOptions) {}
 
@@ -55,7 +55,6 @@ export class GameShell {
     this.options.root.innerHTML = `
       <div class="game-client-stage" data-game-stage></div>
       <div class="game-client-overlay">
-        <button type="button" class="game-client-back" data-game-ui data-back-to-characters>Back</button>
         <div class="game-client-hud-row">
           <section class="game-client-panel" data-game-ui data-player-vitals hidden aria-label="Player status">
             <div class="game-client-resource">
@@ -130,17 +129,6 @@ export class GameShell {
     this.targetHpFillEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-fill]") ?? undefined;
     this.targetHpValueEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-value]") ?? undefined;
     this.targetEffectsEl = this.options.root.querySelector<HTMLElement>("[data-target-effects-list]") ?? undefined;
-
-    const backButton = this.options.root.querySelector<HTMLButtonElement>(
-      "[data-back-to-characters]"
-    );
-    const onClick = () => {
-      void this.options.onBackToCharacters();
-    };
-    backButton?.addEventListener("click", onClick);
-    this.removeBackHandler = () => {
-      backButton?.removeEventListener("click", onClick);
-    };
   }
 
   stageElement() {
@@ -222,8 +210,11 @@ export class GameShell {
     this.characterModal?.setState(state);
   }
 
-  bindCharacterActions(options: CharacterModalActions) {
-    this.characterModal?.bindActions(options);
+  bindCharacterActions(options: CharacterModalControllerActions) {
+    this.characterModal?.bindActions({
+      ...options,
+      onExit: this.options.onBackToCharacters
+    });
   }
 
   setMagicState(state: MagicPanelState) {
@@ -235,8 +226,6 @@ export class GameShell {
   }
 
   destroy() {
-    this.removeBackHandler?.();
-    this.removeBackHandler = undefined;
     this.clearPlayerEffectRefreshTimer();
     this.clearTargetEffectRefreshTimer();
     this.lootModal?.destroy();

@@ -17,15 +17,21 @@ type CharacterLoader interface {
 	LoadRuntimePlayer(ctx context.Context, characterID string, accessToken string) (*world.RuntimePlayer, error)
 }
 
+type CharacterSaver interface {
+	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer, accessToken string) error
+}
+
 type Client struct {
-	Conn     *websocket.Conn
-	WriteMu  sync.Mutex
-	PlayerID string
+	Conn        *websocket.Conn
+	WriteMu     sync.Mutex
+	PlayerID    string
+	AccessToken string
 }
 
 type Server struct {
 	State                       *world.State
 	CharacterLoader             CharacterLoader
+	CharacterSaver              CharacterSaver
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}
@@ -74,6 +80,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	if playerID != "" && s.playerClients[playerID] == client {
 		delete(s.playerClients, playerID)
 		client.PlayerID = ""
+		client.AccessToken = ""
 		s.clientsMu.Unlock()
 		return playerID, true
 	}
@@ -136,6 +143,7 @@ func (s *Server) ReleaseClientPlayerID(client *Client) {
 		delete(s.playerClients, client.PlayerID)
 	}
 	client.PlayerID = ""
+	client.AccessToken = ""
 }
 
 func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message any) {
