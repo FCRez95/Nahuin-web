@@ -59,6 +59,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 	}
 
 	damage := rollSpellDamage(spell.DamageMin, spell.DamageMax)
+	damage = applyPreparedSpellElementalDamageModifier(damage, spell, monster)
 	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
 
 	player.NextSpellCastUnix = nextSpellCastUnix
@@ -96,6 +97,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 			SpellID:           spell.SpellID,
 			DisplayName:       spell.DisplayName,
 			TargetID:          monster.MonsterID,
+			ElementMarkID:     preparedSpellElementID(spell),
 			Damage:            damage,
 			MonsterCurrentHP:  monster.CurrentHP,
 			MonsterMaxHP:      monster.Stats.MaxHP,

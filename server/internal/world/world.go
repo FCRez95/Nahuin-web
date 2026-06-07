@@ -14,12 +14,12 @@ func (s *State) InitializeZone1Monsters() {
 		CreateMonster("monster_3", "slime", Position{X: 6, Y: 2}),
 		CreateMonster("monster_4", "slime", Position{X: 8, Y: 2}),
 		CreateMonster("monster_5", "slime", Position{X: 10, Y: 2}),
-		CreateMonster("monster_6", "slime", Position{X: 12, Y: 2}),
-		CreateMonster("monster_7", "slime", Position{X: 14, Y: 2}),
-		CreateMonster("monster_8", "slime", Position{X: 16, Y: 2}),
-		CreateMonster("monster_9", "slime", Position{X: 18, Y: 2}),
-		CreateMonster("monster_10", "slime", Position{X: 20, Y: 2}),
-		CreateMonster("monster_11", "slime", Position{X: 22, Y: 2}),
+		CreateMonster("monster_6", "slime", Position{X: 18, Y: 18}),
+		CreateMonster("monster_7", "wolf", Position{X: 14, Y: 2}),
+		CreateMonster("monster_8", "wolf", Position{X: 16, Y: 2}),
+		CreateMonster("monster_9", "wolf", Position{X: 18, Y: 2}),
+		CreateMonster("monster_10", "wolf", Position{X: 20, Y: 2}),
+		CreateMonster("monster_11", "wolf", Position{X: 22, Y: 18}),
 	}
 
 	for _, monster := range spawns {

@@ -1,19 +1,21 @@
 package content
 
 type MonsterStats struct {
-	MaxHP            int     `json:"maxHp"`
-	ExperienceReward int     `json:"experienceReward"`
-	AttackPower      int     `json:"attackPower"`
-	AttackInterval   float64 `json:"attackInterval"`
-	AttackRange      float64 `json:"attackRange"`
-	MovementSpeed    float64 `json:"movementSpeed"`
-	AggroRange       float64 `json:"aggroRange"`
-	ChaseRange       float64 `json:"chaseRange"`
-	DodgeChance      float64 `json:"dodgeChance"`
-	BlockChance      float64 `json:"blockChance"`
-	Defense          int     `json:"defense"`
-	HPRegen          float64 `json:"hpRegen"`
-	ManaRegen        float64 `json:"manaRegen"`
+	MaxHP                int      `json:"maxHp"`
+	ExperienceReward     int      `json:"experienceReward"`
+	AttackPower          int      `json:"attackPower"`
+	AttackInterval       float64  `json:"attackInterval"`
+	AttackRange          float64  `json:"attackRange"`
+	MovementSpeed        float64  `json:"movementSpeed"`
+	AggroRange           float64  `json:"aggroRange"`
+	ChaseRange           float64  `json:"chaseRange"`
+	DodgeChance          float64  `json:"dodgeChance"`
+	BlockChance          float64  `json:"blockChance"`
+	Defense              int      `json:"defense"`
+	HPRegen              float64  `json:"hpRegen"`
+	ManaRegen            float64  `json:"manaRegen"`
+	ElementalResistances []string `json:"elementalResistances,omitempty"`
+	ElementalWeaknesses  []string `json:"elementalWeaknesses,omitempty"`
 }
 
 var MonsterTypes = map[string]MonsterStats{
@@ -31,6 +33,14 @@ var MonsterTypes = map[string]MonsterStats{
 		Defense:          1,
 		HPRegen:          0,
 		ManaRegen:        0,
+		ElementalWeaknesses: []string{
+			"fire",
+			"air",
+		},
+		ElementalResistances: []string{
+			"water",
+			"earth",
+		},
 	},
 	"wolf": {
 		MaxHP:            70,
@@ -46,6 +56,14 @@ var MonsterTypes = map[string]MonsterStats{
 		Defense:          2,
 		HPRegen:          0,
 		ManaRegen:        0,
+		ElementalWeaknesses: []string{
+			"water",
+			"earth",
+		},
+		ElementalResistances: []string{
+			"fire",
+			"air",
+		},
 	},
 }
 

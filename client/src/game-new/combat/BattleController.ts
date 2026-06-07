@@ -14,6 +14,15 @@ export type BattleControllerOptions = {
   targetController: TargetController;
 };
 
+const SPELL_DAMAGE_COLOR_BY_ELEMENT: Record<string, number> = {
+  fire: 0xef4444,
+  water: 0x38bdf8,
+  earth: 0x92400e,
+  air: 0x9ca3af
+};
+
+const DEFAULT_SPELL_DAMAGE_COLOR = 0xc4b5fd;
+
 export class BattleController {
   constructor(private readonly options: BattleControllerOptions) {}
 
@@ -94,7 +103,11 @@ export class BattleController {
       payload.monsterCurrentHp,
       payload.monsterMaxHp
     );
-    this.showAt(targetPosition ?? updatedTarget?.targetPosition, String(payload.damage), 0xc4b5fd);
+    this.showAt(
+      targetPosition ?? updatedTarget?.targetPosition,
+      String(payload.damage),
+      spellDamageColor(payload.elementMarkId)
+    );
 
     if (payload.killed) {
       this.options.scene.removeMonster(payload.targetId);
@@ -112,4 +125,12 @@ export class BattleController {
 
     this.options.scene.showFloatingText(position, text, color);
   }
+}
+
+function spellDamageColor(elementMarkId: string | undefined) {
+  if (!elementMarkId) {
+    return DEFAULT_SPELL_DAMAGE_COLOR;
+  }
+
+  return SPELL_DAMAGE_COLOR_BY_ELEMENT[elementMarkId] ?? DEFAULT_SPELL_DAMAGE_COLOR;
 }

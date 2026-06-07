@@ -110,16 +110,100 @@ func TestProcessPreparedSpellCastRejectsPlayerSpellCooldownWithoutConsumingSpell
 	}
 }
 
+func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
+	tests := []struct {
+		name                 string
+		element              magic.MarkID
+		elementalResistances []string
+		elementalWeaknesses  []string
+		expectedDamage       int
+	}{
+		{
+			name:                 "resistance reduces matching element damage",
+			element:              magic.MarkFire,
+			elementalResistances: []string{"fire"},
+			expectedDamage:       7,
+		},
+		{
+			name:                "weakness increases matching element damage",
+			element:             magic.MarkFire,
+			elementalWeaknesses: []string{"fire"},
+			expectedDamage:      13,
+		},
+		{
+			name:                 "different element resistance does not modify damage",
+			element:              magic.MarkFire,
+			elementalResistances: []string{"water"},
+			expectedDamage:       10,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := world.NewState()
+			player := &world.RuntimePlayer{
+				PlayerID:         "player-1",
+				Name:             "player-1",
+				ZoneID:           "zone_1",
+				Position:         world.Position{X: 1, Y: 1},
+				CurrentHP:        100,
+				SelectedTargetID: "monster-1",
+				PreparedSpell: &magic.PreparedSpell{
+					SpellID:         "elemental_attack",
+					DisplayName:     "Elemental Attack",
+					Path:            magic.SpellPath{Element: test.element, Specialization: magic.MarkAttack},
+					ElementMarkID:   test.element,
+					Range:           10,
+					CooldownSeconds: 2.5,
+					DamageMin:       10,
+					DamageMax:       10,
+				},
+			}
+			state.AddOrUpdatePlayer(player)
+
+			monster := world.CreateMonster("monster-1", "slime", world.Position{X: 1, Y: 1})
+			if monster == nil {
+				t.Fatal("expected monster")
+			}
+			monster.Stats.MaxHP = 100
+			monster.CurrentHP = monster.Stats.MaxHP
+			monster.Stats.ElementalResistances = test.elementalResistances
+			monster.Stats.ElementalWeaknesses = test.elementalWeaknesses
+			state.Monsters[monster.MonsterID] = monster
+
+			outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+			if !casted {
+				t.Fatal("expected spell to cast")
+			}
+
+			if outcome.SpellResult.Damage != test.expectedDamage {
+				t.Fatalf("expected damage %d, got %d", test.expectedDamage, outcome.SpellResult.Damage)
+			}
+			if outcome.SpellResult.ElementMarkID != string(test.element) {
+				t.Fatalf("expected result element %q, got %q", test.element, outcome.SpellResult.ElementMarkID)
+			}
+			if monster.CurrentHP != monster.Stats.MaxHP-test.expectedDamage {
+				t.Fatalf("expected monster hp %d, got %d",
+					monster.Stats.MaxHP-test.expectedDamage,
+					monster.CurrentHP,
+				)
+			}
+		})
+	}
+}
+
 func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 	tests := []struct {
 		name               string
 		spellID            string
+		element            magic.MarkID
 		effect             magic.PreparedSpellElementalEffect
 		expectedStatusType world.MonsterStatusEffectType
 	}{
 		{
 			name:    "fire applies weak burn",
 			spellID: "fire_attack",
+			element: magic.MarkFire,
 			effect: magic.PreparedSpellElementalEffect{
 				EffectType:      magic.ElementalRiderEffectWeakBurn,
 				DurationSeconds: 5,
@@ -130,6 +214,7 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 		{
 			name:    "water applies weak slow",
 			spellID: "water_attack",
+			element: magic.MarkWater,
 			effect: magic.PreparedSpellElementalEffect{
 				EffectType:      magic.ElementalRiderEffectWeakSlow,
 				DurationSeconds: 5,
@@ -140,6 +225,7 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 		{
 			name:    "earth applies weak root",
 			spellID: "earth_attack",
+			element: magic.MarkEarth,
 			effect: magic.PreparedSpellElementalEffect{
 				EffectType:      magic.ElementalRiderEffectWeakRoot,
 				DurationSeconds: 1.25,
@@ -162,6 +248,8 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 				PreparedSpell: &magic.PreparedSpell{
 					SpellID:         test.spellID,
 					DisplayName:     test.spellID,
+					Path:            magic.SpellPath{Element: test.element, Specialization: magic.MarkAttack},
+					ElementMarkID:   test.element,
 					Range:           10,
 					CooldownSeconds: 2.5,
 					DamageMin:       1,
@@ -189,6 +277,9 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 			}
 			if monster.ActiveEffects[0].EffectType != test.expectedStatusType {
 				t.Fatalf("expected status %q, got %q", test.expectedStatusType, monster.ActiveEffects[0].EffectType)
+			}
+			if monster.ActiveEffects[0].ElementMarkID != string(test.element) {
+				t.Fatalf("expected status element %q, got %q", test.element, monster.ActiveEffects[0].ElementMarkID)
 			}
 		})
 	}
@@ -281,5 +372,51 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	}
 	if len(monster.ActiveEffects) != 0 {
 		t.Fatalf("expected expired burn to be removed, got %+v", monster.ActiveEffects)
+	}
+}
+
+func TestProcessMonsterStatusEffectsAppliesElementalDamageModifiersToBurn(t *testing.T) {
+	state := world.NewState()
+	player := &world.RuntimePlayer{
+		PlayerID:  "player-1",
+		Name:      "player-1",
+		ZoneID:    "zone_1",
+		CurrentHP: 100,
+	}
+	state.AddOrUpdatePlayer(player)
+
+	now := time.Now().UnixMilli()
+	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	monster.Stats.MaxHP = 100
+	monster.CurrentHP = monster.Stats.MaxHP
+	monster.Stats.ElementalWeaknesses = []string{"fire"}
+	monster.ActiveEffects = []world.MonsterStatusEffect{{
+		EffectType:      world.MonsterStatusEffectBurn,
+		ElementMarkID:   string(magic.MarkFire),
+		SourcePlayerID:  player.PlayerID,
+		ExpiresAtUnix:   now,
+		LastTickUnix:    now - 5000,
+		DamagePerSecond: 1.5,
+	}}
+	state.Monsters[monster.MonsterID] = monster
+
+	result := ProcessMonsterStatusEffects(state)
+	if !result.StateChanged {
+		t.Fatal("expected monster state to change")
+	}
+	if monster.CurrentHP != 90 {
+		t.Fatalf("expected fire weakness burn to deal 10 damage, got hp=%d", monster.CurrentHP)
+	}
+	if len(result.SpellResults) != 1 {
+		t.Fatalf("expected one burn damage result, got %+v", result.SpellResults)
+	}
+	if result.SpellResults[0].Damage != 10 {
+		t.Fatalf("expected burn result damage 10, got %+v", result.SpellResults[0])
+	}
+	if result.SpellResults[0].ElementMarkID != string(magic.MarkFire) {
+		t.Fatalf("expected burn result element %q, got %+v", magic.MarkFire, result.SpellResults[0])
 	}
 }

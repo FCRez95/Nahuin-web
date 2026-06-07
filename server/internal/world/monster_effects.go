@@ -12,6 +12,7 @@ const (
 
 type MonsterStatusEffect struct {
 	EffectType      MonsterStatusEffectType `json:"effectType"`
+	ElementMarkID   string                  `json:"elementMarkId,omitempty"`
 	SourcePlayerID  string                  `json:"sourcePlayerId,omitempty"`
 	ExpiresAtUnix   int64                   `json:"expiresAtUnix"`
 	LastTickUnix    int64                   `json:"-"`

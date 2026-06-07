@@ -59,11 +59,13 @@ func applyPreparedSpellElementalEffect(
 	}
 
 	effect := spell.ElementalEffect
+	elementMarkID := preparedSpellElementID(spell)
 
 	switch effect.EffectType {
 	case magic.ElementalRiderEffectWeakBurn:
 		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
 			EffectType:      world.MonsterStatusEffectBurn,
+			ElementMarkID:   elementMarkID,
 			SourcePlayerID:  player.PlayerID,
 			ExpiresAtUnix:   now + durationToMilliseconds(effect.DurationSeconds),
 			LastTickUnix:    now,
@@ -73,6 +75,7 @@ func applyPreparedSpellElementalEffect(
 	case magic.ElementalRiderEffectWeakSlow:
 		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
 			EffectType:     world.MonsterStatusEffectSlow,
+			ElementMarkID:  elementMarkID,
 			SourcePlayerID: player.PlayerID,
 			ExpiresAtUnix:  now + durationToMilliseconds(effect.DurationSeconds),
 			LastTickUnix:   now,
@@ -82,6 +85,7 @@ func applyPreparedSpellElementalEffect(
 	case magic.ElementalRiderEffectWeakRoot:
 		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
 			EffectType:     world.MonsterStatusEffectRoot,
+			ElementMarkID:  elementMarkID,
 			SourcePlayerID: player.PlayerID,
 			ExpiresAtUnix:  now + durationToMilliseconds(effect.DurationSeconds),
 			LastTickUnix:   now,
@@ -112,6 +116,7 @@ func processSingleMonsterStatusEffectsLocked(
 
 	activeEffects := make([]world.MonsterStatusEffect, 0, len(monster.ActiveEffects))
 	damageByPlayer := map[string]int{}
+	damageElementByPlayer := map[string]string{}
 	totalDamage := 0
 	changed := false
 
@@ -123,10 +128,11 @@ func processSingleMonsterStatusEffectsLocked(
 		}
 
 		if updatedEffect.EffectType == world.MonsterStatusEffectBurn {
-			damage := tickBurnDamage(&updatedEffect, now)
+			damage := tickBurnDamage(&updatedEffect, now, monster)
 			if damage > 0 {
 				totalDamage += damage
 				damageByPlayer[updatedEffect.SourcePlayerID] += damage
+				damageElementByPlayer[updatedEffect.SourcePlayerID] = updatedEffect.ElementMarkID
 			}
 		}
 
@@ -144,7 +150,7 @@ func processSingleMonsterStatusEffectsLocked(
 	}
 
 	outcomes := buildStatusEffectDamageOutcomesLocked(state, monster, damageByPlayer)
-	spellResults := buildStatusEffectSpellResults(monster, damageByPlayer)
+	spellResults := buildStatusEffectSpellResults(monster, damageByPlayer, damageElementByPlayer)
 
 	if monster.CurrentHP <= 0 {
 		changed = true
@@ -174,7 +180,7 @@ func processSingleMonsterStatusEffectsLocked(
 	return changed, outcomes, spellResults
 }
 
-func tickBurnDamage(effect *world.MonsterStatusEffect, now int64) int {
+func tickBurnDamage(effect *world.MonsterStatusEffect, now int64, monster *world.RuntimeMonster) int {
 	tickUntil := now
 	if effect.ExpiresAtUnix > 0 && tickUntil > effect.ExpiresAtUnix {
 		tickUntil = effect.ExpiresAtUnix
@@ -184,7 +190,12 @@ func tickBurnDamage(effect *world.MonsterStatusEffect, now int64) int {
 	}
 
 	elapsedSeconds := float64(tickUntil-effect.LastTickUnix) / 1000
-	effect.DamageRemainder += effect.DamagePerSecond * elapsedSeconds
+	damagePerSecond := applyMonsterElementalDamageMultiplier(
+		effect.DamagePerSecond,
+		effect.ElementMarkID,
+		monster,
+	)
+	effect.DamageRemainder += damagePerSecond * elapsedSeconds
 	effect.LastTickUnix = tickUntil
 
 	damage := int(effect.DamageRemainder)
@@ -232,6 +243,7 @@ func buildStatusEffectDamageOutcomesLocked(
 func buildStatusEffectSpellResults(
 	monster *world.RuntimeMonster,
 	damageByPlayer map[string]int,
+	damageElementByPlayer map[string]string,
 ) []protocol.SpellResultPayload {
 	results := []protocol.SpellResultPayload{}
 
@@ -245,6 +257,7 @@ func buildStatusEffectSpellResults(
 			SpellID:          "weak_burn",
 			DisplayName:      "Weak Burn",
 			TargetID:         monster.MonsterID,
+			ElementMarkID:    damageElementByPlayer[playerID],
 			Damage:           damage,
 			MonsterCurrentHP: nonNegativeHP(monster.CurrentHP),
 			MonsterMaxHP:     monster.Stats.MaxHP,

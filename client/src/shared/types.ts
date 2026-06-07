@@ -216,6 +216,7 @@ export type SpellResultMessage = {
     spellId: string;
     displayName: string;
     targetId: string;
+    elementMarkId?: string;
     damage: number;
     monsterCurrentHp: number;
     monsterMaxHp: number;

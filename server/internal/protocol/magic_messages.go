@@ -66,6 +66,7 @@ type SpellResultPayload struct {
 	SpellID           string `json:"spellId"`
 	DisplayName       string `json:"displayName"`
 	TargetID          string `json:"targetId"`
+	ElementMarkID     string `json:"elementMarkId,omitempty"`
 	Damage            int    `json:"damage"`
 	MonsterCurrentHP  int    `json:"monsterCurrentHp"`
 	MonsterMaxHP      int    `json:"monsterMaxHp"`
