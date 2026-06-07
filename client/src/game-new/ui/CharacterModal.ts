@@ -1,11 +1,22 @@
 import type {
+  CharacterMagicSummary,
   CharacterSummaryResponse,
   EquipmentSlot,
   InventoryItemSummary,
   ItemDefinition,
+  MagicLearnedMarkSummary,
+  MagicMarkSummary,
+  MagicPathSummary,
   Progress,
   Skills
 } from "../../shared/types";
+import {
+  aimsForPath,
+  extraEffectsForPath,
+  MAGIC_TIER_AIM,
+  MAGIC_TIER_EXTRA_EFFECT,
+  specializationsForElement
+} from "../magic/magicCatalog";
 import {
   appendMetadata,
   formatItemType,
@@ -15,7 +26,7 @@ import {
   itemImageUrl
 } from "./itemDetails";
 
-export type CharacterModalTab = "overview" | "equipment";
+export type CharacterModalTab = "overview" | "equipment" | "magic-marks";
 
 export type CharacterModalState = {
   open: boolean;
@@ -26,6 +37,10 @@ export type CharacterModalState = {
   summary?: CharacterSummaryResponse;
   selectedEquipmentSlot?: EquipmentSlot;
   selectedInventoryItemId?: string;
+  selectedMagicCrystalMarkId?: string;
+  selectedMagicSpecializationMarkId?: string;
+  selectedMagicAimMarkId?: string;
+  selectedMagicExtraEffectMarkId?: string;
 };
 
 export type CharacterModalActions = {
@@ -34,6 +49,10 @@ export type CharacterModalActions = {
   onSelectTab: (tab: CharacterModalTab) => void;
   onSelectEquipmentSlot: (slot: EquipmentSlot) => void;
   onSelectInventoryItem: (instanceId: string) => void;
+  onSelectMagicCrystalMark: (markId: string) => void;
+  onSelectMagicSpecializationMark: (markId: string) => void;
+  onSelectMagicAimMark: (markId: string) => void;
+  onSelectMagicExtraEffectMark: (markId: string) => void;
   onEquipSelected: () => void;
   onUnequipSelected: () => void;
 };
@@ -89,6 +108,7 @@ export class CharacterModal {
               <nav class="game-client-character-tabs" aria-label="Character sections">
                 <button type="button" data-character-tab="overview">Overview</button>
                 <button type="button" data-character-tab="equipment">Equipment</button>
+                <button type="button" data-character-tab="magic-marks">Magic Marks</button>
               </nav>
               <button type="button" class="game-client-character-close" data-close-character aria-label="Close">X</button>
             </div>
@@ -129,7 +149,7 @@ export class CharacterModal {
     const onTabClick = (event: Event) => {
       const target = event.currentTarget as HTMLButtonElement;
       const tab = target.dataset.characterTab;
-      if (tab === "overview" || tab === "equipment") {
+      if (isCharacterModalTab(tab)) {
         actions.onSelectTab(tab);
       }
     };
@@ -139,6 +159,16 @@ export class CharacterModal {
         .equipmentSlot;
       const inventoryItemId = target?.closest<HTMLElement>("[data-inventory-item-id]")?.dataset
         .inventoryItemId;
+      const crystalMarkId = target?.closest<HTMLButtonElement>("[data-magic-crystal-mark-id]")
+        ?.dataset.magicCrystalMarkId;
+      const specializationMarkId = target
+        ?.closest<HTMLButtonElement>("[data-magic-specialization-mark-id]")
+        ?.dataset.magicSpecializationMarkId;
+      const aimMarkId = target?.closest<HTMLButtonElement>("[data-magic-aim-mark-id]")?.dataset
+        .magicAimMarkId;
+      const extraEffectMarkId = target
+        ?.closest<HTMLButtonElement>("[data-magic-extra-effect-mark-id]")
+        ?.dataset.magicExtraEffectMarkId;
 
       if (equipmentSlot) {
         actions.onSelectEquipmentSlot(equipmentSlot as EquipmentSlot);
@@ -147,6 +177,26 @@ export class CharacterModal {
 
       if (inventoryItemId) {
         actions.onSelectInventoryItem(inventoryItemId);
+        return;
+      }
+
+      if (crystalMarkId) {
+        actions.onSelectMagicCrystalMark(crystalMarkId);
+        return;
+      }
+
+      if (specializationMarkId) {
+        actions.onSelectMagicSpecializationMark(specializationMarkId);
+        return;
+      }
+
+      if (aimMarkId) {
+        actions.onSelectMagicAimMark(aimMarkId);
+        return;
+      }
+
+      if (extraEffectMarkId) {
+        actions.onSelectMagicExtraEffectMark(extraEffectMarkId);
         return;
       }
 
@@ -226,6 +276,11 @@ export class CharacterModal {
 
     if (this.state.activeTab === "overview") {
       this.contentEl.append(this.renderOverview(this.state.summary));
+      return;
+    }
+
+    if (this.state.activeTab === "magic-marks") {
+      this.contentEl.append(this.renderMagicMarks(this.state.summary));
       return;
     }
 
@@ -339,6 +394,248 @@ export class CharacterModal {
 
     view.append(equipment, details, inventory);
     return view;
+  }
+
+  private renderMagicMarks(summary: CharacterSummaryResponse) {
+    const magic = summary.magic;
+    const view = document.createElement("div");
+    view.className = "game-client-character-magic-view";
+
+    const selectedCrystal = selectedMagicCrystal(magic, this.state.selectedMagicCrystalMarkId);
+    const selectedCrystalMarkId = selectedCrystal?.markId;
+    const selectedPath = selectedCrystalMarkId
+      ? selectedMagicPath(
+        magic,
+        selectedCrystalMarkId,
+        this.state.selectedMagicSpecializationMarkId
+      )
+      : undefined;
+    const selectedAim = selectedPath
+      ? selectedKnownMagicMark(
+        magic,
+        "aim",
+        this.state.selectedMagicAimMarkId,
+        aimsForPath(selectedPath.element.markId, selectedPath.specialization.markId)
+      )
+      : undefined;
+
+    view.append(
+      this.renderMagicCrystalColumn(magic, selectedCrystalMarkId),
+      this.renderMagicSpecializationColumn(magic, selectedCrystalMarkId, selectedPath),
+      this.renderMagicAimColumn(magic, selectedPath),
+      this.renderMagicExtraEffectColumn(magic, selectedPath, selectedAim)
+    );
+    return view;
+  }
+
+  private renderMagicCrystalColumn(
+    magic: CharacterMagicSummary,
+    selectedCrystalMarkId: string | undefined
+  ) {
+    const column = this.renderMagicColumn("Crystal Marks");
+    const list = this.renderMagicMarkList();
+
+    for (const mark of magic.ownedElements) {
+      list.append(this.renderMagicMarkButton({
+        mark,
+        selected: mark.markId === selectedCrystalMarkId,
+        dataset: "magicCrystalMarkId",
+        status: "Earned"
+      }));
+    }
+
+    if (list.childElementCount === 0) {
+      list.append(this.renderMagicEmpty("None"));
+    }
+
+    column.append(list);
+    return column;
+  }
+
+  private renderMagicSpecializationColumn(
+    magic: CharacterMagicSummary,
+    selectedCrystalMarkId: string | undefined,
+    selectedPath: MagicPathSummary | undefined
+  ) {
+    const column = this.renderMagicColumn("Specializations");
+
+    if (!selectedCrystalMarkId) {
+      column.append(this.renderMagicEmpty("Select a crystal"));
+      return column;
+    }
+
+    const list = this.renderMagicMarkList();
+    const possibleSpecializations = specializationsForElement(selectedCrystalMarkId);
+    for (const mark of possibleSpecializations) {
+      const path = magicPathFor(magic, selectedCrystalMarkId, mark.markId);
+      list.append(this.renderMagicMarkButton({
+        mark,
+        disabled: !path,
+        selected: Boolean(path && selectedPath === path),
+        dataset: "magicSpecializationMarkId",
+        status: path ? `Depth ${path.depth}` : "Unbound"
+      }));
+    }
+
+    if (list.childElementCount === 0) {
+      list.append(this.renderMagicEmpty("None"));
+    }
+
+    column.append(list);
+    return column;
+  }
+
+  private renderMagicAimColumn(
+    magic: CharacterMagicSummary,
+    selectedPath: MagicPathSummary | undefined
+  ) {
+    const column = this.renderMagicColumn("Aim Marks");
+
+    if (!selectedPath) {
+      column.append(this.renderMagicEmpty("Select a specialization"));
+      return column;
+    }
+
+    if (selectedPath.depth < MAGIC_TIER_AIM) {
+      column.append(this.renderMagicLocked(MAGIC_TIER_AIM));
+      return column;
+    }
+
+    const list = this.renderMagicMarkList();
+    const possibleAims = aimsForPath(selectedPath.element.markId, selectedPath.specialization.markId);
+    for (const mark of possibleAims) {
+      const learnedMark = learnedMagicMarkFor(magic, "aim", mark.markId);
+      const learned = Boolean(learnedMark?.unlocked);
+      list.append(this.renderMagicMarkButton({
+        mark,
+        disabled: !learned,
+        selected: learned && mark.markId === this.state.selectedMagicAimMarkId,
+        dataset: "magicAimMarkId",
+        status: learnedMagicMarkStatus(learnedMark)
+      }));
+    }
+
+    if (list.childElementCount === 0) {
+      list.append(this.renderMagicEmpty("None"));
+    }
+
+    column.append(list);
+    return column;
+  }
+
+  private renderMagicExtraEffectColumn(
+    magic: CharacterMagicSummary,
+    selectedPath: MagicPathSummary | undefined,
+    selectedAim: MagicMarkSummary | undefined
+  ) {
+    const column = this.renderMagicColumn("Extra Effects");
+
+    if (!selectedPath) {
+      column.append(this.renderMagicEmpty("Select a specialization"));
+      return column;
+    }
+
+    if (selectedPath.depth < MAGIC_TIER_EXTRA_EFFECT) {
+      column.append(this.renderMagicLocked(MAGIC_TIER_EXTRA_EFFECT));
+      return column;
+    }
+
+    if (!selectedAim) {
+      column.append(this.renderMagicEmpty("Select an aim mark"));
+      return column;
+    }
+
+    const list = this.renderMagicMarkList();
+    const possibleExtraEffects = extraEffectsForPath(
+      selectedPath.element.markId,
+      selectedPath.specialization.markId,
+      selectedAim.markId
+    );
+    for (const mark of possibleExtraEffects) {
+      const learnedMark = learnedMagicMarkFor(magic, "extra_effect", mark.markId);
+      const learned = Boolean(learnedMark?.unlocked);
+      list.append(this.renderMagicMarkButton({
+        mark,
+        disabled: !learned,
+        selected: learned && mark.markId === this.state.selectedMagicExtraEffectMarkId,
+        dataset: "magicExtraEffectMarkId",
+        status: learnedMagicMarkStatus(learnedMark)
+      }));
+    }
+
+    if (list.childElementCount === 0) {
+      list.append(this.renderMagicEmpty("None"));
+    }
+
+    column.append(list);
+    return column;
+  }
+
+  private renderMagicColumn(title: string) {
+    const column = document.createElement("section");
+    column.className = "game-client-character-magic-column";
+    column.append(sectionTitle(title));
+    return column;
+  }
+
+  private renderMagicMarkList() {
+    const list = document.createElement("div");
+    list.className = "game-client-character-magic-mark-list";
+    return list;
+  }
+
+  private renderMagicMarkButton(options: {
+    mark: MagicMarkSummary;
+    dataset:
+      | "magicCrystalMarkId"
+      | "magicSpecializationMarkId"
+      | "magicAimMarkId"
+      | "magicExtraEffectMarkId";
+    selected?: boolean;
+    disabled?: boolean;
+    status?: string;
+  }) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `game-client-character-magic-mark${options.selected ? " is-selected" : ""}`;
+    button.disabled = Boolean(options.disabled);
+    button.dataset[options.dataset] = options.mark.markId;
+    button.dataset.markCategory = options.mark.category;
+    button.ariaLabel = options.status
+      ? `${options.mark.name}: ${options.status}`
+      : options.mark.name;
+
+    const symbol = document.createElement("span");
+    symbol.className = "game-client-character-magic-mark-symbol";
+    symbol.textContent = magicMarkInitials(options.mark.name);
+
+    const label = document.createElement("span");
+    label.className = "game-client-character-magic-mark-label";
+    label.textContent = options.mark.name;
+
+    const status = document.createElement("span");
+    status.className = "game-client-character-magic-mark-status";
+    status.textContent = options.status ?? "";
+
+    button.append(symbol, label, status);
+    return button;
+  }
+
+  private renderMagicLocked(requiredDepth: number) {
+    const locked = document.createElement("div");
+    locked.className = "game-client-character-magic-locked";
+    locked.append(
+      elementWithText("strong", "Locked"),
+      elementWithText("span", `Depth ${requiredDepth}`)
+    );
+    return locked;
+  }
+
+  private renderMagicEmpty(message: string) {
+    const empty = document.createElement("p");
+    empty.className = "game-client-character-empty";
+    empty.textContent = message;
+    return empty;
   }
 
   private renderEquippedSlots(summary: CharacterSummaryResponse) {
@@ -613,6 +910,92 @@ function itemIdForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {
 
 function equipmentSlotLabel(slot: EquipmentSlot) {
   return equipmentSlots.find((entry) => entry.slot === slot)?.label ?? formatItemType(slot);
+}
+
+function isCharacterModalTab(tab: string | undefined): tab is CharacterModalTab {
+  return tab === "overview" || tab === "equipment" || tab === "magic-marks";
+}
+
+function selectedMagicCrystal(
+  magic: CharacterMagicSummary,
+  selectedCrystalMarkId: string | undefined
+) {
+  return magic.ownedElements.find((mark) => mark.markId === selectedCrystalMarkId) ??
+    magic.ownedElements[0];
+}
+
+function selectedMagicPath(
+  magic: CharacterMagicSummary,
+  selectedCrystalMarkId: string,
+  selectedSpecializationMarkId: string | undefined
+) {
+  if (!selectedSpecializationMarkId) {
+    return undefined;
+  }
+
+  return magicPathFor(magic, selectedCrystalMarkId, selectedSpecializationMarkId);
+}
+
+function magicPathFor(
+  magic: CharacterMagicSummary,
+  elementMarkId: string,
+  specializationMarkId: string
+) {
+  return magic.paths.find((path) =>
+    path.element.markId === elementMarkId &&
+    path.specialization.markId === specializationMarkId
+  );
+}
+
+function learnedMagicMarkFor(
+  magic: CharacterMagicSummary,
+  category: string,
+  markId: string
+) {
+  return magic.learnedMarks.find((learnedMark) =>
+    learnedMark.mark.category === category &&
+    learnedMark.mark.markId === markId
+  );
+}
+
+function selectedKnownMagicMark(
+  magic: CharacterMagicSummary,
+  category: string,
+  selectedMarkId: string | undefined,
+  possibleMarks: MagicMarkSummary[]
+) {
+  if (!selectedMarkId) {
+    return undefined;
+  }
+
+  const possibleMark = possibleMarks.find((mark) => mark.markId === selectedMarkId);
+  const learnedMark = learnedMagicMarkFor(magic, category, selectedMarkId);
+  return possibleMark && learnedMark?.unlocked ? possibleMark : undefined;
+}
+
+function learnedMagicMarkStatus(learnedMark: MagicLearnedMarkSummary | undefined) {
+  if (!learnedMark) {
+    return "Unlearned";
+  }
+
+  if (!learnedMark.unlocked) {
+    return "Locked";
+  }
+
+  if (learnedMark.progressToNext > 0) {
+    return `Lv ${learnedMark.level} ${learnedMark.currentProgress}/${learnedMark.progressToNext}`;
+  }
+
+  return `Lv ${learnedMark.level}`;
+}
+
+function magicMarkInitials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.slice(0, 1).toUpperCase())
+    .join("");
 }
 
 function progressRatio(current: number, max: number) {

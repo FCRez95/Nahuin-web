@@ -1410,7 +1410,8 @@ input:focus {
 .game-client-character-card h3,
 .game-client-character-equipment-column h3,
 .game-client-character-details-column h3,
-.game-client-character-inventory-column h3 {
+.game-client-character-inventory-column h3,
+.game-client-character-magic-column h3 {
   margin: 0;
 }
 
@@ -1469,6 +1470,7 @@ input:focus {
 
 .game-client-character-tabs {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
   min-width: 0;
@@ -1529,7 +1531,8 @@ input:focus {
 .game-client-character-card,
 .game-client-character-equipment-column,
 .game-client-character-details-column,
-.game-client-character-inventory-column {
+.game-client-character-inventory-column,
+.game-client-character-magic-column {
   min-width: 0;
   border: 1px solid rgba(255, 242, 184, 0.13);
   border-radius: 8px;
@@ -1616,7 +1619,8 @@ input:focus {
 .game-client-character-card h3,
 .game-client-character-equipment-column h3,
 .game-client-character-details-column h3,
-.game-client-character-inventory-column h3 {
+.game-client-character-inventory-column h3,
+.game-client-character-magic-column h3 {
   color: #fff2b8;
   font-size: 15px;
   font-weight: 800;
@@ -1662,6 +1666,149 @@ input:focus {
 .game-client-character-skill {
   display: grid;
   gap: 4px;
+}
+
+.game-client-character-magic-view {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+}
+
+.game-client-character-magic-column {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.game-client-character-magic-mark-list {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.game-client-character-magic-mark {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-areas:
+    "symbol label"
+    "symbol status";
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid rgba(255, 242, 184, 0.16);
+  border-radius: 6px;
+  background: rgba(7, 25, 34, 0.72);
+  color: #f9e7bd;
+  padding: 7px;
+  text-align: left;
+  white-space: normal;
+}
+
+.game-client-character-magic-mark:not(:disabled):hover,
+.game-client-character-magic-mark:not(:disabled):focus-visible {
+  border-color: rgba(255, 242, 184, 0.44);
+  background: rgba(37, 53, 51, 0.86);
+  transform: translateY(-1px);
+}
+
+.game-client-character-magic-mark.is-selected {
+  border-color: rgba(255, 242, 184, 0.68);
+  background: rgba(88, 78, 59, 0.92);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 244, 196, 0.14),
+    0 0 0 1px rgba(255, 242, 184, 0.1);
+}
+
+.game-client-character-magic-mark:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.game-client-character-magic-mark-symbol {
+  grid-area: symbol;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 242, 184, 0.18);
+  border-radius: 6px;
+  background: rgba(2, 12, 20, 0.72);
+  color: #fff7d6;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.game-client-character-magic-mark[data-mark-category="elemental_crystal"] .game-client-character-magic-mark-symbol {
+  border-color: rgba(56, 189, 248, 0.36);
+  background: rgba(8, 47, 73, 0.74);
+}
+
+.game-client-character-magic-mark[data-mark-category="specialization"] .game-client-character-magic-mark-symbol {
+  border-color: rgba(250, 204, 21, 0.36);
+  background: rgba(69, 45, 10, 0.72);
+}
+
+.game-client-character-magic-mark[data-mark-category="aim"] .game-client-character-magic-mark-symbol {
+  border-color: rgba(134, 239, 172, 0.34);
+  background: rgba(20, 83, 45, 0.68);
+}
+
+.game-client-character-magic-mark[data-mark-category="extra_effect"] .game-client-character-magic-mark-symbol {
+  border-color: rgba(248, 113, 113, 0.34);
+  background: rgba(88, 28, 28, 0.68);
+}
+
+.game-client-character-magic-mark-label {
+  grid-area: label;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #fff2b8;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.12;
+}
+
+.game-client-character-magic-mark-status {
+  grid-area: status;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: rgba(255, 242, 184, 0.72);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.game-client-character-magic-locked {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  min-height: 100%;
+  border: 1px dashed rgba(255, 242, 184, 0.18);
+  border-radius: 6px;
+  background: rgba(2, 12, 20, 0.32);
+  color: rgba(255, 242, 184, 0.62);
+  text-align: center;
+}
+
+.game-client-character-magic-locked strong {
+  color: #ecd8ad;
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.game-client-character-magic-locked span {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.1;
 }
 
 .game-client-character-equipment-view {
@@ -2131,14 +2278,16 @@ input:focus {
   }
 
   .game-client-character-overview-columns,
-  .game-client-character-equipment-view {
+  .game-client-character-equipment-view,
+  .game-client-character-magic-view {
     gap: 6px;
   }
 
   .game-client-character-card,
   .game-client-character-equipment-column,
   .game-client-character-details-column,
-  .game-client-character-inventory-column {
+  .game-client-character-inventory-column,
+  .game-client-character-magic-column {
     gap: 6px;
     padding: 6px;
   }
@@ -2146,7 +2295,8 @@ input:focus {
   .game-client-character-card h3,
   .game-client-character-equipment-column h3,
   .game-client-character-details-column h3,
-  .game-client-character-inventory-column h3 {
+  .game-client-character-inventory-column h3,
+  .game-client-character-magic-column h3 {
     font-size: 12px;
   }
 
@@ -2180,6 +2330,37 @@ input:focus {
 
   .game-client-character-inventory-slot {
     width: clamp(34px, 9vw, 46px);
+  }
+
+  .game-client-character-magic-view {
+    grid-template-columns: repeat(4, minmax(96px, 1fr));
+    overflow-x: auto;
+  }
+
+  .game-client-character-magic-mark {
+    grid-template-columns: 24px minmax(0, 1fr);
+    min-height: 42px;
+    gap: 2px 6px;
+    padding: 6px;
+  }
+
+  .game-client-character-magic-mark-symbol {
+    width: 24px;
+    height: 24px;
+    font-size: 9px;
+  }
+
+  .game-client-character-magic-mark-label {
+    font-size: 10px;
+  }
+
+  .game-client-character-magic-mark-status,
+  .game-client-character-magic-locked span {
+    font-size: 9px;
+  }
+
+  .game-client-character-magic-locked strong {
+    font-size: 12px;
   }
 }
 
