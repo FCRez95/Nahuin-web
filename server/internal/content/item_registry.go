@@ -57,7 +57,19 @@ var ItemRegistry = map[string]ItemDefinition{
 		AllowedSlots:     []EquipmentSlot{EquipmentSlotMainHand},
 		AttackPowerBonus: 6,
 		AttackInterval:   2.7,
-		AttackRange:      3,
+		AttackRange:      1,
+		WeaponSkillType:  WeaponSkillAxeFighting,
+	},
+
+	"battle_axe": {
+		ItemID:           "battle_axe",
+		Name:             "Battle Axe",
+		ItemType:         ItemTypeWeapon,
+		RequiredLevel:    1,
+		AllowedSlots:     []EquipmentSlot{EquipmentSlotMainHand},
+		AttackPowerBonus: 10,
+		AttackInterval:   2.6,
+		AttackRange:      1,
 		WeaponSkillType:  WeaponSkillAxeFighting,
 	},
 

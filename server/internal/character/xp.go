@@ -4,7 +4,7 @@ import "nahuin/server/internal/content"
 
 const (
 	weaponSkillXPPerDamageAction = 5
-	magicSkillXPPerAction        = 1500
+	magicSkillXPPerAction        = 10
 	shieldSkillXPPerDamageAction = 5
 	dodgingXPPerSuccessfulDodge  = 15
 	blockingXPPerSuccessfulBlock = 15

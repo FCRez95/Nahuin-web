@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"nahuin/server/internal/content"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,7 @@ import (
 )
 
 func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
-	store, closeServer := newTestCharacterStore(t, nil)
+	store, closeServer := newTestCharacterStore(t, nil, nil)
 	defer closeServer()
 
 	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
@@ -43,7 +44,7 @@ func TestLoadRuntimePlayerInitializesOnlyLoadedSkillRows(t *testing.T) {
 		SkillID:           "axe_fighting",
 		Level:             3,
 		CurrentExperience: 25,
-	}})
+	}}, nil)
 	defer closeServer()
 
 	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
@@ -68,9 +69,42 @@ func TestLoadRuntimePlayerInitializesOnlyLoadedSkillRows(t *testing.T) {
 	)
 }
 
+func TestLoadRuntimePlayerLoadsRegisteredInventoryItems(t *testing.T) {
+	store, closeServer := newTestCharacterStore(t, nil, []characterInventoryRow{{
+		ID:       "inventory-item-1",
+		ItemID:   "battle_axe",
+		Quantity: 1,
+	}})
+	defer closeServer()
+
+	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
+	if err != nil {
+		t.Fatalf("LoadRuntimePlayer returned error: %v", err)
+	}
+
+	if len(player.Inventory) != 1 {
+		t.Fatalf("expected 1 inventory item, got %d", len(player.Inventory))
+	}
+
+	item := player.Inventory[0]
+	if item.InstanceID != "inventory-item-1" {
+		t.Fatalf("expected inventory instance id inventory-item-1, got %q", item.InstanceID)
+	}
+	if item.ItemID != "battle_axe" {
+		t.Fatalf("expected battle_axe inventory item, got %q", item.ItemID)
+	}
+	if item.Name != "Battle Axe" {
+		t.Fatalf("expected Battle Axe inventory item name, got %q", item.Name)
+	}
+	if item.ItemType != content.ItemTypeWeapon {
+		t.Fatalf("expected weapon inventory item type, got %q", item.ItemType)
+	}
+}
+
 func newTestCharacterStore(
 	t *testing.T,
 	skillRows []characterSkillRow,
+	inventoryRows []characterInventoryRow,
 ) (*SupabaseCharacterStore, func()) {
 	t.Helper()
 
@@ -99,7 +133,7 @@ func newTestCharacterStore(
 		case "/rest/v1/character_equipment":
 			_ = json.NewEncoder(w).Encode([]characterEquipmentRow{})
 		case "/rest/v1/character_inventory":
-			_ = json.NewEncoder(w).Encode([]characterInventoryRow{})
+			_ = json.NewEncoder(w).Encode(inventoryRows)
 		case "/rest/v1/character_elemental_marks":
 			_ = json.NewEncoder(w).Encode([]characterElementalMarkRow{})
 		case "/rest/v1/character_magic_paths":
