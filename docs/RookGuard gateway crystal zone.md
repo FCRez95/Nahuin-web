@@ -16,6 +16,8 @@ Unlike the elemental gateway crystals, the RookGuard Gateway Crystal is not tied
 - Looting
 - Inventory use
 - Equipping and unequipping items
+- Buying equipment
+- Selling equipment
 - Learning skills
 - Using skills through practice
 - Understanding the basic structure of the Mark-based magic system
@@ -147,7 +149,7 @@ Possible NPCs:
 | NPC | Tutorial Role |
 | --- | --- |
 | Rook Instructor | Combat basics, target switching, enemy behavior |
-| Quartermaster Echo | Looting, inventory, equipment, item rewards |
+| Quartermaster Echo | Looting, inventory, buying, selling, equipment, item rewards |
 | Weapon Mentor | Learning weapon skills through use |
 | Field Healer | Healing items, recovery, survival preparation |
 | Worldbound Scout | Quest objectives, exploring, returning items |
@@ -169,6 +171,9 @@ Stage 2 should teach:
 - Finding or receiving an item
 - Equipping an item
 - Unequipping or replacing an item
+- Buying equipment from an NPC
+- Selling unwanted equipment to an NPC
+- Understanding basic item value and currency flow
 - Learning a skill by equipping and using an item
 - Learning a skill through a quest
 - Practicing skills until the player proves basic competence
@@ -251,7 +256,29 @@ Mechanics taught:
 - Learning through use
 - Skill experience
 
-#### Quest 5: Proof Through Practice
+#### Quest 5: Trade Of The Trial
+
+The Quartermaster Echo introduces buying and selling equipment.
+
+Goal:
+
+- Sell an unwanted or duplicate item to the Quartermaster Echo.
+- Buy a basic equipment piece from the Quartermaster Echo.
+- Equip the purchased item.
+
+Mechanics taught:
+
+- Shop interaction
+- Selling items
+- Buying items
+- Currency rewards and spending
+- Equipment comparison
+
+Design note:
+
+This quest should make the economy feel practical without overwhelming the player. The crystal can provide a small amount of starting currency or the player can earn it through the previous loot quest.
+
+#### Quest 6: Proof Through Practice
 
 The player must prove basic competence with at least two weapon skills.
 
@@ -271,7 +298,7 @@ Mechanics taught:
 - Different combat styles
 - Practice-based advancement
 
-#### Quest 6: A Lesson In Readiness
+#### Quest 7: A Lesson In Readiness
 
 The player prepares for a slightly harder encounter.
 
@@ -512,6 +539,7 @@ Each major mechanic should require a small proof of understanding:
 - Select or attack a target before entering Stage 2.
 - Loot an item before completing the first hunt quest.
 - Equip and use weapons before completing the skill trial.
+- Buy and sell equipment before completing the simulated world trial.
 - Understand Mark combinations before receiving the first elemental mark.
 
 ### Level 8 Should Be Natural
@@ -531,6 +559,8 @@ These topics still need to be refined before tile mapping:
 - Which NPCs are required for the first implementation?
 - Which monster types should appear in Stage 2?
 - What should the first required loot item be called?
+- What currency should the player use inside the RookGuard Gateway Crystal?
+- Which shop items should the Quartermaster Echo buy and sell?
 - How many quests should Stage 2 contain in the first playable version?
 - Should all players choose from Fire, Air, Earth, and Water at the end, or should some options unlock later?
 - Which first specializations should be available for each elemental mark?
