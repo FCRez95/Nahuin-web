@@ -45,6 +45,8 @@ export type GameClientOptions = {
   root: HTMLDivElement;
   characterId: string;
   accessToken: string;
+  isFirstLogin: boolean;
+  onFirstLoginSeen?: () => void | Promise<void>;
   onBackToCharacters: () => void | Promise<void>;
 };
 
@@ -65,6 +67,7 @@ export class GameClient {
   private removeTickerHandler?: () => void;
   private enterWorldFailed = false;
   private saveAndLeaveInFlight = false;
+  private firstLoginWelcomeShown = false;
   private pendingSaveAndLeave?: {
     resolve: (result: SaveAndLeaveResult) => void;
     timeoutId: number;
@@ -226,7 +229,7 @@ export class GameClient {
   private handleServerMessage(message: ServerMessage) {
     switch (message.type) {
       case "world_snapshot":
-        this.applyWorldSnapshot(message as WorldSnapshotMessage);
+        void this.applyWorldSnapshot(message as WorldSnapshotMessage);
         return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);
@@ -423,8 +426,8 @@ export class GameClient {
     }
   }
 
-  private applyWorldSnapshot(message: WorldSnapshotMessage) {
-    this.scene?.applyWorldSnapshot(message.payload);
+  private async applyWorldSnapshot(message: WorldSnapshotMessage) {
+    await this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();
@@ -432,9 +435,16 @@ export class GameClient {
     this.characterController?.refreshIfOpen();
 
     const playerName = message.payload.player?.name ?? "character";
-    this.shell?.setStatus(
-      `${playerName} entered ${message.payload.zoneId}: ${message.payload.monsters.length} monsters`
-    );
+    if (this.options.isFirstLogin && !this.firstLoginWelcomeShown) {
+      this.firstLoginWelcomeShown = true;
+      this.shell?.setStatus("Welcome to Nahuin");
+      void Promise.resolve(this.options.onFirstLoginSeen?.()).catch((error: unknown) => {
+        console.error("Failed to mark first login as seen", error);
+      });
+      return;
+    }
+
+    this.shell?.setStatus(`${playerName} entered ${message.payload.zoneId}`);
   }
 
   private setConnectionStatus(status: ConnectionStatus) {

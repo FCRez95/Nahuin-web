@@ -12,7 +12,7 @@ import type {
   WorldSnapshotMessage
 } from "../../shared/types";
 import { createPixiGameApp, type PixiGameApp } from "../app/createPixiGameApp";
-import { loadGameAssets } from "../assets/loadGameAssets";
+import { loadGameAssets, type GameAssets } from "../assets/loadGameAssets";
 import { CameraController } from "../camera/CameraController";
 import {
   renderInitialSnapshot
@@ -32,7 +32,7 @@ import {
   stageToWorld,
   type WalkabilityIndex
 } from "../map/coordinates";
-import { loadMap } from "../map/loadMap";
+import { loadMap, mapPathForZone } from "../map/loadMap";
 import { renderMap } from "../map/renderMap";
 import { FloatingTextController } from "../effects/FloatingTextController";
 import { LootSceneController } from "../loot/LootSceneController";
@@ -55,6 +55,7 @@ export type SceneMovementState = {
 
 export class GameScene {
   private pixi?: PixiGameApp;
+  private assets?: GameAssets;
   private map?: GameplayMap;
   private walkabilityIndex?: WalkabilityIndex;
   private camera?: CameraController;
@@ -71,29 +72,7 @@ export class GameScene {
     const pixi = await createPixiGameApp(stage);
     this.pixi = pixi;
 
-    const [assets, map] = await Promise.all([
-      loadGameAssets(),
-      loadMap()
-    ]);
-
-    this.map = map;
-    this.walkabilityIndex = createWalkabilityIndex(map);
-    this.camera = new CameraController(pixi, map);
-    this.floatingTexts = new FloatingTextController(pixi.effectLayer, map);
-    this.lootController = new LootSceneController({
-      lootLayer: pixi.lootLayer,
-      lootTexture: assets.lootTexture,
-      map
-    });
-
-    renderMap(pixi.tileLayer, map, assets);
-    this.monsterController = new MonsterController({
-      entityLayer: pixi.entityLayer,
-      map,
-      monsters: this.monsters
-    });
-    this.updateCamera();
-    this.bindCameraResize(pixi);
+    this.assets = await loadGameAssets();
   }
 
   destroy() {
@@ -101,6 +80,7 @@ export class GameScene {
     this.removeResizeHandler = undefined;
     this.pixi?.destroy();
     this.pixi = undefined;
+    this.assets = undefined;
     this.map = undefined;
     this.walkabilityIndex = undefined;
     this.camera = undefined;
@@ -115,7 +95,9 @@ export class GameScene {
     this.monsters.clear();
   }
 
-  applyWorldSnapshot(snapshot: WorldSnapshotMessage["payload"]) {
+  async applyWorldSnapshot(snapshot: WorldSnapshotMessage["payload"]) {
+    await this.loadSnapshotMap(snapshot.zoneId);
+
     if (!this.pixi || !this.map) {
       return;
     }
@@ -377,6 +359,41 @@ export class GameScene {
 
     for (const player of this.remotePlayers.values()) {
       updatePlayerInterpolation(player, this.map, deltaSeconds);
+    }
+  }
+
+  private async loadSnapshotMap(zoneId: string) {
+    if (this.map?.zoneId === zoneId) {
+      return;
+    }
+
+    if (!this.pixi || !this.assets) {
+      return;
+    }
+
+    const map = await loadMap(mapPathForZone(zoneId));
+
+    this.map = map;
+    this.walkabilityIndex = createWalkabilityIndex(map);
+    this.camera = new CameraController(this.pixi, map);
+    this.floatingTexts?.destroy();
+    this.floatingTexts = new FloatingTextController(this.pixi.effectLayer, map);
+    this.lootController?.destroy();
+    this.lootController = new LootSceneController({
+      lootLayer: this.pixi.lootLayer,
+      lootTexture: this.assets.lootTexture,
+      map
+    });
+
+    renderMap(this.pixi.tileLayer, map, this.assets);
+    this.monsterController = new MonsterController({
+      entityLayer: this.pixi.entityLayer,
+      map,
+      monsters: this.monsters
+    });
+
+    if (!this.removeResizeHandler) {
+      this.bindCameraResize(this.pixi);
     }
   }
 

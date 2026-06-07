@@ -39,6 +39,14 @@ func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
 		t.Fatalf("expected 2 magic specialization points, got %d", player.MagicSpecializationPoints)
 	}
 
+	if !player.IsFirstLogin {
+		t.Fatal("expected first-login flag to load")
+	}
+
+	if len(player.Magic.OwnedElements) != 0 || len(player.Magic.Paths) != 0 {
+		t.Fatalf("expected empty magic knowledge from empty database rows, got %+v", player.Magic)
+	}
+
 	assertSkillsJSON(t, player.Stats.Skills, "{}")
 }
 
@@ -252,6 +260,7 @@ func newTestCharacterStore(
 				CurrentHP:                 100,
 				CurrentMana:               100,
 				MagicSpecializationPoints: 2,
+				IsFirstLogin:              true,
 			}})
 		case "/rest/v1/character_skills":
 			_ = json.NewEncoder(w).Encode(skillRows)

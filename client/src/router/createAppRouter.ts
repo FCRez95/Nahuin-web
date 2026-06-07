@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createAuthPage } from "../auth/createAuthPage";
 import { loadCurrentSession } from "../auth/supabaseClient";
+import { markCharacterFirstLoginSeen } from "../characters/characterRepository";
 import { createCharactersPage } from "../characters/createCharactersPage";
 import { createGameClientPage } from "../game-new/createGameClientPage";
 
@@ -89,10 +90,15 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
       session,
       onEnterWorld: (character) => {
         window.localStorage.setItem("nahuin.selectedCharacterId", character.id);
+        window.localStorage.setItem(
+          "nahuin.selectedCharacterIsFirstLogin",
+          character.isFirstLogin ? "true" : "false"
+        );
         navigate("/game");
       },
       onSignOut: async () => {
         window.localStorage.removeItem("nahuin.selectedCharacterId");
+        window.localStorage.removeItem("nahuin.selectedCharacterIsFirstLogin");
         navigate("/auth", { replace: true });
       }
     });
@@ -114,8 +120,18 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
     routeCleanup = createGameClientPage(options.root, {
       characterId: selectedCharacterId,
       accessToken: session.access_token,
+      isFirstLogin: window.localStorage.getItem("nahuin.selectedCharacterIsFirstLogin") === "true",
+      onFirstLoginSeen: async () => {
+        if (!options.supabase) {
+          return;
+        }
+
+        await markCharacterFirstLoginSeen(options.supabase, selectedCharacterId);
+        window.localStorage.setItem("nahuin.selectedCharacterIsFirstLogin", "false");
+      },
       onBackToCharacters: () => {
         window.localStorage.removeItem("nahuin.selectedCharacterId");
+        window.localStorage.removeItem("nahuin.selectedCharacterIsFirstLogin");
         navigate("/characters");
       }
     });

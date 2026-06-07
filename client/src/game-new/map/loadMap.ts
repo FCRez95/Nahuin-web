@@ -8,3 +8,7 @@ export async function loadMap(mapPath = "/maps/zone_1.json"): Promise<GameplayMa
 
   return (await response.json()) as GameplayMap;
 }
+
+export function mapPathForZone(zoneId: string) {
+  return `/maps/${encodeURIComponent(zoneId)}.json`;
+}

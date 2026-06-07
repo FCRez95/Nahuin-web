@@ -77,6 +77,7 @@ type RuntimePlayer struct {
 	SelectedTargetID          string                    `json:"-"`
 	Magic                     magic.CharacterMagicState `json:"-"`
 	MagicSpecializationPoints int                       `json:"-"`
+	IsFirstLogin              bool                      `json:"-"`
 	PreparedSpell             *magic.PreparedSpell      `json:"-"`
 	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
 }
@@ -150,19 +151,20 @@ func (s *State) UpdatePlayerPosition(
 		return result
 	}
 
-	if s.GameplayMap != nil && !s.GameplayMap.IsWalkablePosition(position, playerBodyRadius) {
+	gameplayMap := s.gameplayMapForZoneLocked(player.ZoneID)
+	if gameplayMap != nil && !gameplayMap.IsWalkablePosition(position, playerBodyRadius) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionBlockedTerrain
 		return result
 	}
 
-	if isPlayerMovementBlockedByMonster(player.Position, position, playerBodyRadius, s.Monsters) {
+	if isPlayerMovementBlockedByMonster(player.ZoneID, player.Position, position, playerBodyRadius, s.Monsters) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionMonsterCollision
 		return result
 	}
 
-	if isPlayerMovementBlockedByOtherPlayer(playerID, player.Position, position, playerBodyRadius, s.Players) {
+	if isPlayerMovementBlockedByOtherPlayer(player.ZoneID, playerID, player.Position, position, playerBodyRadius, s.Players) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionPlayerCollision
 		return result
@@ -205,6 +207,7 @@ func canPlayerMoveAtRequestedSpeed(player *RuntimePlayer, position Position, now
 }
 
 func isPlayerMovementBlockedByMonster(
+	zoneID string,
 	currentPosition Position,
 	nextPosition Position,
 	playerRadius float64,
@@ -212,6 +215,10 @@ func isPlayerMovementBlockedByMonster(
 ) bool {
 	for _, monster := range monsters {
 		if monster == nil || monster.CurrentHP <= 0 || monster.State == MonsterStateDead {
+			continue
+		}
+
+		if monster.ZoneID != zoneID {
 			continue
 		}
 
@@ -233,6 +240,7 @@ func isPlayerMovementBlockedByMonster(
 }
 
 func isPlayerMovementBlockedByOtherPlayer(
+	zoneID string,
 	movingPlayerID string,
 	currentPosition Position,
 	nextPosition Position,
@@ -245,6 +253,10 @@ func isPlayerMovementBlockedByOtherPlayer(
 		}
 
 		if otherPlayer.CurrentHP <= 0 {
+			continue
+		}
+
+		if otherPlayer.ZoneID != zoneID {
 			continue
 		}
 

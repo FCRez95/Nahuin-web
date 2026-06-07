@@ -3,6 +3,8 @@ import { GameClient } from "./GameClient";
 export type GameClientPageOptions = {
   characterId: string;
   accessToken: string;
+  isFirstLogin: boolean;
+  onFirstLoginSeen?: () => void | Promise<void>;
   onBackToCharacters: () => void | Promise<void>;
 };
 
@@ -14,6 +16,8 @@ export function createGameClientPage(
     root,
     characterId: options.characterId,
     accessToken: options.accessToken,
+    isFirstLogin: options.isFirstLogin,
+    onFirstLoginSeen: options.onFirstLoginSeen,
     onBackToCharacters: options.onBackToCharacters
   });
 

@@ -35,6 +35,7 @@ type characterRow struct {
 	CurrentHP                 int     `json:"current_hp"`
 	CurrentMana               int     `json:"current_mana"`
 	MagicSpecializationPoints int     `json:"magic_specialization_points"`
+	IsFirstLogin              bool    `json:"is_first_login"`
 }
 
 type characterSkillRow struct {
@@ -233,6 +234,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		Inventory:                 inventory,
 		Magic:                     characterMagic,
 		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
+		IsFirstLogin:              characterRecord.IsFirstLogin,
 	}, nil
 }
 
@@ -290,7 +292,7 @@ func (store *SupabaseCharacterStore) loadCharacter(
 		"characters",
 		url.Values{
 			"id":     []string{"eq." + characterID},
-			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points"},
+			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points,is_first_login"},
 			"limit":  []string{"1"},
 		},
 		accessToken,
@@ -413,10 +415,6 @@ func (store *SupabaseCharacterStore) loadMagic(
 			CurrentProgress: row.CurrentProgress,
 			ProgressToNext:  row.ProgressToNext,
 		})
-	}
-
-	if len(characterMagic.OwnedElements) == 0 && len(characterMagic.Paths) == 0 {
-		characterMagic = magic.NewBootstrapCharacterMagic()
 	}
 
 	return characterMagic, nil

@@ -9,6 +9,7 @@ type MonsterStats = content.MonsterStats
 
 type RuntimeMonster struct {
 	MonsterID      string                `json:"monsterId"`
+	ZoneID         string                `json:"zoneId"`
 	MonsterType    string                `json:"monsterType"`
 	Position       Position              `json:"position"`
 	SpawnPosition  Position              `json:"spawnPosition"`
@@ -23,6 +24,10 @@ type RuntimeMonster struct {
 }
 
 func CreateMonster(monsterID string, monsterType string, position Position) *RuntimeMonster {
+	return CreateMonsterInZone("zone_1", monsterID, monsterType, position)
+}
+
+func CreateMonsterInZone(zoneID string, monsterID string, monsterType string, position Position) *RuntimeMonster {
 	stats, ok := content.GetMonsterStats(monsterType)
 	if !ok {
 		log.Printf("unknown monster type: %s", monsterType)
@@ -31,6 +36,7 @@ func CreateMonster(monsterID string, monsterType string, position Position) *Run
 
 	return &RuntimeMonster{
 		MonsterID:     monsterID,
+		ZoneID:        zoneID,
 		MonsterType:   monsterType,
 		Position:      position,
 		SpawnPosition: position,
@@ -62,4 +68,43 @@ func (s *State) MonsterCopies() []RuntimeMonster {
 	}
 
 	return monsters
+}
+
+func (s *State) MonsterCopiesInZone(zoneID string) []RuntimeMonster {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	monsters := make([]RuntimeMonster, 0)
+
+	for _, monster := range s.Monsters {
+		if monster == nil || monster.ZoneID != zoneID {
+			continue
+		}
+
+		monsterCopy := *monster
+		monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
+		monsters = append(monsters, monsterCopy)
+	}
+
+	return monsters
+}
+
+func (s *State) MonsterZoneIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	zoneIDsByID := map[string]bool{}
+	for _, monster := range s.Monsters {
+		if monster == nil || monster.ZoneID == "" {
+			continue
+		}
+		zoneIDsByID[monster.ZoneID] = true
+	}
+
+	zoneIDs := make([]string, 0, len(zoneIDsByID))
+	for zoneID := range zoneIDsByID {
+		zoneIDs = append(zoneIDs, zoneID)
+	}
+
+	return zoneIDs
 }

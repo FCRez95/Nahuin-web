@@ -14,6 +14,10 @@ func (s *State) SetPlayerTarget(playerID string, targetID string) bool {
 		return false
 	}
 
+	if monster.ZoneID != player.ZoneID {
+		return false
+	}
+
 	player.SelectedTargetID = targetID
 	return true
 }

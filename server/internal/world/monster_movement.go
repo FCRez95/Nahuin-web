@@ -33,7 +33,8 @@ func (s *State) UpdateMonsterMovement(deltaSeconds float64) bool {
 			continue
 		}
 
-		if updateSingleMonsterMovement(monster, s.Players, s.Monsters, s.GameplayMap, deltaSeconds, now) {
+		gameplayMap := s.gameplayMapForZoneLocked(monster.ZoneID)
+		if updateSingleMonsterMovement(monster, s.Players, s.Monsters, gameplayMap, deltaSeconds, now) {
 			changed = true
 		}
 	}
@@ -50,6 +51,7 @@ func updateSingleMonsterMovement(
 	now int64,
 ) bool {
 	nearestPlayer, distanceToPlayer, foundPlayer := findNearestLivingPlayer(
+		monster.ZoneID,
 		monster.Position,
 		players,
 		monster.Stats.ChaseRange,
@@ -170,6 +172,7 @@ func chooseWanderTarget(monster *RuntimeMonster, gameplayMap *GameplayMap) (Posi
 }
 
 func findNearestLivingPlayer(
+	zoneID string,
 	position Position,
 	players map[string]*RuntimePlayer,
 	maxDistance float64,
@@ -179,6 +182,10 @@ func findNearestLivingPlayer(
 
 	for _, player := range players {
 		if player.CurrentHP <= 0 {
+			continue
+		}
+
+		if player.ZoneID != zoneID {
 			continue
 		}
 
@@ -207,11 +214,11 @@ func canMonsterMoveTo(
 		return false
 	}
 
-	if isMonsterMovementBlockedByPlayer(monster.Position, nextPosition, monster.BodyRadius, players) {
+	if isMonsterMovementBlockedByPlayer(monster.ZoneID, monster.Position, nextPosition, monster.BodyRadius, players) {
 		return false
 	}
 
-	if isMonsterMovementBlockedByMonster(monster.MonsterID, monster.Position, nextPosition, monster.BodyRadius, monsters) {
+	if isMonsterMovementBlockedByMonster(monster.ZoneID, monster.MonsterID, monster.Position, nextPosition, monster.BodyRadius, monsters) {
 		return false
 	}
 
@@ -221,6 +228,7 @@ func canMonsterMoveTo(
 const playerBodyRadius = 0.35
 
 func isMonsterMovementBlockedByPlayer(
+	zoneID string,
 	currentPosition Position,
 	nextPosition Position,
 	monsterRadius float64,
@@ -228,6 +236,10 @@ func isMonsterMovementBlockedByPlayer(
 ) bool {
 	for _, player := range players {
 		if player.CurrentHP <= 0 {
+			continue
+		}
+
+		if player.ZoneID != zoneID {
 			continue
 		}
 
@@ -249,6 +261,7 @@ func isMonsterMovementBlockedByPlayer(
 }
 
 func isMonsterMovementBlockedByMonster(
+	zoneID string,
 	movingMonsterID string,
 	currentPosition Position,
 	nextPosition Position,
@@ -261,6 +274,10 @@ func isMonsterMovementBlockedByMonster(
 		}
 
 		if otherMonster.CurrentHP <= 0 || otherMonster.State == MonsterStateDead {
+			continue
+		}
+
+		if otherMonster.ZoneID != zoneID {
 			continue
 		}
 

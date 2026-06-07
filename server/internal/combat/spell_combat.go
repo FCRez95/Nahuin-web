@@ -62,6 +62,11 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		return SpellCastOutcome{}, false
 	}
 
+	if monster.ZoneID != player.ZoneID {
+		player.SelectedTargetID = ""
+		return SpellCastOutcome{}, false
+	}
+
 	distance := world.DistanceBetween(player.Position, monster.Position)
 	if distance > spell.Range {
 		return SpellCastOutcome{}, false

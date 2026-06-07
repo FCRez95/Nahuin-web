@@ -134,6 +134,10 @@ func findNearestAttackablePlayer(
 			continue
 		}
 
+		if player.ZoneID != monster.ZoneID {
+			continue
+		}
+
 		distance := world.DistanceBetween(monster.Position, player.Position)
 		if distance <= nearestDistance {
 			nearestPlayer = player

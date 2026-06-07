@@ -27,18 +27,24 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 
 			effectResult := combat.ProcessMonsterStatusEffects(s.State)
 			for _, spellResult := range effectResult.SpellResults {
-				s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(spellResult))
+				s.broadcastJSONToPlayerZone(ctx, spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
 			}
 
 			changed := s.State.UpdateMonsterMovement(deltaSeconds)
 			if effectResult.StateChanged || changed {
-				message := protocol.BuildMonsterStateMessage(s.State.MonsterCopies())
-				s.BroadcastJSON(ctx, message)
+				for _, zoneID := range s.State.MonsterZoneIDs() {
+					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
+					s.BroadcastJSONToZone(ctx, zoneID, message)
+				}
 			}
 
 			for _, outcome := range effectResult.Outcomes {
 				if outcome.CreatedLootContainer != nil {
-					s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
+					s.BroadcastJSONToZone(
+						ctx,
+						outcome.CreatedLootContainer.ZoneID,
+						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
+					)
 				}
 
 				s.sendLevelUpNotifications(
@@ -51,7 +57,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 
 			attackOutcomes := combat.ProcessMonsterAttacks(s.State)
 			for _, outcome := range attackOutcomes {
-				s.BroadcastJSON(ctx, protocol.MonsterAttackResultMessage{
+				s.broadcastJSONToPlayerZone(ctx, outcome.AttackResult.PlayerID, protocol.MonsterAttackResultMessage{
 					Type:    "monster_attack_result",
 					Payload: outcome.AttackResult,
 				})
@@ -66,13 +72,17 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 
 			playerAttackOutcomes := combat.ProcessPlayerAutoAttacks(s.State)
 			for _, outcome := range playerAttackOutcomes {
-				s.BroadcastJSON(ctx, protocol.AttackResultMessage{
+				s.broadcastJSONToPlayerZone(ctx, outcome.AttackResult.PlayerID, protocol.AttackResultMessage{
 					Type:    "attack_result",
 					Payload: outcome.AttackResult,
 				})
 
 				if outcome.CreatedLootContainer != nil {
-					s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
+					s.BroadcastJSONToZone(
+						ctx,
+						outcome.CreatedLootContainer.ZoneID,
+						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
+					)
 				}
 
 				s.sendLevelUpNotifications(
@@ -84,6 +94,15 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (s *Server) broadcastJSONToPlayerZone(ctx context.Context, playerID string, message any) {
+	if player, ok := s.State.PlayerCopy(playerID); ok {
+		s.BroadcastJSONToZone(ctx, player.ZoneID, message)
+		return
+	}
+
+	s.BroadcastJSON(ctx, message)
 }
 
 func (s *Server) sendLevelUpNotifications(

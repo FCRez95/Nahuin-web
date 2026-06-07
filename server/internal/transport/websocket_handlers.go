@@ -29,8 +29,13 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			playerSnapshot = &player
 		}
 
-		otherPlayers := s.State.PlayerCopiesInZone("zone_1", playerID)
-		snapshot := protocol.BuildWorldSnapshot("zone_1", s.State.MonsterCopies(), playerSnapshot, otherPlayers)
+		zoneID := "zone_1"
+		if playerSnapshot != nil {
+			zoneID = playerSnapshot.ZoneID
+		}
+
+		otherPlayers := s.State.PlayerCopiesInZone(zoneID, playerID)
+		snapshot := protocol.BuildWorldSnapshot(zoneID, s.State.MonsterCopiesInZone(zoneID), playerSnapshot, otherPlayers)
 		return s.WriteJSON(ctx, client, snapshot)
 	}
 
@@ -58,10 +63,12 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 
 	s.State.AddOrUpdatePlayer(player)
 	client.AccessToken = payload.AccessToken
-	s.State.InitializeZone1Monsters()
+	if player.ZoneID == "zone_1" {
+		s.State.InitializeZone1Monsters()
+	}
 
 	otherPlayers := s.State.PlayerCopiesInZone(player.ZoneID, player.PlayerID)
-	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopies(), player, otherPlayers)
+	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), player, otherPlayers)
 	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
 		return err
 	}
@@ -562,14 +569,30 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		return
 	}
 
-	s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(outcome.SpellResult))
+	zoneID := ""
+	if player, ok := s.State.PlayerCopy(playerID); ok {
+		zoneID = player.ZoneID
+	}
+	if zoneID == "" {
+		s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(outcome.SpellResult))
+	} else {
+		s.BroadcastJSONToZone(ctx, zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
+	}
 
 	if outcome.MonsterStateChanged {
-		s.BroadcastJSON(ctx, protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
+		if zoneID == "" {
+			s.BroadcastJSON(ctx, protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
+		} else {
+			s.BroadcastJSONToZone(ctx, zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
+		}
 	}
 
 	if outcome.CreatedLootContainer != nil {
-		s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
+		s.BroadcastJSONToZone(
+			ctx,
+			outcome.CreatedLootContainer.ZoneID,
+			protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
+		)
 	}
 
 	s.sendLevelUpNotifications(

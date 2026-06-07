@@ -78,6 +78,11 @@ func processPlayerAttackLocked(
 		return PlayerAttackOutcome{}, false
 	}
 
+	if monster.ZoneID != player.ZoneID {
+		player.SelectedTargetID = ""
+		return PlayerAttackOutcome{}, false
+	}
+
 	now := time.Now().UnixMilli()
 	playerFinalStats := world.PlayerFinalBattleStats(player, now)
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
