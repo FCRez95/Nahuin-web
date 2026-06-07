@@ -74,6 +74,16 @@ export class MagicPanel {
     this.removeActionHandlers?.();
 
     const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : undefined;
+      if (target?.closest("[data-magic-cast]")) {
+        if (event.pointerType !== "mouse") {
+          actions.onCastSpell();
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
+
       if (this.activePointerId !== undefined || this.state.pending || this.state.preparedSpell) {
         return;
       }
@@ -82,7 +92,6 @@ export class MagicPanel {
         return;
       }
 
-      const target = event.target instanceof Element ? event.target : undefined;
       const elementButton = target?.closest<HTMLButtonElement>("[data-magic-element-id]");
       const elementMarkId = elementButton?.dataset.magicElementId;
       if (!elementMarkId || this.state.currentMana <= 0) {

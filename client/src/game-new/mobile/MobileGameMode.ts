@@ -55,7 +55,7 @@ export function activateMobileGameMode(root: HTMLElement): MobileGameModeControl
   };
 
   const preventMultiTouch = (event: TouchEvent) => {
-    if (event.touches.length > 1) {
+    if (event.touches.length > 1 && !isGameUiTarget(event.target)) {
       preventDefault(event);
     }
   };
@@ -188,6 +188,10 @@ export function activateMobileGameMode(root: HTMLElement): MobileGameModeControl
 
 function isTouchDevice() {
   return navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
+}
+
+function isGameUiTarget(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest("[data-game-ui]"));
 }
 
 function clamp(value: number, min: number, max: number) {

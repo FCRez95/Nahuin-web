@@ -890,7 +890,7 @@ input:focus {
 
 .game-client-magic-panel.is-prepared {
   width: auto;
-  touch-action: none;
+  touch-action: manipulation;
 }
 
 .game-client-magic-panel.is-prepared .game-client-magic-action-button {
@@ -898,6 +898,7 @@ input:focus {
   height: 54px;
   min-height: 54px;
   border-radius: 999px;
+  touch-action: manipulation;
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.34),
     inset 0 0 0 1px rgba(255, 244, 196, 0.06);
