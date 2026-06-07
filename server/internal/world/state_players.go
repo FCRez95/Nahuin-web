@@ -35,12 +35,14 @@ type PlayerPositionUpdateResult struct {
 }
 
 type SpellCreationStartResult struct {
-	PlayerFound    bool
-	CharacterMagic magic.CharacterMagicState
-	MagicLevel     int
-	ManaSpent      int
-	CurrentHP      int
-	CurrentMana    int
+	PlayerFound       bool
+	CooldownActive    bool
+	CharacterMagic    magic.CharacterMagicState
+	MagicLevel        int
+	ManaSpent         int
+	CurrentHP         int
+	CurrentMana       int
+	NextSpellCastUnix int64
 }
 
 type SpellCreationFailureResult struct {
@@ -52,27 +54,29 @@ type SpellCreationFailureResult struct {
 }
 
 type SpellCreationSuccessResult struct {
-	PlayerFound bool
-	CurrentHP   int
-	CurrentMana int
+	PlayerFound       bool
+	CurrentHP         int
+	CurrentMana       int
+	NextSpellCastUnix int64
 }
 
 type RuntimePlayer struct {
-	PlayerID         string                    `json:"playerId"`
-	Name             string                    `json:"name"`
-	CharacterLevel   character.Progress        `json:"characterLevel"`
-	ZoneID           string                    `json:"zoneId"`
-	Position         Position                  `json:"position"`
-	CurrentHP        int                       `json:"currentHp"`
-	CurrentMana      int                       `json:"currentMana"`
-	Stats            character.PlayerStats     `json:"stats"`
-	Equipment        content.PlayerEquipment   `json:"equipment"`
-	Inventory        []character.InventoryItem `json:"inventory"`
-	LastAttackUnix   int64                     `json:"-"`
-	LastPositionUnix int64                     `json:"-"`
-	SelectedTargetID string                    `json:"-"`
-	Magic            magic.CharacterMagicState `json:"-"`
-	PreparedSpell    *magic.PreparedSpell      `json:"-"`
+	PlayerID          string                    `json:"playerId"`
+	Name              string                    `json:"name"`
+	CharacterLevel    character.Progress        `json:"characterLevel"`
+	ZoneID            string                    `json:"zoneId"`
+	Position          Position                  `json:"position"`
+	CurrentHP         int                       `json:"currentHp"`
+	CurrentMana       int                       `json:"currentMana"`
+	Stats             character.PlayerStats     `json:"stats"`
+	Equipment         content.PlayerEquipment   `json:"equipment"`
+	Inventory         []character.InventoryItem `json:"inventory"`
+	LastAttackUnix    int64                     `json:"-"`
+	NextSpellCastUnix int64                     `json:"-"`
+	LastPositionUnix  int64                     `json:"-"`
+	SelectedTargetID  string                    `json:"-"`
+	Magic             magic.CharacterMagicState `json:"-"`
+	PreparedSpell     *magic.PreparedSpell      `json:"-"`
 }
 
 func BuildDevPlayer() *RuntimePlayer {
@@ -346,6 +350,17 @@ func (s *State) BeginPlayerSpellCreation(
 		return SpellCreationStartResult{}
 	}
 
+	now := time.Now().UnixMilli()
+	if player.NextSpellCastUnix > 0 && now < player.NextSpellCastUnix {
+		return SpellCreationStartResult{
+			PlayerFound:       true,
+			CooldownActive:    true,
+			CurrentHP:         player.CurrentHP,
+			CurrentMana:       player.CurrentMana,
+			NextSpellCastUnix: player.NextSpellCastUnix,
+		}
+	}
+
 	manaSpent := requestedMana
 	if manaSpent < 0 {
 		manaSpent = 0
@@ -364,12 +379,13 @@ func (s *State) BeginPlayerSpellCreation(
 	}
 
 	return SpellCreationStartResult{
-		PlayerFound:    true,
-		CharacterMagic: characterMagic,
-		MagicLevel:     magicLevel,
-		ManaSpent:      manaSpent,
-		CurrentHP:      player.CurrentHP,
-		CurrentMana:    player.CurrentMana,
+		PlayerFound:       true,
+		CharacterMagic:    characterMagic,
+		MagicLevel:        magicLevel,
+		ManaSpent:         manaSpent,
+		CurrentHP:         player.CurrentHP,
+		CurrentMana:       player.CurrentMana,
+		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
 }
 
@@ -418,9 +434,10 @@ func (s *State) CompletePlayerSpellCreation(
 
 	player.PreparedSpell = &preparedSpell
 	return SpellCreationSuccessResult{
-		PlayerFound: true,
-		CurrentHP:   player.CurrentHP,
-		CurrentMana: player.CurrentMana,
+		PlayerFound:       true,
+		CurrentHP:         player.CurrentHP,
+		CurrentMana:       player.CurrentMana,
+		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
 }
 

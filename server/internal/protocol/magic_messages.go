@@ -17,19 +17,20 @@ type SpellCastPayload struct {
 }
 
 type SpellCreatedPayload struct {
-	PlayerID        string                       `json:"playerId"`
-	SpellID         string                       `json:"spellId"`
-	DisplayName     string                       `json:"displayName"`
-	Path            SpellPathPayload             `json:"path"`
-	AimType         string                       `json:"aimType"`
-	ManaCost        int                          `json:"manaCost"`
-	CurrentHP       int                          `json:"currentHp"`
-	CurrentMana     int                          `json:"currentMana"`
-	Range           float64                      `json:"range"`
-	Cooldown        float64                      `json:"cooldown"`
-	DamageMin       int                          `json:"damageMin"`
-	DamageMax       int                          `json:"damageMax"`
-	ElementalEffect *SpellElementalEffectPayload `json:"elementalEffect,omitempty"`
+	PlayerID          string                       `json:"playerId"`
+	SpellID           string                       `json:"spellId"`
+	DisplayName       string                       `json:"displayName"`
+	Path              SpellPathPayload             `json:"path"`
+	AimType           string                       `json:"aimType"`
+	ManaCost          int                          `json:"manaCost"`
+	CurrentHP         int                          `json:"currentHp"`
+	CurrentMana       int                          `json:"currentMana"`
+	Range             float64                      `json:"range"`
+	Cooldown          float64                      `json:"cooldown"`
+	DamageMin         int                          `json:"damageMin"`
+	DamageMax         int                          `json:"damageMax"`
+	NextSpellCastUnix int64                        `json:"nextSpellCastUnix"`
+	ElementalEffect   *SpellElementalEffectPayload `json:"elementalEffect,omitempty"`
 }
 
 type SpellElementalEffectPayload struct {
@@ -46,12 +47,13 @@ type SpellCreatedMessage struct {
 }
 
 type SpellCreationFailedPayload struct {
-	PlayerID       string `json:"playerId"`
-	Reason         string `json:"reason"`
-	CurrentHP      int    `json:"currentHp"`
-	CurrentMana    int    `json:"currentMana"`
-	BacklashDamage int    `json:"backlashDamage"`
-	PlayerKilled   bool   `json:"playerKilled"`
+	PlayerID          string `json:"playerId"`
+	Reason            string `json:"reason"`
+	CurrentHP         int    `json:"currentHp"`
+	CurrentMana       int    `json:"currentMana"`
+	BacklashDamage    int    `json:"backlashDamage"`
+	PlayerKilled      bool   `json:"playerKilled"`
+	NextSpellCastUnix int64  `json:"nextSpellCastUnix,omitempty"`
 }
 
 type SpellCreationFailedMessage struct {
@@ -60,14 +62,15 @@ type SpellCreationFailedMessage struct {
 }
 
 type SpellResultPayload struct {
-	PlayerID         string `json:"playerId"`
-	SpellID          string `json:"spellId"`
-	DisplayName      string `json:"displayName"`
-	TargetID         string `json:"targetId"`
-	Damage           int    `json:"damage"`
-	MonsterCurrentHP int    `json:"monsterCurrentHp"`
-	MonsterMaxHP     int    `json:"monsterMaxHp"`
-	Killed           bool   `json:"killed"`
+	PlayerID          string `json:"playerId"`
+	SpellID           string `json:"spellId"`
+	DisplayName       string `json:"displayName"`
+	TargetID          string `json:"targetId"`
+	Damage            int    `json:"damage"`
+	MonsterCurrentHP  int    `json:"monsterCurrentHp"`
+	MonsterMaxHP      int    `json:"monsterMaxHp"`
+	Killed            bool   `json:"killed"`
+	NextSpellCastUnix int64  `json:"nextSpellCastUnix,omitempty"`
 }
 
 type SpellResultMessage struct {

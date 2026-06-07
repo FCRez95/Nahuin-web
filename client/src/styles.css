@@ -24,6 +24,33 @@ body {
   overscroll-behavior: none;
 }
 
+html.is-game-mode-active,
+body.is-game-mode-active {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+body.is-game-mode-active {
+  position: fixed;
+  inset: 0;
+}
+
+.is-mobile-game-mode,
+.is-mobile-game-mode * {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.is-mobile-game-mode canvas,
+.is-mobile-game-mode img {
+  -webkit-user-drag: none;
+}
+
 button {
   border: 1px solid rgba(245, 248, 255, 0.2);
   border-radius: 7px;
@@ -368,15 +395,45 @@ input:focus {
 .game-client-shell {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #0d1117;
   touch-action: none;
 }
 
+.game-client-shell.is-mobile-landscape-fallback {
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  transform: translateX(100vw) rotate(90deg);
+  transform-origin: top left;
+}
+
+@supports (width: 100dvw) {
+  .game-client-shell.is-mobile-landscape-fallback {
+    transform: translateX(100dvw) rotate(90deg);
+  }
+}
+
 .game-client-stage {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+}
+
+.game-client-shell.is-mobile-landscape-fallback .game-client-loot-backdrop,
+.game-client-shell.is-mobile-landscape-fallback .game-client-character-backdrop {
+  width: 100%;
+  height: 100%;
 }
 
 .game-client-overlay {
@@ -833,7 +890,7 @@ input:focus {
 
 .game-client-magic-panel.is-prepared {
   width: auto;
-  touch-action: manipulation;
+  touch-action: none;
 }
 
 .game-client-magic-panel.is-prepared .game-client-magic-action-button {
@@ -2043,8 +2100,9 @@ input:focus {
 
 .game-canvas {
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
 }
 
 .touch-joystick {

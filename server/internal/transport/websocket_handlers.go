@@ -334,6 +334,22 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 			protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false),
 		)
 	}
+	if creation.CooldownActive {
+		log.Printf("create_spell failed. player=%s reason=spell cooldown", playerID)
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildSpellCreationFailedMessage(
+				playerID,
+				"spell cooldown",
+				creation.CurrentHP,
+				creation.CurrentMana,
+				0,
+				false,
+				creation.NextSpellCastUnix,
+			),
+		)
+	}
 
 	request := magic.SpellBuildRequest{
 		PlayerID: playerID,
@@ -400,6 +416,7 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 			result.PreparedSpell,
 			success.CurrentHP,
 			success.CurrentMana,
+			success.NextSpellCastUnix,
 		),
 	)
 }

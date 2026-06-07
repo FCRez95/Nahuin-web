@@ -195,15 +195,14 @@ export class GameScene {
     return this.player;
   }
 
-  screenToWorld(clientX: number, clientY: number): Vec2 | undefined {
+  screenToWorld(screenX: number, screenY: number): Vec2 | undefined {
     if (!this.pixi || !this.map) {
       return undefined;
     }
 
-    const bounds = this.pixi.app.canvas.getBoundingClientRect();
     const screenPosition = {
-      x: clientX - bounds.left,
-      y: clientY - bounds.top
+      x: screenX,
+      y: screenY
     };
     const stagePosition = {
       x: screenPosition.x - this.pixi.world.x,

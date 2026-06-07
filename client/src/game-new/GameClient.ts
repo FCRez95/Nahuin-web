@@ -21,6 +21,10 @@ import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
 import { MagicController } from "./magic/MagicController";
+import {
+  activateMobileGameMode,
+  type MobileGameModeController
+} from "./mobile/MobileGameMode";
 import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
@@ -48,6 +52,7 @@ export class GameClient {
   private lootController?: LootController;
   private characterController?: CharacterController;
   private magicController?: MagicController;
+  private mobileGameMode?: MobileGameModeController;
   private removeTickerHandler?: () => void;
   private enterWorldFailed = false;
 
@@ -61,8 +66,10 @@ export class GameClient {
     });
     this.shell = shell;
     shell.mount();
+    this.mobileGameMode = activateMobileGameMode(this.options.root);
 
     const input = new GameInput(this.options.root, {
+      toGameViewportPoint: this.mobileGameMode.toGameViewportPoint,
       onSceneTap: (tap) => {
         if (this.lootController?.handleSceneTap(tap)) {
           return;
@@ -150,6 +157,8 @@ export class GameClient {
     this.removeTickerHandler = undefined;
     this.input?.destroy();
     this.input = undefined;
+    this.mobileGameMode?.destroy();
+    this.mobileGameMode = undefined;
     this.connection?.close();
     this.connection = undefined;
     this.playerController = undefined;

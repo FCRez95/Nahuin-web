@@ -278,6 +278,7 @@ func BuildSpellCreatedMessage(
 	preparedSpell magic.PreparedSpell,
 	currentHP int,
 	currentMana int,
+	nextSpellCastUnix int64,
 ) SpellCreatedMessage {
 	return SpellCreatedMessage{
 		Type: "spell_created",
@@ -291,14 +292,15 @@ func BuildSpellCreatedMessage(
 				Aim:            string(preparedSpell.Path.Aim),
 				ExtraEffect:    string(preparedSpell.Path.ExtraEffect),
 			},
-			AimType:     string(preparedSpell.AimType),
-			ManaCost:    preparedSpell.ManaCost,
-			CurrentHP:   currentHP,
-			CurrentMana: currentMana,
-			Range:       preparedSpell.Range,
-			Cooldown:    preparedSpell.CooldownSeconds,
-			DamageMin:   preparedSpell.DamageMin,
-			DamageMax:   preparedSpell.DamageMax,
+			AimType:           string(preparedSpell.AimType),
+			ManaCost:          preparedSpell.ManaCost,
+			CurrentHP:         currentHP,
+			CurrentMana:       currentMana,
+			Range:             preparedSpell.Range,
+			Cooldown:          preparedSpell.CooldownSeconds,
+			DamageMin:         preparedSpell.DamageMin,
+			DamageMax:         preparedSpell.DamageMax,
+			NextSpellCastUnix: nextSpellCastUnix,
 			ElementalEffect: BuildSpellElementalEffectPayload(
 				preparedSpell.ElementalEffect,
 			),
@@ -329,16 +331,23 @@ func BuildSpellCreationFailedMessage(
 	currentMana int,
 	backlashDamage int,
 	playerKilled bool,
+	nextSpellCastUnix ...int64,
 ) SpellCreationFailedMessage {
+	nextCastUnix := int64(0)
+	if len(nextSpellCastUnix) > 0 {
+		nextCastUnix = nextSpellCastUnix[0]
+	}
+
 	return SpellCreationFailedMessage{
 		Type: "spell_creation_failed",
 		Payload: SpellCreationFailedPayload{
-			PlayerID:       playerID,
-			Reason:         reason,
-			CurrentHP:      currentHP,
-			CurrentMana:    currentMana,
-			BacklashDamage: backlashDamage,
-			PlayerKilled:   playerKilled,
+			PlayerID:          playerID,
+			Reason:            reason,
+			CurrentHP:         currentHP,
+			CurrentMana:       currentMana,
+			BacklashDamage:    backlashDamage,
+			PlayerKilled:      playerKilled,
+			NextSpellCastUnix: nextCastUnix,
 		},
 	}
 }

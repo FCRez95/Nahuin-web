@@ -219,7 +219,7 @@ func TestBuildPreparedSpellAddsWeakElementalAttackEffects(t *testing.T) {
 			element:         MarkFire,
 			effectType:      ElementalRiderEffectWeakBurn,
 			durationSeconds: 5,
-			damagePerSecond: 1.5,
+			damagePerSecond: 1.175,
 		},
 		{
 			name:            "water slow",
@@ -232,13 +232,13 @@ func TestBuildPreparedSpellAddsWeakElementalAttackEffects(t *testing.T) {
 			name:            "earth root",
 			element:         MarkEarth,
 			effectType:      ElementalRiderEffectWeakRoot,
-			durationSeconds: 1.25,
+			durationSeconds: 1.175,
 		},
 		{
 			name:              "air push",
 			element:           MarkAir,
 			effectType:        ElementalRiderEffectWeakPush,
-			pushDistanceTiles: 1.25,
+			pushDistanceTiles: 0.5625,
 		},
 	}
 

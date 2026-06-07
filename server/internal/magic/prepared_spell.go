@@ -20,7 +20,6 @@ type PreparedSpell struct {
 	ElementalEffect *PreparedSpellElementalEffect
 
 	CreatedAtUnix int64
-	LastCastUnix  int64
 }
 
 type PreparedSpellElementalEffect struct {

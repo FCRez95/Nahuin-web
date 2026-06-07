@@ -12,6 +12,7 @@ export type SceneTap = {
 
 export type GameInputOptions = {
   onSceneTap?: (tap: SceneTap) => void;
+  toGameViewportPoint?: (clientX: number, clientY: number) => Vec2;
 };
 
 type PointerGesture = {
@@ -103,15 +104,16 @@ export class GameInput {
       return;
     }
 
+    const start = this.toGameViewportPoint(event.clientX, event.clientY);
     const movementCandidate =
       event.pointerType === "touch" &&
       this.movementPointerId === undefined &&
-      this.isInMovementZone(event.clientX, event.clientY);
+      this.isInMovementZone(start.x, start.y);
 
     this.gestures.set(event.pointerId, {
       pointerType: event.pointerType,
-      startX: event.clientX,
-      startY: event.clientY,
+      startX: start.x,
+      startY: start.y,
       didDrag: false,
       movementCandidate
     });
@@ -131,7 +133,8 @@ export class GameInput {
       return;
     }
 
-    const distance = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
+    const point = this.toGameViewportPoint(event.clientX, event.clientY);
+    const distance = Math.hypot(point.x - gesture.startX, point.y - gesture.startY);
     if (distance > DRAG_THRESHOLD_PX) {
       gesture.didDrag = true;
     }
@@ -146,7 +149,7 @@ export class GameInput {
     }
 
     if (this.movementPointerId === event.pointerId) {
-      this.updateJoystickVector(gesture, event);
+      this.updateJoystickVector(gesture, point);
       event.preventDefault();
     }
   };
@@ -160,9 +163,10 @@ export class GameInput {
     if (this.movementPointerId === event.pointerId) {
       this.resetMovementPointer(event.pointerId);
     } else if (!gesture.didDrag) {
+      const point = this.toGameViewportPoint(event.clientX, event.clientY);
       this.options.onSceneTap?.({
-        x: event.clientX,
-        y: event.clientY,
+        x: point.x,
+        y: point.y,
         pointerType: gesture.pointerType
       });
     }
@@ -186,9 +190,11 @@ export class GameInput {
   };
 
   private isInMovementZone(x: number, y: number) {
+    const width = this.root.clientWidth || window.innerWidth;
+    const height = this.root.clientHeight || window.innerHeight;
     return (
-      x <= window.innerWidth * MOVEMENT_ZONE_WIDTH_RATIO &&
-      y >= window.innerHeight * (1 - MOVEMENT_ZONE_HEIGHT_RATIO)
+      x <= width * MOVEMENT_ZONE_WIDTH_RATIO &&
+      y >= height * (1 - MOVEMENT_ZONE_HEIGHT_RATIO)
     );
   }
 
@@ -213,14 +219,14 @@ export class GameInput {
     }
   }
 
-  private updateJoystickVector(gesture: PointerGesture, event: PointerEvent) {
+  private updateJoystickVector(gesture: PointerGesture, point: Vec2) {
     if (!this.joystickEl || !this.joystickKnobEl) {
       return;
     }
 
     const maxDistance = this.joystickEl.offsetWidth * 0.32;
-    const rawX = event.clientX - gesture.startX;
-    const rawY = event.clientY - gesture.startY;
+    const rawX = point.x - gesture.startX;
+    const rawY = point.y - gesture.startY;
     const distance = Math.hypot(rawX, rawY);
     const ratio = distance > maxDistance ? maxDistance / distance : 1;
     const offsetX = rawX * ratio;
@@ -239,6 +245,13 @@ export class GameInput {
     } catch {
       // The browser may release capture automatically before pointerup.
     }
+  }
+
+  private toGameViewportPoint(clientX: number, clientY: number) {
+    return this.options.toGameViewportPoint?.(clientX, clientY) ?? {
+      x: clientX,
+      y: clientY
+    };
   }
 }
 

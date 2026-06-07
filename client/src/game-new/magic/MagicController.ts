@@ -30,6 +30,7 @@ export class MagicController {
   private selectedSpecializationMarkId?: string;
   private manaCharged = 1;
   private preparedSpell?: PreparedSpellState;
+  private nextSpellCastUnix = 0;
   private creationActive = false;
   private loading = false;
   private pending = false;
@@ -74,6 +75,7 @@ export class MagicController {
       this.selectedElementMarkId = undefined;
       this.selectedSpecializationMarkId = undefined;
       this.preparedSpell = undefined;
+      this.nextSpellCastUnix = 0;
       this.creationActive = false;
       this.clearChargeTimer();
       this.render();
@@ -101,6 +103,7 @@ export class MagicController {
     this.pending = false;
     this.error = undefined;
     this.preparedSpell = message.payload;
+    this.nextSpellCastUnix = message.payload.nextSpellCastUnix ?? this.nextSpellCastUnix;
     this.creationActive = false;
     this.selectedElementMarkId = undefined;
     this.selectedSpecializationMarkId = undefined;
@@ -122,10 +125,18 @@ export class MagicController {
     this.creationActive = false;
     this.clearPreparedSpell();
     this.clearCreationSelection();
-    this.error = message.payload.reason || "Spell creation failed";
     if (localPlayerMessage) {
+      if (message.payload.nextSpellCastUnix) {
+        this.nextSpellCastUnix = message.payload.nextSpellCastUnix;
+      }
+      const cooldownRemainingMs = this.spellCooldownRemainingMs();
+      this.error = cooldownRemainingMs > 0
+        ? `Cooldown ${formatCooldown(cooldownRemainingMs)}`
+        : message.payload.reason || "Spell creation failed";
       this.applyPlayerVitals(message.payload.currentHp, message.payload.currentMana);
       this.showBacklash(message.payload.backlashDamage);
+    } else {
+      this.error = message.payload.reason || "Spell creation failed";
     }
     this.render();
   }
@@ -141,6 +152,9 @@ export class MagicController {
       return;
     }
 
+    if (message.payload.nextSpellCastUnix) {
+      this.nextSpellCastUnix = message.payload.nextSpellCastUnix;
+    }
     this.clearPreparedSpell();
     this.clearCreationSelection();
     this.error = undefined;
@@ -199,6 +213,13 @@ export class MagicController {
 
     if (player.currentMana <= 0) {
       this.error = "No mana";
+      this.render();
+      return;
+    }
+
+    const cooldownRemainingMs = this.spellCooldownRemainingMs();
+    if (cooldownRemainingMs > 0) {
+      this.error = `Cooldown ${formatCooldown(cooldownRemainingMs)}`;
       this.render();
       return;
     }
@@ -305,6 +326,13 @@ export class MagicController {
       return;
     }
 
+    const cooldownRemainingMs = this.spellCooldownRemainingMs();
+    if (cooldownRemainingMs > 0) {
+      this.error = `Cooldown ${formatCooldown(cooldownRemainingMs)}`;
+      this.render();
+      return;
+    }
+
     this.error = undefined;
     this.options.connection.sendCastSpell(player.playerId);
     this.render();
@@ -376,6 +404,7 @@ export class MagicController {
     this.selectedElementMarkId = undefined;
     this.selectedSpecializationMarkId = undefined;
     this.preparedSpell = undefined;
+    this.nextSpellCastUnix = 0;
     this.creationActive = false;
     this.loading = false;
     this.pending = false;
@@ -421,6 +450,14 @@ export class MagicController {
   private maxManaLimit() {
     const player = this.options.getPlayer();
     return Math.max(1, Math.floor(player?.currentMana ?? 0));
+  }
+
+  private spellCooldownRemainingMs() {
+    if (this.nextSpellCastUnix <= 0) {
+      return 0;
+    }
+
+    return Math.max(0, this.nextSpellCastUnix - Date.now());
   }
 
   private startChargeTimer() {
@@ -482,6 +519,10 @@ export class MagicController {
 
     this.options.scene.showFloatingText(player.position, String(backlashDamage), 0xfca5a5);
   }
+}
+
+function formatCooldown(remainingMs: number) {
+  return `${Math.max(1, Math.ceil(remainingMs / 1000))}s`;
 }
 
 function emptyMagic(): CharacterMagicSummary {

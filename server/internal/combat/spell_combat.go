@@ -49,9 +49,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 	}
 
 	now := time.Now().UnixMilli()
-	cooldownMs := int64(spell.CooldownSeconds * 1000)
-
-	if spell.LastCastUnix > 0 && now-spell.LastCastUnix < cooldownMs {
+	if player.NextSpellCastUnix > 0 && now < player.NextSpellCastUnix {
 		return SpellCastOutcome{}, false
 	}
 
@@ -61,8 +59,9 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 	}
 
 	damage := rollSpellDamage(spell.DamageMin, spell.DamageMax)
+	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
 
-	spell.LastCastUnix = now
+	player.NextSpellCastUnix = nextSpellCastUnix
 	player.PreparedSpell = nil
 
 	monster.CurrentHP -= damage
@@ -93,14 +92,15 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 
 	return SpellCastOutcome{
 		SpellResult: protocol.SpellResultPayload{
-			PlayerID:         player.PlayerID,
-			SpellID:          spell.SpellID,
-			DisplayName:      spell.DisplayName,
-			TargetID:         monster.MonsterID,
-			Damage:           damage,
-			MonsterCurrentHP: monster.CurrentHP,
-			MonsterMaxHP:     monster.Stats.MaxHP,
-			Killed:           monster.State == world.MonsterStateDead,
+			PlayerID:          player.PlayerID,
+			SpellID:           spell.SpellID,
+			DisplayName:       spell.DisplayName,
+			TargetID:          monster.MonsterID,
+			Damage:            damage,
+			MonsterCurrentHP:  monster.CurrentHP,
+			MonsterMaxHP:      monster.Stats.MaxHP,
+			Killed:            monster.State == world.MonsterStateDead,
+			NextSpellCastUnix: nextSpellCastUnix,
 		},
 		CharacterLeveledUp:   characterLeveledUp,
 		SkillLeveledUp:       skillLeveledUp,

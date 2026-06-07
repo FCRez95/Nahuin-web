@@ -13,7 +13,7 @@ export type PixiGameApp = {
 export async function createPixiGameApp(container: HTMLElement): Promise<PixiGameApp> {
   const app = new Application();
   await app.init({
-    resizeTo: window,
+    resizeTo: container,
     antialias: false,
     background: "#11161d",
     resolution: Math.min(window.devicePixelRatio || 1, 2),

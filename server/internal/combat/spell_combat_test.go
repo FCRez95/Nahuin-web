@@ -36,6 +36,7 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	}
 	state.Monsters[monster.MonsterID] = monster
 
+	beforeCastUnix := time.Now().UnixMilli()
 	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
 	if !casted {
 		t.Fatal("expected spell to cast")
@@ -53,6 +54,59 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	}
 	if playerCopy.PreparedSpell != nil {
 		t.Fatalf("expected prepared spell to be cleared after cast, got %+v", playerCopy.PreparedSpell)
+	}
+	if playerCopy.NextSpellCastUnix <= beforeCastUnix {
+		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
+	}
+	if outcome.SpellResult.NextSpellCastUnix != playerCopy.NextSpellCastUnix {
+		t.Fatalf("expected spell result to report next cast time %d, got %d",
+			playerCopy.NextSpellCastUnix,
+			outcome.SpellResult.NextSpellCastUnix,
+		)
+	}
+}
+
+func TestProcessPreparedSpellCastRejectsPlayerSpellCooldownWithoutConsumingSpell(t *testing.T) {
+	state := world.NewState()
+	player := &world.RuntimePlayer{
+		PlayerID:          "player-1",
+		Name:              "player-1",
+		ZoneID:            "zone_1",
+		Position:          world.Position{X: 1, Y: 1},
+		CurrentHP:         100,
+		SelectedTargetID:  "monster-1",
+		NextSpellCastUnix: time.Now().UnixMilli() + 2000,
+		PreparedSpell: &magic.PreparedSpell{
+			SpellID:         "water_attack",
+			DisplayName:     "Water Attack",
+			Range:           10,
+			CooldownSeconds: 2.5,
+			DamageMin:       1,
+			DamageMax:       1,
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+
+	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 1, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	state.Monsters[monster.MonsterID] = monster
+
+	_, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	if casted {
+		t.Fatal("expected cast to be rejected during player spell cooldown")
+	}
+
+	playerCopy, ok := state.PlayerCopy(player.PlayerID)
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.PreparedSpell == nil {
+		t.Fatal("expected prepared spell to remain mounted after cooldown rejection")
+	}
+	if monster.CurrentHP != monster.Stats.MaxHP {
+		t.Fatalf("expected monster to remain undamaged, got hp=%d", monster.CurrentHP)
 	}
 }
 

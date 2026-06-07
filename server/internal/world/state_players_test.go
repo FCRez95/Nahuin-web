@@ -2,6 +2,7 @@ package world
 
 import (
 	"testing"
+	"time"
 
 	"nahuin/server/internal/magic"
 )
@@ -77,6 +78,43 @@ func TestBeginPlayerSpellCreationSpendsAllRemainingManaWhenRequestIsTooHigh(t *t
 	}
 	if playerCopy.PreparedSpell != nil {
 		t.Fatalf("expected previous prepared spell to be cleared, got %+v", playerCopy.PreparedSpell)
+	}
+}
+
+func TestBeginPlayerSpellCreationRejectsCooldownWithoutSpendingMana(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	player.CurrentMana = 7
+	player.NextSpellCastUnix = time.Now().UnixMilli() + 2000
+	player.PreparedSpell = &magic.PreparedSpell{SpellID: "old_spell"}
+	state.AddOrUpdatePlayer(player)
+
+	result := state.BeginPlayerSpellCreation("player-1", 5)
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if !result.CooldownActive {
+		t.Fatal("expected cooldown to reject spell creation")
+	}
+	if result.ManaSpent != 0 {
+		t.Fatalf("expected no mana to be spent, got %d", result.ManaSpent)
+	}
+	if result.CurrentMana != 7 {
+		t.Fatalf("expected current mana to remain 7, got %d", result.CurrentMana)
+	}
+	if result.NextSpellCastUnix != player.NextSpellCastUnix {
+		t.Fatalf("expected next cast unix %d, got %d", player.NextSpellCastUnix, result.NextSpellCastUnix)
+	}
+
+	playerCopy, ok := state.PlayerCopy("player-1")
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.CurrentMana != 7 {
+		t.Fatalf("expected stored current mana to remain 7, got %d", playerCopy.CurrentMana)
+	}
+	if playerCopy.PreparedSpell == nil || playerCopy.PreparedSpell.SpellID != "old_spell" {
+		t.Fatalf("expected prepared spell to remain mounted, got %+v", playerCopy.PreparedSpell)
 	}
 }
 

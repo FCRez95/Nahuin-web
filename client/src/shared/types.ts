@@ -183,6 +183,7 @@ export type SpellCreatedMessage = {
     cooldown: number;
     damageMin: number;
     damageMax: number;
+    nextSpellCastUnix: number;
     elementalEffect?: SpellElementalEffect;
   };
 };
@@ -204,6 +205,7 @@ export type SpellCreationFailedMessage = {
     currentMana: number;
     backlashDamage: number;
     playerKilled: boolean;
+    nextSpellCastUnix?: number;
   };
 };
 
@@ -218,6 +220,7 @@ export type SpellResultMessage = {
     monsterCurrentHp: number;
     monsterMaxHp: number;
     killed: boolean;
+    nextSpellCastUnix?: number;
   };
 };
 
