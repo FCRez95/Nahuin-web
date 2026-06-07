@@ -1,4 +1,4 @@
-import { Container, Graphics } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import { INTERPOLATION_DURATION, MONSTER_RADIUS, TILE_SIZE } from "../constants";
 import type { GameplayMap, MonsterSnapshot, Vec2 } from "../../shared/types";
 import { setDisplayPosition } from "../map/coordinates";
@@ -6,6 +6,7 @@ import { setDisplayPosition } from "../map/coordinates";
 export type MonsterView = {
   container: Container;
   selection: Graphics;
+  label: Text;
   hpFill: Graphics;
   statusLayer: Container;
   snapshot: MonsterSnapshot;
@@ -40,15 +41,18 @@ export function createMonsterView(
     .fill(0x1f2937)
     .stroke({ color: 0x020617, width: 1 });
   const hpFill = new Graphics();
+  const label = createMonsterLabel(displayMonsterName(snapshot.monsterType));
+  label.y = -35;
   const statusLayer = new Container();
 
-  container.addChild(selection, body, hpBack, hpFill, statusLayer);
+  container.addChild(selection, body, label, hpBack, hpFill, statusLayer);
   setDisplayPosition(container, map, snapshot.position);
   entityLayer.addChild(container);
 
   const view: MonsterView = {
     container,
     selection,
+    label,
     hpFill,
     statusLayer,
     snapshot,
@@ -69,6 +73,7 @@ export function updateMonsterViewForSnapshot(
   snapshot: MonsterSnapshot
 ) {
   view.snapshot = snapshot;
+  view.label.text = displayMonsterName(snapshot.monsterType);
   view.startPosition = currentMonsterWorldPosition(map, view);
   view.targetPosition = { ...snapshot.position };
   view.interpolationTimer = 0;
@@ -126,7 +131,7 @@ function updateMonsterStatuses(view: MonsterView) {
     const count = effectTypes.length;
     const x = (index - (count - 1) / 2) * 13;
     badge
-      .circle(x, -42, 5)
+      .circle(x, -51, 5)
       .fill(statusColor(effectType))
       .stroke({ color: 0x111827, width: 2 });
     view.statusLayer.addChild(badge);
@@ -185,6 +190,32 @@ function statusColor(effectType: string) {
     default:
       return 0xe5e7eb;
   }
+}
+
+function createMonsterLabel(text: string) {
+  const label = new Text({
+    text,
+    style: {
+      fill: "#fde68a",
+      fontSize: 11,
+      fontWeight: "800",
+      stroke: { color: "#111827", width: 3 }
+    }
+  });
+  label.anchor.set(0.5, 1);
+  return label;
+}
+
+function displayMonsterName(monsterType: string) {
+  if (!monsterType) {
+    return "Monster";
+  }
+
+  return monsterType
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 function distance(a: Vec2, b: Vec2) {

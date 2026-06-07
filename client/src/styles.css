@@ -552,6 +552,8 @@ input:focus {
 .game-client-effects-list {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
   min-height: 18px;
 }
 
@@ -582,12 +584,30 @@ input:focus {
   color: #bbf7d0;
 }
 
+.game-client-effect-pill.is-burn {
+  border-color: rgba(239, 68, 68, 0.46);
+  background: rgba(127, 29, 29, 0.58);
+  color: #fecaca;
+}
+
+.game-client-effect-pill.is-slow {
+  border-color: rgba(56, 189, 248, 0.46);
+  background: rgba(12, 74, 110, 0.58);
+  color: #bae6fd;
+}
+
+.game-client-effect-pill.is-root {
+  border-color: rgba(101, 163, 13, 0.5);
+  background: rgba(63, 98, 18, 0.58);
+  color: #d9f99d;
+}
+
 .game-client-effect-pill.is-empty {
   color: #94a3b8;
 }
 
 .game-client-target-panel {
-  width: clamp(126px, 18vw, 168px);
+  width: clamp(138px, 19vw, 182px);
   border-color: rgba(250, 204, 21, 0.34);
 }
 
@@ -599,6 +619,12 @@ input:focus {
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.game-client-target-effects {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
 }
 
 .game-client-status {
@@ -672,9 +698,15 @@ input:focus {
 
 .game-client-spell-status-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
   gap: 4px 6px;
   margin: 0;
+}
+
+.game-client-spell-status-stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .game-client-spell-status-stats dt,
@@ -694,7 +726,6 @@ input:focus {
 }
 
 .game-client-spell-status-stats dd {
-  grid-row: 2;
   color: #fff7d6;
   font-size: 11px;
   font-weight: 900;
@@ -746,7 +777,7 @@ input:focus {
 .game-client-magic-panel {
   position: fixed;
   z-index: 3;
-  right: max(14px, env(safe-area-inset-right));
+  right: max(54px, calc(env(safe-area-inset-right) + 34px));
   bottom: max(14px, env(safe-area-inset-bottom));
   width: 228px;
   max-width: calc(100vw - 28px);
@@ -1879,7 +1910,7 @@ input:focus {
   }
 
   .game-client-target-panel {
-    width: clamp(102px, 26vw, 145px);
+    width: clamp(112px, 28vw, 154px);
     padding: 7px;
   }
 
@@ -1909,17 +1940,13 @@ input:focus {
   }
 
   .game-client-status.is-spell {
-    width: min(240px, 42vw);
-    max-width: min(240px, 42vw);
+    width: min(270px, 46vw);
+    max-width: min(270px, 46vw);
     padding: 7px;
   }
 
   .game-client-spell-status-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .game-client-spell-status-stats dd:nth-of-type(n + 3) {
-    grid-row: 4;
+    grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
   }
 
   .game-client-character-button {
@@ -1930,7 +1957,7 @@ input:focus {
   }
 
   .game-client-magic-panel {
-    right: max(10px, env(safe-area-inset-right));
+    right: max(46px, calc(env(safe-area-inset-right) + 10px));
     bottom: max(10px, env(safe-area-inset-bottom));
     width: min(228px, calc(100vw - 20px));
   }

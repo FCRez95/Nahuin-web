@@ -231,10 +231,6 @@ func buildStatusEffectDamageOutcomesLocked(
 			outcome := outcomeForPlayer(&outcomes, playerID)
 			outcome.SkillLeveledUp = true
 		}
-
-		if monster.CurrentHP <= 0 {
-			continue
-		}
 	}
 
 	return outcomes

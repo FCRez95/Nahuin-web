@@ -1,5 +1,3 @@
-import type { Container, Graphics, Sprite, Text } from "pixi.js";
-
 export type Vec2 = {
   x: number;
   y: number;
@@ -438,32 +436,4 @@ export type GameplayMap = {
   originX: number;
   originY: number;
   tiles: MapTile[];
-};
-
-export type MonsterView = {
-  container: Container;
-  body: Graphics;
-  selection: Graphics;
-  hpFill: Graphics;
-  nameText: Text;
-  snapshot: MonsterSnapshot;
-  startPosition: Vec2;
-  targetPosition: Vec2;
-  interpolationTimer: number;
-  isInterpolating: boolean;
-  loadVelocity?: Vec2;
-  loadCaster?: boolean;
-  loadNextCastAt?: number;
-};
-
-export type LootView = {
-  container: Container;
-  sprite: Sprite;
-  payload: LootContainerPayload;
-};
-
-export type FloatingText = {
-  container: Container;
-  text: Text;
-  elapsed: number;
 };
