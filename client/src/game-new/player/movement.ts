@@ -77,7 +77,23 @@ export function finalMovementSpeed(player: PlayerSnapshot) {
   const levelAdjustedMovementSpeed = player.stats.baseMovementSpeed + levelMovementBonus;
   const runningLevel = player.stats.skills?.running?.level ?? 0;
   const runningSpeedBonus = Math.min(runningLevel * 0.02, 1.5);
-  return levelAdjustedMovementSpeed * (1 + runningSpeedBonus);
+  const buffMovementSpeedPercent = activePlayerBuffMovementSpeedPercent(player);
+  return levelAdjustedMovementSpeed *
+    (1 + runningSpeedBonus) *
+    (1 + buffMovementSpeedPercent / 100);
+}
+
+function activePlayerBuffMovementSpeedPercent(player: PlayerSnapshot) {
+  const now = Date.now();
+  return (player.activeEffects ?? []).reduce((total, effect) => {
+    if (effect.effectType !== "buff") {
+      return total;
+    }
+    if (effect.expiresAtUnix > 0 && now >= effect.expiresAtUnix) {
+      return total;
+    }
+    return total + (effect.movementSpeedPercent ?? 0);
+  }, 0);
 }
 
 function isMovementBlockedByBody(

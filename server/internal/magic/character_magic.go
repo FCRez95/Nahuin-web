@@ -39,6 +39,14 @@ func NewBootstrapCharacterMagic() CharacterMagicState {
 				ElementMarkID:  MarkWater,
 				AcquiredAtUnix: time.Now().UnixMilli(),
 			},
+			{
+				ElementMarkID:  MarkAir,
+				AcquiredAtUnix: time.Now().UnixMilli(),
+			},
+			{
+				ElementMarkID:  MarkEarth,
+				AcquiredAtUnix: time.Now().UnixMilli(),
+			},
 		},
 		Paths: []CharacterMagicPath{
 			{
@@ -49,6 +57,26 @@ func NewBootstrapCharacterMagic() CharacterMagicState {
 			{
 				ElementMarkID:        MarkWater,
 				SpecializationMarkID: MarkHeal,
+				Depth:                TierSpecialization,
+			},
+			{
+				ElementMarkID:        MarkFire,
+				SpecializationMarkID: MarkBuff,
+				Depth:                TierSpecialization,
+			},
+			{
+				ElementMarkID:        MarkWater,
+				SpecializationMarkID: MarkBuff,
+				Depth:                TierSpecialization,
+			},
+			{
+				ElementMarkID:        MarkAir,
+				SpecializationMarkID: MarkBuff,
+				Depth:                TierSpecialization,
+			},
+			{
+				ElementMarkID:        MarkEarth,
+				SpecializationMarkID: MarkBuff,
 				Depth:                TierSpecialization,
 			},
 		},

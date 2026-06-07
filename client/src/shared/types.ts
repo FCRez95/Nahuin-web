@@ -53,6 +53,18 @@ export type PlayerState = DevPlayerResponse & {
   currentHp: number;
   currentMana: number;
   selectedTargetId?: string;
+  activeEffects?: PlayerStatusEffect[];
+};
+
+export type PlayerStatusEffect = {
+  effectType: string;
+  elementMarkId?: string;
+  expiresAtUnix: number;
+  attackSpeedPercent?: number;
+  movementSpeedPercent?: number;
+  defensePercent?: number;
+  dodgeChancePercent?: number;
+  blockChancePercent?: number;
 };
 
 export type PlayerEquipment = {
@@ -188,6 +200,7 @@ export type SpellCreatedMessage = {
     healingMax?: number;
     nextSpellCastUnix: number;
     elementalEffect?: SpellElementalEffect;
+    buffEffect?: SpellBuffEffect;
   };
 };
 
@@ -197,6 +210,15 @@ export type SpellElementalEffect = {
   damagePerSecond?: number;
   slowPercent?: number;
   pushDistanceTiles?: number;
+};
+
+export type SpellBuffEffect = {
+  duration?: number;
+  attackSpeedPercent?: number;
+  movementSpeedPercent?: number;
+  defensePercent?: number;
+  dodgeChancePercent?: number;
+  blockChancePercent?: number;
 };
 
 export type SpellCreationFailedMessage = {
@@ -226,6 +248,8 @@ export type SpellResultMessage = {
     monsterMaxHp: number;
     playerCurrentHp?: number;
     playerMaxHp?: number;
+    playerActiveEffects?: PlayerStatusEffect[];
+    buffEffect?: SpellBuffEffect;
     killed: boolean;
     nextSpellCastUnix?: number;
   };

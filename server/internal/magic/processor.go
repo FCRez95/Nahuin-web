@@ -26,6 +26,15 @@ func BuildPreparedSpell(request SpellBuildRequest, characterMagic CharacterMagic
 		return SpellBuildResult{
 			PreparedSpell: preparedSpell,
 		}, nil
+	case MarkBuff:
+		preparedSpell, err := BuildElementalBuffSpell(request)
+		if err != nil {
+			return SpellBuildResult{}, err
+		}
+
+		return SpellBuildResult{
+			PreparedSpell: preparedSpell,
+		}, nil
 	default:
 		return SpellBuildResult{}, fmt.Errorf("spell behavior is not implemented for specialization: %s", request.Path.Specialization)
 	}

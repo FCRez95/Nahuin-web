@@ -43,6 +43,10 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		return processPreparedHealSpellCastLocked(player, spell, now), true
 	}
 
+	if spell.TemplateID == magic.SpellTemplateBuff {
+		return processPreparedBuffSpellCastLocked(player, spell, now), true
+	}
+
 	if player.SelectedTargetID == "" {
 		return SpellCastOutcome{}, false
 	}
@@ -152,6 +156,50 @@ func processPreparedHealSpellCastLocked(
 			PlayerCurrentHP:   player.CurrentHP,
 			PlayerMaxHP:       playerMaxHP,
 			NextSpellCastUnix: nextSpellCastUnix,
+		},
+		SkillLeveledUp: skillLeveledUp,
+	}
+}
+
+func processPreparedBuffSpellCastLocked(
+	player *world.RuntimePlayer,
+	spell *magic.PreparedSpell,
+	now int64,
+) SpellCastOutcome {
+	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
+	appliedBuff := false
+
+	if spell.BuffEffect != nil {
+		world.ApplyOrRefreshPlayerStatusEffect(player, world.PlayerStatusEffect{
+			EffectType:           world.PlayerStatusEffectBuff,
+			ElementMarkID:        preparedSpellElementID(spell),
+			ExpiresAtUnix:        now + durationToMilliseconds(spell.BuffEffect.DurationSeconds),
+			AttackSpeedPercent:   spell.BuffEffect.AttackSpeedPercent,
+			MovementSpeedPercent: spell.BuffEffect.MovementSpeedPercent,
+			DefensePercent:       spell.BuffEffect.DefensePercent,
+			DodgeChancePercent:   spell.BuffEffect.DodgeChancePercent,
+			BlockChancePercent:   spell.BuffEffect.BlockChancePercent,
+		})
+		appliedBuff = true
+	}
+
+	player.NextSpellCastUnix = nextSpellCastUnix
+	player.PreparedSpell = nil
+
+	skillLeveledUp := false
+	if appliedBuff {
+		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+	}
+
+	return SpellCastOutcome{
+		SpellResult: protocol.SpellResultPayload{
+			PlayerID:            player.PlayerID,
+			SpellID:             spell.SpellID,
+			DisplayName:         spell.DisplayName,
+			ElementMarkID:       preparedSpellElementID(spell),
+			PlayerActiveEffects: protocol.BuildPlayerStatusEffectSummary(player.ActiveEffects),
+			BuffEffect:          protocol.BuildSpellBuffEffectPayload(spell.BuffEffect),
+			NextSpellCastUnix:   nextSpellCastUnix,
 		},
 		SkillLeveledUp: skillLeveledUp,
 	}

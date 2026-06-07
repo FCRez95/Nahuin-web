@@ -169,6 +169,69 @@ func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing
 	}
 }
 
+func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing.T) {
+	state := world.NewState()
+	stats := character.NewDefaultPlayerStats()
+	player := &world.RuntimePlayer{
+		PlayerID:       "player-1",
+		Name:           "player-1",
+		ZoneID:         "zone_1",
+		Position:       world.Position{X: 1, Y: 1},
+		CharacterLevel: character.NewProgress(1, character.ExperienceToNextCharacterLevel(1)),
+		Stats:          stats,
+		CurrentHP:      100,
+		PreparedSpell: &magic.PreparedSpell{
+			SpellID:         "fire_buff",
+			DisplayName:     "Fire Buff",
+			TemplateID:      magic.SpellTemplateBuff,
+			Path:            magic.SpellPath{Element: magic.MarkFire, Specialization: magic.MarkBuff},
+			ElementMarkID:   magic.MarkFire,
+			AimType:         magic.AimTypeSelf,
+			CooldownSeconds: 2.5,
+			BuffEffect: &magic.PreparedSpellBuffEffect{
+				DurationSeconds:      90,
+				AttackSpeedPercent:   11.5,
+				MovementSpeedPercent: 5.75,
+			},
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+
+	beforeCastUnix := time.Now().UnixMilli()
+	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	if !casted {
+		t.Fatal("expected buff spell to cast")
+	}
+	if outcome.SpellResult.BuffEffect == nil {
+		t.Fatal("expected spell result buff effect")
+	}
+	if len(outcome.SpellResult.PlayerActiveEffects) != 1 {
+		t.Fatalf("expected one active player effect, got %+v", outcome.SpellResult.PlayerActiveEffects)
+	}
+	if outcome.SpellResult.PlayerActiveEffects[0].ElementMarkID != string(magic.MarkFire) {
+		t.Fatalf("expected fire active effect, got %+v", outcome.SpellResult.PlayerActiveEffects[0])
+	}
+
+	playerCopy, ok := state.PlayerCopy(player.PlayerID)
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.PreparedSpell != nil {
+		t.Fatalf("expected prepared spell to be cleared after buff, got %+v", playerCopy.PreparedSpell)
+	}
+	if playerCopy.NextSpellCastUnix <= beforeCastUnix {
+		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
+	}
+
+	finalStats := world.PlayerFinalBattleStats(&playerCopy, time.Now().UnixMilli())
+	if finalStats.MovementSpeed <= stats.BaseMovementSpeed {
+		t.Fatalf("expected movement speed buff, got %v", finalStats.MovementSpeed)
+	}
+	if finalStats.AttackInterval >= stats.BaseAttackInterval {
+		t.Fatalf("expected attack interval reduction, got %v", finalStats.AttackInterval)
+	}
+}
+
 func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
 	tests := []struct {
 		name                 string

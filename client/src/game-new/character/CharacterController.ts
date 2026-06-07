@@ -66,6 +66,7 @@ export class CharacterController {
 
   async openModal() {
     this.open = true;
+    this.summary = undefined;
     this.render();
     await this.refresh();
   }

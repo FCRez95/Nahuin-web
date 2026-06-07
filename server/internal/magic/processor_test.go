@@ -61,25 +61,139 @@ func TestBuildPreparedSpellAllowsOwnedBoundTierOneWaterHeal(t *testing.T) {
 	}
 }
 
+func TestBuildPreparedSpellAddsElementalBuffEffects(t *testing.T) {
+	characterMagic := CharacterMagicState{
+		OwnedElements: []CharacterElementalMark{
+			{ElementMarkID: MarkFire},
+			{ElementMarkID: MarkAir},
+			{ElementMarkID: MarkWater},
+			{ElementMarkID: MarkEarth},
+		},
+		Paths: []CharacterMagicPath{
+			{ElementMarkID: MarkFire, SpecializationMarkID: MarkBuff, Depth: TierSpecialization},
+			{ElementMarkID: MarkAir, SpecializationMarkID: MarkBuff, Depth: TierSpecialization},
+			{ElementMarkID: MarkWater, SpecializationMarkID: MarkBuff, Depth: TierSpecialization},
+			{ElementMarkID: MarkEarth, SpecializationMarkID: MarkBuff, Depth: TierSpecialization},
+		},
+	}
+
+	tests := []struct {
+		name                 string
+		element              MarkID
+		attackSpeedPercent   float64
+		movementSpeedPercent float64
+		defensePercent       float64
+		dodgeChancePercent   float64
+		blockChancePercent   float64
+	}{
+		{
+			name:                 "fire attack and movement",
+			element:              MarkFire,
+			attackSpeedPercent:   11.5,
+			movementSpeedPercent: 5.75,
+		},
+		{
+			name:                 "air movement and dodge",
+			element:              MarkAir,
+			movementSpeedPercent: 11.5,
+			dodgeChancePercent:   6,
+		},
+		{
+			name:                 "water movement and defense",
+			element:              MarkWater,
+			movementSpeedPercent: 11.5,
+			defensePercent:       5.75,
+		},
+		{
+			name:               "earth defense and block",
+			element:            MarkEarth,
+			defensePercent:     11.5,
+			blockChancePercent: 6,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := BuildPreparedSpell(SpellBuildRequest{
+				PlayerID:    "player-1",
+				Path:        SpellPath{Element: test.element, Specialization: MarkBuff},
+				ManaCharged: 5,
+				MagicLevel:  1,
+			}, characterMagic)
+			if err != nil {
+				t.Fatalf("BuildPreparedSpell returned error: %v", err)
+			}
+
+			if result.PreparedSpell.TemplateID != SpellTemplateBuff {
+				t.Fatalf("expected buff template, got %q", result.PreparedSpell.TemplateID)
+			}
+			if result.PreparedSpell.AimType != AimTypeSelf {
+				t.Fatalf("expected self aim, got %q", result.PreparedSpell.AimType)
+			}
+
+			effect := result.PreparedSpell.BuffEffect
+			if effect == nil {
+				t.Fatal("expected buff effect")
+			}
+			if effect.DurationSeconds != 66 {
+				t.Fatalf("expected duration 66, got %v", effect.DurationSeconds)
+			}
+			if effect.AttackSpeedPercent != test.attackSpeedPercent {
+				t.Fatalf("expected attack speed %v, got %v", test.attackSpeedPercent, effect.AttackSpeedPercent)
+			}
+			if effect.MovementSpeedPercent != test.movementSpeedPercent {
+				t.Fatalf("expected movement speed %v, got %v", test.movementSpeedPercent, effect.MovementSpeedPercent)
+			}
+			if effect.DefensePercent != test.defensePercent {
+				t.Fatalf("expected defense %v, got %v", test.defensePercent, effect.DefensePercent)
+			}
+			if effect.DodgeChancePercent != test.dodgeChancePercent {
+				t.Fatalf("expected dodge %v, got %v", test.dodgeChancePercent, effect.DodgeChancePercent)
+			}
+			if effect.BlockChancePercent != test.blockChancePercent {
+				t.Fatalf("expected block %v, got %v", test.blockChancePercent, effect.BlockChancePercent)
+			}
+		})
+	}
+}
+
 func TestBuildPreparedSpellRejectsUnownedElement(t *testing.T) {
+	characterMagic := CharacterMagicState{
+		OwnedElements: []CharacterElementalMark{{ElementMarkID: MarkFire}},
+		Paths: []CharacterMagicPath{{
+			ElementMarkID:        MarkFire,
+			SpecializationMarkID: MarkAttack,
+			Depth:                TierSpecialization,
+		}},
+	}
+
 	_, err := BuildPreparedSpell(SpellBuildRequest{
 		PlayerID:    "player-1",
-		Path:        SpellPath{Element: MarkEarth, Specialization: MarkAttack},
+		Path:        SpellPath{Element: MarkWater, Specialization: MarkAttack},
 		ManaCharged: 5,
 		MagicLevel:  1,
-	}, NewBootstrapCharacterMagic())
+	}, characterMagic)
 	if err == nil {
 		t.Fatal("expected unowned element to fail")
 	}
 }
 
 func TestBuildPreparedSpellRejectsUnboundSpecialization(t *testing.T) {
+	characterMagic := CharacterMagicState{
+		OwnedElements: []CharacterElementalMark{{ElementMarkID: MarkFire}},
+		Paths: []CharacterMagicPath{{
+			ElementMarkID:        MarkFire,
+			SpecializationMarkID: MarkAttack,
+			Depth:                TierSpecialization,
+		}},
+	}
+
 	_, err := BuildPreparedSpell(SpellBuildRequest{
 		PlayerID:    "player-1",
 		Path:        SpellPath{Element: MarkFire, Specialization: MarkBuff},
 		ManaCharged: 5,
 		MagicLevel:  1,
-	}, NewBootstrapCharacterMagic())
+	}, characterMagic)
 	if err == nil {
 		t.Fatal("expected unbound specialization to fail")
 	}
@@ -111,14 +225,14 @@ func TestBuildPreparedSpellRejectsGraphValidUnsupportedSpecialization(t *testing
 		OwnedElements: []CharacterElementalMark{{ElementMarkID: MarkFire}},
 		Paths: []CharacterMagicPath{{
 			ElementMarkID:        MarkFire,
-			SpecializationMarkID: MarkBuff,
+			SpecializationMarkID: MarkMobility,
 			Depth:                TierSpecialization,
 		}},
 	}
 
 	_, err := BuildPreparedSpell(SpellBuildRequest{
 		PlayerID:    "player-1",
-		Path:        SpellPath{Element: MarkFire, Specialization: MarkBuff},
+		Path:        SpellPath{Element: MarkFire, Specialization: MarkMobility},
 		ManaCharged: 5,
 		MagicLevel:  1,
 	}, characterMagic)

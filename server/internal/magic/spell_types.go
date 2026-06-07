@@ -9,6 +9,7 @@ type ElementalRiderEffectType string
 const (
 	SpellTemplateAttack SpellTemplateID = "attack"
 	SpellTemplateHeal   SpellTemplateID = "heal"
+	SpellTemplateBuff   SpellTemplateID = "buff"
 )
 
 const (

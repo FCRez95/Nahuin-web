@@ -57,12 +57,7 @@ func processSingleMonsterAttack(
 
 	monster.LastAttackUnix = now
 
-	playerFinalStats := character.CalculatePlayerFinalBattleStats(
-		target.Stats,
-		target.CharacterLevel,
-		target.Equipment,
-		content.HasShieldEquipped(target.Equipment),
-	)
+	playerFinalStats := world.PlayerFinalBattleStats(target, now)
 	defensiveResult := rollDefensiveResult(playerFinalStats)
 
 	skillLeveledUp := false

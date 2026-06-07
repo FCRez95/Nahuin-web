@@ -6,6 +6,7 @@ import (
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
+	"time"
 )
 
 func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
@@ -34,6 +35,7 @@ func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
 		CurrentHP:      player.CurrentHP,
 		CurrentMana:    player.CurrentMana,
 		Equipment:      player.Equipment,
+		ActiveEffects:  BuildPlayerStatusEffectSummary(player.ActiveEffects),
 	}
 }
 
@@ -130,12 +132,7 @@ func roundPosition(value float64) float64 {
 }
 
 func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummaryResponse {
-	finalStats := character.CalculatePlayerFinalBattleStats(
-		player.Stats,
-		player.CharacterLevel,
-		player.Equipment,
-		content.HasShieldEquipped(player.Equipment),
-	)
+	finalStats := world.PlayerFinalBattleStats(player, time.Now().UnixMilli())
 
 	return CharacterSummaryResponse{
 		PlayerID:         player.PlayerID,
@@ -218,6 +215,30 @@ func BuildMonsterStatusEffectSummary(effects []world.MonsterStatusEffect) []Mons
 			ExpiresAtUnix:   effect.ExpiresAtUnix,
 			DamagePerSecond: effect.DamagePerSecond,
 			SlowPercent:     effect.SlowPercent,
+		})
+	}
+
+	return summary
+}
+
+func BuildPlayerStatusEffectSummary(effects []world.PlayerStatusEffect) []PlayerStatusEffectPayload {
+	now := time.Now().UnixMilli()
+	summary := make([]PlayerStatusEffectPayload, 0, len(effects))
+
+	for _, effect := range effects {
+		if effect.ExpiresAtUnix > 0 && now >= effect.ExpiresAtUnix {
+			continue
+		}
+
+		summary = append(summary, PlayerStatusEffectPayload{
+			EffectType:           string(effect.EffectType),
+			ElementMarkID:        effect.ElementMarkID,
+			ExpiresAtUnix:        effect.ExpiresAtUnix,
+			AttackSpeedPercent:   effect.AttackSpeedPercent,
+			MovementSpeedPercent: effect.MovementSpeedPercent,
+			DefensePercent:       effect.DefensePercent,
+			DodgeChancePercent:   effect.DodgeChancePercent,
+			BlockChancePercent:   effect.BlockChancePercent,
 		})
 	}
 
@@ -307,6 +328,9 @@ func BuildSpellCreatedMessage(
 			ElementalEffect: BuildSpellElementalEffectPayload(
 				preparedSpell.ElementalEffect,
 			),
+			BuffEffect: BuildSpellBuffEffectPayload(
+				preparedSpell.BuffEffect,
+			),
 		},
 	}
 }
@@ -324,6 +348,23 @@ func BuildSpellElementalEffectPayload(
 		DamagePerSecond:   effect.DamagePerSecond,
 		SlowPercent:       effect.SlowPercent,
 		PushDistanceTiles: effect.PushDistanceTiles,
+	}
+}
+
+func BuildSpellBuffEffectPayload(
+	effect *magic.PreparedSpellBuffEffect,
+) *SpellBuffEffectPayload {
+	if effect == nil {
+		return nil
+	}
+
+	return &SpellBuffEffectPayload{
+		Duration:             effect.DurationSeconds,
+		AttackSpeedPercent:   effect.AttackSpeedPercent,
+		MovementSpeedPercent: effect.MovementSpeedPercent,
+		DefensePercent:       effect.DefensePercent,
+		DodgeChancePercent:   effect.DodgeChancePercent,
+		BlockChancePercent:   effect.BlockChancePercent,
 	}
 }
 

@@ -78,15 +78,10 @@ func processPlayerAttackLocked(
 		return PlayerAttackOutcome{}, false
 	}
 
-	playerFinalStats := character.CalculatePlayerFinalBattleStats(
-		player.Stats,
-		player.CharacterLevel,
-		player.Equipment,
-		content.HasShieldEquipped(player.Equipment),
-	)
+	now := time.Now().UnixMilli()
+	playerFinalStats := world.PlayerFinalBattleStats(player, now)
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
 
-	now := time.Now().UnixMilli()
 	attackIntervalMs := int64(playerFinalStats.AttackInterval * 1000)
 
 	if player.LastAttackUnix > 0 && now-player.LastAttackUnix < attackIntervalMs {

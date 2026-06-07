@@ -288,6 +288,21 @@ export class GameScene {
     return this.player;
   }
 
+  updatePlayerActiveEffects(playerId: string, activeEffects: PlayerSnapshot["activeEffects"]) {
+    if (this.player?.playerId === playerId) {
+      this.player.activeEffects = activeEffects;
+      return this.player;
+    }
+
+    const remotePlayer = this.remotePlayers.get(playerId);
+    if (!remotePlayer) {
+      return undefined;
+    }
+
+    remotePlayer.snapshot.activeEffects = activeEffects;
+    return remotePlayer.snapshot;
+  }
+
   updateRemotePlayerVitals(playerId: string, currentHp: number, maxHp: number) {
     const view = this.remotePlayers.get(playerId);
     if (!view) {

@@ -77,6 +77,7 @@ type RuntimePlayer struct {
 	SelectedTargetID  string                    `json:"-"`
 	Magic             magic.CharacterMagicState `json:"-"`
 	PreparedSpell     *magic.PreparedSpell      `json:"-"`
+	ActiveEffects     []PlayerStatusEffect      `json:"activeEffects,omitempty"`
 }
 
 func BuildDevPlayer() *RuntimePlayer {
@@ -117,6 +118,7 @@ func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
 	playerCopy := *player
 	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
 	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
+	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
 
 	delete(s.Players, playerID)
 	return playerCopy, true
@@ -189,12 +191,7 @@ func canPlayerMoveAtRequestedSpeed(player *RuntimePlayer, position Position, now
 		return false
 	}
 
-	finalStats := character.CalculatePlayerFinalBattleStats(
-		player.Stats,
-		player.CharacterLevel,
-		player.Equipment,
-		content.HasShieldEquipped(player.Equipment),
-	)
+	finalStats := PlayerFinalBattleStats(player, now)
 
 	allowedDistance := finalStats.MovementSpeed *
 		(elapsedSeconds + playerMovementSpeedGraceSeconds) *
@@ -287,6 +284,7 @@ func (s *State) PlayerCopy(playerID string) (RuntimePlayer, bool) {
 	playerCopy := *player
 	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
 	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
+	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
 
 	return playerCopy, true
 }
@@ -304,6 +302,7 @@ func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []Run
 		playerCopy := *player
 		playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
 		playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
+		playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
 		players = append(players, playerCopy)
 	}
 

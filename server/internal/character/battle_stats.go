@@ -43,6 +43,14 @@ type FinalBattleStats struct {
 	MovementSpeed  float64 `json:"movementSpeed"`
 }
 
+type StatBuffModifiers struct {
+	AttackSpeedPercent   float64
+	MovementSpeedPercent float64
+	DefensePercent       float64
+	DodgeChancePercent   float64
+	BlockChancePercent   float64
+}
+
 func CalculatePlayerFinalBattleStats(
 	stats PlayerStats,
 	characterLevel Progress,
@@ -118,6 +126,36 @@ func CalculatePlayerFinalBattleStats(
 		AttackRange:    attackRange,
 		MovementSpeed:  levelAdjustedMovementSpeed * (1 + runningSpeedBonus),
 	}
+}
+
+func ApplyStatBuffModifiers(stats FinalBattleStats, modifiers StatBuffModifiers) FinalBattleStats {
+	if modifiers.AttackSpeedPercent > 0 {
+		stats.AttackInterval = stats.AttackInterval / (1 + modifiers.AttackSpeedPercent/100)
+	}
+
+	if modifiers.MovementSpeedPercent > 0 {
+		stats.MovementSpeed *= 1 + modifiers.MovementSpeedPercent/100
+	}
+
+	if modifiers.DefensePercent > 0 {
+		stats.Defense *= 1 + modifiers.DefensePercent/100
+	}
+
+	if modifiers.DodgeChancePercent > 0 {
+		stats.DodgeChance = math.Min(
+			stats.DodgeChance+modifiers.DodgeChancePercent/100,
+			maxDodgeChance,
+		)
+	}
+
+	if modifiers.BlockChancePercent > 0 {
+		stats.BlockChance = math.Min(
+			stats.BlockChance+modifiers.BlockChancePercent/100,
+			maxBlockChance,
+		)
+	}
+
+	return stats
 }
 
 func normalizedProgressLevel(progress *Progress) int {

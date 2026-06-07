@@ -102,6 +102,11 @@ export class BattleController {
       return;
     }
 
+    if (payload.playerActiveEffects) {
+      this.applySpellBuffResult(message);
+      return;
+    }
+
     const target = this.options.scene.monsterById(payload.targetId);
     const targetPosition = target?.targetPosition;
 
@@ -152,6 +157,27 @@ export class BattleController {
     if (remotePlayer) {
       this.options.scene.showFloatingText(remotePlayer.position, healingText, SPELL_HEALING_COLOR);
     }
+  }
+
+  private applySpellBuffResult(message: SpellResultMessage) {
+    const payload = message.payload;
+    const updatedPlayer = this.options.scene.updatePlayerActiveEffects(
+      payload.playerId,
+      payload.playerActiveEffects ?? []
+    );
+    if (!updatedPlayer) {
+      return;
+    }
+
+    const localPlayer = this.options.scene.playerSnapshot();
+    if (localPlayer?.playerId === payload.playerId) {
+      this.options.shell.setPlayer(updatedPlayer);
+    }
+    this.options.scene.showFloatingText(
+      updatedPlayer.position,
+      "BUFF",
+      spellDamageColor(payload.elementMarkId)
+    );
   }
 
   private showAt(position: Vec2 | undefined, text: string, color: number) {

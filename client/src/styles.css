@@ -461,7 +461,6 @@ input:focus {
 .game-client-target-panel {
   display: grid;
   gap: 7px;
-  width: clamp(132px, 19vw, 178px);
   border: 1px solid rgba(245, 248, 255, 0.14);
   border-radius: 8px;
   background: rgba(12, 17, 25, 0.76);
@@ -470,6 +469,12 @@ input:focus {
   pointer-events: auto;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+
+.game-client-panel {
+  grid-template-columns: minmax(58px, 1fr) minmax(58px, 1fr) minmax(54px, auto);
+  align-items: end;
+  width: clamp(210px, 31vw, 294px);
 }
 
 .game-client-panel[hidden],
@@ -526,6 +531,59 @@ input:focus {
 
 .game-client-resource-fill-mana {
   background: #38bdf8;
+}
+
+.game-client-effects {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.game-client-effects-label {
+  overflow: hidden;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-effects-list {
+  display: flex;
+  align-items: center;
+  min-height: 18px;
+}
+
+.game-client-effect-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  max-width: 76px;
+  min-height: 18px;
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  border-radius: 999px;
+  padding: 2px 7px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #e5e7eb;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-effect-pill.is-buff {
+  border-color: rgba(34, 197, 94, 0.42);
+  background: rgba(22, 101, 52, 0.55);
+  color: #bbf7d0;
+}
+
+.game-client-effect-pill.is-empty {
+  color: #94a3b8;
 }
 
 .game-client-target-panel {
@@ -1814,15 +1872,28 @@ input:focus {
     gap: 6px;
   }
 
-  .game-client-panel,
+  .game-client-panel {
+    width: min(100%, 244px);
+    grid-template-columns: minmax(52px, 1fr) minmax(52px, 1fr) minmax(48px, auto);
+    padding: 7px;
+  }
+
   .game-client-target-panel {
     width: clamp(102px, 26vw, 145px);
     padding: 7px;
   }
 
   .game-client-resource-row,
-  .game-client-target-name {
+  .game-client-target-name,
+  .game-client-effects-label {
     font-size: 9px;
+  }
+
+  .game-client-effect-pill {
+    min-width: 38px;
+    max-width: 60px;
+    padding-inline: 6px;
+    font-size: 8px;
   }
 
   .game-client-back {

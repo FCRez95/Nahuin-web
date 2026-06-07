@@ -1,6 +1,7 @@
 import type {
   LootContainerPayload,
   MonsterSnapshot,
+  PlayerStatusEffect,
   PlayerSnapshot,
   SpellCreatedMessage
 } from "../../shared/types";
@@ -32,6 +33,9 @@ export class GameShell {
   private hpValueEl?: HTMLElement;
   private manaFillEl?: HTMLElement;
   private manaValueEl?: HTMLElement;
+  private playerEffectsEl?: HTMLElement;
+  private playerEffectRefreshTimer?: number;
+  private playerSnapshot?: PlayerSnapshot;
   private selectedTargetEl?: HTMLElement;
   private targetHpFillEl?: HTMLElement;
   private targetHpValueEl?: HTMLElement;
@@ -67,6 +71,12 @@ export class GameShell {
               <span class="game-client-resource-track">
                 <span class="game-client-resource-fill game-client-resource-fill-mana" data-mana-fill></span>
               </span>
+            </div>
+            <div class="game-client-effects" data-player-effects aria-label="Player effects">
+              <span class="game-client-effects-label">Status</span>
+              <div class="game-client-effects-list" data-player-effects-list>
+                <span class="game-client-effect-pill is-empty">None</span>
+              </div>
             </div>
           </section>
           <section class="game-client-target-panel" data-game-ui data-selected-target hidden aria-label="Selected target">
@@ -105,6 +115,7 @@ export class GameShell {
     this.hpValueEl = this.options.root.querySelector<HTMLElement>("[data-hp-value]") ?? undefined;
     this.manaFillEl = this.options.root.querySelector<HTMLElement>("[data-mana-fill]") ?? undefined;
     this.manaValueEl = this.options.root.querySelector<HTMLElement>("[data-mana-value]") ?? undefined;
+    this.playerEffectsEl = this.options.root.querySelector<HTMLElement>("[data-player-effects-list]") ?? undefined;
     this.selectedTargetEl = this.options.root.querySelector<HTMLElement>("[data-selected-target]") ?? undefined;
     this.targetHpFillEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-fill]") ?? undefined;
     this.targetHpValueEl = this.options.root.querySelector<HTMLElement>("[data-target-hp-value]") ?? undefined;
@@ -149,12 +160,16 @@ export class GameShell {
 
     if (!player) {
       this.playerVitalsEl.hidden = true;
+      this.playerSnapshot = undefined;
+      this.clearPlayerEffectRefreshTimer();
       return;
     }
 
+    this.playerSnapshot = player;
     this.playerVitalsEl.hidden = false;
     this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.stats.maxHp);
     this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.stats.maxMana);
+    this.renderPlayerEffects(player);
   }
 
   setSelectedTarget(monster: MonsterSnapshot | undefined) {
@@ -207,6 +222,7 @@ export class GameShell {
   destroy() {
     this.removeBackHandler?.();
     this.removeBackHandler = undefined;
+    this.clearPlayerEffectRefreshTimer();
     this.lootModal?.destroy();
     this.lootModal = undefined;
     this.characterModal?.destroy();
@@ -215,6 +231,53 @@ export class GameShell {
     this.magicPanel = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
+  }
+
+  private renderPlayerEffects(player: PlayerSnapshot) {
+    if (!this.playerEffectsEl) {
+      return;
+    }
+
+    this.playerEffectsEl.replaceChildren();
+    const activeEffects = activePlayerEffects(player.activeEffects ?? []);
+    const hasBuff = activeEffects.some((effect) => effect.effectType === "buff");
+
+    if (hasBuff) {
+      this.playerEffectsEl.append(createEffectPill("Buff", "buff"));
+    } else {
+      this.playerEffectsEl.append(createEffectPill("None", "empty"));
+    }
+
+    this.schedulePlayerEffectRefresh(activeEffects);
+  }
+
+  private schedulePlayerEffectRefresh(activeEffects: PlayerStatusEffect[]) {
+    this.clearPlayerEffectRefreshTimer();
+
+    const now = Date.now();
+    const nextExpiry = activeEffects
+      .map((effect) => effect.expiresAtUnix)
+      .filter((expiresAtUnix) => expiresAtUnix > now)
+      .sort((a, b) => a - b)[0];
+
+    if (!nextExpiry || !this.playerSnapshot) {
+      return;
+    }
+
+    this.playerEffectRefreshTimer = window.setTimeout(() => {
+      this.playerEffectRefreshTimer = undefined;
+      if (this.playerSnapshot) {
+        this.renderPlayerEffects(this.playerSnapshot);
+      }
+    }, Math.max(0, nextExpiry - now + 50));
+  }
+
+  private clearPlayerEffectRefreshTimer() {
+    if (!this.playerEffectRefreshTimer) {
+      return;
+    }
+    window.clearTimeout(this.playerEffectRefreshTimer);
+    this.playerEffectRefreshTimer = undefined;
   }
 
   private updateResource(
@@ -270,7 +333,10 @@ export class GameShell {
     const stats = document.createElement("dl");
     stats.className = "game-client-spell-status-stats";
     appendSpellStatusStat(stats, "Cost", String(spell.manaCost));
-    if ((spell.healingMax ?? 0) > 0) {
+    if (spell.buffEffect) {
+      appendSpellStatusStat(stats, "Buff", formatSpellBuffEffect(spell.buffEffect));
+      appendSpellStatusStat(stats, "Duration", `${formatNumber(spell.buffEffect.duration ?? 0)}s`);
+    } else if ((spell.healingMax ?? 0) > 0) {
       appendSpellStatusStat(stats, "Healing", `${spell.healingMin ?? 0}-${spell.healingMax ?? 0}`);
     } else {
       appendSpellStatusStat(stats, "Damage", `${spell.damageMin}-${spell.damageMax}`);
@@ -314,6 +380,18 @@ function appendSpellStatusStat(parent: HTMLDListElement, label: string, value: s
   parent.append(term, detail);
 }
 
+function activePlayerEffects(effects: PlayerStatusEffect[]) {
+  const now = Date.now();
+  return effects.filter((effect) => effect.expiresAtUnix <= 0 || effect.expiresAtUnix > now);
+}
+
+function createEffectPill(label: string, tone: "buff" | "empty") {
+  const pill = document.createElement("span");
+  pill.className = `game-client-effect-pill is-${tone}`;
+  pill.textContent = label;
+  return pill;
+}
+
 function formatSpellElementalEffect(
   effect: NonNullable<PreparedSpellHudState["elementalEffect"]>
 ) {
@@ -329,4 +407,21 @@ function formatSpellElementalEffect(
     default:
       return effect.effectType;
   }
+}
+
+function formatSpellBuffEffect(effect: NonNullable<PreparedSpellHudState["buffEffect"]>) {
+  const parts: string[] = [];
+  appendBuffPart(parts, "Atk speed", effect.attackSpeedPercent);
+  appendBuffPart(parts, "Move", effect.movementSpeedPercent);
+  appendBuffPart(parts, "Defense", effect.defensePercent);
+  appendBuffPart(parts, "Dodge", effect.dodgeChancePercent);
+  appendBuffPart(parts, "Block", effect.blockChancePercent);
+  return parts.join(", ");
+}
+
+function appendBuffPart(parts: string[], label: string, value: number | undefined) {
+  if (!value) {
+    return;
+  }
+  parts.push(`${label} +${formatNumber(value)}%`);
 }
