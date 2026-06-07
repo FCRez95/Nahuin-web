@@ -1,17 +1,19 @@
 alter table public.characters
-alter column position_x set default 7;
+alter column position_x set default 9;
 
 alter table public.characters
 alter column position_y set default 4;
 
 update public.characters
 set
-  position_x = 7,
+  position_x = 9,
   position_y = 4
 where zone_id = 'rookguard_zone1'
   and is_first_login = true
-  and position_x = 13
-  and position_y = 9;
+  and (
+    (position_x = 13 and position_y = 9)
+    or (position_x = 7 and position_y = 4)
+  );
 
 delete from public.character_learned_magic_marks
 where character_id in (

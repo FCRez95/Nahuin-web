@@ -13,7 +13,7 @@ export type CharacterSummary = {
 
 export const ROOKGUARD_STARTER_ZONE_ID = "rookguard_zone1";
 export const ROOKGUARD_STARTER_POSITION = {
-  x: 7,
+  x: 9,
   y: 4
 };
 
