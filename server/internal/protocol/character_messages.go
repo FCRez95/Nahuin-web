@@ -3,6 +3,7 @@ package protocol
 import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
 )
 
 type CharacterSummaryResponse struct {
@@ -19,6 +20,7 @@ type CharacterSummaryResponse struct {
 	Equipment        content.PlayerEquipment    `json:"equipment"`
 	EquippedItems    []content.ItemDefinition   `json:"equippedItems"`
 	Inventory        []InventoryItemSummary     `json:"inventory"`
+	Magic            CharacterMagicSummary      `json:"magic"`
 	Marks            []CharacterMarkSummary     `json:"marks"`
 }
 
@@ -32,4 +34,38 @@ type CharacterMarkSummary struct {
 	MarkID   string `json:"markId"`
 	Name     string `json:"name"`
 	Category string `json:"category"`
+}
+
+type CharacterMagicSummary struct {
+	OwnedElements []MagicMarkSummary        `json:"ownedElements"`
+	Paths         []MagicPathSummary        `json:"paths"`
+	LearnedMarks  []MagicLearnedMarkSummary `json:"learnedMarks"`
+}
+
+type MagicPathSummary struct {
+	Element        MagicMarkSummary `json:"element"`
+	Specialization MagicMarkSummary `json:"specialization"`
+	Depth          int              `json:"depth"`
+}
+
+type MagicLearnedMarkSummary struct {
+	Mark            MagicMarkSummary `json:"mark"`
+	Unlocked        bool             `json:"unlocked"`
+	Level           int              `json:"level"`
+	CurrentProgress int              `json:"currentProgress"`
+	ProgressToNext  int              `json:"progressToNext"`
+}
+
+type MagicMarkSummary struct {
+	MarkID   string `json:"markId"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
+func MagicMarkDefinitionToSummary(definition magic.MarkDefinition) MagicMarkSummary {
+	return MagicMarkSummary{
+		MarkID:   string(definition.MarkID),
+		Name:     definition.Name,
+		Category: string(definition.Category),
+	}
 }

@@ -95,8 +95,12 @@ func newTestCharacterStore(
 			_ = json.NewEncoder(w).Encode([]characterEquipmentRow{})
 		case "/rest/v1/character_inventory":
 			_ = json.NewEncoder(w).Encode([]characterInventoryRow{})
-		case "/rest/v1/character_marks":
-			_ = json.NewEncoder(w).Encode([]characterMarkRow{})
+		case "/rest/v1/character_elemental_marks":
+			_ = json.NewEncoder(w).Encode([]characterElementalMarkRow{})
+		case "/rest/v1/character_magic_paths":
+			_ = json.NewEncoder(w).Encode([]characterMagicPathRow{})
+		case "/rest/v1/character_learned_magic_marks":
+			_ = json.NewEncoder(w).Encode([]characterLearnedMagicMarkRow{})
 		default:
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}

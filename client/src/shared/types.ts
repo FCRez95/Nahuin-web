@@ -166,6 +166,7 @@ export type SpellCreatedMessage = {
     playerId: string;
     spellId: string;
     displayName: string;
+    path: SpellPath;
     aimType: string;
     manaCost: number;
     currentHp: number;
@@ -259,7 +260,41 @@ export type InventoryItemSummary = {
 export type CharacterMarkSummary = {
   markId: string;
   name: string;
-  category: "crystal" | "function" | string;
+  category:
+    | "elemental_crystal"
+    | "specialization"
+    | "aim"
+    | "extra_effect"
+    | string;
+};
+
+export type MagicMarkSummary = CharacterMarkSummary;
+
+export type SpellPath = {
+  element: string;
+  specialization: string;
+  aim?: string;
+  extraEffect?: string;
+};
+
+export type MagicPathSummary = {
+  element: MagicMarkSummary;
+  specialization: MagicMarkSummary;
+  depth: number;
+};
+
+export type MagicLearnedMarkSummary = {
+  mark: MagicMarkSummary;
+  unlocked: boolean;
+  level: number;
+  currentProgress: number;
+  progressToNext: number;
+};
+
+export type CharacterMagicSummary = {
+  ownedElements: MagicMarkSummary[];
+  paths: MagicPathSummary[];
+  learnedMarks: MagicLearnedMarkSummary[];
 };
 
 export type CharacterSummaryResponse = {
@@ -276,6 +311,7 @@ export type CharacterSummaryResponse = {
   equipment: PlayerEquipment;
   equippedItems: ItemDefinition[];
   inventory: InventoryItemSummary[];
+  magic: CharacterMagicSummary;
   marks: CharacterMarkSummary[];
 };
 

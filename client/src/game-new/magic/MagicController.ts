@@ -1,5 +1,5 @@
 import type {
-  CharacterMarkSummary,
+  CharacterMagicSummary,
   PlayerSnapshot,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
@@ -25,9 +25,9 @@ export type MagicControllerOptions = {
 
 export class MagicController {
   private playerId?: string;
-  private marks: CharacterMarkSummary[] = [];
-  private selectedCrystalMarkId?: string;
-  private selectedSpellTypeMarkId?: string;
+  private magic: CharacterMagicSummary = emptyMagic();
+  private selectedElementMarkId?: string;
+  private selectedSpecializationMarkId?: string;
   private manaCharged = 1;
   private preparedSpell?: PreparedSpellState;
   private creationActive = false;
@@ -41,17 +41,17 @@ export class MagicController {
 
   constructor(private readonly options: MagicControllerOptions) {
     this.options.shell.bindMagicActions({
-      onBeginCreation: (crystalMarkId) => {
-        this.beginCreation(crystalMarkId);
+      onBeginCreation: (elementMarkId) => {
+        this.beginCreation(elementMarkId);
       },
-      onPreviewSpellType: (spellTypeMarkId) => {
-        this.previewSpellType(spellTypeMarkId);
+      onPreviewSpecialization: (specializationMarkId) => {
+        this.previewSpecialization(specializationMarkId);
       },
       onCancelCreation: () => {
         this.cancelCreation();
       },
-      onCompleteCreation: (spellTypeMarkId) => {
-        this.completeCreation(spellTypeMarkId);
+      onCompleteCreation: (specializationMarkId) => {
+        this.completeCreation(specializationMarkId);
       },
       onCastSpell: () => {
         this.castSpell();
@@ -70,17 +70,17 @@ export class MagicController {
 
     if (this.playerId !== player.playerId) {
       this.playerId = player.playerId;
-      this.marks = [];
-      this.selectedCrystalMarkId = undefined;
-      this.selectedSpellTypeMarkId = undefined;
+      this.magic = emptyMagic();
+      this.selectedElementMarkId = undefined;
+      this.selectedSpecializationMarkId = undefined;
       this.preparedSpell = undefined;
       this.creationActive = false;
       this.clearChargeTimer();
-      void this.refreshMarks();
+      void this.refreshMagic();
       return;
     }
 
-    this.ensureSelectedMarks();
+    this.ensureSelectedPath();
     this.render();
   }
 
@@ -89,7 +89,7 @@ export class MagicController {
       return;
     }
 
-    void this.refreshMarks();
+    void this.refreshMagic();
   }
 
   applySpellCreated(message: SpellCreatedMessage) {
@@ -101,8 +101,8 @@ export class MagicController {
     this.error = undefined;
     this.preparedSpell = message.payload;
     this.creationActive = false;
-    this.selectedCrystalMarkId = undefined;
-    this.selectedSpellTypeMarkId = undefined;
+    this.selectedElementMarkId = undefined;
+    this.selectedSpecializationMarkId = undefined;
     this.clearChargeTimer();
     this.applyPlayerVitals(message.payload.currentHp, message.payload.currentMana);
     this.render();
@@ -151,7 +151,7 @@ export class MagicController {
     this.clearChargeTimer();
   }
 
-  private async refreshMarks() {
+  private async refreshMagic() {
     const player = this.options.getPlayer();
     if (!player) {
       this.reset();
@@ -173,9 +173,9 @@ export class MagicController {
         return;
       }
 
-      this.marks = summary.marks ?? [];
+      this.magic = summary.magic ?? emptyMagic();
       this.loading = false;
-      this.ensureSelectedMarks();
+      this.ensureSelectedPath();
       this.render();
     } catch (error) {
       if (abortController.signal.aborted || requestId !== this.requestId) {
@@ -188,12 +188,10 @@ export class MagicController {
     }
   }
 
-  private beginCreation(crystalMarkId: string) {
+  private beginCreation(elementMarkId: string) {
     const player = this.options.getPlayer();
-    const crystalMark = this.marks.find((mark) =>
-      mark.markId === crystalMarkId && mark.category === "crystal"
-    );
-    if (!player || !crystalMark || this.pending || this.preparedSpell) {
+    const elementMark = this.magic.ownedElements.find((mark) => mark.markId === elementMarkId);
+    if (!player || !elementMark || this.pending || this.preparedSpell) {
       return;
     }
 
@@ -205,8 +203,8 @@ export class MagicController {
 
     this.clearPreparedSpell();
     this.creationActive = true;
-    this.selectedCrystalMarkId = crystalMark.markId;
-    this.selectedSpellTypeMarkId = undefined;
+    this.selectedElementMarkId = elementMark.markId;
+    this.selectedSpecializationMarkId = undefined;
     this.manaCharged = this.clampManaCharged(1);
     this.chargeStartedAt = performance.now();
     this.error = undefined;
@@ -214,23 +212,23 @@ export class MagicController {
     this.render();
   }
 
-  private previewSpellType(spellTypeMarkId: string | undefined) {
+  private previewSpecialization(specializationMarkId: string | undefined) {
     if (!this.creationActive || this.pending) {
       return;
     }
 
     if (
-      spellTypeMarkId &&
-      !this.marks.some((mark) => mark.markId === spellTypeMarkId && mark.category === "function")
+      specializationMarkId &&
+      !this.pathForSelection(this.selectedElementMarkId, specializationMarkId)
     ) {
       return;
     }
 
-    if (this.selectedSpellTypeMarkId === spellTypeMarkId) {
+    if (this.selectedSpecializationMarkId === specializationMarkId) {
       return;
     }
 
-    this.selectedSpellTypeMarkId = spellTypeMarkId;
+    this.selectedSpecializationMarkId = specializationMarkId;
     this.render();
   }
 
@@ -243,14 +241,12 @@ export class MagicController {
     this.render();
   }
 
-  private completeCreation(spellTypeMarkId: string) {
+  private completeCreation(specializationMarkId: string) {
     const player = this.options.getPlayer();
-    const crystalMark = this.selectedCrystalMarkId;
-    const spellTypeMark = this.marks.find((mark) =>
-      mark.markId === spellTypeMarkId && mark.category === "function"
-    );
-    if (!this.creationActive || !player || !crystalMark || !spellTypeMark) {
-      this.error = "Missing marks";
+    const elementMarkId = this.selectedElementMarkId;
+    const path = this.pathForSelection(elementMarkId, specializationMarkId);
+    if (!this.creationActive || !player || !elementMarkId || !path) {
+      this.error = "Missing path";
       this.render();
       return;
     }
@@ -262,14 +258,17 @@ export class MagicController {
     }
 
     this.updateChargedMana();
-    this.selectedSpellTypeMarkId = spellTypeMark.markId;
+    this.selectedSpecializationMarkId = specializationMarkId;
     this.creationActive = false;
     this.pending = true;
     this.clearChargeTimer();
     this.error = undefined;
     this.options.connection.sendCreateSpell(
       player.playerId,
-      [crystalMark, spellTypeMark.markId],
+      {
+        element: path.element.markId,
+        specialization: path.specialization.markId
+      },
       this.clampManaCharged(this.manaCharged)
     );
     this.render();
@@ -319,25 +318,44 @@ export class MagicController {
     return distance(player.position, target.targetPosition);
   }
 
-  private ensureSelectedMarks() {
-    const crystalMarks = this.marks.filter((mark) => mark.category === "crystal");
-    const spellTypeMarks = this.marks.filter((mark) => mark.category === "function");
-
+  private ensureSelectedPath() {
     if (
-      !this.selectedCrystalMarkId ||
-      !crystalMarks.some((mark) => mark.markId === this.selectedCrystalMarkId)
+      this.selectedElementMarkId &&
+      !this.magic.ownedElements.some((mark) => mark.markId === this.selectedElementMarkId)
     ) {
-      this.selectedCrystalMarkId = undefined;
+      this.selectedElementMarkId = undefined;
     }
 
     if (
-      !this.selectedSpellTypeMarkId ||
-      !spellTypeMarks.some((mark) => mark.markId === this.selectedSpellTypeMarkId)
+      this.selectedSpecializationMarkId &&
+      !this.pathForSelection(this.selectedElementMarkId, this.selectedSpecializationMarkId)
     ) {
-      this.selectedSpellTypeMarkId = undefined;
+      this.selectedSpecializationMarkId = undefined;
     }
 
     this.manaCharged = this.clampManaCharged(this.manaCharged);
+  }
+
+  private availableSpecializations() {
+    const elementMarkId = this.selectedElementMarkId;
+    if (!elementMarkId) {
+      return [];
+    }
+
+    return this.magic.paths
+      .filter((path) => path.element.markId === elementMarkId)
+      .map((path) => path.specialization);
+  }
+
+  private pathForSelection(elementMarkId: string | undefined, specializationMarkId: string | undefined) {
+    if (!elementMarkId || !specializationMarkId) {
+      return undefined;
+    }
+
+    return this.magic.paths.find((path) =>
+      path.element.markId === elementMarkId &&
+      path.specialization.markId === specializationMarkId
+    );
   }
 
   private clearPreparedSpell() {
@@ -345,16 +363,16 @@ export class MagicController {
   }
 
   private clearCreationSelection() {
-    this.selectedCrystalMarkId = undefined;
-    this.selectedSpellTypeMarkId = undefined;
+    this.selectedElementMarkId = undefined;
+    this.selectedSpecializationMarkId = undefined;
     this.manaCharged = this.clampManaCharged(1);
   }
 
   private reset() {
     this.playerId = undefined;
-    this.marks = [];
-    this.selectedCrystalMarkId = undefined;
-    this.selectedSpellTypeMarkId = undefined;
+    this.magic = emptyMagic();
+    this.selectedElementMarkId = undefined;
+    this.selectedSpecializationMarkId = undefined;
     this.preparedSpell = undefined;
     this.creationActive = false;
     this.loading = false;
@@ -375,9 +393,10 @@ export class MagicController {
       pending: this.pending,
       error: this.error,
       creationActive: this.creationActive,
-      marks: this.marks,
-      selectedCrystalMarkId: this.selectedCrystalMarkId,
-      selectedSpellTypeMarkId: this.selectedSpellTypeMarkId,
+      ownedElements: this.magic.ownedElements,
+      availableSpecializations: this.availableSpecializations(),
+      selectedElementMarkId: this.selectedElementMarkId,
+      selectedSpecializationMarkId: this.selectedSpecializationMarkId,
       manaCharged: this.clampManaCharged(this.manaCharged),
       maxMana,
       currentMana: Math.max(0, player?.currentMana ?? 0),
@@ -457,4 +476,12 @@ export class MagicController {
 
     this.options.scene.showFloatingText(player.position, String(backlashDamage), 0xfca5a5);
   }
+}
+
+function emptyMagic(): CharacterMagicSummary {
+  return {
+    ownedElements: [],
+    paths: [],
+    learnedMarks: []
+  };
 }

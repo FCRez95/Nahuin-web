@@ -1,13 +1,13 @@
 import type {
-  CharacterMarkSummary,
+  MagicMarkSummary,
   SpellCreatedMessage
 } from "../../shared/types";
 import { formatNumber } from "./itemDetails";
 
-const CRYSTAL_ROW_OFFSET_Y = 44;
-const CRYSTAL_ROW_SPACING = 52;
-const SPELL_TYPE_OFFSET_Y = -76;
-const SPELL_TYPE_SPACING = 68;
+const ELEMENT_ROW_OFFSET_Y = 44;
+const ELEMENT_ROW_SPACING = 52;
+const SPECIALIZATION_OFFSET_Y = -76;
+const SPECIALIZATION_SPACING = 68;
 
 export type PreparedSpellState = SpellCreatedMessage["payload"];
 
@@ -22,9 +22,10 @@ export type MagicPanelState = {
   pending?: boolean;
   error?: string;
   creationActive?: boolean;
-  marks: CharacterMarkSummary[];
-  selectedCrystalMarkId?: string;
-  selectedSpellTypeMarkId?: string;
+  ownedElements: MagicMarkSummary[];
+  availableSpecializations: MagicMarkSummary[];
+  selectedElementMarkId?: string;
+  selectedSpecializationMarkId?: string;
   manaCharged: number;
   maxMana: number;
   currentMana: number;
@@ -32,10 +33,10 @@ export type MagicPanelState = {
 };
 
 export type MagicPanelActions = {
-  onBeginCreation: (crystalMarkId: string) => void;
-  onPreviewSpellType: (spellTypeMarkId?: string) => void;
+  onBeginCreation: (elementMarkId: string) => void;
+  onPreviewSpecialization: (specializationMarkId?: string) => void;
   onCancelCreation: () => void;
-  onCompleteCreation: (spellTypeMarkId: string) => void;
+  onCompleteCreation: (specializationMarkId: string) => void;
   onCastSpell: () => void;
 };
 
@@ -43,11 +44,12 @@ export class MagicPanel {
   private panelEl?: HTMLElement;
   private removeActionHandlers?: () => void;
   private activePointerId?: number;
-  private hoveredSpellTypeMarkId?: string;
+  private hoveredSpecializationMarkId?: string;
   private hoveringCancel = false;
   private state: MagicPanelState = {
     playerReady: false,
-    marks: [],
+    ownedElements: [],
+    availableSpecializations: [],
     manaCharged: 1,
     maxMana: 1,
     currentMana: 0
@@ -82,16 +84,16 @@ export class MagicPanel {
       }
 
       const target = event.target instanceof Element ? event.target : undefined;
-      const crystalButton = target?.closest<HTMLButtonElement>("[data-magic-crystal-id]");
-      const crystalMarkId = crystalButton?.dataset.magicCrystalId;
-      if (!crystalMarkId || this.state.currentMana <= 0) {
+      const elementButton = target?.closest<HTMLButtonElement>("[data-magic-element-id]");
+      const elementMarkId = elementButton?.dataset.magicElementId;
+      if (!elementMarkId || this.state.currentMana <= 0) {
         return;
       }
 
       this.activePointerId = event.pointerId;
-      this.hoveredSpellTypeMarkId = undefined;
+      this.hoveredSpecializationMarkId = undefined;
       this.hoveringCancel = false;
-      actions.onBeginCreation(crystalMarkId);
+      actions.onBeginCreation(elementMarkId);
 
       try {
         this.panelEl?.setPointerCapture(event.pointerId);
@@ -117,7 +119,7 @@ export class MagicPanel {
       }
 
       const target = this.targetAt(event.clientX, event.clientY);
-      const spellTypeMarkId = target.spellTypeMarkId;
+      const specializationMarkId = target.specializationMarkId;
       const cancel = target.cancel;
 
       this.releasePointer(event.pointerId);
@@ -127,8 +129,8 @@ export class MagicPanel {
         return;
       }
 
-      if (spellTypeMarkId) {
-        actions.onCompleteCreation(spellTypeMarkId);
+      if (specializationMarkId) {
+        actions.onCompleteCreation(specializationMarkId);
         return;
       }
 
@@ -203,14 +205,13 @@ export class MagicPanel {
     const canvas = document.createElement("div");
     canvas.className = "game-client-magic-canvas";
 
-    const crystalMarks = this.crystalMarks();
     const ring = document.createElement("div");
     ring.className = "game-client-magic-crystal-ring";
-    crystalMarks.forEach((mark, index) => {
-      ring.append(this.renderCrystalButton(mark, index, crystalMarks.length));
+    this.state.ownedElements.forEach((mark, index) => {
+      ring.append(this.renderElementButton(mark, index, this.state.ownedElements.length));
     });
 
-    if (this.state.loading || this.state.error || crystalMarks.length === 0) {
+    if (this.state.loading || this.state.error || this.state.ownedElements.length === 0) {
       const status = this.renderStatus();
       status.classList.add("game-client-magic-canvas-status");
       canvas.append(status);
@@ -231,40 +232,38 @@ export class MagicPanel {
     cancelButton.ariaLabel = "Cancel spell";
     cancelButton.textContent = "X";
 
-    const crystalMarks = this.crystalMarks();
     const selectedIndex = Math.max(
       0,
-      crystalMarks.findIndex((mark) => mark.markId === this.state.selectedCrystalMarkId)
+      this.state.ownedElements.findIndex((mark) => mark.markId === this.state.selectedElementMarkId)
     );
-    const selectedCrystal = crystalMarks[selectedIndex];
-    const selectedPosition = this.crystalPosition(
+    const selectedElement = this.state.ownedElements[selectedIndex];
+    const selectedPosition = this.elementPosition(
       selectedIndex,
-      Math.max(1, crystalMarks.length)
+      Math.max(1, this.state.ownedElements.length)
     );
 
-    const crystals = document.createElement("div");
-    crystals.className = "game-client-magic-crystal-ring";
-    if (selectedCrystal) {
-      crystals.append(this.renderSelectedCrystalButton(
-        selectedCrystal,
+    const elements = document.createElement("div");
+    elements.className = "game-client-magic-crystal-ring";
+    if (selectedElement) {
+      elements.append(this.renderSelectedElementButton(
+        selectedElement,
         selectedIndex,
-        crystalMarks.length
+        this.state.ownedElements.length
       ));
     }
 
-    const spellTypeMarks = this.spellTypeMarks();
-    const spellTypes = document.createElement("div");
-    spellTypes.className = "game-client-magic-spell-type-ring";
-    spellTypeMarks.forEach((mark, index) => {
-      spellTypes.append(this.renderSpellTypeButton(
+    const specializations = document.createElement("div");
+    specializations.className = "game-client-magic-spell-type-ring";
+    this.state.availableSpecializations.forEach((mark, index) => {
+      specializations.append(this.renderSpecializationButton(
         mark,
         index,
-        spellTypeMarks.length,
+        this.state.availableSpecializations.length,
         selectedPosition
       ));
     });
 
-    canvas.append(cancelButton, spellTypes, crystals);
+    canvas.append(cancelButton, specializations, elements);
 
     if (this.state.pending || this.state.error) {
       const status = this.renderStatus();
@@ -342,27 +341,27 @@ export class MagicPanel {
     return status;
   }
 
-  private renderCrystalButton(
-    mark: CharacterMarkSummary,
+  private renderElementButton(
+    mark: MagicMarkSummary,
     index: number,
     count: number,
     selected = false
   ) {
     const button = this.renderMarkButton(mark, selected);
     button.classList.add("game-client-magic-crystal");
-    button.dataset.magicCrystalId = mark.markId;
+    button.dataset.magicElementId = mark.markId;
 
-    this.positionMark(button, this.crystalPosition(index, count));
+    this.positionMark(button, this.elementPosition(index, count));
     button.disabled = !selected && (this.state.currentMana <= 0 || Boolean(this.state.pending));
     return button;
   }
 
-  private renderSelectedCrystalButton(
-    mark: CharacterMarkSummary,
+  private renderSelectedElementButton(
+    mark: MagicMarkSummary,
     index: number,
     count: number
   ) {
-    const button = this.renderCrystalButton(mark, index, count, true);
+    const button = this.renderElementButton(mark, index, count, true);
     button.classList.add("is-charging");
     button.disabled = false;
 
@@ -374,22 +373,22 @@ export class MagicPanel {
     return button;
   }
 
-  private renderSpellTypeButton(
-    mark: CharacterMarkSummary,
+  private renderSpecializationButton(
+    mark: MagicMarkSummary,
     index: number,
     count: number,
     anchor: MarkPosition
   ) {
-    const selected = this.hoveredSpellTypeMarkId === mark.markId ||
-      this.state.selectedSpellTypeMarkId === mark.markId;
+    const selected = this.hoveredSpecializationMarkId === mark.markId ||
+      this.state.selectedSpecializationMarkId === mark.markId;
     const button = this.renderMarkButton(mark, selected);
     button.classList.add("game-client-magic-spell-type");
-    button.dataset.magicSpellTypeId = mark.markId;
+    button.dataset.magicSpecializationId = mark.markId;
 
-    const offset = this.rowOffset(index, count, SPELL_TYPE_SPACING);
+    const offset = this.rowOffset(index, count, SPECIALIZATION_SPACING);
     this.positionMark(button, {
       x: anchor.x + offset,
-      y: anchor.y + SPELL_TYPE_OFFSET_Y
+      y: anchor.y + SPECIALIZATION_OFFSET_Y
     });
     if (this.state.pending) {
       button.ariaDisabled = "true";
@@ -397,7 +396,7 @@ export class MagicPanel {
     return button;
   }
 
-  private renderMarkButton(mark: CharacterMarkSummary, selected: boolean) {
+  private renderMarkButton(mark: MagicMarkSummary, selected: boolean) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `game-client-magic-mark${selected ? " is-selected" : ""}`;
@@ -430,19 +429,19 @@ export class MagicPanel {
     actions: MagicPanelActions
   ) {
     const target = this.targetAt(x, y);
-    const nextSpellTypeMarkId = target.spellTypeMarkId;
+    const nextSpecializationMarkId = target.specializationMarkId;
     const nextHoveringCancel = target.cancel;
 
     if (
-      nextSpellTypeMarkId === this.hoveredSpellTypeMarkId &&
+      nextSpecializationMarkId === this.hoveredSpecializationMarkId &&
       nextHoveringCancel === this.hoveringCancel
     ) {
       return;
     }
 
-    this.hoveredSpellTypeMarkId = nextSpellTypeMarkId;
+    this.hoveredSpecializationMarkId = nextSpecializationMarkId;
     this.hoveringCancel = nextHoveringCancel;
-    actions.onPreviewSpellType(nextSpellTypeMarkId);
+    actions.onPreviewSpecialization(nextSpecializationMarkId);
     this.render();
   }
 
@@ -451,9 +450,9 @@ export class MagicPanel {
     const target = element instanceof Element ? element : undefined;
     return {
       cancel: Boolean(target?.closest("[data-magic-cancel]")),
-      spellTypeMarkId: target
-        ?.closest<HTMLElement>("[data-magic-spell-type-id]")
-        ?.dataset.magicSpellTypeId
+      specializationMarkId: target
+        ?.closest<HTMLElement>("[data-magic-specialization-id]")
+        ?.dataset.magicSpecializationId
     };
   }
 
@@ -465,7 +464,7 @@ export class MagicPanel {
     }
 
     this.activePointerId = undefined;
-    this.hoveredSpellTypeMarkId = undefined;
+    this.hoveredSpecializationMarkId = undefined;
     this.hoveringCancel = false;
   }
 
@@ -481,14 +480,6 @@ export class MagicPanel {
     return classes.join(" ");
   }
 
-  private crystalMarks() {
-    return this.state.marks.filter((mark) => mark.category === "crystal");
-  }
-
-  private spellTypeMarks() {
-    return this.state.marks.filter((mark) => mark.category === "function");
-  }
-
   private clampedManaCharged() {
     const maxMana = Math.max(1, Math.floor(this.state.maxMana));
     return Math.max(1, Math.min(Math.floor(this.state.manaCharged), maxMana));
@@ -500,10 +491,10 @@ export class MagicPanel {
       : 0;
   }
 
-  private crystalPosition(index: number, count: number): MarkPosition {
+  private elementPosition(index: number, count: number): MarkPosition {
     return {
-      x: this.rowOffset(index, count, CRYSTAL_ROW_SPACING),
-      y: CRYSTAL_ROW_OFFSET_Y
+      x: this.rowOffset(index, count, ELEMENT_ROW_SPACING),
+      y: ELEMENT_ROW_OFFSET_Y
     };
   }
 

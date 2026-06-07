@@ -1,9 +1,15 @@
 package protocol
 
 type CreateSpellPayload struct {
-	PlayerID    string   `json:"playerId"`
-	Marks       []string `json:"marks"`
-	ManaCharged int      `json:"manaCharged"`
+	Path        SpellPathPayload `json:"path"`
+	ManaCharged int              `json:"manaCharged"`
+}
+
+type SpellPathPayload struct {
+	Element        string `json:"element"`
+	Specialization string `json:"specialization"`
+	Aim            string `json:"aim,omitempty"`
+	ExtraEffect    string `json:"extraEffect,omitempty"`
 }
 
 type SpellCastPayload struct {
@@ -11,17 +17,18 @@ type SpellCastPayload struct {
 }
 
 type SpellCreatedPayload struct {
-	PlayerID    string  `json:"playerId"`
-	SpellID     string  `json:"spellId"`
-	DisplayName string  `json:"displayName"`
-	AimType     string  `json:"aimType"`
-	ManaCost    int     `json:"manaCost"`
-	CurrentHP   int     `json:"currentHp"`
-	CurrentMana int     `json:"currentMana"`
-	Range       float64 `json:"range"`
-	Cooldown    float64 `json:"cooldown"`
-	DamageMin   int     `json:"damageMin"`
-	DamageMax   int     `json:"damageMax"`
+	PlayerID    string           `json:"playerId"`
+	SpellID     string           `json:"spellId"`
+	DisplayName string           `json:"displayName"`
+	Path        SpellPathPayload `json:"path"`
+	AimType     string           `json:"aimType"`
+	ManaCost    int              `json:"manaCost"`
+	CurrentHP   int              `json:"currentHp"`
+	CurrentMana int              `json:"currentMana"`
+	Range       float64          `json:"range"`
+	Cooldown    float64          `json:"cooldown"`
+	DamageMin   int              `json:"damageMin"`
+	DamageMax   int              `json:"damageMax"`
 }
 
 type SpellCreatedMessage struct {

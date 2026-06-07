@@ -52,8 +52,24 @@ type characterInventoryRow struct {
 	Quantity int    `json:"quantity"`
 }
 
-type characterMarkRow struct {
-	MarkID string `json:"mark_id"`
+type characterElementalMarkRow struct {
+	ElementMarkID string `json:"element_mark_id"`
+	AcquiredAt    string `json:"acquired_at"`
+}
+
+type characterMagicPathRow struct {
+	ElementMarkID        string `json:"element_mark_id"`
+	SpecializationMarkID string `json:"specialization_mark_id"`
+	Depth                int    `json:"depth"`
+}
+
+type characterLearnedMagicMarkRow struct {
+	MarkCategory    string `json:"mark_category"`
+	MarkID          string `json:"mark_id"`
+	Unlocked        bool   `json:"unlocked"`
+	Level           int    `json:"level"`
+	CurrentProgress int    `json:"current_progress"`
+	ProgressToNext  int    `json:"progress_to_next"`
 }
 
 func NewSupabaseCharacterStoreFromEnv() (*SupabaseCharacterStore, bool) {
@@ -110,7 +126,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		return nil, err
 	}
 
-	markRows, err := store.loadMarks(ctx, characterID, accessToken)
+	characterMagic, err := store.loadMagic(ctx, characterID, accessToken)
 	if err != nil {
 		return nil, err
 	}
@@ -143,12 +159,8 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		inventory = append(inventory, item)
 	}
 
-	ownedMarks := make([]magic.MarkID, 0, len(markRows))
-	for _, markRow := range markRows {
-		ownedMarks = append(ownedMarks, magic.MarkID(markRow.MarkID))
-	}
-	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, and %d marks\n",
-		characterRecord.Name, len(skills), len(equipmentRows), len(inventoryRows), len(markRows))
+	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, and %d magic paths\n",
+		characterRecord.Name, len(skills), len(equipmentRows), len(inventoryRows), len(characterMagic.Paths))
 	return &world.RuntimePlayer{
 		PlayerID:       characterRecord.ID,
 		Name:           characterRecord.Name,
@@ -163,7 +175,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		Stats:       stats,
 		Equipment:   equipment,
 		Inventory:   inventory,
-		OwnedMarks:  ownedMarks,
+		Magic:       characterMagic,
 	}, nil
 }
 
@@ -251,18 +263,115 @@ func (store *SupabaseCharacterStore) loadInventory(
 	return rows, err
 }
 
-func (store *SupabaseCharacterStore) loadMarks(
+func (store *SupabaseCharacterStore) loadMagic(
 	ctx context.Context,
 	characterID string,
 	accessToken string,
-) ([]characterMarkRow, error) {
-	var rows []characterMarkRow
+) (magic.CharacterMagicState, error) {
+	elementRows, err := store.loadElementalMarks(ctx, characterID, accessToken)
+	if err != nil {
+		return magic.CharacterMagicState{}, err
+	}
+
+	pathRows, err := store.loadMagicPaths(ctx, characterID, accessToken)
+	if err != nil {
+		return magic.CharacterMagicState{}, err
+	}
+
+	learnedMarkRows, err := store.loadLearnedMagicMarks(ctx, characterID, accessToken)
+	if err != nil {
+		return magic.CharacterMagicState{}, err
+	}
+
+	characterMagic := magic.CharacterMagicState{
+		OwnedElements: make([]magic.CharacterElementalMark, 0, len(elementRows)),
+		Paths:         make([]magic.CharacterMagicPath, 0, len(pathRows)),
+		LearnedMarks:  make([]magic.CharacterLearnedMark, 0, len(learnedMarkRows)),
+	}
+
+	for _, row := range elementRows {
+		characterMagic.OwnedElements = append(characterMagic.OwnedElements, magic.CharacterElementalMark{
+			ElementMarkID:  magic.MarkID(row.ElementMarkID),
+			AcquiredAtUnix: parseTimestampMillis(row.AcquiredAt),
+		})
+	}
+
+	for _, row := range pathRows {
+		characterMagic.Paths = append(characterMagic.Paths, magic.CharacterMagicPath{
+			ElementMarkID:        magic.MarkID(row.ElementMarkID),
+			SpecializationMarkID: magic.MarkID(row.SpecializationMarkID),
+			Depth:                row.Depth,
+		})
+	}
+
+	for _, row := range learnedMarkRows {
+		characterMagic.LearnedMarks = append(characterMagic.LearnedMarks, magic.CharacterLearnedMark{
+			MarkCategory:    magic.MarkCategory(row.MarkCategory),
+			MarkID:          magic.MarkID(row.MarkID),
+			Unlocked:        row.Unlocked,
+			Level:           row.Level,
+			CurrentProgress: row.CurrentProgress,
+			ProgressToNext:  row.ProgressToNext,
+		})
+	}
+
+	if len(characterMagic.OwnedElements) == 0 && len(characterMagic.Paths) == 0 {
+		characterMagic = magic.NewBootstrapCharacterMagic()
+	}
+
+	return characterMagic, nil
+}
+
+func (store *SupabaseCharacterStore) loadElementalMarks(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) ([]characterElementalMarkRow, error) {
+	var rows []characterElementalMarkRow
 	err := store.get(
 		ctx,
-		"character_marks",
+		"character_elemental_marks",
 		url.Values{
 			"character_id": []string{"eq." + characterID},
-			"select":       []string{"mark_id"},
+			"select":       []string{"element_mark_id,acquired_at"},
+		},
+		accessToken,
+		&rows,
+	)
+	return rows, err
+}
+
+func (store *SupabaseCharacterStore) loadMagicPaths(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) ([]characterMagicPathRow, error) {
+	var rows []characterMagicPathRow
+	err := store.get(
+		ctx,
+		"character_magic_paths",
+		url.Values{
+			"character_id": []string{"eq." + characterID},
+			"select":       []string{"element_mark_id,specialization_mark_id,depth"},
+		},
+		accessToken,
+		&rows,
+	)
+	return rows, err
+}
+
+func (store *SupabaseCharacterStore) loadLearnedMagicMarks(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) ([]characterLearnedMagicMarkRow, error) {
+	var rows []characterLearnedMagicMarkRow
+	err := store.get(
+		ctx,
+		"character_learned_magic_marks",
+		url.Values{
+			"character_id": []string{"eq." + characterID},
+			"select":       []string{"mark_category,mark_id,unlocked,level,current_progress,progress_to_next"},
 		},
 		accessToken,
 		&rows,
@@ -332,6 +441,19 @@ func applySkillRows(skills *character.Skills, rows []characterSkillRow) {
 			skills.Magic = progress
 		}
 	}
+}
+
+func parseTimestampMillis(value string) int64 {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return 0
+	}
+	return parsed.UnixMilli()
 }
 
 func firstNonEmptyEnv(names ...string) string {

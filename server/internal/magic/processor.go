@@ -2,17 +2,14 @@ package magic
 
 import "fmt"
 
-func BuildPreparedSpell(request SpellBuildRequest, playerOwnedMarks []MarkID) (SpellBuildResult, error) {
-	if err := validateBuildRequest(request, playerOwnedMarks); err != nil {
+func BuildPreparedSpell(request SpellBuildRequest, characterMagic CharacterMagicState) (SpellBuildResult, error) {
+	if err := validateBuildRequest(request, characterMagic); err != nil {
 		return SpellBuildResult{}, err
 	}
 
-	crystalMark := request.Marks[0]
-	functionMark := request.Marks[1]
-
-	switch {
-	case IsCrystalMark(crystalMark) && functionMark == MarkAttack:
-		preparedSpell, err := BuildElementalAttackSpell(request, crystalMark)
+	switch request.Path.Specialization {
+	case MarkAttack:
+		preparedSpell, err := BuildElementalAttackSpell(request)
 		if err != nil {
 			return SpellBuildResult{}, err
 		}
@@ -21,17 +18,13 @@ func BuildPreparedSpell(request SpellBuildRequest, playerOwnedMarks []MarkID) (S
 			PreparedSpell: preparedSpell,
 		}, nil
 	default:
-		return SpellBuildResult{}, fmt.Errorf("unsupported mark combination")
+		return SpellBuildResult{}, fmt.Errorf("spell behavior is not implemented for specialization: %s", request.Path.Specialization)
 	}
 }
 
-func validateBuildRequest(request SpellBuildRequest, playerOwnedMarks []MarkID) error {
+func validateBuildRequest(request SpellBuildRequest, characterMagic CharacterMagicState) error {
 	if request.PlayerID == "" {
 		return fmt.Errorf("missing player id")
-	}
-
-	if len(request.Marks) != 2 {
-		return fmt.Errorf("expected exactly 2 marks")
 	}
 
 	if request.ManaCharged <= 0 {
@@ -42,29 +35,13 @@ func validateBuildRequest(request SpellBuildRequest, playerOwnedMarks []MarkID) 
 		return fmt.Errorf("magic level must be greater than 0")
 	}
 
-	for _, markID := range request.Marks {
-		if _, ok := GetMarkDefinition(markID); !ok {
-			return fmt.Errorf("unknown mark: %s", markID)
-		}
-
-		if !markExistsInList(markID, playerOwnedMarks) {
-			return fmt.Errorf("player does not own mark: %s", markID)
-		}
-	}
-
-	if err := ValidateSpellCreationPath(request.Marks); err != nil {
+	if err := ValidateSpellPath(request.Path, characterMagic, DefaultCompatibilityGraph); err != nil {
 		return err
 	}
 
-	return nil
-}
-
-func markExistsInList(markID MarkID, marks []MarkID) bool {
-	for _, ownedMark := range marks {
-		if ownedMark == markID {
-			return true
-		}
+	if request.Path.RequiredTier() > TierSpecialization {
+		return fmt.Errorf("spell behavior is not implemented for deeper path tier: %d", request.Path.RequiredTier())
 	}
 
-	return false
+	return nil
 }

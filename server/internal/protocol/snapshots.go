@@ -150,7 +150,8 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		Equipment:        player.Equipment,
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
-		Marks:            BuildCharacterMarkSummary(player.OwnedMarks),
+		Magic:            BuildCharacterMagicSummary(player.Magic),
+		Marks:            BuildCharacterMarkSummary(player.Magic.FlatMarkIDsForSummary()),
 	}
 }
 
@@ -227,6 +228,55 @@ func BuildCharacterMarkSummary(marks []magic.MarkID) []CharacterMarkSummary {
 	return summary
 }
 
+func BuildCharacterMagicSummary(characterMagic magic.CharacterMagicState) CharacterMagicSummary {
+	summary := CharacterMagicSummary{
+		OwnedElements: []MagicMarkSummary{},
+		Paths:         []MagicPathSummary{},
+		LearnedMarks:  []MagicLearnedMarkSummary{},
+	}
+
+	for _, ownedElement := range characterMagic.OwnedElements {
+		definition, ok := magic.GetMarkDefinition(ownedElement.ElementMarkID)
+		if !ok {
+			continue
+		}
+		summary.OwnedElements = append(summary.OwnedElements, MagicMarkDefinitionToSummary(definition))
+	}
+
+	for _, path := range characterMagic.Paths {
+		element, elementOK := magic.GetMarkDefinition(path.ElementMarkID)
+		specialization, specializationOK := magic.GetMarkDefinition(path.SpecializationMarkID)
+		if !elementOK || !specializationOK {
+			continue
+		}
+
+		pathSummary := MagicPathSummary{
+			Element:        MagicMarkDefinitionToSummary(element),
+			Specialization: MagicMarkDefinitionToSummary(specialization),
+			Depth:          path.Depth,
+		}
+
+		summary.Paths = append(summary.Paths, pathSummary)
+	}
+
+	for _, learnedMark := range characterMagic.LearnedMarks {
+		definition, ok := magic.GetMarkDefinition(learnedMark.MarkID)
+		if !ok {
+			continue
+		}
+
+		summary.LearnedMarks = append(summary.LearnedMarks, MagicLearnedMarkSummary{
+			Mark:            MagicMarkDefinitionToSummary(definition),
+			Unlocked:        learnedMark.Unlocked,
+			Level:           learnedMark.Level,
+			CurrentProgress: learnedMark.CurrentProgress,
+			ProgressToNext:  learnedMark.ProgressToNext,
+		})
+	}
+
+	return summary
+}
+
 func BuildSpellCreatedMessage(
 	playerID string,
 	preparedSpell magic.PreparedSpell,
@@ -239,6 +289,12 @@ func BuildSpellCreatedMessage(
 			PlayerID:    playerID,
 			SpellID:     preparedSpell.SpellID,
 			DisplayName: preparedSpell.DisplayName,
+			Path: SpellPathPayload{
+				Element:        string(preparedSpell.Path.Element),
+				Specialization: string(preparedSpell.Path.Specialization),
+				Aim:            string(preparedSpell.Path.Aim),
+				ExtraEffect:    string(preparedSpell.Path.ExtraEffect),
+			},
 			AimType:     string(preparedSpell.AimType),
 			ManaCost:    preparedSpell.ManaCost,
 			CurrentHP:   currentHP,

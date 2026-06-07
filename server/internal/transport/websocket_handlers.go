@@ -336,13 +336,18 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	}
 
 	request := magic.SpellBuildRequest{
-		PlayerID:    playerID,
-		Marks:       magicMarkIDsFromStrings(payload.Marks),
+		PlayerID: playerID,
+		Path: magic.SpellPath{
+			Element:        magic.MarkID(payload.Path.Element),
+			Specialization: magic.MarkID(payload.Path.Specialization),
+			Aim:            magic.MarkID(payload.Path.Aim),
+			ExtraEffect:    magic.MarkID(payload.Path.ExtraEffect),
+		},
 		ManaCharged: creation.ManaSpent,
 		MagicLevel:  creation.MagicLevel,
 	}
 
-	result, err := magic.BuildPreparedSpell(request, creation.OwnedMarks)
+	result, err := magic.BuildPreparedSpell(request, creation.CharacterMagic)
 	if err != nil {
 		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
 		log.Printf("create_spell failed. player=%s reason=%v", playerID, err)
@@ -397,16 +402,6 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 			success.CurrentMana,
 		),
 	)
-}
-
-func magicMarkIDsFromStrings(markStrings []string) []magic.MarkID {
-	marks := make([]magic.MarkID, 0, len(markStrings))
-
-	for _, markString := range markStrings {
-		marks = append(marks, magic.MarkID(markString))
-	}
-
-	return marks
 }
 
 func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) {

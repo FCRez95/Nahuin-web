@@ -1,10 +1,12 @@
 package magic
 
 type PreparedSpell struct {
-	SpellID       string
-	DisplayName   string
-	TemplateID    SpellTemplateID
-	CrystalMarkID MarkID
+	SpellID              string
+	DisplayName          string
+	TemplateID           SpellTemplateID
+	Path                 SpellPath
+	ElementMarkID        MarkID
+	SpecializationMarkID MarkID
 
 	AimType AimType
 

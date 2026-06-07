@@ -2,7 +2,7 @@ package magic
 
 type SpellBuildRequest struct {
 	PlayerID    string
-	Marks       []MarkID
+	Path        SpellPath
 	ManaCharged int
 	MagicLevel  int
 }

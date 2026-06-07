@@ -1,5 +1,5 @@
 import type { ServerMessage } from "../../shared/types";
-import type { EquipmentSlot, Vec2 } from "../../shared/types";
+import type { EquipmentSlot, SpellPath, Vec2 } from "../../shared/types";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
 
@@ -122,12 +122,11 @@ export class GameConnection {
     });
   }
 
-  sendCreateSpell(playerId: string, marks: string[], manaCharged: number) {
+  sendCreateSpell(_playerId: string, path: SpellPath, manaCharged: number) {
     this.send({
       type: "create_spell",
       payload: {
-        playerId,
-        marks,
+        path,
         manaCharged
       }
     });

@@ -35,12 +35,12 @@ type PlayerPositionUpdateResult struct {
 }
 
 type SpellCreationStartResult struct {
-	PlayerFound bool
-	OwnedMarks  []magic.MarkID
-	MagicLevel  int
-	ManaSpent   int
-	CurrentHP   int
-	CurrentMana int
+	PlayerFound    bool
+	CharacterMagic magic.CharacterMagicState
+	MagicLevel     int
+	ManaSpent      int
+	CurrentHP      int
+	CurrentMana    int
 }
 
 type SpellCreationFailureResult struct {
@@ -71,7 +71,7 @@ type RuntimePlayer struct {
 	LastAttackUnix   int64                     `json:"-"`
 	LastPositionUnix int64                     `json:"-"`
 	SelectedTargetID string                    `json:"-"`
-	OwnedMarks       []magic.MarkID            `json:"-"`
+	Magic            magic.CharacterMagicState `json:"-"`
 	PreparedSpell    *magic.PreparedSpell      `json:"-"`
 }
 
@@ -90,13 +90,7 @@ func BuildDevPlayer() *RuntimePlayer {
 		CurrentMana:    stats.MaxMana,
 		Stats:          stats,
 		Equipment:      content.NewStarterEquipment(),
-		OwnedMarks: []magic.MarkID{
-			magic.MarkFire,
-			magic.MarkWater,
-			magic.MarkAir,
-			magic.MarkEarth,
-			magic.MarkAttack,
-		},
+		Magic:          magic.NewBootstrapCharacterMagic(),
 	}
 }
 
@@ -118,7 +112,7 @@ func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
 
 	playerCopy := *player
 	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-	playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
+	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
 
 	delete(s.Players, playerID)
 	return playerCopy, true
@@ -288,7 +282,7 @@ func (s *State) PlayerCopy(playerID string) (RuntimePlayer, bool) {
 
 	playerCopy := *player
 	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-	playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
+	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
 
 	return playerCopy, true
 }
@@ -305,7 +299,7 @@ func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []Run
 
 		playerCopy := *player
 		playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-		playerCopy.OwnedMarks = append([]magic.MarkID(nil), player.OwnedMarks...)
+		playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
 		players = append(players, playerCopy)
 	}
 
@@ -325,34 +319,6 @@ func (s *State) PlayerIDsInZone(zoneID string) map[string]bool {
 	}
 
 	return playerIDs
-}
-
-func (player *RuntimePlayer) PlayerOwnsMark(markID magic.MarkID) bool {
-	if player == nil {
-		return false
-	}
-
-	for _, ownedMark := range player.OwnedMarks {
-		if ownedMark == markID {
-			return true
-		}
-	}
-
-	return false
-}
-
-func (player *RuntimePlayer) PlayerOwnsAllMarks(markIDs []magic.MarkID) bool {
-	if player == nil {
-		return false
-	}
-
-	for _, markID := range markIDs {
-		if !player.PlayerOwnsMark(markID) {
-			return false
-		}
-	}
-
-	return true
 }
 
 func (s *State) PreparePlayerSpell(playerID string, preparedSpell magic.PreparedSpell) bool {
@@ -391,19 +357,19 @@ func (s *State) BeginPlayerSpellCreation(
 	player.CurrentMana -= manaSpent
 	player.PreparedSpell = nil
 
-	ownedMarks := append([]magic.MarkID(nil), player.OwnedMarks...)
+	characterMagic := magic.CopyCharacterMagicState(player.Magic)
 	magicLevel := 0
 	if player.Stats.Skills.Magic != nil {
 		magicLevel = player.Stats.Skills.Magic.Level
 	}
 
 	return SpellCreationStartResult{
-		PlayerFound: true,
-		OwnedMarks:  ownedMarks,
-		MagicLevel:  magicLevel,
-		ManaSpent:   manaSpent,
-		CurrentHP:   player.CurrentHP,
-		CurrentMana: player.CurrentMana,
+		PlayerFound:    true,
+		CharacterMagic: characterMagic,
+		MagicLevel:     magicLevel,
+		ManaSpent:      manaSpent,
+		CurrentHP:      player.CurrentHP,
+		CurrentMana:    player.CurrentMana,
 	}
 }
 
@@ -458,20 +424,20 @@ func (s *State) CompletePlayerSpellCreation(
 	}
 }
 
-func (s *State) PlayerMagicBuildData(playerID string) ([]magic.MarkID, int, bool) {
+func (s *State) PlayerMagicBuildData(playerID string) (magic.CharacterMagicState, int, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	player, ok := s.Players[playerID]
 	if !ok || player == nil {
-		return nil, 0, false
+		return magic.CharacterMagicState{}, 0, false
 	}
 
-	ownedMarks := append([]magic.MarkID(nil), player.OwnedMarks...)
+	characterMagic := magic.CopyCharacterMagicState(player.Magic)
 	magicLevel := 0
 	if player.Stats.Skills.Magic != nil {
 		magicLevel = player.Stats.Skills.Magic.Level
 	}
 
-	return ownedMarks, magicLevel, true
+	return characterMagic, magicLevel, true
 }
