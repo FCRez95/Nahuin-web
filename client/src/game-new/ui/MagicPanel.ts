@@ -297,6 +297,12 @@ export class MagicPanel {
         detailTerm("Range"),
         detailValue(formatNumber(spell.range))
       );
+      if (spell.elementalEffect) {
+        stats.append(
+          detailTerm("Effect"),
+          detailValue(formatElementalEffect(spell.elementalEffect))
+        );
+      }
     }
 
     const castButton = document.createElement("button");
@@ -531,4 +537,23 @@ function detailValue(text: string) {
   const value = document.createElement("dd");
   value.textContent = text;
   return value;
+}
+
+function formatElementalEffect(effect: PreparedSpellState["elementalEffect"]) {
+  if (!effect) {
+    return "";
+  }
+
+  switch (effect.effectType) {
+    case "weak_burn":
+      return `Weak Burn ${formatNumber(effect.damagePerSecond ?? 0)}/s`;
+    case "weak_slow":
+      return `Weak Slow ${formatNumber(effect.slowPercent ?? 0)}%`;
+    case "weak_root":
+      return `Weak Root ${formatNumber(effect.duration ?? 0)}s`;
+    case "weak_push":
+      return `Weak Push ${formatNumber(effect.pushDistanceTiles ?? 0)}`;
+    default:
+      return effect.effectType;
+  }
 }

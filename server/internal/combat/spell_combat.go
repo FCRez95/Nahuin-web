@@ -15,6 +15,7 @@ type SpellCastOutcome struct {
 	CharacterLeveledUp   bool
 	SkillLeveledUp       bool
 	CreatedLootContainer *world.LootContainer
+	MonsterStateChanged  bool
 }
 
 func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOutcome, bool) {
@@ -65,6 +66,11 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 	player.PreparedSpell = nil
 
 	monster.CurrentHP -= damage
+	monsterStateChanged := false
+
+	if monster.CurrentHP > 0 {
+		monsterStateChanged = applyPreparedSpellElementalEffect(state, player, monster, spell, now)
+	}
 
 	skillLeveledUp := false
 	if damage > 0 {
@@ -99,6 +105,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		CharacterLeveledUp:   characterLeveledUp,
 		SkillLeveledUp:       skillLeveledUp,
 		CreatedLootContainer: createdLootContainer,
+		MonsterStateChanged:  monsterStateChanged,
 	}, true
 }
 

@@ -17,6 +17,16 @@ type PreparedSpell struct {
 	DamageMin int
 	DamageMax int
 
+	ElementalEffect *PreparedSpellElementalEffect
+
 	CreatedAtUnix int64
 	LastCastUnix  int64
+}
+
+type PreparedSpellElementalEffect struct {
+	EffectType        ElementalRiderEffectType
+	DurationSeconds   float64
+	DamagePerSecond   float64
+	SlowPercent       float64
+	PushDistanceTiles float64
 }

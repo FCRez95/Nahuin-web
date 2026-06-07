@@ -188,3 +188,91 @@ func TestBuildPreparedSpellAppliesElementProfiles(t *testing.T) {
 		)
 	}
 }
+
+func TestBuildPreparedSpellAddsWeakElementalAttackEffects(t *testing.T) {
+	characterMagic := CharacterMagicState{
+		OwnedElements: []CharacterElementalMark{
+			{ElementMarkID: MarkFire},
+			{ElementMarkID: MarkWater},
+			{ElementMarkID: MarkEarth},
+			{ElementMarkID: MarkAir},
+		},
+		Paths: []CharacterMagicPath{
+			{ElementMarkID: MarkFire, SpecializationMarkID: MarkAttack, Depth: TierSpecialization},
+			{ElementMarkID: MarkWater, SpecializationMarkID: MarkAttack, Depth: TierSpecialization},
+			{ElementMarkID: MarkEarth, SpecializationMarkID: MarkAttack, Depth: TierSpecialization},
+			{ElementMarkID: MarkAir, SpecializationMarkID: MarkAttack, Depth: TierSpecialization},
+		},
+	}
+
+	tests := []struct {
+		name              string
+		element           MarkID
+		effectType        ElementalRiderEffectType
+		durationSeconds   float64
+		damagePerSecond   float64
+		slowPercent       float64
+		pushDistanceTiles float64
+	}{
+		{
+			name:            "fire burn",
+			element:         MarkFire,
+			effectType:      ElementalRiderEffectWeakBurn,
+			durationSeconds: 5,
+			damagePerSecond: 1.5,
+		},
+		{
+			name:            "water slow",
+			element:         MarkWater,
+			effectType:      ElementalRiderEffectWeakSlow,
+			durationSeconds: 5,
+			slowPercent:     12.5,
+		},
+		{
+			name:            "earth root",
+			element:         MarkEarth,
+			effectType:      ElementalRiderEffectWeakRoot,
+			durationSeconds: 1.25,
+		},
+		{
+			name:              "air push",
+			element:           MarkAir,
+			effectType:        ElementalRiderEffectWeakPush,
+			pushDistanceTiles: 1.25,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := BuildPreparedSpell(SpellBuildRequest{
+				PlayerID:    "player-1",
+				Path:        SpellPath{Element: test.element, Specialization: MarkAttack},
+				ManaCharged: 5,
+				MagicLevel:  1,
+			}, characterMagic)
+			if err != nil {
+				t.Fatalf("BuildPreparedSpell returned error: %v", err)
+			}
+
+			effect := result.PreparedSpell.ElementalEffect
+			if effect == nil {
+				t.Fatal("expected elemental effect")
+			}
+			if effect.EffectType != test.effectType {
+				t.Fatalf("expected effect type %q, got %q", test.effectType, effect.EffectType)
+			}
+			if effect.DurationSeconds != test.durationSeconds {
+				t.Fatalf("expected duration %v, got %v", test.durationSeconds, effect.DurationSeconds)
+			}
+			if effect.DamagePerSecond != test.damagePerSecond {
+				t.Fatalf("expected damage per second %v, got %v", test.damagePerSecond, effect.DamagePerSecond)
+			}
+			if effect.SlowPercent != test.slowPercent {
+				t.Fatalf("expected slow percent %v, got %v", test.slowPercent, effect.SlowPercent)
+			}
+			if effect.PushDistanceTiles != test.pushDistanceTiles {
+				t.Fatalf("expected push distance %v, got %v", test.pushDistanceTiles, effect.PushDistanceTiles)
+			}
+		})
+	}
+}

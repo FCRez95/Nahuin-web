@@ -426,6 +426,10 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 
 	s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(outcome.SpellResult))
 
+	if outcome.MonsterStateChanged {
+		s.BroadcastJSON(ctx, protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
+	}
+
 	if outcome.CreatedLootContainer != nil {
 		s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
 	}

@@ -25,11 +25,24 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			deltaSeconds := now.Sub(lastTick).Seconds()
 			lastTick = now
 
+			effectResult := combat.ProcessMonsterStatusEffects(s.State)
 			changed := s.State.UpdateMonsterMovement(deltaSeconds)
-			if changed {
+			if effectResult.StateChanged || changed {
 				message := protocol.BuildMonsterStateMessage(s.State.MonsterCopies())
-				s.State.MonsterCopies()
 				s.BroadcastJSON(ctx, message)
+			}
+
+			for _, outcome := range effectResult.Outcomes {
+				if outcome.CreatedLootContainer != nil {
+					s.BroadcastJSON(ctx, protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer))
+				}
+
+				s.sendLevelUpNotifications(
+					ctx,
+					outcome.PlayerID,
+					outcome.CharacterLeveledUp,
+					outcome.SkillLeveledUp,
+				)
 			}
 
 			attackOutcomes := combat.ProcessMonsterAttacks(s.State)

@@ -1,0 +1,267 @@
+package combat
+
+import (
+	"math"
+	"time"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
+	"nahuin/server/internal/world"
+)
+
+type MonsterStatusEffectOutcome struct {
+	PlayerID             string
+	CharacterLeveledUp   bool
+	SkillLeveledUp       bool
+	CreatedLootContainer *world.LootContainer
+}
+
+type MonsterStatusEffectsResult struct {
+	StateChanged bool
+	Outcomes     []MonsterStatusEffectOutcome
+}
+
+func ProcessMonsterStatusEffects(state *world.State) MonsterStatusEffectsResult {
+	state.Lock()
+	defer state.Unlock()
+
+	now := time.Now().UnixMilli()
+	result := MonsterStatusEffectsResult{}
+
+	for _, monster := range state.Monsters {
+		if monster == nil || monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
+			continue
+		}
+
+		changed, outcomes := processSingleMonsterStatusEffectsLocked(state, monster, now)
+		if changed {
+			result.StateChanged = true
+		}
+		result.Outcomes = append(result.Outcomes, outcomes...)
+	}
+
+	return result
+}
+
+func applyPreparedSpellElementalEffect(
+	state *world.State,
+	player *world.RuntimePlayer,
+	monster *world.RuntimeMonster,
+	spell *magic.PreparedSpell,
+	now int64,
+) bool {
+	if state == nil || player == nil || monster == nil || spell == nil || spell.ElementalEffect == nil {
+		return false
+	}
+
+	effect := spell.ElementalEffect
+
+	switch effect.EffectType {
+	case magic.ElementalRiderEffectWeakBurn:
+		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
+			EffectType:      world.MonsterStatusEffectBurn,
+			SourcePlayerID:  player.PlayerID,
+			ExpiresAtUnix:   now + durationToMilliseconds(effect.DurationSeconds),
+			LastTickUnix:    now,
+			DamagePerSecond: effect.DamagePerSecond,
+		})
+		return true
+	case magic.ElementalRiderEffectWeakSlow:
+		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
+			EffectType:     world.MonsterStatusEffectSlow,
+			SourcePlayerID: player.PlayerID,
+			ExpiresAtUnix:  now + durationToMilliseconds(effect.DurationSeconds),
+			LastTickUnix:   now,
+			SlowPercent:    effect.SlowPercent,
+		})
+		return true
+	case magic.ElementalRiderEffectWeakRoot:
+		world.ApplyOrRefreshMonsterStatusEffect(monster, world.MonsterStatusEffect{
+			EffectType:     world.MonsterStatusEffectRoot,
+			SourcePlayerID: player.PlayerID,
+			ExpiresAtUnix:  now + durationToMilliseconds(effect.DurationSeconds),
+			LastTickUnix:   now,
+		})
+		return true
+	case magic.ElementalRiderEffectWeakPush:
+		return world.PushMonsterAway(
+			monster,
+			player.Position,
+			effect.PushDistanceTiles,
+			state.Players,
+			state.Monsters,
+			state.GameplayMap,
+		)
+	default:
+		return false
+	}
+}
+
+func processSingleMonsterStatusEffectsLocked(
+	state *world.State,
+	monster *world.RuntimeMonster,
+	now int64,
+) (bool, []MonsterStatusEffectOutcome) {
+	if len(monster.ActiveEffects) == 0 {
+		return false, nil
+	}
+
+	activeEffects := make([]world.MonsterStatusEffect, 0, len(monster.ActiveEffects))
+	damageByPlayer := map[string]int{}
+	totalDamage := 0
+	changed := false
+
+	for _, effect := range monster.ActiveEffects {
+		updatedEffect := effect
+
+		if updatedEffect.LastTickUnix <= 0 {
+			updatedEffect.LastTickUnix = now
+		}
+
+		if updatedEffect.EffectType == world.MonsterStatusEffectBurn {
+			damage := tickBurnDamage(&updatedEffect, now)
+			if damage > 0 {
+				totalDamage += damage
+				damageByPlayer[updatedEffect.SourcePlayerID] += damage
+			}
+		}
+
+		if updatedEffect.ExpiresAtUnix > 0 && now >= updatedEffect.ExpiresAtUnix {
+			changed = true
+			continue
+		}
+
+		activeEffects = append(activeEffects, updatedEffect)
+	}
+
+	if totalDamage > 0 {
+		changed = true
+		monster.CurrentHP -= totalDamage
+	}
+
+	outcomes := buildStatusEffectDamageOutcomesLocked(state, monster, damageByPlayer)
+
+	if monster.CurrentHP <= 0 {
+		changed = true
+		monster.CurrentHP = 0
+		monster.State = world.MonsterStateDead
+		monster.ActiveEffects = nil
+
+		killPlayerID := playerIDWithMostDamage(damageByPlayer)
+		if killPlayerID != "" {
+			if player, ok := state.Players[killPlayerID]; ok && player != nil {
+				characterLeveledUp := character.AwardCharacterXP(
+					&player.CharacterLevel,
+					monster.Stats.ExperienceReward,
+				)
+				createdLootContainer := createLootContainerForMonsterLocked(state, player, monster)
+				outcome := outcomeForPlayer(&outcomes, killPlayerID)
+				outcome.CharacterLeveledUp = outcome.CharacterLeveledUp || characterLeveledUp
+				outcome.CreatedLootContainer = createdLootContainer
+			}
+		}
+
+		clearSelectedTargetForMonsterLocked(state, monster.MonsterID)
+		return changed, outcomes
+	}
+
+	monster.ActiveEffects = activeEffects
+	return changed, outcomes
+}
+
+func tickBurnDamage(effect *world.MonsterStatusEffect, now int64) int {
+	tickUntil := now
+	if effect.ExpiresAtUnix > 0 && tickUntil > effect.ExpiresAtUnix {
+		tickUntil = effect.ExpiresAtUnix
+	}
+	if tickUntil <= effect.LastTickUnix {
+		return 0
+	}
+
+	elapsedSeconds := float64(tickUntil-effect.LastTickUnix) / 1000
+	effect.DamageRemainder += effect.DamagePerSecond * elapsedSeconds
+	effect.LastTickUnix = tickUntil
+
+	damage := int(effect.DamageRemainder)
+	effect.DamageRemainder -= float64(damage)
+
+	if effect.ExpiresAtUnix > 0 && tickUntil >= effect.ExpiresAtUnix && effect.DamageRemainder >= 0.5 {
+		damage++
+		effect.DamageRemainder = 0
+	}
+
+	return damage
+}
+
+func buildStatusEffectDamageOutcomesLocked(
+	state *world.State,
+	monster *world.RuntimeMonster,
+	damageByPlayer map[string]int,
+) []MonsterStatusEffectOutcome {
+	outcomes := []MonsterStatusEffectOutcome{}
+
+	for playerID, damage := range damageByPlayer {
+		if playerID == "" || damage <= 0 {
+			continue
+		}
+
+		player, ok := state.Players[playerID]
+		if !ok || player == nil {
+			continue
+		}
+
+		skillLeveledUp := character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+		if skillLeveledUp {
+			outcome := outcomeForPlayer(&outcomes, playerID)
+			outcome.SkillLeveledUp = true
+		}
+
+		if monster.CurrentHP <= 0 {
+			continue
+		}
+	}
+
+	return outcomes
+}
+
+func outcomeForPlayer(outcomes *[]MonsterStatusEffectOutcome, playerID string) *MonsterStatusEffectOutcome {
+	for index := range *outcomes {
+		if (*outcomes)[index].PlayerID == playerID {
+			return &(*outcomes)[index]
+		}
+	}
+
+	*outcomes = append(*outcomes, MonsterStatusEffectOutcome{
+		PlayerID: playerID,
+	})
+	return &(*outcomes)[len(*outcomes)-1]
+}
+
+func playerIDWithMostDamage(damageByPlayer map[string]int) string {
+	bestPlayerID := ""
+	bestDamage := 0
+
+	for playerID, damage := range damageByPlayer {
+		if playerID == "" || damage <= bestDamage {
+			continue
+		}
+
+		bestPlayerID = playerID
+		bestDamage = damage
+	}
+
+	return bestPlayerID
+}
+
+func clearSelectedTargetForMonsterLocked(state *world.State, monsterID string) {
+	for _, player := range state.Players {
+		if player != nil && player.SelectedTargetID == monsterID {
+			player.SelectedTargetID = ""
+		}
+	}
+}
+
+func durationToMilliseconds(durationSeconds float64) int64 {
+	return int64(math.Round(durationSeconds * 1000))
+}

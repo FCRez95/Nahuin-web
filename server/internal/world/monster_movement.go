@@ -57,6 +57,7 @@ func updateSingleMonsterMovement(
 
 	previousPosition := monster.Position
 	previousState := monster.State
+	movementSpeed := monster.Stats.MovementSpeed * MonsterMovementSpeedMultiplier(monster, now)
 
 	switch monster.State {
 	case MonsterStateIdle:
@@ -66,7 +67,7 @@ func updateSingleMonsterMovement(
 			break
 		}
 
-		updateIdleWander(monster, players, monsters, gameplayMap, deltaSeconds, now)
+		updateIdleWander(monster, players, monsters, gameplayMap, movementSpeed, deltaSeconds, now)
 	case MonsterStateChasing:
 		if !foundPlayer || distanceToPlayer > monster.Stats.ChaseRange {
 			monster.WanderTarget = nil
@@ -74,7 +75,7 @@ func updateSingleMonsterMovement(
 			break
 		}
 
-		stepDistance := monster.Stats.MovementSpeed * deltaSeconds
+		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, nearestPlayer.Position, stepDistance)
 
 		if canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
@@ -91,7 +92,7 @@ func updateSingleMonsterMovement(
 			break
 		}
 
-		stepDistance := monster.Stats.MovementSpeed * deltaSeconds
+		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, monster.SpawnPosition, stepDistance)
 
 		if canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
@@ -109,6 +110,7 @@ func updateIdleWander(
 	players map[string]*RuntimePlayer,
 	monsters map[string]*RuntimeMonster,
 	gameplayMap *GameplayMap,
+	movementSpeed float64,
 	deltaSeconds float64,
 	now int64,
 ) {
@@ -133,7 +135,7 @@ func updateIdleWander(
 		return
 	}
 
-	stepDistance := monster.Stats.MovementSpeed * deltaSeconds
+	stepDistance := movementSpeed * deltaSeconds
 	nextPosition := MoveToward(monster.Position, *monster.WanderTarget, stepDistance)
 
 	if !canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {

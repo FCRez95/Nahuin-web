@@ -16,9 +16,10 @@ func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
 			X: roundPosition(monster.Position.X),
 			Y: roundPosition(monster.Position.Y),
 		},
-		CurrentHP: monster.CurrentHP,
-		MaxHP:     monster.Stats.MaxHP,
-		State:     monster.State,
+		CurrentHP:     monster.CurrentHP,
+		MaxHP:         monster.Stats.MaxHP,
+		State:         monster.State,
+		ActiveEffects: BuildMonsterStatusEffectSummary(monster.ActiveEffects),
 	}
 }
 
@@ -208,6 +209,21 @@ func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSumma
 	return summary
 }
 
+func BuildMonsterStatusEffectSummary(effects []world.MonsterStatusEffect) []MonsterStatusEffectPayload {
+	summary := make([]MonsterStatusEffectPayload, 0, len(effects))
+
+	for _, effect := range effects {
+		summary = append(summary, MonsterStatusEffectPayload{
+			EffectType:      string(effect.EffectType),
+			ExpiresAtUnix:   effect.ExpiresAtUnix,
+			DamagePerSecond: effect.DamagePerSecond,
+			SlowPercent:     effect.SlowPercent,
+		})
+	}
+
+	return summary
+}
+
 func BuildCharacterMagicSummary(characterMagic magic.CharacterMagicState) CharacterMagicSummary {
 	summary := CharacterMagicSummary{
 		OwnedElements: []MagicMarkSummary{},
@@ -283,7 +299,26 @@ func BuildSpellCreatedMessage(
 			Cooldown:    preparedSpell.CooldownSeconds,
 			DamageMin:   preparedSpell.DamageMin,
 			DamageMax:   preparedSpell.DamageMax,
+			ElementalEffect: BuildSpellElementalEffectPayload(
+				preparedSpell.ElementalEffect,
+			),
 		},
+	}
+}
+
+func BuildSpellElementalEffectPayload(
+	effect *magic.PreparedSpellElementalEffect,
+) *SpellElementalEffectPayload {
+	if effect == nil {
+		return nil
+	}
+
+	return &SpellElementalEffectPayload{
+		EffectType:        string(effect.EffectType),
+		Duration:          effect.DurationSeconds,
+		DamagePerSecond:   effect.DamagePerSecond,
+		SlowPercent:       effect.SlowPercent,
+		PushDistanceTiles: effect.PushDistanceTiles,
 	}
 }
 

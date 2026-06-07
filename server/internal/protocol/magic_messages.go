@@ -17,18 +17,27 @@ type SpellCastPayload struct {
 }
 
 type SpellCreatedPayload struct {
-	PlayerID    string           `json:"playerId"`
-	SpellID     string           `json:"spellId"`
-	DisplayName string           `json:"displayName"`
-	Path        SpellPathPayload `json:"path"`
-	AimType     string           `json:"aimType"`
-	ManaCost    int              `json:"manaCost"`
-	CurrentHP   int              `json:"currentHp"`
-	CurrentMana int              `json:"currentMana"`
-	Range       float64          `json:"range"`
-	Cooldown    float64          `json:"cooldown"`
-	DamageMin   int              `json:"damageMin"`
-	DamageMax   int              `json:"damageMax"`
+	PlayerID        string                       `json:"playerId"`
+	SpellID         string                       `json:"spellId"`
+	DisplayName     string                       `json:"displayName"`
+	Path            SpellPathPayload             `json:"path"`
+	AimType         string                       `json:"aimType"`
+	ManaCost        int                          `json:"manaCost"`
+	CurrentHP       int                          `json:"currentHp"`
+	CurrentMana     int                          `json:"currentMana"`
+	Range           float64                      `json:"range"`
+	Cooldown        float64                      `json:"cooldown"`
+	DamageMin       int                          `json:"damageMin"`
+	DamageMax       int                          `json:"damageMax"`
+	ElementalEffect *SpellElementalEffectPayload `json:"elementalEffect,omitempty"`
+}
+
+type SpellElementalEffectPayload struct {
+	EffectType        string  `json:"effectType"`
+	Duration          float64 `json:"duration,omitempty"`
+	DamagePerSecond   float64 `json:"damagePerSecond,omitempty"`
+	SlowPercent       float64 `json:"slowPercent,omitempty"`
+	PushDistanceTiles float64 `json:"pushDistanceTiles,omitempty"`
 }
 
 type SpellCreatedMessage struct {

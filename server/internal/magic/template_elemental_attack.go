@@ -11,6 +11,9 @@ const (
 
 	elementalAttackRange           = 4
 	elementalAttackCooldownSeconds = 2.5
+
+	elementalAttackWeakBurnDurationSeconds = 5
+	elementalAttackWeakSlowDurationSeconds = 5
 )
 
 type ElementProfile struct {
@@ -72,6 +75,7 @@ func BuildElementalAttackSpell(request SpellBuildRequest) (PreparedSpell, error)
 		CooldownSeconds:      elementalAttackCooldownSeconds,
 		DamageMin:            damageMin,
 		DamageMax:            damageMax,
+		ElementalEffect:      buildElementalAttackEffect(request.Path.Element, request.ManaCharged),
 		CreatedAtUnix:        time.Now().UnixMilli(),
 	}, nil
 }
@@ -92,4 +96,35 @@ func calculateElementalAttackDamageRange(profile ElementProfile, manaCharged int
 	maxDamage := float64(profile.DamageMax) * manaMultiplier * magicMultiplier
 
 	return int(math.Round(minDamage)), int(math.Round(maxDamage))
+}
+
+func buildElementalAttackEffect(elementMarkID MarkID, manaCharged int) *PreparedSpellElementalEffect {
+	mana := float64(manaCharged)
+
+	switch elementMarkID {
+	case MarkFire:
+		return &PreparedSpellElementalEffect{
+			EffectType:      ElementalRiderEffectWeakBurn,
+			DurationSeconds: elementalAttackWeakBurnDurationSeconds,
+			DamagePerSecond: 1 * (1 + 0.1*mana),
+		}
+	case MarkWater:
+		return &PreparedSpellElementalEffect{
+			EffectType:      ElementalRiderEffectWeakSlow,
+			DurationSeconds: elementalAttackWeakSlowDurationSeconds,
+			SlowPercent:     10 + 0.5*mana,
+		}
+	case MarkEarth:
+		return &PreparedSpellElementalEffect{
+			EffectType:      ElementalRiderEffectWeakRoot,
+			DurationSeconds: 1 * (1 + 0.05*mana),
+		}
+	case MarkAir:
+		return &PreparedSpellElementalEffect{
+			EffectType:        ElementalRiderEffectWeakPush,
+			PushDistanceTiles: 1 * (1 + 0.05*mana),
+		}
+	default:
+		return nil
+	}
 }

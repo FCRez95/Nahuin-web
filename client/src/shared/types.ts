@@ -93,6 +93,14 @@ export type MonsterSnapshot = {
   currentHp: number;
   maxHp: number;
   state: string;
+  activeEffects: MonsterStatusEffect[];
+};
+
+export type MonsterStatusEffect = {
+  effectType: string;
+  expiresAtUnix: number;
+  damagePerSecond?: number;
+  slowPercent?: number;
 };
 
 export type WorldSnapshotMessage = {
@@ -175,7 +183,16 @@ export type SpellCreatedMessage = {
     cooldown: number;
     damageMin: number;
     damageMax: number;
+    elementalEffect?: SpellElementalEffect;
   };
+};
+
+export type SpellElementalEffect = {
+  effectType: string;
+  duration?: number;
+  damagePerSecond?: number;
+  slowPercent?: number;
+  pushDistanceTiles?: number;
 };
 
 export type SpellCreationFailedMessage = {

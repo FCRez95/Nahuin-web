@@ -2,6 +2,7 @@ package combat
 
 import (
 	"testing"
+	"time"
 
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
@@ -52,5 +53,170 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	}
 	if playerCopy.PreparedSpell != nil {
 		t.Fatalf("expected prepared spell to be cleared after cast, got %+v", playerCopy.PreparedSpell)
+	}
+}
+
+func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
+	tests := []struct {
+		name               string
+		spellID            string
+		effect             magic.PreparedSpellElementalEffect
+		expectedStatusType world.MonsterStatusEffectType
+	}{
+		{
+			name:    "fire applies weak burn",
+			spellID: "fire_attack",
+			effect: magic.PreparedSpellElementalEffect{
+				EffectType:      magic.ElementalRiderEffectWeakBurn,
+				DurationSeconds: 5,
+				DamagePerSecond: 1.5,
+			},
+			expectedStatusType: world.MonsterStatusEffectBurn,
+		},
+		{
+			name:    "water applies weak slow",
+			spellID: "water_attack",
+			effect: magic.PreparedSpellElementalEffect{
+				EffectType:      magic.ElementalRiderEffectWeakSlow,
+				DurationSeconds: 5,
+				SlowPercent:     12.5,
+			},
+			expectedStatusType: world.MonsterStatusEffectSlow,
+		},
+		{
+			name:    "earth applies weak root",
+			spellID: "earth_attack",
+			effect: magic.PreparedSpellElementalEffect{
+				EffectType:      magic.ElementalRiderEffectWeakRoot,
+				DurationSeconds: 1.25,
+			},
+			expectedStatusType: world.MonsterStatusEffectRoot,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			effect := test.effect
+			state := world.NewState()
+			player := &world.RuntimePlayer{
+				PlayerID:         "player-1",
+				Name:             "player-1",
+				ZoneID:           "zone_1",
+				Position:         world.Position{X: 1, Y: 1},
+				CurrentHP:        100,
+				SelectedTargetID: "monster-1",
+				PreparedSpell: &magic.PreparedSpell{
+					SpellID:         test.spellID,
+					DisplayName:     test.spellID,
+					Range:           10,
+					CooldownSeconds: 2.5,
+					DamageMin:       1,
+					DamageMax:       1,
+					ElementalEffect: &effect,
+				},
+			}
+			state.AddOrUpdatePlayer(player)
+
+			monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+			if monster == nil {
+				t.Fatal("expected monster")
+			}
+			state.Monsters[monster.MonsterID] = monster
+
+			outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+			if !casted {
+				t.Fatal("expected spell to cast")
+			}
+			if !outcome.MonsterStateChanged {
+				t.Fatal("expected monster state to change")
+			}
+			if len(monster.ActiveEffects) != 1 {
+				t.Fatalf("expected one active effect, got %+v", monster.ActiveEffects)
+			}
+			if monster.ActiveEffects[0].EffectType != test.expectedStatusType {
+				t.Fatalf("expected status %q, got %q", test.expectedStatusType, monster.ActiveEffects[0].EffectType)
+			}
+		})
+	}
+}
+
+func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
+	state := world.NewState()
+	player := &world.RuntimePlayer{
+		PlayerID:         "player-1",
+		Name:             "player-1",
+		ZoneID:           "zone_1",
+		Position:         world.Position{X: 1, Y: 1},
+		CurrentHP:        100,
+		SelectedTargetID: "monster-1",
+		PreparedSpell: &magic.PreparedSpell{
+			SpellID:         "air_attack",
+			DisplayName:     "Air Attack",
+			Range:           10,
+			CooldownSeconds: 2.5,
+			DamageMin:       1,
+			DamageMax:       1,
+			ElementalEffect: &magic.PreparedSpellElementalEffect{
+				EffectType:        magic.ElementalRiderEffectWeakPush,
+				PushDistanceTiles: 1.25,
+			},
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+
+	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	state.Monsters[monster.MonsterID] = monster
+
+	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	if !casted {
+		t.Fatal("expected spell to cast")
+	}
+	if !outcome.MonsterStateChanged {
+		t.Fatal("expected monster state to change")
+	}
+	if monster.Position.X <= 2 {
+		t.Fatalf("expected monster to be pushed away on x axis, got %+v", monster.Position)
+	}
+	if len(monster.ActiveEffects) != 0 {
+		t.Fatalf("expected push to be immediate without status, got %+v", monster.ActiveEffects)
+	}
+}
+
+func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
+	state := world.NewState()
+	player := &world.RuntimePlayer{
+		PlayerID:  "player-1",
+		Name:      "player-1",
+		ZoneID:    "zone_1",
+		CurrentHP: 100,
+	}
+	state.AddOrUpdatePlayer(player)
+
+	now := time.Now().UnixMilli()
+	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	monster.ActiveEffects = []world.MonsterStatusEffect{{
+		EffectType:      world.MonsterStatusEffectBurn,
+		SourcePlayerID:  player.PlayerID,
+		ExpiresAtUnix:   now,
+		LastTickUnix:    now - 5000,
+		DamagePerSecond: 1.5,
+	}}
+	state.Monsters[monster.MonsterID] = monster
+
+	result := ProcessMonsterStatusEffects(state)
+	if !result.StateChanged {
+		t.Fatal("expected monster state to change")
+	}
+	if monster.CurrentHP != monster.Stats.MaxHP-8 {
+		t.Fatalf("expected burn to deal 8 damage, got hp=%d", monster.CurrentHP)
+	}
+	if len(monster.ActiveEffects) != 0 {
+		t.Fatalf("expected expired burn to be removed, got %+v", monster.ActiveEffects)
 	}
 }

@@ -8,17 +8,18 @@ import (
 type MonsterStats = content.MonsterStats
 
 type RuntimeMonster struct {
-	MonsterID      string       `json:"monsterId"`
-	MonsterType    string       `json:"monsterType"`
-	Position       Position     `json:"position"`
-	SpawnPosition  Position     `json:"spawnPosition"`
-	CurrentHP      int          `json:"currentHp"`
-	State          string       `json:"state"`
-	Stats          MonsterStats `json:"stats"`
-	BodyRadius     float64      `json:"bodyRadius"`
-	LastAttackUnix int64        `json:"-"`
-	WanderTarget   *Position    `json:"-"`
-	NextWanderUnix int64        `json:"-"`
+	MonsterID      string                `json:"monsterId"`
+	MonsterType    string                `json:"monsterType"`
+	Position       Position              `json:"position"`
+	SpawnPosition  Position              `json:"spawnPosition"`
+	CurrentHP      int                   `json:"currentHp"`
+	State          string                `json:"state"`
+	Stats          MonsterStats          `json:"stats"`
+	BodyRadius     float64               `json:"bodyRadius"`
+	ActiveEffects  []MonsterStatusEffect `json:"activeEffects,omitempty"`
+	LastAttackUnix int64                 `json:"-"`
+	WanderTarget   *Position             `json:"-"`
+	NextWanderUnix int64                 `json:"-"`
 }
 
 func CreateMonster(monsterID string, monsterType string, position Position) *RuntimeMonster {
@@ -55,7 +56,9 @@ func (s *State) MonsterCopies() []RuntimeMonster {
 	monsters := make([]RuntimeMonster, 0, len(s.Monsters))
 
 	for _, monster := range s.Monsters {
-		monsters = append(monsters, *monster)
+		monsterCopy := *monster
+		monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
+		monsters = append(monsters, monsterCopy)
 	}
 
 	return monsters
