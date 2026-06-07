@@ -257,7 +257,7 @@ export type InventoryItemSummary = {
   definition: ItemDefinition;
 };
 
-export type CharacterMarkSummary = {
+export type MagicMarkSummary = {
   markId: string;
   name: string;
   category:
@@ -267,8 +267,6 @@ export type CharacterMarkSummary = {
     | "extra_effect"
     | string;
 };
-
-export type MagicMarkSummary = CharacterMarkSummary;
 
 export type SpellPath = {
   element: string;
@@ -312,7 +310,6 @@ export type CharacterSummaryResponse = {
   equippedItems: ItemDefinition[];
   inventory: InventoryItemSummary[];
   magic: CharacterMagicSummary;
-  marks: CharacterMarkSummary[];
 };
 
 export type LootContainerPayload = {

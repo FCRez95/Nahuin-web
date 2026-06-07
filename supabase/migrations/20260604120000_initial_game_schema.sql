@@ -80,21 +80,6 @@ create table public.character_inventory (
 
 create index character_inventory_character_id_idx on public.character_inventory(character_id);
 
-create table public.character_marks (
-  character_id uuid not null references public.characters(id) on delete cascade,
-  mark_id text not null,
-  quantity integer not null default 1,
-  level integer not null default 1,
-
-  primary key (character_id, mark_id),
-
-  constraint character_marks_mark_id_valid check (
-    mark_id in ('fire', 'water', 'air', 'earth', 'attack')
-  ),
-  constraint character_marks_quantity_positive check (quantity > 0),
-  constraint character_marks_level_positive check (level >= 1)
-);
-
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -114,7 +99,6 @@ alter table public.characters enable row level security;
 alter table public.character_skills enable row level security;
 alter table public.character_equipment enable row level security;
 alter table public.character_inventory enable row level security;
-alter table public.character_marks enable row level security;
 
 create policy "Players can view their own characters"
 on public.characters
@@ -157,19 +141,6 @@ using (
     select 1
     from public.characters
     where characters.id = character_inventory.character_id
-      and characters.account_id = (select auth.uid())
-  )
-);
-
-create policy "Players can view marks for their own characters"
-on public.character_marks
-for select
-to authenticated
-using (
-  exists (
-    select 1
-    from public.characters
-    where characters.id = character_marks.character_id
       and characters.account_id = (select auth.uid())
   )
 );

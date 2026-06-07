@@ -151,7 +151,6 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
 		Magic:            BuildCharacterMagicSummary(player.Magic),
-		Marks:            BuildCharacterMarkSummary(player.Magic.FlatMarkIDsForSummary()),
 	}
 }
 
@@ -203,25 +202,6 @@ func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSumma
 			InstanceID: inventoryItem.InstanceID,
 			Quantity:   inventoryItem.Quantity,
 			Definition: definition,
-		})
-	}
-
-	return summary
-}
-
-func BuildCharacterMarkSummary(marks []magic.MarkID) []CharacterMarkSummary {
-	summary := make([]CharacterMarkSummary, 0, len(marks))
-
-	for _, markID := range marks {
-		definition, ok := magic.GetMarkDefinition(markID)
-		if !ok {
-			continue
-		}
-
-		summary = append(summary, CharacterMarkSummary{
-			MarkID:   string(definition.MarkID),
-			Name:     definition.Name,
-			Category: string(definition.Category),
 		})
 	}
 

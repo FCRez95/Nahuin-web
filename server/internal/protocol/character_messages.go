@@ -21,19 +21,12 @@ type CharacterSummaryResponse struct {
 	EquippedItems    []content.ItemDefinition   `json:"equippedItems"`
 	Inventory        []InventoryItemSummary     `json:"inventory"`
 	Magic            CharacterMagicSummary      `json:"magic"`
-	Marks            []CharacterMarkSummary     `json:"marks"`
 }
 
 type InventoryItemSummary struct {
 	InstanceID string                 `json:"instanceId"`
 	Quantity   int                    `json:"quantity"`
 	Definition content.ItemDefinition `json:"definition"`
-}
-
-type CharacterMarkSummary struct {
-	MarkID   string `json:"markId"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
 }
 
 type CharacterMagicSummary struct {

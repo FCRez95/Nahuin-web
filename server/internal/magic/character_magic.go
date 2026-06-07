@@ -87,27 +87,3 @@ func (state CharacterMagicState) KnowsMark(
 	}
 	return false
 }
-
-func (state CharacterMagicState) FlatMarkIDsForSummary() []MarkID {
-	markIDs := []MarkID{}
-	seen := map[MarkID]bool{}
-	for _, element := range state.OwnedElements {
-		if !seen[element.ElementMarkID] {
-			markIDs = append(markIDs, element.ElementMarkID)
-			seen[element.ElementMarkID] = true
-		}
-	}
-	for _, path := range state.Paths {
-		if !seen[path.SpecializationMarkID] {
-			markIDs = append(markIDs, path.SpecializationMarkID)
-			seen[path.SpecializationMarkID] = true
-		}
-	}
-	for _, learnedMark := range state.LearnedMarks {
-		if learnedMark.Unlocked && !seen[learnedMark.MarkID] {
-			markIDs = append(markIDs, learnedMark.MarkID)
-			seen[learnedMark.MarkID] = true
-		}
-	}
-	return markIDs
-}

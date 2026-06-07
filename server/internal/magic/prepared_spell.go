@@ -17,15 +17,6 @@ type PreparedSpell struct {
 	DamageMin int
 	DamageMax int
 
-	Effects []PreparedSpellEffect
-
 	CreatedAtUnix int64
 	LastCastUnix  int64
-}
-
-type PreparedSpellEffect struct {
-	EffectType SpellEffectType
-	Chance     float64
-	Power      float64
-	Duration   float64
 }

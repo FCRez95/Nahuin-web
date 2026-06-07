@@ -19,8 +19,8 @@ func TestBuildPreparedSpellAllowsOwnedBoundTierOneAttack(t *testing.T) {
 	if result.PreparedSpell.AimType != AimTypeSelectedTarget {
 		t.Fatalf("expected selected target aim, got %q", result.PreparedSpell.AimType)
 	}
-	if len(result.PreparedSpell.Effects) != 0 {
-		t.Fatalf("expected tier 1 attack to have no automatic extra effects, got %+v", result.PreparedSpell.Effects)
+	if result.PreparedSpell.TemplateID != SpellTemplateAttack {
+		t.Fatalf("expected attack template, got %q", result.PreparedSpell.TemplateID)
 	}
 }
 

@@ -62,7 +62,7 @@ func BuildElementalAttackSpell(request SpellBuildRequest) (PreparedSpell, error)
 	return PreparedSpell{
 		SpellID:              request.Path.SpellID(),
 		DisplayName:          fmt.Sprintf("%s Attack", profile.DisplayName),
-		TemplateID:           SpellTemplateElementalBurst,
+		TemplateID:           SpellTemplateAttack,
 		Path:                 request.Path,
 		ElementMarkID:        request.Path.Element,
 		SpecializationMarkID: request.Path.Specialization,
