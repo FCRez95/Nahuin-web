@@ -12,7 +12,7 @@ import type { GameScene } from "../scene/GameScene";
 import type { GameShell } from "../ui/GameShell";
 import type { PreparedSpellState } from "../ui/MagicPanel";
 
-const MANA_CHARGE_PER_SECOND = 10;
+const MANA_CHARGE_PER_SECOND = 15;
 const MANA_CHARGE_TICK_MS = 80;
 
 export type MagicControllerOptions = {
@@ -76,6 +76,7 @@ export class MagicController {
       this.preparedSpell = undefined;
       this.creationActive = false;
       this.clearChargeTimer();
+      this.render();
       void this.refreshMagic();
       return;
     }
@@ -149,6 +150,7 @@ export class MagicController {
   destroy() {
     this.abortController?.abort();
     this.clearChargeTimer();
+    this.options.shell.setPreparedSpell(undefined);
   }
 
   private async refreshMagic() {
@@ -402,6 +404,10 @@ export class MagicController {
       currentMana: Math.max(0, player?.currentMana ?? 0),
       preparedSpell: this.preparedSpell
     });
+    this.options.shell.setPreparedSpell(
+      this.preparedSpell,
+      this.preparedSpell ? this.error : undefined
+    );
   }
 
   private clampManaCharged(manaCharged: number) {

@@ -106,7 +106,7 @@ func buildElementalAttackEffect(elementMarkID MarkID, manaCharged int) *Prepared
 		return &PreparedSpellElementalEffect{
 			EffectType:      ElementalRiderEffectWeakBurn,
 			DurationSeconds: elementalAttackWeakBurnDurationSeconds,
-			DamagePerSecond: 1 * (1 + 0.1*mana),
+			DamagePerSecond: 1 * (1 + 0.035*mana),
 		}
 	case MarkWater:
 		return &PreparedSpellElementalEffect{
@@ -117,12 +117,12 @@ func buildElementalAttackEffect(elementMarkID MarkID, manaCharged int) *Prepared
 	case MarkEarth:
 		return &PreparedSpellElementalEffect{
 			EffectType:      ElementalRiderEffectWeakRoot,
-			DurationSeconds: 1 * (1 + 0.05*mana),
+			DurationSeconds: 1 * (1 + 0.035*mana),
 		}
 	case MarkAir:
 		return &PreparedSpellElementalEffect{
 			EffectType:        ElementalRiderEffectWeakPush,
-			PushDistanceTiles: 0.5 * (1 + 0.04*mana),
+			PushDistanceTiles: 0.5 * (1 + 0.025*mana),
 		}
 	default:
 		return nil

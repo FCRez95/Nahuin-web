@@ -506,6 +506,96 @@ input:focus {
   color: #fca5a5;
 }
 
+.game-client-status.is-spell {
+  width: min(420px, 40vw);
+  max-width: min(420px, 40vw);
+  min-height: 0;
+  color: #f8e7b7;
+  padding: 8px;
+}
+
+.game-client-spell-status {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.game-client-spell-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.game-client-spell-status-header strong,
+.game-client-spell-status-header span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-spell-status-header strong {
+  color: #fff2b8;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.game-client-spell-status-header span {
+  flex: 0 0 auto;
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 999px;
+  background: rgba(8, 47, 73, 0.58);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 4px 7px;
+  text-transform: uppercase;
+}
+
+.game-client-spell-status-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 6px;
+  margin: 0;
+}
+
+.game-client-spell-status-stats dt,
+.game-client-spell-status-stats dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-client-spell-status-stats dt {
+  color: rgba(255, 242, 184, 0.62);
+  font-size: 9px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.game-client-spell-status-stats dd {
+  grid-row: 2;
+  color: #fff7d6;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.game-client-spell-status-error {
+  margin: 0;
+  overflow: hidden;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .game-client-back {
   flex: 0 0 auto;
   border-color: rgba(45, 212, 191, 0.48);
@@ -715,72 +805,11 @@ input:focus {
   background: #38bdf8;
 }
 
-.game-client-magic-spell {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px 6px;
-  margin: 0;
-  border: 1px solid rgba(255, 242, 184, 0.1);
-  border-radius: 6px;
-  background: rgba(2, 6, 23, 0.3);
-  padding: 6px;
-}
-
-.game-client-magic-spell dt,
-.game-client-magic-spell dd {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.game-client-magic-spell dt {
-  color: rgba(255, 242, 184, 0.68);
-  font-size: 9px;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.game-client-magic-spell dd {
-  grid-row: 2;
-  color: #fff7d6;
-  font-size: 11px;
-  font-weight: 900;
-}
-
-.game-client-magic-prepared {
-  display: grid;
-  gap: 8px;
-  width: 228px;
-  border: 1px solid rgba(255, 242, 184, 0.18);
-  border-radius: 8px;
-  background:
-    linear-gradient(rgba(4, 29, 38, 0.72), rgba(4, 20, 31, 0.84)),
-    url("/assets/ui/common/main_panel_texture.png") center / cover;
-  box-shadow:
-    0 16px 36px rgba(0, 0, 0, 0.38),
-    inset 0 0 0 1px rgba(255, 244, 196, 0.06);
-  padding: 9px;
-}
-
-.game-client-magic-prepared-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.game-client-magic-prepared-header h2 {
-  margin: 0;
-  overflow: hidden;
-  color: #fff2b8;
-  font-size: 15px;
-  font-weight: 900;
-  line-height: 1.12;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.game-client-magic-cast {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  pointer-events: none;
 }
 
 .game-client-magic-action-button {
@@ -792,6 +821,7 @@ input:focus {
   font-size: 12px;
   font-weight: 900;
   line-height: 1.1;
+  pointer-events: auto;
   white-space: normal;
 }
 
@@ -799,6 +829,21 @@ input:focus {
   border-color: rgba(56, 189, 248, 0.36);
   background: rgba(12, 74, 110, 0.84);
   color: #e0f2fe;
+}
+
+.game-client-magic-panel.is-prepared {
+  width: auto;
+  touch-action: manipulation;
+}
+
+.game-client-magic-panel.is-prepared .game-client-magic-action-button {
+  width: 74px;
+  height: 54px;
+  min-height: 54px;
+  border-radius: 999px;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.34),
+    inset 0 0 0 1px rgba(255, 244, 196, 0.06);
 }
 
 .game-client-loot-backdrop {
@@ -1734,6 +1779,20 @@ input:focus {
     padding: 7px 8px;
   }
 
+  .game-client-status.is-spell {
+    width: min(240px, 42vw);
+    max-width: min(240px, 42vw);
+    padding: 7px;
+  }
+
+  .game-client-spell-status-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .game-client-spell-status-stats dd:nth-of-type(n + 3) {
+    grid-row: 4;
+  }
+
   .game-client-character-button {
     width: 48px;
     height: 48px;
@@ -1747,8 +1806,7 @@ input:focus {
     width: min(228px, calc(100vw - 20px));
   }
 
-  .game-client-magic-canvas,
-  .game-client-magic-prepared {
+  .game-client-magic-canvas {
     width: min(228px, calc(100vw - 20px));
   }
 
@@ -1788,18 +1846,15 @@ input:focus {
     min-height: 30px;
   }
 
-  .game-client-magic-prepared {
-    gap: 6px;
-    padding: 8px;
-  }
-
-  .game-client-magic-prepared-header h2 {
-    font-size: 13px;
-  }
-
   .game-client-magic-action-button {
     min-height: 32px;
     font-size: 11px;
+  }
+
+  .game-client-magic-panel.is-prepared .game-client-magic-action-button {
+    width: 68px;
+    height: 50px;
+    min-height: 50px;
   }
 
   .game-client-loot-backdrop {

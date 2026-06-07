@@ -2,7 +2,6 @@ import type {
   MagicMarkSummary,
   SpellCreatedMessage
 } from "../../shared/types";
-import { formatNumber } from "./itemDetails";
 
 const ELEMENT_ROW_OFFSET_Y = 44;
 const ELEMENT_ROW_SPACING = 52;
@@ -277,42 +276,17 @@ export class MagicPanel {
   private renderPreparedSpell() {
     const spell = this.state.preparedSpell;
     const panel = document.createElement("div");
-    panel.className = "game-client-magic-prepared";
-
-    const header = document.createElement("header");
-    header.className = "game-client-magic-prepared-header";
-    header.append(
-      elementWithText("h2", spell?.displayName ?? "Spell"),
-      this.renderStatus()
-    );
-
-    const stats = document.createElement("dl");
-    stats.className = "game-client-magic-spell";
-    if (spell) {
-      stats.append(
-        detailTerm("Cost"),
-        detailValue(String(spell.manaCost)),
-        detailTerm("Damage"),
-        detailValue(`${spell.damageMin}-${spell.damageMax}`),
-        detailTerm("Range"),
-        detailValue(formatNumber(spell.range))
-      );
-      if (spell.elementalEffect) {
-        stats.append(
-          detailTerm("Effect"),
-          detailValue(formatElementalEffect(spell.elementalEffect))
-        );
-      }
-    }
+    panel.className = "game-client-magic-cast";
 
     const castButton = document.createElement("button");
     castButton.type = "button";
     castButton.className = "game-client-magic-action-button game-client-magic-action-button-primary";
     castButton.dataset.magicCast = "true";
     castButton.disabled = !spell || Boolean(this.state.pending);
+    castButton.ariaLabel = spell ? `Cast ${spell.displayName}` : "Cast spell";
     castButton.textContent = "Cast";
 
-    panel.append(header, stats, castButton);
+    panel.append(castButton);
     return panel;
   }
 
@@ -515,45 +489,5 @@ export class MagicPanel {
   private positionMark(element: HTMLElement, position: MarkPosition) {
     element.style.left = `calc(50% + ${Math.round(position.x)}px)`;
     element.style.top = `calc(50% + ${Math.round(position.y)}px)`;
-  }
-}
-
-function elementWithText<K extends keyof HTMLElementTagNameMap>(
-  tagName: K,
-  text: string
-) {
-  const element = document.createElement(tagName);
-  element.textContent = text;
-  return element;
-}
-
-function detailTerm(text: string) {
-  const term = document.createElement("dt");
-  term.textContent = text;
-  return term;
-}
-
-function detailValue(text: string) {
-  const value = document.createElement("dd");
-  value.textContent = text;
-  return value;
-}
-
-function formatElementalEffect(effect: PreparedSpellState["elementalEffect"]) {
-  if (!effect) {
-    return "";
-  }
-
-  switch (effect.effectType) {
-    case "weak_burn":
-      return `Weak Burn ${formatNumber(effect.damagePerSecond ?? 0)}/s`;
-    case "weak_slow":
-      return `Weak Slow ${formatNumber(effect.slowPercent ?? 0)}%`;
-    case "weak_root":
-      return `Weak Root ${formatNumber(effect.duration ?? 0)}s`;
-    case "weak_push":
-      return `Weak Push ${formatNumber(effect.pushDistanceTiles ?? 0)}`;
-    default:
-      return effect.effectType;
   }
 }

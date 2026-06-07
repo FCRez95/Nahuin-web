@@ -1,7 +1,8 @@
 import type {
   LootContainerPayload,
   MonsterSnapshot,
-  PlayerSnapshot
+  PlayerSnapshot,
+  SpellCreatedMessage
 } from "../../shared/types";
 import {
   CharacterModal,
@@ -10,6 +11,9 @@ import {
 } from "./CharacterModal";
 import { LootModal, type LootModalActions } from "./LootModal";
 import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./MagicPanel";
+import { formatNumber } from "./itemDetails";
+
+type PreparedSpellHudState = SpellCreatedMessage["payload"];
 
 export type GameShellOptions = {
   root: HTMLDivElement;
@@ -19,6 +23,10 @@ export type GameShellOptions = {
 
 export class GameShell {
   private statusEl?: HTMLElement;
+  private statusMessage = "";
+  private statusTone: "default" | "error" = "default";
+  private preparedSpell?: PreparedSpellHudState;
+  private preparedSpellError?: string;
   private playerVitalsEl?: HTMLElement;
   private hpFillEl?: HTMLElement;
   private hpValueEl?: HTMLElement;
@@ -74,7 +82,7 @@ export class GameShell {
             </div>
           </section>
         </div>
-        <p class="game-client-status" data-game-ui data-game-status role="status"></p>
+        <section class="game-client-status" data-game-ui data-game-status role="status"></section>
         <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Character">
           <img src="/assets/ui/character_btn.png" alt="" draggable="false" />
         </button>
@@ -123,12 +131,15 @@ export class GameShell {
   }
 
   setStatus(message: string, tone: "default" | "error" = "default") {
-    if (!this.statusEl) {
-      return;
-    }
+    this.statusMessage = message;
+    this.statusTone = tone;
+    this.renderStatus();
+  }
 
-    this.statusEl.textContent = message;
-    this.statusEl.dataset.tone = tone;
+  setPreparedSpell(spell: PreparedSpellHudState | undefined, error?: string) {
+    this.preparedSpell = spell;
+    this.preparedSpellError = error;
+    this.renderStatus();
   }
 
   setPlayer(player: PlayerSnapshot | undefined) {
@@ -219,5 +230,86 @@ export class GameShell {
     if (valueEl) {
       valueEl.textContent = `${Math.max(0, current)}/${Math.max(0, max)}`;
     }
+  }
+
+  private renderStatus() {
+    if (!this.statusEl) {
+      return;
+    }
+
+    this.statusEl.replaceChildren();
+    this.statusEl.className = `game-client-status${this.preparedSpell ? " is-spell" : ""}`;
+
+    if (!this.preparedSpell) {
+      this.statusEl.textContent = this.statusMessage;
+      this.statusEl.dataset.tone = this.statusTone;
+      this.statusEl.ariaLabel = "World status";
+      return;
+    }
+
+    this.statusEl.dataset.tone = this.preparedSpellError ? "error" : "default";
+    this.statusEl.ariaLabel = "Prepared spell";
+    this.statusEl.append(this.renderPreparedSpellStatus(this.preparedSpell));
+  }
+
+  private renderPreparedSpellStatus(spell: PreparedSpellHudState) {
+    const panel = document.createElement("div");
+    panel.className = "game-client-spell-status";
+
+    const header = document.createElement("header");
+    header.className = "game-client-spell-status-header";
+
+    const title = document.createElement("strong");
+    title.textContent = spell.displayName;
+
+    const aim = document.createElement("span");
+    aim.textContent = spell.aimType === "selected_target" ? "Target" : spell.aimType;
+
+    header.append(title, aim);
+
+    const stats = document.createElement("dl");
+    stats.className = "game-client-spell-status-stats";
+    appendSpellStatusStat(stats, "Cost", String(spell.manaCost));
+    appendSpellStatusStat(stats, "Damage", `${spell.damageMin}-${spell.damageMax}`);
+    appendSpellStatusStat(stats, "Range", formatNumber(spell.range));
+    if (spell.elementalEffect) {
+      appendSpellStatusStat(stats, "Effect", formatSpellElementalEffect(spell.elementalEffect));
+    }
+
+    panel.append(header, stats);
+
+    if (this.preparedSpellError) {
+      const error = document.createElement("p");
+      error.className = "game-client-spell-status-error";
+      error.textContent = this.preparedSpellError;
+      panel.append(error);
+    }
+
+    return panel;
+  }
+}
+
+function appendSpellStatusStat(parent: HTMLDListElement, label: string, value: string) {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = value;
+  parent.append(term, detail);
+}
+
+function formatSpellElementalEffect(
+  effect: NonNullable<PreparedSpellHudState["elementalEffect"]>
+) {
+  switch (effect.effectType) {
+    case "weak_burn":
+      return `Burn ${formatNumber(effect.damagePerSecond ?? 0)}/s`;
+    case "weak_slow":
+      return `Slow ${formatNumber(effect.slowPercent ?? 0)}%`;
+    case "weak_root":
+      return `Root ${formatNumber(effect.duration ?? 0)}s`;
+    case "weak_push":
+      return `Push ${formatNumber(effect.pushDistanceTiles ?? 0)}`;
+    default:
+      return effect.effectType;
   }
 }
