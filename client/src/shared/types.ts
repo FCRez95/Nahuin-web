@@ -174,6 +174,7 @@ export type SpellCreatedMessage = {
     playerId: string;
     spellId: string;
     displayName: string;
+    templateId: string;
     path: SpellPath;
     aimType: string;
     manaCost: number;
@@ -183,6 +184,8 @@ export type SpellCreatedMessage = {
     cooldown: number;
     damageMin: number;
     damageMax: number;
+    healingMin?: number;
+    healingMax?: number;
     nextSpellCastUnix: number;
     elementalEffect?: SpellElementalEffect;
   };
@@ -218,8 +221,11 @@ export type SpellResultMessage = {
     targetId: string;
     elementMarkId?: string;
     damage: number;
+    healing?: number;
     monsterCurrentHp: number;
     monsterMaxHp: number;
+    playerCurrentHp?: number;
+    playerMaxHp?: number;
     killed: boolean;
     nextSpellCastUnix?: number;
   };

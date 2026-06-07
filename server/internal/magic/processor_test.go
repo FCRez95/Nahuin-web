@@ -24,10 +24,47 @@ func TestBuildPreparedSpellAllowsOwnedBoundTierOneAttack(t *testing.T) {
 	}
 }
 
+func TestBuildPreparedSpellAllowsOwnedBoundTierOneWaterHeal(t *testing.T) {
+	characterMagic := CharacterMagicState{
+		OwnedElements: []CharacterElementalMark{{ElementMarkID: MarkWater}},
+		Paths: []CharacterMagicPath{{
+			ElementMarkID:        MarkWater,
+			SpecializationMarkID: MarkHeal,
+			Depth:                TierSpecialization,
+		}},
+	}
+
+	result, err := BuildPreparedSpell(SpellBuildRequest{
+		PlayerID:    "player-1",
+		Path:        SpellPath{Element: MarkWater, Specialization: MarkHeal},
+		ManaCharged: 5,
+		MagicLevel:  1,
+	}, characterMagic)
+	if err != nil {
+		t.Fatalf("BuildPreparedSpell returned error: %v", err)
+	}
+
+	if result.PreparedSpell.SpellID != "water_heal" {
+		t.Fatalf("expected water_heal spell id, got %q", result.PreparedSpell.SpellID)
+	}
+	if result.PreparedSpell.AimType != AimTypeSelf {
+		t.Fatalf("expected self aim, got %q", result.PreparedSpell.AimType)
+	}
+	if result.PreparedSpell.TemplateID != SpellTemplateHeal {
+		t.Fatalf("expected heal template, got %q", result.PreparedSpell.TemplateID)
+	}
+	if result.PreparedSpell.HealingMin != 6 || result.PreparedSpell.HealingMax != 9 {
+		t.Fatalf("expected healing range 6-9, got %d-%d",
+			result.PreparedSpell.HealingMin,
+			result.PreparedSpell.HealingMax,
+		)
+	}
+}
+
 func TestBuildPreparedSpellRejectsUnownedElement(t *testing.T) {
 	_, err := BuildPreparedSpell(SpellBuildRequest{
 		PlayerID:    "player-1",
-		Path:        SpellPath{Element: MarkWater, Specialization: MarkAttack},
+		Path:        SpellPath{Element: MarkEarth, Specialization: MarkAttack},
 		ManaCharged: 5,
 		MagicLevel:  1,
 	}, NewBootstrapCharacterMagic())

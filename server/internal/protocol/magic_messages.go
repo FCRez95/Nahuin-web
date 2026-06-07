@@ -20,6 +20,7 @@ type SpellCreatedPayload struct {
 	PlayerID          string                       `json:"playerId"`
 	SpellID           string                       `json:"spellId"`
 	DisplayName       string                       `json:"displayName"`
+	TemplateID        string                       `json:"templateId"`
 	Path              SpellPathPayload             `json:"path"`
 	AimType           string                       `json:"aimType"`
 	ManaCost          int                          `json:"manaCost"`
@@ -29,6 +30,8 @@ type SpellCreatedPayload struct {
 	Cooldown          float64                      `json:"cooldown"`
 	DamageMin         int                          `json:"damageMin"`
 	DamageMax         int                          `json:"damageMax"`
+	HealingMin        int                          `json:"healingMin,omitempty"`
+	HealingMax        int                          `json:"healingMax,omitempty"`
 	NextSpellCastUnix int64                        `json:"nextSpellCastUnix"`
 	ElementalEffect   *SpellElementalEffectPayload `json:"elementalEffect,omitempty"`
 }
@@ -68,8 +71,11 @@ type SpellResultPayload struct {
 	TargetID          string `json:"targetId"`
 	ElementMarkID     string `json:"elementMarkId,omitempty"`
 	Damage            int    `json:"damage"`
+	Healing           int    `json:"healing,omitempty"`
 	MonsterCurrentHP  int    `json:"monsterCurrentHp"`
 	MonsterMaxHP      int    `json:"monsterMaxHp"`
+	PlayerCurrentHP   int    `json:"playerCurrentHp,omitempty"`
+	PlayerMaxHP       int    `json:"playerMaxHp,omitempty"`
 	Killed            bool   `json:"killed"`
 	NextSpellCastUnix int64  `json:"nextSpellCastUnix,omitempty"`
 }

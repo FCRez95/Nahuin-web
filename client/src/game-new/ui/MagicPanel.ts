@@ -320,9 +320,7 @@ export class MagicPanel {
     }
 
     if (this.state.preparedSpell) {
-      status.textContent = this.state.preparedSpell.aimType === "selected_target"
-        ? "Target"
-        : this.state.preparedSpell.aimType;
+      status.textContent = formatMagicAimType(this.state.preparedSpell.aimType);
       return status;
     }
 
@@ -498,5 +496,16 @@ export class MagicPanel {
   private positionMark(element: HTMLElement, position: MarkPosition) {
     element.style.left = `calc(50% + ${Math.round(position.x)}px)`;
     element.style.top = `calc(50% + ${Math.round(position.y)}px)`;
+  }
+}
+
+function formatMagicAimType(aimType: string) {
+  switch (aimType) {
+    case "selected_target":
+      return "Target";
+    case "self":
+      return "Self";
+    default:
+      return aimType;
   }
 }

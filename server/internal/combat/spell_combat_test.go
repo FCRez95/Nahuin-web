@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
 )
@@ -107,6 +108,64 @@ func TestProcessPreparedSpellCastRejectsPlayerSpellCooldownWithoutConsumingSpell
 	}
 	if monster.CurrentHP != monster.Stats.MaxHP {
 		t.Fatalf("expected monster to remain undamaged, got hp=%d", monster.CurrentHP)
+	}
+}
+
+func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing.T) {
+	state := world.NewState()
+	stats := character.NewDefaultPlayerStats()
+	player := &world.RuntimePlayer{
+		PlayerID:       "player-1",
+		Name:           "player-1",
+		ZoneID:         "zone_1",
+		Position:       world.Position{X: 1, Y: 1},
+		CharacterLevel: character.NewProgress(1, character.ExperienceToNextCharacterLevel(1)),
+		Stats:          stats,
+		CurrentHP:      80,
+		PreparedSpell: &magic.PreparedSpell{
+			SpellID:         "water_heal",
+			DisplayName:     "Water Heal",
+			TemplateID:      magic.SpellTemplateHeal,
+			Path:            magic.SpellPath{Element: magic.MarkWater, Specialization: magic.MarkHeal},
+			ElementMarkID:   magic.MarkWater,
+			AimType:         magic.AimTypeSelf,
+			CooldownSeconds: 2.5,
+			HealingMin:      10,
+			HealingMax:      10,
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+
+	beforeCastUnix := time.Now().UnixMilli()
+	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	if !casted {
+		t.Fatal("expected heal spell to cast")
+	}
+	if outcome.SpellResult.Healing != 10 {
+		t.Fatalf("expected heal amount 10, got %d", outcome.SpellResult.Healing)
+	}
+	if outcome.SpellResult.PlayerCurrentHP != 90 {
+		t.Fatalf("expected result player hp 90, got %d", outcome.SpellResult.PlayerCurrentHP)
+	}
+	if outcome.SpellResult.PlayerMaxHP != stats.MaxHP {
+		t.Fatalf("expected result player max hp %d, got %d", stats.MaxHP, outcome.SpellResult.PlayerMaxHP)
+	}
+	if outcome.SpellResult.ElementMarkID != string(magic.MarkWater) {
+		t.Fatalf("expected water result element, got %q", outcome.SpellResult.ElementMarkID)
+	}
+
+	playerCopy, ok := state.PlayerCopy(player.PlayerID)
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.CurrentHP != 90 {
+		t.Fatalf("expected player hp 90, got %d", playerCopy.CurrentHP)
+	}
+	if playerCopy.PreparedSpell != nil {
+		t.Fatalf("expected prepared spell to be cleared after heal, got %+v", playerCopy.PreparedSpell)
+	}
+	if playerCopy.NextSpellCastUnix <= beforeCastUnix {
+		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
 	}
 }
 

@@ -8,10 +8,12 @@ type ElementalRiderEffectType string
 
 const (
 	SpellTemplateAttack SpellTemplateID = "attack"
+	SpellTemplateHeal   SpellTemplateID = "heal"
 )
 
 const (
 	AimTypeSelectedTarget AimType = "selected_target"
+	AimTypeSelf           AimType = "self"
 )
 
 const (

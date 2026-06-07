@@ -22,6 +22,7 @@ const SPELL_DAMAGE_COLOR_BY_ELEMENT: Record<string, number> = {
 };
 
 const DEFAULT_SPELL_DAMAGE_COLOR = 0xc4b5fd;
+const SPELL_HEALING_COLOR = 0x22c55e;
 
 export class BattleController {
   constructor(private readonly options: BattleControllerOptions) {}
@@ -95,6 +96,12 @@ export class BattleController {
 
   applySpellResult(message: SpellResultMessage) {
     const payload = message.payload;
+
+    if (payload.playerCurrentHp !== undefined && payload.playerMaxHp !== undefined) {
+      this.applySpellHealResult(message);
+      return;
+    }
+
     const target = this.options.scene.monsterById(payload.targetId);
     const targetPosition = target?.targetPosition;
 
@@ -116,6 +123,35 @@ export class BattleController {
     }
 
     this.options.targetController.syncWithScene();
+  }
+
+  private applySpellHealResult(message: SpellResultMessage) {
+    const payload = message.payload;
+    const healingText = `+${payload.healing ?? 0}`;
+    const localPlayer = this.options.scene.playerSnapshot();
+
+    if (localPlayer?.playerId === payload.playerId) {
+      const updatedPlayer = this.options.scene.updatePlayerVitals(
+        payload.playerCurrentHp ?? localPlayer.currentHp,
+        payload.playerMaxHp ?? localPlayer.stats.maxHp
+      );
+      if (!updatedPlayer) {
+        return;
+      }
+
+      this.options.shell.setPlayer(updatedPlayer);
+      this.options.scene.showFloatingText(updatedPlayer.position, healingText, SPELL_HEALING_COLOR);
+      return;
+    }
+
+    const remotePlayer = this.options.scene.updateRemotePlayerVitals(
+      payload.playerId,
+      payload.playerCurrentHp ?? 0,
+      payload.playerMaxHp ?? 0
+    );
+    if (remotePlayer) {
+      this.options.scene.showFloatingText(remotePlayer.position, healingText, SPELL_HEALING_COLOR);
+    }
   }
 
   private showAt(position: Vec2 | undefined, text: string, color: number) {

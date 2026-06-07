@@ -286,6 +286,7 @@ func BuildSpellCreatedMessage(
 			PlayerID:    playerID,
 			SpellID:     preparedSpell.SpellID,
 			DisplayName: preparedSpell.DisplayName,
+			TemplateID:  string(preparedSpell.TemplateID),
 			Path: SpellPathPayload{
 				Element:        string(preparedSpell.Path.Element),
 				Specialization: string(preparedSpell.Path.Specialization),
@@ -300,6 +301,8 @@ func BuildSpellCreatedMessage(
 			Cooldown:          preparedSpell.CooldownSeconds,
 			DamageMin:         preparedSpell.DamageMin,
 			DamageMax:         preparedSpell.DamageMax,
+			HealingMin:        preparedSpell.HealingMin,
+			HealingMax:        preparedSpell.HealingMax,
 			NextSpellCastUnix: nextSpellCastUnix,
 			ElementalEffect: BuildSpellElementalEffectPayload(
 				preparedSpell.ElementalEffect,

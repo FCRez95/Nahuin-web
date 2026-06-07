@@ -263,15 +263,21 @@ export class GameShell {
     title.textContent = spell.displayName;
 
     const aim = document.createElement("span");
-    aim.textContent = spell.aimType === "selected_target" ? "Target" : spell.aimType;
+    aim.textContent = formatSpellAimType(spell.aimType);
 
     header.append(title, aim);
 
     const stats = document.createElement("dl");
     stats.className = "game-client-spell-status-stats";
     appendSpellStatusStat(stats, "Cost", String(spell.manaCost));
-    appendSpellStatusStat(stats, "Damage", `${spell.damageMin}-${spell.damageMax}`);
-    appendSpellStatusStat(stats, "Range", formatNumber(spell.range));
+    if ((spell.healingMax ?? 0) > 0) {
+      appendSpellStatusStat(stats, "Healing", `${spell.healingMin ?? 0}-${spell.healingMax ?? 0}`);
+    } else {
+      appendSpellStatusStat(stats, "Damage", `${spell.damageMin}-${spell.damageMax}`);
+    }
+    if (spell.range > 0) {
+      appendSpellStatusStat(stats, "Range", formatNumber(spell.range));
+    }
     if (spell.elementalEffect) {
       appendSpellStatusStat(stats, "Effect", formatSpellElementalEffect(spell.elementalEffect));
     }
@@ -286,6 +292,17 @@ export class GameShell {
     }
 
     return panel;
+  }
+}
+
+function formatSpellAimType(aimType: string) {
+  switch (aimType) {
+    case "selected_target":
+      return "Target";
+    case "self":
+      return "Self";
+    default:
+      return aimType;
   }
 }
 

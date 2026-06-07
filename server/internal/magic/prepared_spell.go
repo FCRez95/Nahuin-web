@@ -17,6 +17,9 @@ type PreparedSpell struct {
 	DamageMin int
 	DamageMax int
 
+	HealingMin int
+	HealingMax int
+
 	ElementalEffect *PreparedSpellElementalEffect
 
 	CreatedAtUnix int64

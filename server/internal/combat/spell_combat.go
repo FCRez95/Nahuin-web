@@ -6,6 +6,7 @@ import (
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 )
@@ -33,6 +34,15 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 
 	spell := player.PreparedSpell
 
+	now := time.Now().UnixMilli()
+	if player.NextSpellCastUnix > 0 && now < player.NextSpellCastUnix {
+		return SpellCastOutcome{}, false
+	}
+
+	if spell.TemplateID == magic.SpellTemplateHeal {
+		return processPreparedHealSpellCastLocked(player, spell, now), true
+	}
+
 	if player.SelectedTargetID == "" {
 		return SpellCastOutcome{}, false
 	}
@@ -45,11 +55,6 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 
 	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
 		player.SelectedTargetID = ""
-		return SpellCastOutcome{}, false
-	}
-
-	now := time.Now().UnixMilli()
-	if player.NextSpellCastUnix > 0 && now < player.NextSpellCastUnix {
 		return SpellCastOutcome{}, false
 	}
 
@@ -109,6 +114,61 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		CreatedLootContainer: createdLootContainer,
 		MonsterStateChanged:  monsterStateChanged,
 	}, true
+}
+
+func processPreparedHealSpellCastLocked(
+	player *world.RuntimePlayer,
+	spell *magic.PreparedSpell,
+	now int64,
+) SpellCastOutcome {
+	healing := rollSpellDamage(spell.HealingMin, spell.HealingMax)
+	playerMaxHP := playerMaxHP(player)
+	missingHP := playerMaxHP - player.CurrentHP
+	if healing > missingHP {
+		healing = missingHP
+	}
+	if healing < 0 {
+		healing = 0
+	}
+
+	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
+
+	player.CurrentHP += healing
+	player.NextSpellCastUnix = nextSpellCastUnix
+	player.PreparedSpell = nil
+
+	skillLeveledUp := false
+	if healing > 0 {
+		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+	}
+
+	return SpellCastOutcome{
+		SpellResult: protocol.SpellResultPayload{
+			PlayerID:          player.PlayerID,
+			SpellID:           spell.SpellID,
+			DisplayName:       spell.DisplayName,
+			ElementMarkID:     preparedSpellElementID(spell),
+			Healing:           healing,
+			PlayerCurrentHP:   player.CurrentHP,
+			PlayerMaxHP:       playerMaxHP,
+			NextSpellCastUnix: nextSpellCastUnix,
+		},
+		SkillLeveledUp: skillLeveledUp,
+	}
+}
+
+func playerMaxHP(player *world.RuntimePlayer) int {
+	if player == nil {
+		return 0
+	}
+
+	finalStats := character.CalculatePlayerFinalBattleStats(
+		player.Stats,
+		player.CharacterLevel,
+		player.Equipment,
+		content.HasShieldEquipped(player.Equipment),
+	)
+	return finalStats.MaxHP
 }
 
 func rollSpellDamage(minDamage int, maxDamage int) int {

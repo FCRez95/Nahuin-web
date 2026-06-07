@@ -400,12 +400,14 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	}
 
 	log.Printf(
-		"create_spell success. player=%s spell=%s mana_spent=%d damage=%d-%d",
+		"create_spell success. player=%s spell=%s mana_spent=%d damage=%d-%d healing=%d-%d",
 		playerID,
 		result.PreparedSpell.SpellID,
 		creation.ManaSpent,
 		result.PreparedSpell.DamageMin,
 		result.PreparedSpell.DamageMax,
+		result.PreparedSpell.HealingMin,
+		result.PreparedSpell.HealingMax,
 	)
 
 	return s.WriteJSON(

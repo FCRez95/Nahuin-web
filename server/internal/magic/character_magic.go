@@ -35,11 +35,20 @@ func NewBootstrapCharacterMagic() CharacterMagicState {
 				ElementMarkID:  MarkFire,
 				AcquiredAtUnix: time.Now().UnixMilli(),
 			},
+			{
+				ElementMarkID:  MarkWater,
+				AcquiredAtUnix: time.Now().UnixMilli(),
+			},
 		},
 		Paths: []CharacterMagicPath{
 			{
 				ElementMarkID:        MarkFire,
 				SpecializationMarkID: MarkAttack,
+				Depth:                TierSpecialization,
+			},
+			{
+				ElementMarkID:        MarkWater,
+				SpecializationMarkID: MarkHeal,
 				Depth:                TierSpecialization,
 			},
 		},

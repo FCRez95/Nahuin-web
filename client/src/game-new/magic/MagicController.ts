@@ -306,31 +306,33 @@ export class MagicController {
       return;
     }
 
-    const selectedTargetId = this.options.getSelectedTargetId();
-    if (!selectedTargetId) {
-      this.error = "No target";
-      this.render();
-      return;
-    }
-
-    const targetDistance = this.selectedTargetDistance(selectedTargetId);
-    if (targetDistance === undefined) {
-      this.error = "No target";
-      this.render();
-      return;
-    }
-
-    if (targetDistance > spell.range) {
-      this.error = "Out of range";
-      this.render();
-      return;
-    }
-
     const cooldownRemainingMs = this.spellCooldownRemainingMs();
     if (cooldownRemainingMs > 0) {
       this.error = `Cooldown ${formatCooldown(cooldownRemainingMs)}`;
       this.render();
       return;
+    }
+
+    if (spell.aimType === "selected_target") {
+      const selectedTargetId = this.options.getSelectedTargetId();
+      if (!selectedTargetId) {
+        this.error = "No target";
+        this.render();
+        return;
+      }
+
+      const targetDistance = this.selectedTargetDistance(selectedTargetId);
+      if (targetDistance === undefined) {
+        this.error = "No target";
+        this.render();
+        return;
+      }
+
+      if (targetDistance > spell.range) {
+        this.error = "Out of range";
+        this.render();
+        return;
+      }
     }
 
     this.error = undefined;
