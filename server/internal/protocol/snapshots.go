@@ -25,12 +25,17 @@ func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
 }
 
 func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
+	finalStats := world.PlayerFinalBattleStats(&player, time.Now().UnixMilli())
+	stats := player.Stats
+	stats.MaxHP = finalStats.MaxHP
+	stats.MaxMana = finalStats.MaxMana
+
 	return PlayerSnapshot{
 		PlayerID:       player.PlayerID,
 		Name:           player.Name,
 		ZoneID:         player.ZoneID,
 		Position:       player.Position,
-		Stats:          player.Stats,
+		Stats:          stats,
 		CharacterLevel: player.CharacterLevel,
 		CurrentHP:      player.CurrentHP,
 		CurrentMana:    player.CurrentMana,

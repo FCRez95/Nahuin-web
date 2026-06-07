@@ -1,6 +1,7 @@
 import type { Ticker } from "pixi.js";
 import type {
   AttackResultMessage,
+  CharacterLevelUpMessage,
   CharacterRefreshRequiredMessage,
   LootContainerMessage,
   LootContainerRemovedMessage,
@@ -19,6 +20,7 @@ import type {
   WorldSnapshotMessage
 } from "../shared/types";
 import { CharacterController } from "./character/CharacterController";
+import { fetchCharacterSummary } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
 import { GameInput } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
@@ -266,7 +268,7 @@ export class GameClient {
         this.lootController?.removeContainer(message as LootContainerRemovedMessage);
         return;
       case "character_level_up":
-        this.progressionController?.applyCharacterLevelUp();
+        this.applyCharacterLevelUp(message as CharacterLevelUpMessage);
         this.characterController?.refreshIfOpen();
         this.magicController?.refreshCharacterSummary();
         return;
@@ -378,6 +380,47 @@ export class GameClient {
   private applyCharacterRefreshRequired(_message: CharacterRefreshRequiredMessage) {
     this.characterController?.refreshIfOpen();
     this.magicController?.refreshCharacterSummary();
+  }
+
+  private applyCharacterLevelUp(message: CharacterLevelUpMessage) {
+    this.progressionController?.applyCharacterLevelUp();
+    const updatedPlayer = this.scene?.applyPlayerSnapshot(message.payload);
+    if (updatedPlayer) {
+      this.shell?.setPlayer(updatedPlayer);
+      this.magicController?.syncWithPlayer();
+    }
+    void this.refreshPlayerHudFromCharacterSummary();
+  }
+
+  private async refreshPlayerHudFromCharacterSummary() {
+    const player = this.scene?.playerSnapshot();
+    if (!player) {
+      return;
+    }
+
+    try {
+      const summary = await fetchCharacterSummary(player.playerId);
+      const updatedPlayer = this.scene?.applyPlayerSnapshot({
+        ...player,
+        name: summary.name,
+        characterLevel: summary.characterLevel,
+        currentHp: summary.currentHp,
+        currentMana: summary.currentMana,
+        equipment: summary.equipment,
+        stats: {
+          ...player.stats,
+          maxHp: summary.maxHp,
+          maxMana: summary.maxMana,
+          skills: summary.skills
+        }
+      });
+      if (updatedPlayer) {
+        this.shell?.setPlayer(updatedPlayer);
+        this.magicController?.syncWithPlayer();
+      }
+    } catch (error) {
+      console.error("Failed to refresh player HUD after level up", error);
+    }
   }
 
   private applyWorldSnapshot(message: WorldSnapshotMessage) {

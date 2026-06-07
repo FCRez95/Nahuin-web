@@ -386,6 +386,7 @@ export type LootContainerRemovedMessage = {
 
 export type CharacterLevelUpMessage = {
   type: "character_level_up";
+  payload?: PlayerSnapshot;
 };
 
 export type SkillLevelUpMessage = {

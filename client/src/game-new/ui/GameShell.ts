@@ -176,7 +176,7 @@ export class GameShell {
     this.playerSnapshot = player;
     this.playerVitalsEl.hidden = false;
     if (this.playerNameEl) {
-      this.playerNameEl.textContent = player.name;
+      this.playerNameEl.textContent = `${player.name} - Lvl ${player.characterLevel.level}`;
     }
     this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.stats.maxHp);
     this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.stats.maxMana);

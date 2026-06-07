@@ -93,9 +93,12 @@ func (s *Server) sendLevelUpNotifications(
 	skillLeveledUp bool,
 ) {
 	if characterLeveledUp {
-		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
-			Type: "character_level_up",
-		})
+		if player, ok := s.State.PlayerCopy(playerID); ok {
+			s.WriteJSONToPlayer(ctx, playerID, protocol.CharacterLevelUpMessage{
+				Type:    "character_level_up",
+				Payload: protocol.PlayerToSnapshot(player),
+			})
+		}
 	}
 
 	if skillLeveledUp {

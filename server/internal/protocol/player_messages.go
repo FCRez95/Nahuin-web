@@ -67,6 +67,11 @@ type SaveAndLeaveWorldSucceededMessage struct {
 	Type string `json:"type"`
 }
 
+type CharacterLevelUpMessage struct {
+	Type    string         `json:"type"`
+	Payload PlayerSnapshot `json:"payload"`
+}
+
 type PlayerPositionPayload struct {
 	PlayerID string  `json:"playerId"`
 	X        float64 `json:"x"`

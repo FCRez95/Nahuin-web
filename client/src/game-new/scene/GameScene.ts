@@ -129,6 +129,19 @@ export class GameScene {
     this.updateCamera();
   }
 
+  applyPlayerSnapshot(snapshot: PlayerSnapshot | undefined) {
+    if (!snapshot || !this.map || !this.player || snapshot.playerId !== this.player.playerId) {
+      return undefined;
+    }
+
+    this.player = snapshot;
+    if (this.playerView) {
+      updatePlayerViewForSnapshot(this.playerView, this.map, snapshot);
+    }
+    this.updateCamera();
+    return this.player;
+  }
+
   applyMonsterState(message: MonsterStateMessage) {
     this.monsterController?.applySnapshots(message.payload.monsters);
   }
