@@ -8,7 +8,8 @@ import {
   aimsForPath,
   extraEffectsForPath,
   MAGIC_TIER_AIM,
-  MAGIC_TIER_EXTRA_EFFECT
+  MAGIC_TIER_EXTRA_EFFECT,
+  specializationsForElement
 } from "../magic/magicCatalog";
 import { GameConnection } from "../network/GameConnection";
 import type { GameShell } from "../ui/GameShell";
@@ -34,6 +35,7 @@ export class CharacterController {
   private selectedMagicSpecializationMarkId?: string;
   private selectedMagicAimMarkId?: string;
   private selectedMagicExtraEffectMarkId?: string;
+  private magicActionError?: string;
   private open = false;
   private loading = false;
   private pendingAction = false;
@@ -89,6 +91,9 @@ export class CharacterController {
         this.selectMagicExtraEffectMark(markId);
         this.render();
       },
+      onSpendMagicSpecializationPoint: () => {
+        this.spendMagicSpecializationPoint();
+      },
       onEquipSelected: () => {
         this.equipSelected();
       },
@@ -101,6 +106,7 @@ export class CharacterController {
   async openModal() {
     this.open = true;
     this.summary = undefined;
+    this.magicActionError = undefined;
     this.render();
     await this.refresh();
   }
@@ -108,6 +114,7 @@ export class CharacterController {
   closeModal() {
     this.open = false;
     this.error = undefined;
+    this.magicActionError = undefined;
     this.loading = false;
     this.pendingAction = false;
     this.abortController?.abort();
@@ -120,6 +127,12 @@ export class CharacterController {
     }
 
     void this.refresh();
+  }
+
+  applyMagicSpecializationPointSpendFailed(reason: string) {
+    this.pendingAction = false;
+    this.magicActionError = reason || "Could not spend specialization point";
+    this.render();
   }
 
   destroy() {
@@ -155,6 +168,7 @@ export class CharacterController {
       this.summary = summary;
       this.loading = false;
       this.pendingAction = false;
+      this.magicActionError = undefined;
       this.ensureSelectionExists();
       this.render();
     } catch (error) {
@@ -199,6 +213,24 @@ export class CharacterController {
     this.scheduleActionRefresh();
   }
 
+  private spendMagicSpecializationPoint() {
+    if (
+      this.pendingAction ||
+      !this.selectedMagicCrystalMarkId ||
+      !this.selectedMagicSpecializationMarkId
+    ) {
+      return;
+    }
+
+    this.pendingAction = true;
+    this.magicActionError = undefined;
+    this.options.connection.sendSpendMagicSpecializationPoint(
+      this.selectedMagicCrystalMarkId,
+      this.selectedMagicSpecializationMarkId
+    );
+    this.render();
+  }
+
   private scheduleActionRefresh() {
     this.clearActionRefreshTimer();
     this.actionRefreshTimer = window.setTimeout(() => {
@@ -227,7 +259,8 @@ export class CharacterController {
       selectedMagicCrystalMarkId: this.selectedMagicCrystalMarkId,
       selectedMagicSpecializationMarkId: this.selectedMagicSpecializationMarkId,
       selectedMagicAimMarkId: this.selectedMagicAimMarkId,
-      selectedMagicExtraEffectMarkId: this.selectedMagicExtraEffectMarkId
+      selectedMagicExtraEffectMarkId: this.selectedMagicExtraEffectMarkId,
+      magicActionError: this.magicActionError
     };
 
     this.options.shell.setCharacterState(state);
@@ -263,6 +296,7 @@ export class CharacterController {
       return;
     }
 
+    this.magicActionError = undefined;
     this.selectedMagicCrystalMarkId = markId;
     this.selectedMagicSpecializationMarkId = this.firstMagicPathForCrystal(markId)
       ?.specialization.markId;
@@ -271,11 +305,11 @@ export class CharacterController {
   }
 
   private selectMagicSpecializationMark(markId: string) {
-    const path = this.magicPathForSelection(this.selectedMagicCrystalMarkId, markId);
-    if (!path) {
+    if (!this.canSelectMagicSpecializationMark(markId)) {
       return;
     }
 
+    this.magicActionError = undefined;
     this.selectedMagicSpecializationMarkId = markId;
     this.selectedMagicAimMarkId = this.firstSelectableMagicAimMarkId();
     this.selectedMagicExtraEffectMarkId = this.firstSelectableMagicExtraEffectMarkId();
@@ -286,6 +320,7 @@ export class CharacterController {
       return;
     }
 
+    this.magicActionError = undefined;
     this.selectedMagicAimMarkId = markId;
     this.selectedMagicExtraEffectMarkId = this.firstSelectableMagicExtraEffectMarkId();
   }
@@ -295,6 +330,7 @@ export class CharacterController {
       return;
     }
 
+    this.magicActionError = undefined;
     this.selectedMagicExtraEffectMarkId = markId;
   }
 
@@ -335,10 +371,7 @@ export class CharacterController {
 
     if (
       this.selectedMagicSpecializationMarkId &&
-      !this.magicPathForSelection(
-        this.selectedMagicCrystalMarkId,
-        this.selectedMagicSpecializationMarkId
-      )
+      !this.canSelectMagicSpecializationMark(this.selectedMagicSpecializationMarkId)
     ) {
       this.selectedMagicSpecializationMarkId = undefined;
     }
@@ -387,6 +420,16 @@ export class CharacterController {
     return this.magicPathForSelection(
       this.selectedMagicCrystalMarkId,
       this.selectedMagicSpecializationMarkId
+    );
+  }
+
+  private canSelectMagicSpecializationMark(markId: string | undefined) {
+    if (!this.selectedMagicCrystalMarkId || !markId) {
+      return false;
+    }
+
+    return specializationsForElement(this.selectedMagicCrystalMarkId).some((mark) =>
+      mark.markId === markId
     );
   }
 

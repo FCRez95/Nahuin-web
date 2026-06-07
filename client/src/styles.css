@@ -1670,15 +1670,69 @@ input:focus {
 
 .game-client-character-magic-view {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
   min-height: 0;
   height: 100%;
 }
 
+.game-client-character-magic-info {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid rgba(255, 242, 184, 0.13);
+  border-radius: 8px;
+  background: rgba(2, 18, 27, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 196, 0.04);
+  padding: 8px;
+}
+
+.game-client-character-magic-points,
+.game-client-character-magic-selected {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.game-client-character-magic-points span,
+.game-client-character-magic-selected span {
+  color: rgba(255, 242, 184, 0.72);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.game-client-character-magic-points strong,
+.game-client-character-magic-selected strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #fff2b8;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.game-client-character-magic-action-error {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: right;
+}
+
+.game-client-character-magic-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-height: 0;
+}
+
 .game-client-character-magic-column {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 8px;
   overflow: hidden;
   padding: 8px;
@@ -1809,6 +1863,10 @@ input:focus {
   font-size: 11px;
   font-weight: 800;
   line-height: 1.1;
+}
+
+.game-client-character-magic-action {
+  min-width: 0;
 }
 
 .game-client-character-equipment-view {
@@ -2279,7 +2337,8 @@ input:focus {
 
   .game-client-character-overview-columns,
   .game-client-character-equipment-view,
-  .game-client-character-magic-view {
+  .game-client-character-magic-view,
+  .game-client-character-magic-columns {
     gap: 6px;
   }
 
@@ -2332,7 +2391,29 @@ input:focus {
     width: clamp(34px, 9vw, 46px);
   }
 
-  .game-client-character-magic-view {
+  .game-client-character-magic-info {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .game-client-character-magic-action-error {
+    grid-column: 1 / -1;
+    font-size: 9px;
+    text-align: left;
+  }
+
+  .game-client-character-magic-points span,
+  .game-client-character-magic-selected span {
+    font-size: 9px;
+  }
+
+  .game-client-character-magic-points strong,
+  .game-client-character-magic-selected strong {
+    font-size: 11px;
+  }
+
+  .game-client-character-magic-columns {
     grid-template-columns: repeat(4, minmax(96px, 1fr));
     overflow-x: auto;
   }

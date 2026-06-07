@@ -24,15 +24,16 @@ type SupabaseCharacterStore struct {
 }
 
 type characterRow struct {
-	ID                string  `json:"id"`
-	Name              string  `json:"name"`
-	ZoneID            string  `json:"zone_id"`
-	PositionX         float64 `json:"position_x"`
-	PositionY         float64 `json:"position_y"`
-	Level             int     `json:"level"`
-	CurrentExperience int     `json:"current_experience"`
-	CurrentHP         int     `json:"current_hp"`
-	CurrentMana       int     `json:"current_mana"`
+	ID                        string  `json:"id"`
+	Name                      string  `json:"name"`
+	ZoneID                    string  `json:"zone_id"`
+	PositionX                 float64 `json:"position_x"`
+	PositionY                 float64 `json:"position_y"`
+	Level                     int     `json:"level"`
+	CurrentExperience         int     `json:"current_experience"`
+	CurrentHP                 int     `json:"current_hp"`
+	CurrentMana               int     `json:"current_mana"`
+	MagicSpecializationPoints int     `json:"magic_specialization_points"`
 }
 
 type characterSkillRow struct {
@@ -170,12 +171,13 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 			X: characterRecord.PositionX,
 			Y: characterRecord.PositionY,
 		},
-		CurrentHP:   characterRecord.CurrentHP,
-		CurrentMana: characterRecord.CurrentMana,
-		Stats:       stats,
-		Equipment:   equipment,
-		Inventory:   inventory,
-		Magic:       characterMagic,
+		CurrentHP:                 characterRecord.CurrentHP,
+		CurrentMana:               characterRecord.CurrentMana,
+		Stats:                     stats,
+		Equipment:                 equipment,
+		Inventory:                 inventory,
+		Magic:                     characterMagic,
+		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
 	}, nil
 }
 
@@ -190,7 +192,7 @@ func (store *SupabaseCharacterStore) loadCharacter(
 		"characters",
 		url.Values{
 			"id":     []string{"eq." + characterID},
-			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana"},
+			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points"},
 			"limit":  []string{"1"},
 		},
 		accessToken,

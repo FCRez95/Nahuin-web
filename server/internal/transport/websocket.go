@@ -76,6 +76,8 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			s.handleEquipItem(ctx, client, msg.Payload)
 		case "unequip_item":
 			s.handleUnequipItem(ctx, client, msg.Payload)
+		case "spend_magic_specialization_point":
+			s.handleSpendMagicSpecializationPoint(ctx, client, msg.Payload)
 		case "create_spell":
 			err = s.handleCreateSpell(ctx, client, msg.Payload)
 		case "spell_cast":

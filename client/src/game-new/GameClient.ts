@@ -4,6 +4,7 @@ import type {
   CharacterRefreshRequiredMessage,
   LootContainerMessage,
   LootContainerRemovedMessage,
+  MagicSpecializationPointSpendFailedMessage,
   MonsterAttackResultMessage,
   MonsterStateMessage,
   PlayerCorrectionMessage,
@@ -261,6 +262,11 @@ export class GameClient {
         return;
       case "character_refresh_required":
         this.applyCharacterRefreshRequired(message as CharacterRefreshRequiredMessage);
+        return;
+      case "magic_specialization_point_spend_failed":
+        this.characterController?.applyMagicSpecializationPointSpendFailed(
+          (message as MagicSpecializationPointSpendFailedMessage).payload.reason
+        );
         return;
       case "enter_world_failed":
         this.enterWorldFailed = true;

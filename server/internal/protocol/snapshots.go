@@ -148,7 +148,7 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		Equipment:        player.Equipment,
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
-		Magic:            BuildCharacterMagicSummary(player.Magic),
+		Magic:            BuildCharacterMagicSummary(player.Magic, player.MagicSpecializationPoints),
 	}
 }
 
@@ -245,11 +245,15 @@ func BuildPlayerStatusEffectSummary(effects []world.PlayerStatusEffect) []Player
 	return summary
 }
 
-func BuildCharacterMagicSummary(characterMagic magic.CharacterMagicState) CharacterMagicSummary {
+func BuildCharacterMagicSummary(
+	characterMagic magic.CharacterMagicState,
+	specializationPoints int,
+) CharacterMagicSummary {
 	summary := CharacterMagicSummary{
-		OwnedElements: []MagicMarkSummary{},
-		Paths:         []MagicPathSummary{},
-		LearnedMarks:  []MagicLearnedMarkSummary{},
+		OwnedElements:        []MagicMarkSummary{},
+		Paths:                []MagicPathSummary{},
+		LearnedMarks:         []MagicLearnedMarkSummary{},
+		SpecializationPoints: specializationPoints,
 	}
 
 	for _, ownedElement := range characterMagic.OwnedElements {
@@ -292,6 +296,17 @@ func BuildCharacterMagicSummary(characterMagic magic.CharacterMagicState) Charac
 	}
 
 	return summary
+}
+
+func BuildMagicSpecializationPointSpendFailedMessage(
+	reason string,
+) MagicSpecializationPointSpendFailedMessage {
+	return MagicSpecializationPointSpendFailedMessage{
+		Type: "magic_specialization_point_spend_failed",
+		Payload: MagicSpecializationPointSpendFailedPayload{
+			Reason: reason,
+		},
+	}
 }
 
 func BuildSpellCreatedMessage(

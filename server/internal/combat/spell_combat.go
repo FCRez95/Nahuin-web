@@ -83,7 +83,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 
 	skillLeveledUp := false
 	if damage > 0 {
-		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+		skillLeveledUp = awardMagicSkillXP(player)
 	}
 
 	characterLeveledUp := false
@@ -143,7 +143,7 @@ func processPreparedHealSpellCastLocked(
 
 	skillLeveledUp := false
 	if healing > 0 {
-		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+		skillLeveledUp = awardMagicSkillXP(player)
 	}
 
 	return SpellCastOutcome{
@@ -188,7 +188,7 @@ func processPreparedBuffSpellCastLocked(
 
 	skillLeveledUp := false
 	if appliedBuff {
-		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+		skillLeveledUp = awardMagicSkillXP(player)
 	}
 
 	return SpellCastOutcome{

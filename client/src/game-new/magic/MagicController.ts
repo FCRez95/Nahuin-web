@@ -531,6 +531,7 @@ function emptyMagic(): CharacterMagicSummary {
   return {
     ownedElements: [],
     paths: [],
-    learnedMarks: []
+    learnedMarks: [],
+    specializationPoints: 0
   };
 }

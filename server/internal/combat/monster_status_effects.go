@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"nahuin/server/internal/character"
-	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -226,7 +225,7 @@ func buildStatusEffectDamageOutcomesLocked(
 			continue
 		}
 
-		skillLeveledUp := character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+		skillLeveledUp := awardMagicSkillXP(player)
 		if skillLeveledUp {
 			outcome := outcomeForPlayer(&outcomes, playerID)
 			outcome.SkillLeveledUp = true

@@ -122,6 +122,19 @@ export class GameConnection {
     });
   }
 
+  sendSpendMagicSpecializationPoint(
+    elementMarkId: string,
+    specializationMarkId: string
+  ) {
+    this.send({
+      type: "spend_magic_specialization_point",
+      payload: {
+        elementMarkId,
+        specializationMarkId
+      }
+    });
+  }
+
   sendCreateSpell(_playerId: string, path: SpellPath, manaCharged: number) {
     this.send({
       type: "create_spell",

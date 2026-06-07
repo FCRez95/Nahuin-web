@@ -31,6 +31,10 @@ func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
 		t.Fatalf("expected unloaded axe skill to be nil, got %+v", player.Stats.Skills.AxeFighting)
 	}
 
+	if player.MagicSpecializationPoints != 2 {
+		t.Fatalf("expected 2 magic specialization points, got %d", player.MagicSpecializationPoints)
+	}
+
 	assertSkillsJSON(t, player.Stats.Skills, "{}")
 }
 
@@ -79,15 +83,16 @@ func newTestCharacterStore(
 		switch r.URL.Path {
 		case "/rest/v1/characters":
 			_ = json.NewEncoder(w).Encode([]characterRow{{
-				ID:                "character-1",
-				Name:              "Noahk",
-				ZoneID:            "zone_1",
-				PositionX:         23,
-				PositionY:         23,
-				Level:             1,
-				CurrentExperience: 0,
-				CurrentHP:         100,
-				CurrentMana:       100,
+				ID:                        "character-1",
+				Name:                      "Noahk",
+				ZoneID:                    "zone_1",
+				PositionX:                 23,
+				PositionY:                 23,
+				Level:                     1,
+				CurrentExperience:         0,
+				CurrentHP:                 100,
+				CurrentMana:               100,
+				MagicSpecializationPoints: 2,
 			}})
 		case "/rest/v1/character_skills":
 			_ = json.NewEncoder(w).Encode(skillRows)

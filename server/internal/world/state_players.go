@@ -61,23 +61,24 @@ type SpellCreationSuccessResult struct {
 }
 
 type RuntimePlayer struct {
-	PlayerID          string                    `json:"playerId"`
-	Name              string                    `json:"name"`
-	CharacterLevel    character.Progress        `json:"characterLevel"`
-	ZoneID            string                    `json:"zoneId"`
-	Position          Position                  `json:"position"`
-	CurrentHP         int                       `json:"currentHp"`
-	CurrentMana       int                       `json:"currentMana"`
-	Stats             character.PlayerStats     `json:"stats"`
-	Equipment         content.PlayerEquipment   `json:"equipment"`
-	Inventory         []character.InventoryItem `json:"inventory"`
-	LastAttackUnix    int64                     `json:"-"`
-	NextSpellCastUnix int64                     `json:"-"`
-	LastPositionUnix  int64                     `json:"-"`
-	SelectedTargetID  string                    `json:"-"`
-	Magic             magic.CharacterMagicState `json:"-"`
-	PreparedSpell     *magic.PreparedSpell      `json:"-"`
-	ActiveEffects     []PlayerStatusEffect      `json:"activeEffects,omitempty"`
+	PlayerID                  string                    `json:"playerId"`
+	Name                      string                    `json:"name"`
+	CharacterLevel            character.Progress        `json:"characterLevel"`
+	ZoneID                    string                    `json:"zoneId"`
+	Position                  Position                  `json:"position"`
+	CurrentHP                 int                       `json:"currentHp"`
+	CurrentMana               int                       `json:"currentMana"`
+	Stats                     character.PlayerStats     `json:"stats"`
+	Equipment                 content.PlayerEquipment   `json:"equipment"`
+	Inventory                 []character.InventoryItem `json:"inventory"`
+	LastAttackUnix            int64                     `json:"-"`
+	NextSpellCastUnix         int64                     `json:"-"`
+	LastPositionUnix          int64                     `json:"-"`
+	SelectedTargetID          string                    `json:"-"`
+	Magic                     magic.CharacterMagicState `json:"-"`
+	MagicSpecializationPoints int                       `json:"-"`
+	PreparedSpell             *magic.PreparedSpell      `json:"-"`
+	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
 }
 
 func BuildDevPlayer() *RuntimePlayer {

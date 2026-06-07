@@ -303,6 +303,68 @@ func (s *Server) handleUnequipItem(ctx context.Context, client *Client, payloadB
 	log.Printf("unequip_item ignored. player=%s slot=%s", playerID, payload.EquipmentSlot)
 }
 
+func (s *Server) handleSpendMagicSpecializationPoint(
+	ctx context.Context,
+	client *Client,
+	payloadBytes json.RawMessage,
+) {
+	var payload protocol.SpendMagicSpecializationPointPayload
+
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		log.Printf("invalid spend_magic_specialization_point payload: %v", err)
+		_ = s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildMagicSpecializationPointSpendFailedMessage("invalid payload"),
+		)
+		return
+	}
+
+	playerID := client.PlayerID
+	if playerID == "" {
+		log.Printf("spend_magic_specialization_point before enter_world")
+		_ = s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildMagicSpecializationPointSpendFailedMessage("player not in world"),
+		)
+		return
+	}
+
+	result := s.State.SpendMagicSpecializationPoint(
+		playerID,
+		magic.MarkID(payload.ElementMarkID),
+		magic.MarkID(payload.SpecializationMarkID),
+	)
+	if !result.Spent {
+		log.Printf(
+			"spend_magic_specialization_point failed. player=%s element=%s specialization=%s reason=%s",
+			playerID,
+			payload.ElementMarkID,
+			payload.SpecializationMarkID,
+			result.Reason,
+		)
+		_ = s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildMagicSpecializationPointSpendFailedMessage(result.Reason),
+		)
+		return
+	}
+
+	log.Printf(
+		"spend_magic_specialization_point success. player=%s element=%s specialization=%s depth=%d points=%d",
+		playerID,
+		payload.ElementMarkID,
+		payload.SpecializationMarkID,
+		result.Path.Depth,
+		result.SpecializationPoints,
+	)
+	s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
+		Type: "character_refresh_required",
+	})
+}
+
 func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var payload protocol.CreateSpellPayload
 

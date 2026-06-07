@@ -41,6 +41,7 @@ export type CharacterModalState = {
   selectedMagicSpecializationMarkId?: string;
   selectedMagicAimMarkId?: string;
   selectedMagicExtraEffectMarkId?: string;
+  magicActionError?: string;
 };
 
 export type CharacterModalActions = {
@@ -53,6 +54,7 @@ export type CharacterModalActions = {
   onSelectMagicSpecializationMark: (markId: string) => void;
   onSelectMagicAimMark: (markId: string) => void;
   onSelectMagicExtraEffectMark: (markId: string) => void;
+  onSpendMagicSpecializationPoint: () => void;
   onEquipSelected: () => void;
   onUnequipSelected: () => void;
 };
@@ -197,6 +199,11 @@ export class CharacterModal {
 
       if (extraEffectMarkId) {
         actions.onSelectMagicExtraEffectMark(extraEffectMarkId);
+        return;
+      }
+
+      if (target?.closest("[data-spend-magic-specialization-point]")) {
+        actions.onSpendMagicSpecializationPoint();
         return;
       }
 
@@ -403,6 +410,12 @@ export class CharacterModal {
 
     const selectedCrystal = selectedMagicCrystal(magic, this.state.selectedMagicCrystalMarkId);
     const selectedCrystalMarkId = selectedCrystal?.markId;
+    const selectedSpecialization = selectedCrystalMarkId
+      ? selectedMagicSpecialization(
+        selectedCrystalMarkId,
+        this.state.selectedMagicSpecializationMarkId
+      )
+      : undefined;
     const selectedPath = selectedCrystalMarkId
       ? selectedMagicPath(
         magic,
@@ -419,11 +432,22 @@ export class CharacterModal {
       )
       : undefined;
 
-    view.append(
+    const columns = document.createElement("div");
+    columns.className = "game-client-character-magic-columns";
+    columns.append(
       this.renderMagicCrystalColumn(magic, selectedCrystalMarkId),
-      this.renderMagicSpecializationColumn(magic, selectedCrystalMarkId, selectedPath),
-      this.renderMagicAimColumn(magic, selectedPath),
-      this.renderMagicExtraEffectColumn(magic, selectedPath, selectedAim)
+      this.renderMagicSpecializationColumn(
+        magic,
+        selectedCrystalMarkId,
+        selectedSpecialization,
+        selectedPath
+      ),
+      this.renderMagicAimColumn(magic, selectedSpecialization, selectedPath),
+      this.renderMagicExtraEffectColumn(magic, selectedSpecialization, selectedPath, selectedAim)
+    );
+    view.append(
+      this.renderMagicSelectedInfo(magic, selectedCrystal, selectedSpecialization, selectedPath),
+      columns
     );
     return view;
   }
@@ -455,6 +479,7 @@ export class CharacterModal {
   private renderMagicSpecializationColumn(
     magic: CharacterMagicSummary,
     selectedCrystalMarkId: string | undefined,
+    selectedSpecialization: MagicMarkSummary | undefined,
     selectedPath: MagicPathSummary | undefined
   ) {
     const column = this.renderMagicColumn("Specializations");
@@ -470,8 +495,7 @@ export class CharacterModal {
       const path = magicPathFor(magic, selectedCrystalMarkId, mark.markId);
       list.append(this.renderMagicMarkButton({
         mark,
-        disabled: !path,
-        selected: Boolean(path && selectedPath === path),
+        selected: mark.markId === selectedSpecialization?.markId,
         dataset: "magicSpecializationMarkId",
         status: path ? `Depth ${path.depth}` : "Unbound"
       }));
@@ -481,18 +505,92 @@ export class CharacterModal {
       list.append(this.renderMagicEmpty("None"));
     }
 
-    column.append(list);
+    column.append(list, this.renderMagicSpecializationAction(
+      magic,
+      selectedCrystalMarkId,
+      selectedSpecialization,
+      selectedPath
+    ));
     return column;
+  }
+
+  private renderMagicSelectedInfo(
+    magic: CharacterMagicSummary,
+    selectedCrystal: MagicMarkSummary | undefined,
+    selectedSpecialization: MagicMarkSummary | undefined,
+    selectedPath: MagicPathSummary | undefined
+  ) {
+    const panel = document.createElement("section");
+    panel.className = "game-client-character-magic-info";
+
+    const points = document.createElement("div");
+    points.className = "game-client-character-magic-points";
+    points.append(
+      elementWithText("span", "Specialization Points"),
+      elementWithText("strong", String(magic.specializationPoints ?? 0))
+    );
+
+    const details = document.createElement("div");
+    details.className = "game-client-character-magic-selected";
+    const title = document.createElement("strong");
+    title.textContent = selectedMagicTitle(selectedCrystal, selectedSpecialization);
+    const status = document.createElement("span");
+    status.textContent = selectedMagicStatus(selectedSpecialization, selectedPath);
+    details.append(title, status);
+
+    panel.append(points, details);
+    if (this.state.magicActionError) {
+      const error = document.createElement("p");
+      error.className = "game-client-character-magic-action-error";
+      error.textContent = this.state.magicActionError;
+      panel.append(error);
+    }
+
+    return panel;
+  }
+
+  private renderMagicSpecializationAction(
+    magic: CharacterMagicSummary,
+    selectedCrystalMarkId: string | undefined,
+    selectedSpecialization: MagicMarkSummary | undefined,
+    selectedPath: MagicPathSummary | undefined
+  ) {
+    const action = document.createElement("div");
+    action.className = "game-client-character-magic-action";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "game-client-character-action-button";
+    button.dataset.spendMagicSpecializationPoint = "true";
+    button.disabled = !canSpendMagicSpecializationPoint(
+      magic,
+      selectedCrystalMarkId,
+      selectedSpecialization,
+      selectedPath,
+      Boolean(this.state.pendingAction)
+    );
+    button.textContent = magicSpecializationActionLabel(
+      magic,
+      selectedSpecialization,
+      selectedPath,
+      Boolean(this.state.pendingAction)
+    );
+
+    action.append(button);
+    return action;
   }
 
   private renderMagicAimColumn(
     magic: CharacterMagicSummary,
+    selectedSpecialization: MagicMarkSummary | undefined,
     selectedPath: MagicPathSummary | undefined
   ) {
     const column = this.renderMagicColumn("Aim Marks");
 
     if (!selectedPath) {
-      column.append(this.renderMagicEmpty("Select a specialization"));
+      column.append(this.renderMagicEmpty(
+        selectedSpecialization ? "Unlock specialization" : "Select a specialization"
+      ));
       return column;
     }
 
@@ -525,13 +623,16 @@ export class CharacterModal {
 
   private renderMagicExtraEffectColumn(
     magic: CharacterMagicSummary,
+    selectedSpecialization: MagicMarkSummary | undefined,
     selectedPath: MagicPathSummary | undefined,
     selectedAim: MagicMarkSummary | undefined
   ) {
     const column = this.renderMagicColumn("Extra Effects");
 
     if (!selectedPath) {
-      column.append(this.renderMagicEmpty("Select a specialization"));
+      column.append(this.renderMagicEmpty(
+        selectedSpecialization ? "Unlock specialization" : "Select a specialization"
+      ));
       return column;
     }
 
@@ -924,6 +1025,18 @@ function selectedMagicCrystal(
     magic.ownedElements[0];
 }
 
+function selectedMagicSpecialization(
+  selectedCrystalMarkId: string,
+  selectedSpecializationMarkId: string | undefined
+) {
+  if (!selectedSpecializationMarkId) {
+    return undefined;
+  }
+
+  return specializationsForElement(selectedCrystalMarkId)
+    .find((mark) => mark.markId === selectedSpecializationMarkId);
+}
+
 function selectedMagicPath(
   magic: CharacterMagicSummary,
   selectedCrystalMarkId: string,
@@ -987,6 +1100,85 @@ function learnedMagicMarkStatus(learnedMark: MagicLearnedMarkSummary | undefined
   }
 
   return `Lv ${learnedMark.level}`;
+}
+
+function selectedMagicTitle(
+  selectedCrystal: MagicMarkSummary | undefined,
+  selectedSpecialization: MagicMarkSummary | undefined
+) {
+  if (selectedCrystal && selectedSpecialization) {
+    return `${selectedCrystal.name} > ${selectedSpecialization.name}`;
+  }
+
+  if (selectedCrystal) {
+    return selectedCrystal.name;
+  }
+
+  return "No magic mark selected";
+}
+
+function selectedMagicStatus(
+  selectedSpecialization: MagicMarkSummary | undefined,
+  selectedPath: MagicPathSummary | undefined
+) {
+  if (!selectedSpecialization) {
+    return "Select a specialization to inspect its path.";
+  }
+
+  if (!selectedPath) {
+    return "Not learned yet. Spend 1 point to unlock this specialization.";
+  }
+
+  if (selectedPath.depth >= MAGIC_TIER_EXTRA_EFFECT) {
+    return "Depth 3. This path is fully deepened.";
+  }
+
+  return `Depth ${selectedPath.depth}. Spend 1 point to deepen to Depth ${selectedPath.depth + 1}.`;
+}
+
+function canSpendMagicSpecializationPoint(
+  magic: CharacterMagicSummary,
+  selectedCrystalMarkId: string | undefined,
+  selectedSpecialization: MagicMarkSummary | undefined,
+  selectedPath: MagicPathSummary | undefined,
+  pending: boolean
+) {
+  return Boolean(
+    !pending &&
+    selectedCrystalMarkId &&
+    selectedSpecialization &&
+    (magic.specializationPoints ?? 0) > 0 &&
+    (!selectedPath || selectedPath.depth < MAGIC_TIER_EXTRA_EFFECT)
+  );
+}
+
+function magicSpecializationActionLabel(
+  magic: CharacterMagicSummary,
+  selectedSpecialization: MagicMarkSummary | undefined,
+  selectedPath: MagicPathSummary | undefined,
+  pending: boolean
+) {
+  if (pending) {
+    return "Spending";
+  }
+
+  if (!selectedSpecialization) {
+    return "Select Specialization";
+  }
+
+  if (selectedPath && selectedPath.depth >= MAGIC_TIER_EXTRA_EFFECT) {
+    return "Max Depth";
+  }
+
+  if ((magic.specializationPoints ?? 0) <= 0) {
+    return "No Points";
+  }
+
+  if (!selectedPath) {
+    return "Unlock Specialization";
+  }
+
+  return `Deepen to Depth ${selectedPath.depth + 1}`;
 }
 
 function magicMarkInitials(name: string) {

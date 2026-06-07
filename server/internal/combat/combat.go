@@ -125,7 +125,7 @@ func processPlayerAttackLocked(
 			weaponSkillType = mainHandWeapon.WeaponSkillType
 		}
 
-		skillLeveledUp = character.AwardWeaponSkillXP(&player.Stats.Skills, weaponSkillType)
+		skillLeveledUp = awardPlayerWeaponSkillXP(player, weaponSkillType)
 	}
 
 	characterLeveledUp := false

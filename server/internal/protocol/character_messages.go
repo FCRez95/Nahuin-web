@@ -30,9 +30,10 @@ type InventoryItemSummary struct {
 }
 
 type CharacterMagicSummary struct {
-	OwnedElements []MagicMarkSummary        `json:"ownedElements"`
-	Paths         []MagicPathSummary        `json:"paths"`
-	LearnedMarks  []MagicLearnedMarkSummary `json:"learnedMarks"`
+	OwnedElements        []MagicMarkSummary        `json:"ownedElements"`
+	Paths                []MagicPathSummary        `json:"paths"`
+	LearnedMarks         []MagicLearnedMarkSummary `json:"learnedMarks"`
+	SpecializationPoints int                       `json:"specializationPoints"`
 }
 
 type MagicPathSummary struct {
@@ -53,6 +54,20 @@ type MagicMarkSummary struct {
 	MarkID   string `json:"markId"`
 	Name     string `json:"name"`
 	Category string `json:"category"`
+}
+
+type SpendMagicSpecializationPointPayload struct {
+	ElementMarkID        string `json:"elementMarkId"`
+	SpecializationMarkID string `json:"specializationMarkId"`
+}
+
+type MagicSpecializationPointSpendFailedPayload struct {
+	Reason string `json:"reason"`
+}
+
+type MagicSpecializationPointSpendFailedMessage struct {
+	Type    string                                     `json:"type"`
+	Payload MagicSpecializationPointSpendFailedPayload `json:"payload"`
 }
 
 func MagicMarkDefinitionToSummary(definition magic.MarkDefinition) MagicMarkSummary {

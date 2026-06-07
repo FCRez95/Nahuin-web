@@ -342,6 +342,7 @@ export type CharacterMagicSummary = {
   ownedElements: MagicMarkSummary[];
   paths: MagicPathSummary[];
   learnedMarks: MagicLearnedMarkSummary[];
+  specializationPoints: number;
 };
 
 export type CharacterSummaryResponse = {
@@ -395,6 +396,13 @@ export type CharacterRefreshRequiredMessage = {
   type: "character_refresh_required";
 };
 
+export type MagicSpecializationPointSpendFailedMessage = {
+  type: "magic_specialization_point_spend_failed";
+  payload: {
+    reason: string;
+  };
+};
+
 export type EnterWorldFailedMessage = {
   type: "enter_world_failed";
   payload: {
@@ -419,6 +427,7 @@ export type ServerMessage =
   | CharacterLevelUpMessage
   | SkillLevelUpMessage
   | CharacterRefreshRequiredMessage
+  | MagicSpecializationPointSpendFailedMessage
   | EnterWorldFailedMessage
   | { type: string; payload?: unknown };
 
