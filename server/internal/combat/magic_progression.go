@@ -27,7 +27,7 @@ func awardMagicSkillXP(player *world.RuntimePlayer) bool {
 	}
 
 	startingLevel := magicSkillLevel(player)
-	leveledUp := character.AwardWeaponSkillXP(&player.Stats.Skills, content.WeaponSkillMagic)
+	leveledUp := character.AwardMagicSkillXP(&player.Stats.Skills)
 	endingLevel := magicSkillLevel(player)
 	player.MagicSpecializationPoints += specializationPointsEarnedForMagicLevels(
 		startingLevel,

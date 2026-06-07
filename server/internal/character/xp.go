@@ -3,10 +3,11 @@ package character
 import "nahuin/server/internal/content"
 
 const (
-	weaponSkillXPPerDamageAction = 50
-	shieldSkillXPPerDamageAction = 1
-	dodgingXPPerSuccessfulDodge  = 5
-	blockingXPPerSuccessfulBlock = 5
+	weaponSkillXPPerDamageAction = 5
+	magicSkillXPPerAction        = 1500
+	shieldSkillXPPerDamageAction = 5
+	dodgingXPPerSuccessfulDodge  = 15
+	blockingXPPerSuccessfulBlock = 15
 )
 
 func AwardCharacterXP(characterLevel *Progress, amount int) bool {
@@ -28,12 +29,16 @@ func AwardWeaponSkillXP(skills *Skills, weaponSkillType content.WeaponSkillType)
 	case content.WeaponSkillDistanceFighting:
 		return awardProgressXP(ensureProgress(&skills.DistanceFighting), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	case content.WeaponSkillMagic:
-		return awardProgressXP(ensureProgress(&skills.Magic), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
+		return AwardMagicSkillXP(skills)
 	case content.WeaponSkillUnarmedCombat:
 		return awardProgressXP(ensureProgress(&skills.UnarmedCombat), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	default:
 		return awardProgressXP(ensureProgress(&skills.UnarmedCombat), weaponSkillXPPerDamageAction, ExperienceToNextSkillLevel)
 	}
+}
+
+func AwardMagicSkillXP(skills *Skills) bool {
+	return awardProgressXP(ensureProgress(&skills.Magic), magicSkillXPPerAction, ExperienceToNextSkillLevel)
 }
 
 func AwardShieldXP(skills *Skills) bool {
