@@ -216,6 +216,15 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	if monster.CurrentHP != monster.Stats.MaxHP-8 {
 		t.Fatalf("expected burn to deal 8 damage, got hp=%d", monster.CurrentHP)
 	}
+	if len(result.SpellResults) != 1 {
+		t.Fatalf("expected one burn damage result, got %+v", result.SpellResults)
+	}
+	if result.SpellResults[0].SpellID != "weak_burn" {
+		t.Fatalf("expected weak burn spell result, got %+v", result.SpellResults[0])
+	}
+	if result.SpellResults[0].Damage != 8 {
+		t.Fatalf("expected burn result damage 8, got %+v", result.SpellResults[0])
+	}
 	if len(monster.ActiveEffects) != 0 {
 		t.Fatalf("expected expired burn to be removed, got %+v", monster.ActiveEffects)
 	}

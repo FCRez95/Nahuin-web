@@ -7,6 +7,7 @@ export type MonsterView = {
   container: Container;
   selection: Graphics;
   hpFill: Graphics;
+  statusLayer: Container;
   snapshot: MonsterSnapshot;
   startPosition: Vec2;
   targetPosition: Vec2;
@@ -39,8 +40,9 @@ export function createMonsterView(
     .fill(0x1f2937)
     .stroke({ color: 0x020617, width: 1 });
   const hpFill = new Graphics();
+  const statusLayer = new Container();
 
-  container.addChild(selection, body, hpBack, hpFill);
+  container.addChild(selection, body, hpBack, hpFill, statusLayer);
   setDisplayPosition(container, map, snapshot.position);
   entityLayer.addChild(container);
 
@@ -48,6 +50,7 @@ export function createMonsterView(
     container,
     selection,
     hpFill,
+    statusLayer,
     snapshot,
     startPosition: { ...snapshot.position },
     targetPosition: { ...snapshot.position },
@@ -55,6 +58,7 @@ export function createMonsterView(
     isInterpolating: false
   };
   updateMonsterHealth(view);
+  updateMonsterStatuses(view);
 
   return view;
 }
@@ -70,6 +74,7 @@ export function updateMonsterViewForSnapshot(
   view.interpolationTimer = 0;
   view.isInterpolating = distance(view.startPosition, view.targetPosition) > 0.001;
   updateMonsterHealth(view);
+  updateMonsterStatuses(view);
 }
 
 export function updateMonsterInterpolation(
@@ -110,6 +115,24 @@ export function setMonsterHealth(view: MonsterView, currentHp: number, maxHp: nu
   updateMonsterHealth(view);
 }
 
+function updateMonsterStatuses(view: MonsterView) {
+  for (const child of view.statusLayer.removeChildren()) {
+    child.destroy();
+  }
+
+  const effectTypes = uniqueActiveEffectTypes(view.snapshot.activeEffects ?? []);
+  effectTypes.forEach((effectType, index) => {
+    const badge = new Graphics();
+    const count = effectTypes.length;
+    const x = (index - (count - 1) / 2) * 13;
+    badge
+      .circle(x, -42, 5)
+      .fill(statusColor(effectType))
+      .stroke({ color: 0x111827, width: 2 });
+    view.statusLayer.addChild(badge);
+  });
+}
+
 export function setMonsterSelected(view: MonsterView, selected: boolean) {
   view.selection.visible = selected;
 }
@@ -137,6 +160,30 @@ function monsterColor(monsterType: string) {
       return 0x94a3b8;
     default:
       return 0xf97316;
+  }
+}
+
+function uniqueActiveEffectTypes(effects: MonsterSnapshot["activeEffects"]) {
+  const effectTypes: string[] = [];
+  for (const effect of effects) {
+    if (effectTypes.includes(effect.effectType)) {
+      continue;
+    }
+    effectTypes.push(effect.effectType);
+  }
+  return effectTypes;
+}
+
+function statusColor(effectType: string) {
+  switch (effectType) {
+    case "burn":
+      return 0xf97316;
+    case "slow":
+      return 0x38bdf8;
+    case "root":
+      return 0x65a30d;
+    default:
+      return 0xe5e7eb;
   }
 }
 

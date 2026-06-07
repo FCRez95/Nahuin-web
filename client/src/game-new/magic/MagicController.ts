@@ -12,7 +12,7 @@ import type { GameScene } from "../scene/GameScene";
 import type { GameShell } from "../ui/GameShell";
 import type { PreparedSpellState } from "../ui/MagicPanel";
 
-const MANA_CHARGE_PER_SECOND = 1;
+const MANA_CHARGE_PER_SECOND = 10;
 const MANA_CHARGE_TICK_MS = 80;
 
 export type MagicControllerOptions = {

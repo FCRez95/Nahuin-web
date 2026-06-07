@@ -26,6 +26,10 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			lastTick = now
 
 			effectResult := combat.ProcessMonsterStatusEffects(s.State)
+			for _, spellResult := range effectResult.SpellResults {
+				s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(spellResult))
+			}
+
 			changed := s.State.UpdateMonsterMovement(deltaSeconds)
 			if effectResult.StateChanged || changed {
 				message := protocol.BuildMonsterStateMessage(s.State.MonsterCopies())

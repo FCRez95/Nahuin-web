@@ -122,7 +122,7 @@ func buildElementalAttackEffect(elementMarkID MarkID, manaCharged int) *Prepared
 	case MarkAir:
 		return &PreparedSpellElementalEffect{
 			EffectType:        ElementalRiderEffectWeakPush,
-			PushDistanceTiles: 1 * (1 + 0.05*mana),
+			PushDistanceTiles: 0.5 * (1 + 0.04*mana),
 		}
 	default:
 		return nil

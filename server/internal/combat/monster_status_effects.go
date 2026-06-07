@@ -7,6 +7,7 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
+	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 )
 
@@ -20,6 +21,7 @@ type MonsterStatusEffectOutcome struct {
 type MonsterStatusEffectsResult struct {
 	StateChanged bool
 	Outcomes     []MonsterStatusEffectOutcome
+	SpellResults []protocol.SpellResultPayload
 }
 
 func ProcessMonsterStatusEffects(state *world.State) MonsterStatusEffectsResult {
@@ -34,11 +36,12 @@ func ProcessMonsterStatusEffects(state *world.State) MonsterStatusEffectsResult 
 			continue
 		}
 
-		changed, outcomes := processSingleMonsterStatusEffectsLocked(state, monster, now)
+		changed, outcomes, spellResults := processSingleMonsterStatusEffectsLocked(state, monster, now)
 		if changed {
 			result.StateChanged = true
 		}
 		result.Outcomes = append(result.Outcomes, outcomes...)
+		result.SpellResults = append(result.SpellResults, spellResults...)
 	}
 
 	return result
@@ -102,9 +105,9 @@ func processSingleMonsterStatusEffectsLocked(
 	state *world.State,
 	monster *world.RuntimeMonster,
 	now int64,
-) (bool, []MonsterStatusEffectOutcome) {
+) (bool, []MonsterStatusEffectOutcome, []protocol.SpellResultPayload) {
 	if len(monster.ActiveEffects) == 0 {
-		return false, nil
+		return false, nil, nil
 	}
 
 	activeEffects := make([]world.MonsterStatusEffect, 0, len(monster.ActiveEffects))
@@ -141,6 +144,7 @@ func processSingleMonsterStatusEffectsLocked(
 	}
 
 	outcomes := buildStatusEffectDamageOutcomesLocked(state, monster, damageByPlayer)
+	spellResults := buildStatusEffectSpellResults(monster, damageByPlayer)
 
 	if monster.CurrentHP <= 0 {
 		changed = true
@@ -163,11 +167,11 @@ func processSingleMonsterStatusEffectsLocked(
 		}
 
 		clearSelectedTargetForMonsterLocked(state, monster.MonsterID)
-		return changed, outcomes
+		return changed, outcomes, spellResults
 	}
 
 	monster.ActiveEffects = activeEffects
-	return changed, outcomes
+	return changed, outcomes, spellResults
 }
 
 func tickBurnDamage(effect *world.MonsterStatusEffect, now int64) int {
@@ -223,6 +227,40 @@ func buildStatusEffectDamageOutcomesLocked(
 	}
 
 	return outcomes
+}
+
+func buildStatusEffectSpellResults(
+	monster *world.RuntimeMonster,
+	damageByPlayer map[string]int,
+) []protocol.SpellResultPayload {
+	results := []protocol.SpellResultPayload{}
+
+	for playerID, damage := range damageByPlayer {
+		if playerID == "" || damage <= 0 {
+			continue
+		}
+
+		results = append(results, protocol.SpellResultPayload{
+			PlayerID:         playerID,
+			SpellID:          "weak_burn",
+			DisplayName:      "Weak Burn",
+			TargetID:         monster.MonsterID,
+			Damage:           damage,
+			MonsterCurrentHP: nonNegativeHP(monster.CurrentHP),
+			MonsterMaxHP:     monster.Stats.MaxHP,
+			Killed:           monster.CurrentHP <= 0,
+		})
+	}
+
+	return results
+}
+
+func nonNegativeHP(currentHP int) int {
+	if currentHP < 0 {
+		return 0
+	}
+
+	return currentHP
 }
 
 func outcomeForPlayer(outcomes *[]MonsterStatusEffectOutcome, playerID string) *MonsterStatusEffectOutcome {
