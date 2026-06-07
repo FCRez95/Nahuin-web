@@ -65,28 +65,30 @@ Examples:
 - Buff
 - Mobility
 - Utility
+- Heal
 
 ### Aim Mark
 
 A deeper specialization mark that defines how a spell is aimed, delivered, or targeted.
 
-Examples might include:
+Current examples:
 
 - Selected Target
 - Self
 - Projectile
+- Line
 - Stripe
 - Cone
 - Area
 - Ground Point
 
-The final list is still open for design.
+The compatibility graph in Section 8 is the current source of truth for available aim marks.
 
 ### Extra Effect Mark
 
 A deeper specialization mark that adds an extra property to a spell.
 
-Examples might include:
+Current examples:
 
 - Burn
 - Slow
@@ -95,12 +97,16 @@ Examples might include:
 - Root
 - Regenerate
 - Pierce
+- Lingering
+- Chain
+- Duration
+- Enhance
 
-The final list is still open for design.
+The compatibility graph in Section 8 is the current source of truth for available extra effect marks.
 
 ### Manacore
 
-A magical monster drop used in the process of learning or strengthening marks. A player hunts monsters, obtains Manacores, and uses them together with gateway crystals to attempt to learn new marks or improve marks he already knows.
+A magical monster drop used in the process of learning or strengthening marks. A player hunts monsters, obtains Manacores, and uses them together with gateway crystals to receive random mark instances from the graph-compatible eligible learning pool.
 
 ### Magic Level
 
@@ -176,7 +182,7 @@ Initial elemental crystal marks:
 
 Specialization marks define the role or purpose of a spell. A specialization is always attached to a specific elemental crystal mark.
 
-Initial specialization marks:
+Current specialization marks:
 
 | Mark | Purpose |
 | --- | --- |
@@ -184,6 +190,7 @@ Initial specialization marks:
 | Buff | Creates supportive spells that improve the caster or allies |
 | Mobility | Creates movement, repositioning, escape, or traversal spells |
 | Utility | Creates practical world-interaction or tactical support spells |
+| Heal | Creates recovery spells that restore health or improve survival |
 
 Candidate future specialization marks:
 
@@ -191,7 +198,6 @@ Candidate future specialization marks:
 | --- | --- |
 | Defense | Protection, barriers, resistance, guarding |
 | Control | Crowd control, terrain control, enemy restriction |
-| Restoration | Healing, cleansing, regeneration, recovery |
 | Summoning | Temporary constructs, elemental servants, created objects |
 | Trap | Delayed spells, placed hazards, reactive effects |
 | Ritual | Slower, stronger, non-combat or preparation-heavy magic |
@@ -202,7 +208,7 @@ These candidates are not final. They should be decided after the first playable 
 
 Aim marks define how the spell is directed. They are not available from the start. The character must deepen a specialization before he can start learning aim marks for that element-specialization path.
 
-Possible aim marks:
+Current aim marks:
 
 | Mark | Meaning |
 | --- | --- |
@@ -221,7 +227,7 @@ Aim marks should be balanced by range, reliability, cast time, mana cost, and ri
 
 Extra effect marks add a secondary behavior to a spell. They are deeper than aim marks and require additional specialization depth before the player can start learning them for a specific element-specialization path.
 
-Possible extra effect marks:
+Current extra effect marks:
 
 | Mark | Meaning |
 | --- | --- |
@@ -234,6 +240,8 @@ Possible extra effect marks:
 | Lingering | Leaves an effect behind for a short duration |
 | Chain | Jumps from one target to another |
 | Pull | Moves the target toward a point |
+| Duration | Extends the duration of the spell or its secondary effect |
+| Enhance | Strengthens the spell's primary behavior |
 
 The current implementation already contains effect concepts for Burn, Slow, Push, and Root. In the long-term design, these should become explicit extra effect marks when the player has unlocked the correct depth.
 
@@ -279,6 +287,7 @@ Initial specialization examples:
 | Air > Mobility | A basic air movement spell |
 | Earth > Utility | A basic earth utility spell |
 | Water > Buff | A basic water support spell |
+| Water > Heal | A basic water healing spell |
 
 The basic version of a specialization should be simple and reliable. It does not yet allow the player to fully customize aim or extra effects.
 
@@ -456,19 +465,19 @@ Selected path:
 Fire > Attack > Cone
 
 Fire allows these Extra Effect Marks:
-Burn, Push, Pierce
+Burn, Push, Lingering, Chain, Duration, Enhance
 
 Attack allows these Extra Effect Marks:
-Burn, Pierce, Chain
+Burn, Push, Pull, Root, Slow, Pierce, Lingering, Chain
 
 Cone allows these Extra Effect Marks:
-Burn, Slow
+Burn, Push, Pull, Root, Slow, Lingering
 
 Available Extra Effect Marks:
-Burn
+Burn, Push, Lingering
 ```
 
-Burn is available because it is compatible with Fire, Attack, and Cone. Push is blocked by Attack and Cone. Pierce is blocked by Cone. Slow is blocked by Fire and Attack.
+Burn, Push, and Lingering are available because they are compatible with Fire, Attack, and Cone. Chain is blocked by Cone. Pull, Root, Slow, and Pierce are blocked by Fire. Duration and Enhance are blocked by Attack and Cone.
 
 ### Path Overrides
 
@@ -638,8 +647,8 @@ Examples:
 ```text
 Fire > Attack > Projectile > Burn
 Water > Buff > Area > Regenerate
-Air > Mobility > Self > Push
-Earth > Utility > Stripe > Root
+Air > Mobility > Line > Push
+Earth > Attack > Stripe > Root
 ```
 
 ### Valid Spell Requirements
@@ -1130,31 +1139,56 @@ CompatibilityGraph
     Fire:
       Attack
       Buff
+      Mobility
+      Utility
   ElementToAim:
     Fire:
+      Selected Target
       Projectile
+      Line
       Cone
+      Area
+      Ground Point
+      Self
+      Stripe
   SpecializationToAim:
     Attack:
       Selected Target
       Projectile
+      Line
       Cone
+      Area
+      Ground Point
+      Self
+      Stripe
   ElementToExtraEffect:
     Fire:
       Burn
       Push
-      Pierce
+      Lingering
+      Chain
+      Duration
+      Enhance
   SpecializationToExtraEffect:
     Attack:
       Burn
+      Push
+      Pull
+      Root
+      Slow
       Pierce
+      Lingering
       Chain
   AimToExtraEffect:
     Cone:
       Burn
+      Push
+      Pull
+      Root
       Slow
+      Lingering
   PathOverrides:
-    Fire > Attack > Area > Burn: Deny
+    None
 ```
 
 ### Spell Creation Validation
@@ -1198,18 +1232,17 @@ The server should still validate the submitted spell path, even if the client on
 
 These questions should be answered as the system moves from design into implementation.
 
-### Specializations
+### Future Specializations
 
-- Are Attack, Buff, Mobility, and Utility enough for the first version?
-- Should Defense be its own specialization or part of Buff?
-- Should Healing be part of Buff, part of Water, or its own Restoration specialization?
-- Should Control be its own specialization or represented through extra effect marks?
+- Should Defense become its own specialization later, or stay represented through Buff, Enhance, Duration, and element rules?
+- Should Control become its own specialization later, or stay represented through Root, Slow, Push, Pull, and graph combinations?
+- Should Summoning, Trap, or Ritual become future specialization marks?
 
 ### Mark Connections
 
-Mark connection decisions should be filled in Section 8, Mark Compatibility Graph.
+Mark connection decisions live in Section 8, Mark Compatibility Graph.
 
-That section should answer:
+Any remaining `TBD` graph entries should answer:
 
 - Which specialization marks are compatible with each elemental crystal mark.
 - Which aim marks are compatible with each elemental crystal mark and each specialization mark.
@@ -1260,10 +1293,10 @@ That section should answer:
 The recommended first playable scope is:
 
 - Four elemental crystal marks: Fire, Air, Earth, Water
-- Four specialization marks: Attack, Buff, Mobility, Utility
-- One basic Tier 1 spell per element-specialization pair that is implemented
-- One aim mark: Selected Target
-- Four extra effect concepts: Burn, Slow, Push, Root
+- Five specialization marks: Attack, Buff, Mobility, Utility, Heal
+- One basic Tier 1 spell per graph-compatible element-specialization pair that is implemented
+- Eight aim marks: Selected Target, Self, Projectile, Line, Cone, Area, Stripe, Ground Point
+- Eleven extra effect concepts: Burn, Slow, Push, Root, Regenerate, Pierce, Lingering, Chain, Pull, Duration, Enhance
 - Magic level milestones every 10 levels
 - Specialization depth stored per element-specialization path
 - Mark compatibility graph stored for mark-to-mark restrictions
