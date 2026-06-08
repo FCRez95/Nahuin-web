@@ -164,7 +164,8 @@ func (s *State) UpdatePlayerPosition(
 		return result
 	}
 
-	if isPlayerMovementBlockedByOtherPlayer(player.ZoneID, playerID, player.Position, position, playerBodyRadius, s.Players) {
+	if IsOnlinePlayerZone(player.ZoneID) &&
+		isPlayerMovementBlockedByOtherPlayer(player.ZoneID, playerID, player.Position, position, playerBodyRadius, s.Players) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionPlayerCollision
 		return result

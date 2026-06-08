@@ -32,6 +32,32 @@ func TestUpdatePlayerPositionBlocksOtherPlayers(t *testing.T) {
 	}
 }
 
+func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
+	state := NewState()
+	firstPlayer := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	firstPlayer.ZoneID = ZoneRookGuard1
+	secondPlayer := testRuntimePlayer("player-2", Position{X: 2, Y: 1})
+	secondPlayer.ZoneID = ZoneRookGuard1
+	state.AddOrUpdatePlayer(firstPlayer)
+	state.AddOrUpdatePlayer(secondPlayer)
+
+	result := state.UpdatePlayerPosition(
+		"player-1",
+		Position{X: 1.4, Y: 1},
+		PlayerPositionValidationOptions{},
+	)
+
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if !result.Accepted {
+		t.Fatalf("expected RookGuard movement into another player to be accepted, got reason %q", result.Reason)
+	}
+	if result.CorrectedPosition != (Position{X: 1.4, Y: 1}) {
+		t.Fatalf("expected accepted position, got %+v", result.CorrectedPosition)
+	}
+}
+
 func TestUpdatePlayerPositionAllowsOverlappingPlayersToMoveApart(t *testing.T) {
 	state := NewState()
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", Position{X: 1, Y: 1}))

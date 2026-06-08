@@ -34,7 +34,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			zoneID = playerSnapshot.ZoneID
 		}
 
-		otherPlayers := s.State.PlayerCopiesInZone(zoneID, playerID)
+		otherPlayers := s.visiblePlayerCopiesInZone(zoneID, playerID)
 		snapshot := protocol.BuildWorldSnapshot(zoneID, s.State.MonsterCopiesInZone(zoneID), playerSnapshot, otherPlayers)
 		return s.WriteJSON(ctx, client, snapshot)
 	}
@@ -67,19 +67,29 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		s.State.InitializeZone1Monsters()
 	}
 
-	otherPlayers := s.State.PlayerCopiesInZone(player.ZoneID, player.PlayerID)
+	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
 	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), player, otherPlayers)
 	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
 		return err
 	}
 
-	s.BroadcastJSONToZoneExcept(
-		ctx,
-		player.ZoneID,
-		player.PlayerID,
-		protocol.BuildPlayerJoinedMessage(player),
-	)
+	if world.IsOnlinePlayerZone(player.ZoneID) {
+		s.BroadcastJSONToZoneExcept(
+			ctx,
+			player.ZoneID,
+			player.PlayerID,
+			protocol.BuildPlayerJoinedMessage(player),
+		)
+	}
 	return nil
+}
+
+func (s *Server) visiblePlayerCopiesInZone(zoneID string, excludedPlayerID string) []world.RuntimePlayer {
+	if !world.IsOnlinePlayerZone(zoneID) {
+		return nil
+	}
+
+	return s.State.PlayerCopiesInZone(zoneID, excludedPlayerID)
 }
 
 func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
@@ -128,11 +138,13 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 	}
 
 	s.ReleaseClientPlayerID(client)
-	s.BroadcastJSONToZone(
-		ctx,
-		player.ZoneID,
-		protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
-	)
+	if world.IsOnlinePlayerZone(player.ZoneID) {
+		s.BroadcastJSONToZone(
+			ctx,
+			player.ZoneID,
+			protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
+		)
+	}
 
 	log.Printf("save_and_leave_world success. player=%s", playerID)
 	return s.WriteJSON(ctx, client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
@@ -180,7 +192,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 
 	if result.Accepted {
 		player, ok := s.State.PlayerCopy(playerID)
-		if ok {
+		if ok && world.IsOnlinePlayerZone(player.ZoneID) {
 			s.BroadcastJSONToZoneExcept(
 				ctx,
 				player.ZoneID,

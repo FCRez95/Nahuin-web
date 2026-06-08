@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -34,11 +35,13 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		s.BroadcastJSONToZone(
-			ctx,
-			player.ZoneID,
-			protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
-		)
+		if world.IsOnlinePlayerZone(player.ZoneID) {
+			s.BroadcastJSONToZone(
+				ctx,
+				player.ZoneID,
+				protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
+			)
+		}
 	}()
 
 	err = s.WriteJSON(ctx, client, protocol.Message{
