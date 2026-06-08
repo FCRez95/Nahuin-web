@@ -85,7 +85,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
     }
 
     clearCurrentRoute();
-    createCharactersPage(options.root, {
+    routeCleanup = createCharactersPage(options.root, {
       supabase: options.supabase,
       session,
       onEnterWorld: (character) => {

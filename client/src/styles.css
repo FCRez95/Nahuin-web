@@ -245,19 +245,42 @@ input:focus {
 }
 
 .characters-shell {
+  height: 100vh;
+  height: 100svh;
   min-height: 100vh;
   min-height: 100svh;
-  overflow-y: auto;
+  overflow: hidden;
   background:
     linear-gradient(135deg, rgba(13, 17, 23, 0.9), rgba(23, 38, 43, 0.84)),
     url("/assets/terrain/stone.png");
   background-size: auto, 128px 128px;
 }
 
+.characters-shell.is-mobile-landscape-fallback {
+  position: fixed;
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  transform: translateX(100vw) rotate(90deg);
+  transform-origin: top left;
+}
+
+@supports (width: 100dvw) {
+  .characters-shell.is-mobile-landscape-fallback {
+    transform: translateX(100dvw) rotate(90deg);
+  }
+}
+
 .characters-view {
   display: grid;
+  height: 100%;
   min-height: 100vh;
   min-height: 100svh;
+  overflow: hidden;
   place-items: center;
   padding:
     max(18px, env(safe-area-inset-top))
@@ -267,16 +290,25 @@ input:focus {
 }
 
 .characters-panel {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
+  max-height: 100%;
+  min-height: 0;
   width: min(560px, 100%);
   border: 1px solid rgba(245, 248, 255, 0.14);
   border-radius: 8px;
   background: rgba(12, 17, 25, 0.88);
   box-shadow: 0 22px 44px rgba(0, 0, 0, 0.38);
   padding: 22px;
+  overflow: hidden;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+.characters-shell.is-mobile-landscape-fallback .characters-view {
+  height: 100%;
+  min-height: 100%;
 }
 
 .characters-panel h1 {
@@ -336,7 +368,14 @@ input:focus {
 
 .characters-list {
   display: grid;
+  flex: 1 1 auto;
   gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
 }
 
 .character-row {

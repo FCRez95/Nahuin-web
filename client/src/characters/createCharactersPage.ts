@@ -5,6 +5,7 @@ import {
   listCharacters,
   type CharacterSummary
 } from "./characterRepository";
+import { activateMobileGameMode } from "../game-new/mobile/MobileGameMode";
 
 export type CharactersPageOptions = {
   supabase: SupabaseClient;
@@ -17,11 +18,23 @@ export function createCharactersPage(root: HTMLDivElement, options: CharactersPa
   let characters: CharacterSummary[] = [];
   let selectedCharacterId: string | undefined;
   let createFormVisible = false;
+  const usesMobileGameMode = isTouchDevice();
+  const mobileGameMode = usesMobileGameMode
+    ? activateMobileGameMode(root, { immersive: false })
+    : undefined;
+
+  const setShellClass = () => {
+    const fallbackClass = root.classList.contains("is-mobile-landscape-fallback")
+      ? " is-mobile-landscape-fallback"
+      : "";
+    const mobileClass = usesMobileGameMode ? " is-mobile-game-mode" : "";
+    root.className = `characters-shell${mobileClass}${fallbackClass}`;
+  };
 
   const render = () => {
     const selectedCharacter = characters.find((character) => character.id === selectedCharacterId);
 
-    root.className = "characters-shell";
+    setShellClass();
     root.innerHTML = `
       <main class="characters-view">
         <section class="characters-panel" aria-labelledby="characters-title">
@@ -147,7 +160,7 @@ export function createCharactersPage(root: HTMLDivElement, options: CharactersPa
   };
 
   const load = async () => {
-    root.className = "characters-shell";
+    setShellClass();
     root.innerHTML = `
       <main class="characters-view">
         <section class="characters-panel">
@@ -175,6 +188,10 @@ export function createCharactersPage(root: HTMLDivElement, options: CharactersPa
   };
 
   void load();
+
+  return () => {
+    mobileGameMode?.destroy();
+  };
 }
 
 function characterMarkup(character: CharacterSummary, selected: boolean) {
@@ -243,4 +260,8 @@ function requireEl<T extends HTMLElement>(root: HTMLElement, selector: string): 
     throw new Error(`Missing element ${selector}`);
   }
   return element;
+}
+
+function isTouchDevice() {
+  return navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
 }

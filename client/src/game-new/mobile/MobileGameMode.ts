@@ -8,20 +8,30 @@ export type MobileGameModeController = {
   destroy: () => void;
 };
 
+export type MobileGameModeOptions = {
+  immersive?: boolean;
+};
+
 type LockableScreenOrientation = ScreenOrientation & {
   lock?: (orientation: "landscape") => Promise<void>;
 };
 
-export function activateMobileGameMode(root: HTMLElement): MobileGameModeController {
+export function activateMobileGameMode(
+  root: HTMLElement,
+  options: MobileGameModeOptions = {}
+): MobileGameModeController {
   const viewport = document.querySelector<HTMLMetaElement>("meta[name='viewport']");
   const previousViewportContent = viewport?.getAttribute("content");
   const documentElement = document.documentElement;
+  const immersive = options.immersive ?? true;
   let landscapeLocked = false;
   let fullscreenRoot: Element | undefined;
   let destroyed = false;
 
-  documentElement.classList.add("is-game-mode-active");
-  document.body.classList.add("is-game-mode-active");
+  if (immersive) {
+    documentElement.classList.add("is-game-mode-active");
+    document.body.classList.add("is-game-mode-active");
+  }
   root.classList.add("is-mobile-game-mode");
   viewport?.setAttribute("content", GAME_VIEWPORT_CONTENT);
 
@@ -119,15 +129,17 @@ export function activateMobileGameMode(root: HTMLElement): MobileGameModeControl
   window.addEventListener("orientationchange", scheduleOrientationUpdate);
   window.visualViewport?.addEventListener("resize", scheduleOrientationUpdate);
   root.addEventListener("pointerdown", requestLandscapeLockFromInput, { once: true });
-  root.addEventListener("touchstart", preventMultiTouch, { passive: false });
-  root.addEventListener("touchmove", preventMultiTouch, { passive: false });
-  root.addEventListener("contextmenu", preventRootDefault, { capture: true });
-  root.addEventListener("selectstart", preventRootDefault, { capture: true });
-  root.addEventListener("dragstart", preventRootDefault, { capture: true });
-  root.addEventListener("dblclick", preventRootDefault, { capture: true });
-  document.addEventListener("gesturestart", preventDefault, { passive: false });
-  document.addEventListener("gesturechange", preventDefault, { passive: false });
-  document.addEventListener("gestureend", preventDefault, { passive: false });
+  if (immersive) {
+    root.addEventListener("touchstart", preventMultiTouch, { passive: false });
+    root.addEventListener("touchmove", preventMultiTouch, { passive: false });
+    root.addEventListener("contextmenu", preventRootDefault, { capture: true });
+    root.addEventListener("selectstart", preventRootDefault, { capture: true });
+    root.addEventListener("dragstart", preventRootDefault, { capture: true });
+    root.addEventListener("dblclick", preventRootDefault, { capture: true });
+    document.addEventListener("gesturestart", preventDefault, { passive: false });
+    document.addEventListener("gesturechange", preventDefault, { passive: false });
+    document.addEventListener("gestureend", preventDefault, { passive: false });
+  }
 
   return {
     toGameViewportPoint: (clientX: number, clientY: number) => {
@@ -152,18 +164,22 @@ export function activateMobileGameMode(root: HTMLElement): MobileGameModeControl
       window.removeEventListener("orientationchange", scheduleOrientationUpdate);
       window.visualViewport?.removeEventListener("resize", scheduleOrientationUpdate);
       root.removeEventListener("pointerdown", requestLandscapeLockFromInput);
-      root.removeEventListener("touchstart", preventMultiTouch);
-      root.removeEventListener("touchmove", preventMultiTouch);
-      root.removeEventListener("contextmenu", preventRootDefault, { capture: true });
-      root.removeEventListener("selectstart", preventRootDefault, { capture: true });
-      root.removeEventListener("dragstart", preventRootDefault, { capture: true });
-      root.removeEventListener("dblclick", preventRootDefault, { capture: true });
-      document.removeEventListener("gesturestart", preventDefault);
-      document.removeEventListener("gesturechange", preventDefault);
-      document.removeEventListener("gestureend", preventDefault);
+      if (immersive) {
+        root.removeEventListener("touchstart", preventMultiTouch);
+        root.removeEventListener("touchmove", preventMultiTouch);
+        root.removeEventListener("contextmenu", preventRootDefault, { capture: true });
+        root.removeEventListener("selectstart", preventRootDefault, { capture: true });
+        root.removeEventListener("dragstart", preventRootDefault, { capture: true });
+        root.removeEventListener("dblclick", preventRootDefault, { capture: true });
+        document.removeEventListener("gesturestart", preventDefault);
+        document.removeEventListener("gesturechange", preventDefault);
+        document.removeEventListener("gestureend", preventDefault);
+      }
       root.classList.remove("is-mobile-game-mode", "is-mobile-landscape-fallback");
-      documentElement.classList.remove("is-game-mode-active");
-      document.body.classList.remove("is-game-mode-active");
+      if (immersive) {
+        documentElement.classList.remove("is-game-mode-active");
+        document.body.classList.remove("is-game-mode-active");
+      }
 
       if (viewport) {
         if (previousViewportContent === null) {
