@@ -1,4 +1,4 @@
-import type { Ticker } from "pixi.js";
+import { Graphics, type Ticker } from "pixi.js";
 import type {
   GameplayMap,
   LootContainerPayload,
@@ -14,6 +14,7 @@ import type {
 import { createPixiGameApp, type PixiGameApp } from "../app/createPixiGameApp";
 import { loadGameAssets, type GameAssets } from "../assets/loadGameAssets";
 import { CameraController } from "../camera/CameraController";
+import { TILE_SIZE } from "../constants";
 import {
   renderInitialSnapshot
 } from "../entities/renderInitialSnapshot";
@@ -66,6 +67,7 @@ export class GameScene {
   private playerView?: PlayerView;
   private remotePlayers = new Map<string, PlayerView>();
   private monsters = new Map<string, MonsterView>();
+  private tutorialTargetGraphic?: Graphics;
   private removeResizeHandler?: () => void;
 
   async load(stage: HTMLElement) {
@@ -78,6 +80,7 @@ export class GameScene {
   destroy() {
     this.removeResizeHandler?.();
     this.removeResizeHandler = undefined;
+    this.clearTutorialTargetTile();
     this.pixi?.destroy();
     this.pixi = undefined;
     this.assets = undefined;
@@ -205,6 +208,34 @@ export class GameScene {
     };
 
     return stageToWorld(this.map, stagePosition);
+  }
+
+  setTutorialTargetTile(position: Vec2) {
+    if (!this.pixi || !this.map) {
+      return;
+    }
+
+    this.clearTutorialTargetTile();
+
+    const inset = 4;
+    const graphic = new Graphics()
+      .rect(
+        position.x * TILE_SIZE + inset,
+        (this.map.height - 1 - position.y) * TILE_SIZE + inset,
+        TILE_SIZE - inset * 2,
+        TILE_SIZE - inset * 2
+      )
+      .fill({ color: 0xef4444, alpha: 0.38 })
+      .stroke({ color: 0xfca5a5, width: 3, alpha: 0.95 });
+
+    this.tutorialTargetGraphic = graphic;
+    this.pixi.tutorialLayer.addChild(graphic);
+  }
+
+  clearTutorialTargetTile() {
+    this.tutorialTargetGraphic?.removeFromParent();
+    this.tutorialTargetGraphic?.destroy();
+    this.tutorialTargetGraphic = undefined;
   }
 
   findMonsterAt(position: Vec2) {
@@ -371,6 +402,7 @@ export class GameScene {
       return;
     }
 
+    this.clearTutorialTargetTile();
     const map = await loadMap(mapPathForZone(zoneId));
 
     this.map = map;

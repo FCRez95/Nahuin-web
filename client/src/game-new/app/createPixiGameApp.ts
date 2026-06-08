@@ -4,6 +4,7 @@ export type PixiGameApp = {
   app: Application;
   world: Container;
   tileLayer: Container;
+  tutorialLayer: Container;
   lootLayer: Container;
   entityLayer: Container;
   effectLayer: Container;
@@ -25,17 +26,19 @@ export async function createPixiGameApp(container: HTMLElement): Promise<PixiGam
 
   const world = new Container();
   const tileLayer = new Container();
+  const tutorialLayer = new Container();
   const lootLayer = new Container();
   const entityLayer = new Container();
   const effectLayer = new Container();
 
-  world.addChild(tileLayer, lootLayer, entityLayer, effectLayer);
+  world.addChild(tileLayer, tutorialLayer, lootLayer, entityLayer, effectLayer);
   app.stage.addChild(world);
 
   return {
     app,
     world,
     tileLayer,
+    tutorialLayer,
     lootLayer,
     entityLayer,
     effectLayer,

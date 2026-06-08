@@ -11,6 +11,7 @@ import {
   type CharacterModalActions,
   type CharacterModalState
 } from "./CharacterModal";
+import { ConversationModal, type Conversation } from "./ConversationModal";
 import { LootModal, type LootModalActions } from "./LootModal";
 import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./MagicPanel";
 import { formatNumber } from "./itemDetails";
@@ -48,6 +49,7 @@ export class GameShell {
   private lootModal?: LootModal;
   private characterModal?: CharacterModal;
   private magicPanel?: MagicPanel;
+  private conversationModal?: ConversationModal;
 
   constructor(private readonly options: GameShellOptions) {}
 
@@ -125,6 +127,8 @@ export class GameShell {
     this.characterModal.mount();
     this.magicPanel = new MagicPanel(this.options.root);
     this.magicPanel.mount();
+    this.conversationModal = new ConversationModal(this.options.root);
+    this.conversationModal.mount();
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
@@ -237,6 +241,14 @@ export class GameShell {
     this.magicPanel?.bindActions(options);
   }
 
+  showConversation(conversation: Conversation) {
+    this.conversationModal?.show(conversation);
+  }
+
+  isConversationOpen() {
+    return this.conversationModal?.isOpen() ?? false;
+  }
+
   destroy() {
     this.clearPlayerEffectRefreshTimer();
     this.clearTargetEffectRefreshTimer();
@@ -246,6 +258,8 @@ export class GameShell {
     this.characterModal = undefined;
     this.magicPanel?.destroy();
     this.magicPanel = undefined;
+    this.conversationModal?.destroy();
+    this.conversationModal = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }

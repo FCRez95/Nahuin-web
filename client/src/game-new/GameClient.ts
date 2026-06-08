@@ -17,12 +17,13 @@ import type {
   SpellCreatedMessage,
   SpellCreationFailedMessage,
   SpellResultMessage,
+  Vec2,
   WorldSnapshotMessage
 } from "../shared/types";
 import { CharacterController } from "./character/CharacterController";
 import { fetchCharacterSummary } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
-import { GameInput } from "./input/GameInput";
+import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
 import { MagicController } from "./magic/MagicController";
 import {
@@ -40,6 +41,17 @@ type SaveAndLeaveResult = {
   saved: boolean;
   reason?: string;
 };
+
+type RookGuardMovementLessonState =
+  | "not_started"
+  | "go_to_target"
+  | "return_to_crystal"
+  | "completed";
+
+const ROOKGUARD_ZONE_ID = "rookguard_zone1";
+const ROOKGUARD_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
+const ROOKGUARD_MOVEMENT_TARGET_CELL: Vec2 = { x: 13, y: 7 };
+const ROOKGUARD_CRYSTAL_INTERACTION_DISTANCE = 1.75;
 
 export type GameClientOptions = {
   root: HTMLDivElement;
@@ -68,6 +80,8 @@ export class GameClient {
   private enterWorldFailed = false;
   private saveAndLeaveInFlight = false;
   private firstLoginWelcomeShown = false;
+  private currentZoneId?: string;
+  private rookGuardMovementLessonState: RookGuardMovementLessonState = "not_started";
   private pendingSaveAndLeave?: {
     resolve: (result: SaveAndLeaveResult) => void;
     timeoutId: number;
@@ -88,10 +102,7 @@ export class GameClient {
     const input = new GameInput(this.options.root, {
       toGameViewportPoint: this.mobileGameMode.toGameViewportPoint,
       onSceneTap: (tap) => {
-        if (this.lootController?.handleSceneTap(tap)) {
-          return;
-        }
-        this.targetController?.handleSceneTap(tap);
+        this.handleSceneTap(tap);
       }
     });
     this.input = input;
@@ -222,7 +233,10 @@ export class GameClient {
 
   private tick(ticker: Ticker) {
     const deltaSeconds = ticker.deltaMS / 1000;
-    this.playerController?.tick(deltaSeconds);
+    if (!this.shell?.isConversationOpen()) {
+      this.playerController?.tick(deltaSeconds);
+      this.updateRookGuardMovementLesson();
+    }
     this.scene?.tick(deltaSeconds);
   }
 
@@ -307,6 +321,18 @@ export class GameClient {
       default:
         return;
     }
+  }
+
+  private handleSceneTap(tap: SceneTap) {
+    if (this.handleRookGuardCrystalTap(tap)) {
+      return;
+    }
+
+    if (this.lootController?.handleSceneTap(tap)) {
+      return;
+    }
+
+    this.targetController?.handleSceneTap(tap);
   }
 
   private async saveAndBackToCharacters() {
@@ -427,6 +453,7 @@ export class GameClient {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
+    this.currentZoneId = message.payload.zoneId;
     await this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
@@ -436,15 +463,182 @@ export class GameClient {
 
     const playerName = message.payload.player?.name ?? "character";
     if (this.options.isFirstLogin && !this.firstLoginWelcomeShown) {
-      this.firstLoginWelcomeShown = true;
-      this.shell?.setStatus("Welcome to Nahuin");
-      void Promise.resolve(this.options.onFirstLoginSeen?.()).catch((error: unknown) => {
-        console.error("Failed to mark first login as seen", error);
-      });
+      this.showRookGuardIntroConversation(playerName, message.payload.zoneId);
       return;
     }
 
-    this.shell?.setStatus(`${playerName} entered ${message.payload.zoneId}`);
+    this.shell?.setStatus(`${playerName} entered ${formatZoneName(message.payload.zoneId)}`);
+  }
+
+  private showRookGuardIntroConversation(playerName: string, zoneId: string) {
+    this.firstLoginWelcomeShown = true;
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "Welcome to the world of Nahuin."
+        },
+        {
+          text: "You are inside the RookGuard Gateway Crystal."
+        },
+        {
+          text: "There are many Gateway Crystals throughout the world, but this crystal has a unique purpose: it prepares new adventurers before they step beyond its walls."
+        },
+        {
+          text: "The world outside is dangerous. It does not forgive hesitation, confusion, or an untested blade."
+        },
+        {
+          text: "Only those who prove their readiness inside this crystal may enter the main world.",
+          continueLabel: "Begin"
+        },
+        {
+          text: "Then your first proof is motion. Touch the lower-left movement area of the screen and drag in the direction you want to walk."
+        },
+        {
+          text: "Your path is still bound by the world around you. Some terrain cannot be crossed, and solid bodies can stop you: walls, water, other adventurers, and monsters."
+        },
+        {
+          text: "I will mark a nearby tile in red. Walk to that tile, then return to me and click this crystal to report your success.",
+          continueLabel: "Start challenge",
+          taskStatus: {
+            title: "Movement Lesson",
+            description: "Walk to the red tile, return to the RookGuard Gateway Crystal, and click it."
+          }
+        }
+      ],
+      onComplete: () => {
+        this.assignRookGuardMovementLesson(playerName, zoneId);
+      }
+    });
+  }
+
+  private assignRookGuardMovementLesson(playerName: string, zoneId: string) {
+    if (zoneId !== ROOKGUARD_ZONE_ID) {
+      this.shell?.setStatus(`${playerName} entered ${formatZoneName(zoneId)}`);
+      return;
+    }
+
+    this.rookGuardMovementLessonState = "go_to_target";
+    this.scene?.setTutorialTargetTile(ROOKGUARD_MOVEMENT_TARGET_CELL);
+    this.shell?.setStatus("Movement lesson: walk to the red tile");
+  }
+
+  private updateRookGuardMovementLesson() {
+    if (this.rookGuardMovementLessonState !== "go_to_target") {
+      return;
+    }
+
+    if (this.currentZoneId !== ROOKGUARD_ZONE_ID) {
+      return;
+    }
+
+    const player = this.scene?.playerSnapshot();
+    if (!player) {
+      return;
+    }
+
+    if (!isSameCell(cellFromWorld(player.position), ROOKGUARD_MOVEMENT_TARGET_CELL)) {
+      return;
+    }
+
+    this.rookGuardMovementLessonState = "return_to_crystal";
+    this.scene?.clearTutorialTargetTile();
+    this.shell?.setStatus("Movement lesson: return to the crystal and click it");
+  }
+
+  private handleRookGuardCrystalTap(tap: SceneTap) {
+    if (this.currentZoneId !== ROOKGUARD_ZONE_ID) {
+      return false;
+    }
+
+    const worldPosition = this.scene?.screenToWorld(tap.x, tap.y);
+    if (!worldPosition || !isSameCell(cellFromWorld(worldPosition), ROOKGUARD_CRYSTAL_CELL)) {
+      return false;
+    }
+
+    const player = this.scene?.playerSnapshot();
+    if (!player) {
+      return true;
+    }
+
+    if (distanceToCell(player.position, ROOKGUARD_CRYSTAL_CELL) > ROOKGUARD_CRYSTAL_INTERACTION_DISTANCE) {
+      this.shell?.setStatus("Move closer to the crystal before speaking with it");
+      return true;
+    }
+
+    switch (this.rookGuardMovementLessonState) {
+      case "go_to_target":
+        this.showRookGuardMovementReminder();
+        return true;
+      case "return_to_crystal":
+        this.showRookGuardMovementCompletion(player.name);
+        return true;
+      case "completed":
+        this.showRookGuardMovementCompleted();
+        return true;
+      case "not_started":
+      default:
+        this.shell?.setStatus("The crystal is waiting for the current lesson to begin");
+        return true;
+    }
+  }
+
+  private showRookGuardMovementReminder() {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "The red mark still waits. Walk onto that tile first, then return to me.",
+          continueLabel: "I understand",
+          taskStatus: {
+            title: "Movement Lesson",
+            description: "Walk to the red tile, return to the RookGuard Gateway Crystal, and click it."
+          }
+        }
+      ]
+    });
+  }
+
+  private showRookGuardMovementCompletion(playerName: string) {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "You reached the marked tile and returned. Good. You have proven that you can move with intention.",
+          continueLabel: "Continue",
+          taskStatus: {
+            title: "Movement Lesson Complete",
+            description: "You walked to the marked tile and returned to the crystal.",
+            tone: "complete"
+          }
+        }
+      ],
+      onComplete: async () => {
+        this.rookGuardMovementLessonState = "completed";
+        this.scene?.clearTutorialTargetTile();
+        this.shell?.setStatus(`${playerName} completed the movement lesson`);
+        await Promise.resolve(this.options.onFirstLoginSeen?.()).catch((error: unknown) => {
+          console.error("Failed to mark first login as seen", error);
+        });
+      }
+    });
+  }
+
+  private showRookGuardMovementCompleted() {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "Your first movement lesson is complete. Stand ready for the next instruction.",
+          continueLabel: "Continue",
+          taskStatus: {
+            title: "Movement Lesson Complete",
+            description: "You walked to the marked tile and returned to the crystal.",
+            tone: "complete"
+          }
+        }
+      ]
+    });
   }
 
   private setConnectionStatus(status: ConnectionStatus) {
@@ -472,4 +666,28 @@ export class GameClient {
         return;
     }
   }
+}
+
+function formatZoneName(zoneId: string) {
+  switch (zoneId) {
+    case ROOKGUARD_ZONE_ID:
+      return "RookGuard Gateway Crystal";
+    default:
+      return zoneId;
+  }
+}
+
+function cellFromWorld(position: Vec2): Vec2 {
+  return {
+    x: Math.floor(position.x + 0.5),
+    y: Math.floor(position.y + 0.5)
+  };
+}
+
+function isSameCell(a: Vec2, b: Vec2) {
+  return a.x === b.x && a.y === b.y;
+}
+
+function distanceToCell(position: Vec2, cell: Vec2) {
+  return Math.hypot(position.x - cell.x, position.y - cell.y);
 }
