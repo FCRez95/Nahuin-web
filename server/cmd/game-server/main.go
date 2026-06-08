@@ -21,9 +21,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load rookguard gameplay map: %v", err)
 	}
+	rookGuardStageTwoMap, err := world.LoadGameplayMap("data/maps/rookguard_zone2.json")
+	if err != nil {
+		log.Fatalf("failed to load rookguard stage 2 gameplay map: %v", err)
+	}
 	state.SetGameplayMaps(map[string]*world.GameplayMap{
-		gameplayMap.ZoneID:  gameplayMap,
-		rookGuardMap.ZoneID: rookGuardMap,
+		gameplayMap.ZoneID:          gameplayMap,
+		rookGuardMap.ZoneID:         rookGuardMap,
+		rookGuardStageTwoMap.ZoneID: rookGuardStageTwoMap,
 	})
 	server := transport.NewServer(state)
 	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {

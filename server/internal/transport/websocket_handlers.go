@@ -92,6 +92,72 @@ func (s *Server) visiblePlayerCopiesInZone(zoneID string, excludedPlayerID strin
 	return s.State.PlayerCopiesInZone(zoneID, excludedPlayerID)
 }
 
+func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client) error {
+	playerID := client.PlayerID
+	if playerID == "" {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildRookGuardStageTransitionFailedMessage("player not in world"),
+		)
+	}
+
+	result := s.State.MovePlayerToZone(
+		playerID,
+		world.ZoneRookGuard1,
+		world.ZoneRookGuard2,
+		world.RookGuardStageTwoStartPosition,
+	)
+	if !result.PlayerFound {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildRookGuardStageTransitionFailedMessage("player not found"),
+		)
+	}
+	if !result.Accepted {
+		return s.WriteJSON(
+			ctx,
+			client,
+			protocol.BuildRookGuardStageTransitionFailedMessage(result.Reason),
+		)
+	}
+
+	if world.IsOnlinePlayerZone(result.PreviousZoneID) {
+		s.BroadcastJSONToZone(
+			ctx,
+			result.PreviousZoneID,
+			protocol.BuildPlayerLeftMessage(result.Player.PlayerID, result.PreviousZoneID),
+		)
+	}
+
+	if result.Player.ZoneID == "zone_1" {
+		s.State.InitializeZone1Monsters()
+	}
+
+	otherPlayers := s.visiblePlayerCopiesInZone(result.Player.ZoneID, result.Player.PlayerID)
+	snapshot := protocol.BuildWorldSnapshot(
+		result.Player.ZoneID,
+		s.State.MonsterCopiesInZone(result.Player.ZoneID),
+		&result.Player,
+		otherPlayers,
+	)
+	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
+		return err
+	}
+
+	if world.IsOnlinePlayerZone(result.Player.ZoneID) {
+		s.BroadcastJSONToZoneExcept(
+			ctx,
+			result.Player.ZoneID,
+			result.Player.PlayerID,
+			protocol.BuildPlayerJoinedMessage(&result.Player),
+		)
+	}
+
+	return nil
+}
+
 func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
 	playerID := client.PlayerID
 	if playerID == "" {

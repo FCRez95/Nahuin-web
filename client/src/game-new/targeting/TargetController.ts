@@ -68,7 +68,9 @@ export class TargetController {
     this.selectedTargetId = monster.monsterId;
     this.options.scene.setSelectedMonster(monster.monsterId);
     this.options.shell.setSelectedTarget(monster);
-    this.options.connection.sendSelectTarget(player.playerId, monster.monsterId);
+    if (!this.options.scene.isLocalMonster(monster.monsterId)) {
+      this.options.connection.sendSelectTarget(player.playerId, monster.monsterId);
+    }
   }
 
   private clearTarget() {
@@ -78,7 +80,9 @@ export class TargetController {
       return;
     }
 
-    this.options.connection.sendClearTarget(player.playerId);
+    if (!this.options.scene.isLocalMonster(this.selectedTargetId)) {
+      this.options.connection.sendClearTarget(player.playerId);
+    }
     this.clearLocalSelection();
   }
 

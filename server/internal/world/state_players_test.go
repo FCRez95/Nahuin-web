@@ -58,6 +58,51 @@ func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
 	}
 }
 
+func TestMovePlayerToZoneMovesRookGuardPlayerToStageTwo(t *testing.T) {
+	state := NewState()
+	state.SetGameplayMaps(map[string]*GameplayMap{
+		ZoneRookGuard2: testGameplayMap(ZoneRookGuard2, []Cell{{X: 9, Y: 4}}),
+	})
+	player := testRuntimePlayer("player-1", Position{X: 9, Y: 4})
+	player.ZoneID = ZoneRookGuard1
+	player.SelectedTargetID = "rookguard_crystal_dummy"
+	state.AddOrUpdatePlayer(player)
+
+	result := state.MovePlayerToZone(
+		"player-1",
+		ZoneRookGuard1,
+		ZoneRookGuard2,
+		RookGuardStageTwoStartPosition,
+	)
+
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if !result.Accepted {
+		t.Fatalf("expected transition to be accepted, got reason %q", result.Reason)
+	}
+	if result.PreviousZoneID != ZoneRookGuard1 {
+		t.Fatalf("expected previous zone %q, got %q", ZoneRookGuard1, result.PreviousZoneID)
+	}
+	if result.Player.ZoneID != ZoneRookGuard2 {
+		t.Fatalf("expected result player zone %q, got %q", ZoneRookGuard2, result.Player.ZoneID)
+	}
+	if result.Player.Position != RookGuardStageTwoStartPosition {
+		t.Fatalf("expected stage two spawn %+v, got %+v", RookGuardStageTwoStartPosition, result.Player.Position)
+	}
+	if result.Player.SelectedTargetID != "" {
+		t.Fatalf("expected selected target to be cleared, got %q", result.Player.SelectedTargetID)
+	}
+
+	playerCopy, ok := state.PlayerCopy("player-1")
+	if !ok {
+		t.Fatal("expected player copy")
+	}
+	if playerCopy.ZoneID != ZoneRookGuard2 {
+		t.Fatalf("expected stored player zone %q, got %q", ZoneRookGuard2, playerCopy.ZoneID)
+	}
+}
+
 func TestUpdatePlayerPositionAllowsOverlappingPlayersToMoveApart(t *testing.T) {
 	state := NewState()
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", Position{X: 1, Y: 1}))
@@ -200,4 +245,23 @@ func testRuntimePlayer(playerID string, position Position) *RuntimePlayer {
 		Position:  position,
 		CurrentHP: 100,
 	}
+}
+
+func testGameplayMap(zoneID string, walkableCells []Cell) *GameplayMap {
+	gameplayMap := &GameplayMap{
+		ZoneID:         zoneID,
+		Width:          20,
+		Height:         20,
+		walkableByCell: map[Cell]bool{},
+	}
+	for _, cell := range walkableCells {
+		gameplayMap.Tiles = append(gameplayMap.Tiles, MapTile{
+			X:        cell.X,
+			Y:        cell.Y,
+			TileID:   "grass",
+			Walkable: true,
+		})
+		gameplayMap.walkableByCell[cell] = true
+	}
+	return gameplayMap
 }

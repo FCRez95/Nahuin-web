@@ -42,15 +42,22 @@ type SaveAndLeaveResult = {
   reason?: string;
 };
 
-type RookGuardMovementLessonState =
+type RookGuardStageOneLessonState =
   | "not_started"
-  | "go_to_target"
-  | "return_to_crystal"
-  | "completed";
+  | "movement_go_to_target"
+  | "movement_return_to_crystal"
+  | "targeting_select_dummy"
+  | "targeting_clear_dummy"
+  | "targeting_return_to_crystal"
+  | "ready_for_stage_two"
+  | "transitioning_to_stage_two";
 
 const ROOKGUARD_ZONE_ID = "rookguard_zone1";
+const ROOKGUARD_STAGE_TWO_ZONE_ID = "rookguard_zone2";
 const ROOKGUARD_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
 const ROOKGUARD_MOVEMENT_TARGET_CELL: Vec2 = { x: 13, y: 7 };
+const ROOKGUARD_CRYSTAL_DUMMY_ID = "rookguard_crystal_dummy";
+const ROOKGUARD_CRYSTAL_DUMMY_CELL: Vec2 = { x: 12, y: 4 };
 const ROOKGUARD_CRYSTAL_INTERACTION_DISTANCE = 1.75;
 
 export type GameClientOptions = {
@@ -80,8 +87,9 @@ export class GameClient {
   private enterWorldFailed = false;
   private saveAndLeaveInFlight = false;
   private firstLoginWelcomeShown = false;
+  private pendingRookGuardFirstLoginSeen = false;
   private currentZoneId?: string;
-  private rookGuardMovementLessonState: RookGuardMovementLessonState = "not_started";
+  private rookGuardLessonState: RookGuardStageOneLessonState = "not_started";
   private pendingSaveAndLeave?: {
     resolve: (result: SaveAndLeaveResult) => void;
     timeoutId: number;
@@ -236,6 +244,7 @@ export class GameClient {
     if (!this.shell?.isConversationOpen()) {
       this.playerController?.tick(deltaSeconds);
       this.updateRookGuardMovementLesson();
+      this.updateRookGuardTargetingLesson();
     }
     this.scene?.tick(deltaSeconds);
   }
@@ -307,6 +316,12 @@ export class GameClient {
         this.shell?.setStatus(
           String((message.payload as { reason?: string } | undefined)?.reason ?? "Could not enter world"),
           "error"
+        );
+        return;
+      case "rookguard_stage_transition_failed":
+        this.pendingRookGuardFirstLoginSeen = false;
+        this.showRookGuardStageTwoTransitionFailed(
+          String((message.payload as { reason?: string } | undefined)?.reason ?? "Could not enter the next RookGuard stage")
         );
         return;
       case "save_and_leave_world_succeeded":
@@ -462,7 +477,19 @@ export class GameClient {
     this.characterController?.refreshIfOpen();
 
     const playerName = message.payload.player?.name ?? "character";
-    if (this.options.isFirstLogin && !this.firstLoginWelcomeShown) {
+    if (message.payload.zoneId !== ROOKGUARD_ZONE_ID) {
+      this.rookGuardLessonState = "not_started";
+    }
+
+    if (message.payload.zoneId === ROOKGUARD_STAGE_TWO_ZONE_ID) {
+      await this.markRookGuardFirstLoginSeen();
+    }
+
+    if (
+      this.options.isFirstLogin &&
+      !this.firstLoginWelcomeShown &&
+      message.payload.zoneId === ROOKGUARD_ZONE_ID
+    ) {
       this.showRookGuardIntroConversation(playerName, message.payload.zoneId);
       return;
     }
@@ -518,13 +545,13 @@ export class GameClient {
       return;
     }
 
-    this.rookGuardMovementLessonState = "go_to_target";
+    this.rookGuardLessonState = "movement_go_to_target";
     this.scene?.setTutorialTargetTile(ROOKGUARD_MOVEMENT_TARGET_CELL);
     this.shell?.setStatus("Movement lesson: walk to the red tile");
   }
 
   private updateRookGuardMovementLesson() {
-    if (this.rookGuardMovementLessonState !== "go_to_target") {
+    if (this.rookGuardLessonState !== "movement_go_to_target") {
       return;
     }
 
@@ -541,7 +568,7 @@ export class GameClient {
       return;
     }
 
-    this.rookGuardMovementLessonState = "return_to_crystal";
+    this.rookGuardLessonState = "movement_return_to_crystal";
     this.scene?.clearTutorialTargetTile();
     this.shell?.setStatus("Movement lesson: return to the crystal and click it");
   }
@@ -566,15 +593,27 @@ export class GameClient {
       return true;
     }
 
-    switch (this.rookGuardMovementLessonState) {
-      case "go_to_target":
+    switch (this.rookGuardLessonState) {
+      case "movement_go_to_target":
         this.showRookGuardMovementReminder();
         return true;
-      case "return_to_crystal":
+      case "movement_return_to_crystal":
         this.showRookGuardMovementCompletion(player.name);
         return true;
-      case "completed":
-        this.showRookGuardMovementCompleted();
+      case "targeting_select_dummy":
+        this.showRookGuardTargetingReminder();
+        return true;
+      case "targeting_clear_dummy":
+        this.showRookGuardTargetClearReminder();
+        return true;
+      case "targeting_return_to_crystal":
+        this.showRookGuardTargetingCompletion(player.name);
+        return true;
+      case "ready_for_stage_two":
+        this.showRookGuardStageTwoReady(player.name);
+        return true;
+      case "transitioning_to_stage_two":
+        this.shell?.setStatus("The gateway is opening");
         return true;
       case "not_started":
       default:
@@ -611,30 +650,199 @@ export class GameClient {
             description: "You walked to the marked tile and returned to the crystal.",
             tone: "complete"
           }
+        },
+        {
+          text: "The next proof is focus. In battle, movement alone will not save you. You must be able to decide what receives your attention."
+        },
+        {
+          text: "To select a target, tap directly on it. When a target is selected, its name and vitality will appear in your target display."
+        },
+        {
+          text: "To clear your target, tap an empty part of the ground. A clear mind is as important as a sharp one."
+        },
+        {
+          text: "I will shape a harmless Crystal Dummy beside you. Select it, then clear your target by tapping empty ground. When both are done, return to me.",
+          continueLabel: "Start challenge",
+          taskStatus: {
+            title: "Targeting Lesson",
+            description: "Select the Crystal Dummy, clear your target, then return to the RookGuard Gateway Crystal."
+          }
         }
       ],
-      onComplete: async () => {
-        this.rookGuardMovementLessonState = "completed";
+      onComplete: () => {
         this.scene?.clearTutorialTargetTile();
-        this.shell?.setStatus(`${playerName} completed the movement lesson`);
-        await Promise.resolve(this.options.onFirstLoginSeen?.()).catch((error: unknown) => {
-          console.error("Failed to mark first login as seen", error);
-        });
+        this.assignRookGuardTargetingLesson(playerName);
       }
     });
   }
 
-  private showRookGuardMovementCompleted() {
+  private assignRookGuardTargetingLesson(playerName: string) {
+    if (this.currentZoneId !== ROOKGUARD_ZONE_ID) {
+      return;
+    }
+
+    const spawned = this.scene?.spawnLocalMonster({
+      monsterId: ROOKGUARD_CRYSTAL_DUMMY_ID,
+      monsterType: "crystal_dummy",
+      position: ROOKGUARD_CRYSTAL_DUMMY_CELL,
+      currentHp: 1,
+      maxHp: 1,
+      state: "idle",
+      activeEffects: []
+    });
+
+    if (!spawned) {
+      this.shell?.setStatus("Could not create Crystal Dummy", "error");
+      this.rookGuardLessonState = "movement_return_to_crystal";
+      return;
+    }
+
+    this.rookGuardLessonState = "targeting_select_dummy";
+    this.shell?.setStatus(`${playerName} completed movement lesson. Target the Crystal Dummy`);
+  }
+
+  private updateRookGuardTargetingLesson() {
+    if (this.currentZoneId !== ROOKGUARD_ZONE_ID) {
+      return;
+    }
+
+    if (this.rookGuardLessonState === "targeting_select_dummy") {
+      if (this.targetController?.selectedTarget() !== ROOKGUARD_CRYSTAL_DUMMY_ID) {
+        return;
+      }
+
+      this.rookGuardLessonState = "targeting_clear_dummy";
+      this.shell?.setStatus("Targeting lesson: tap empty ground to clear your target");
+      return;
+    }
+
+    if (this.rookGuardLessonState !== "targeting_clear_dummy") {
+      return;
+    }
+
+    if (this.targetController?.selectedTarget()) {
+      return;
+    }
+
+    this.scene?.removeLocalMonster(ROOKGUARD_CRYSTAL_DUMMY_ID);
+    this.rookGuardLessonState = "targeting_return_to_crystal";
+    this.shell?.setStatus("Targeting lesson: return to the crystal and click it");
+  }
+
+  private showRookGuardTargetingReminder() {
     this.shell?.showConversation({
       speakerName: "RookGuard Gateway Crystal",
       pages: [
         {
-          text: "Your first movement lesson is complete. Stand ready for the next instruction.",
-          continueLabel: "Continue",
+          text: "The Crystal Dummy waits for your focus. Tap it once to select it.",
+          continueLabel: "I understand",
           taskStatus: {
-            title: "Movement Lesson Complete",
-            description: "You walked to the marked tile and returned to the crystal.",
+            title: "Targeting Lesson",
+            description: "Select the Crystal Dummy, clear your target, then return to the RookGuard Gateway Crystal."
+          }
+        }
+      ]
+    });
+  }
+
+  private showRookGuardTargetClearReminder() {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "You have fixed your attention on the dummy. Now tap empty ground to release that target.",
+          continueLabel: "I understand",
+          taskStatus: {
+            title: "Targeting Lesson",
+            description: "Clear your selected target by tapping an empty area."
+          }
+        }
+      ]
+    });
+  }
+
+  private showRookGuardTargetingCompletion(playerName: string) {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "You selected the dummy and released your focus. Good. You can now choose a threat without letting it own your attention.",
+          taskStatus: {
+            title: "Targeting Lesson Complete",
+            description: "You selected the Crystal Dummy and cleared your target.",
             tone: "complete"
+          }
+        },
+        {
+          text: "You are ready for the next stage of the RookGuard Challenge."
+        },
+        {
+          text: "Beyond this chamber waits a simulation of the open world. It is still held within this Gateway Crystal, but its lessons will be less gentle."
+        },
+        {
+          text: "There, you will complete tasks and prove that you can survive, learn, gather, and prepare yourself for the true world outside.",
+          continueLabel: "Accept fate"
+        }
+      ],
+      onComplete: () => {
+        this.rookGuardLessonState = "ready_for_stage_two";
+        this.advanceRookGuardToStageTwo(playerName);
+      }
+    });
+  }
+
+  private showRookGuardStageTwoReady(playerName: string) {
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: "The next gate waits. Accept the next stage of the RookGuard Challenge when you are ready.",
+          continueLabel: "Accept fate"
+        }
+      ],
+      onComplete: () => {
+        this.advanceRookGuardToStageTwo(playerName);
+      }
+    });
+  }
+
+  private advanceRookGuardToStageTwo(playerName: string) {
+    this.scene?.removeLocalMonster(ROOKGUARD_CRYSTAL_DUMMY_ID);
+    this.rookGuardLessonState = "transitioning_to_stage_two";
+    this.shell?.setStatus("Opening the gateway to the next RookGuard stage");
+
+    if (!this.connection?.sendAdvanceRookGuardStage()) {
+      this.rookGuardLessonState = "ready_for_stage_two";
+      this.shell?.setStatus("Could not open the gateway: disconnected", "error");
+      return;
+    }
+
+    this.pendingRookGuardFirstLoginSeen = true;
+    this.shell?.setStatus(`${playerName} is entering the next RookGuard stage`);
+  }
+
+  private async markRookGuardFirstLoginSeen() {
+    if (!this.pendingRookGuardFirstLoginSeen) {
+      return;
+    }
+
+    this.pendingRookGuardFirstLoginSeen = false;
+    await Promise.resolve(this.options.onFirstLoginSeen?.()).catch((error: unknown) => {
+      console.error("Failed to mark first login as seen", error);
+    });
+  }
+
+  private showRookGuardStageTwoTransitionFailed(reason: string) {
+    this.rookGuardLessonState = "ready_for_stage_two";
+    this.shell?.showConversation({
+      speakerName: "RookGuard Gateway Crystal",
+      pages: [
+        {
+          text: `The gateway did not open: ${reason}`,
+          continueLabel: "I understand",
+          taskStatus: {
+            title: "Gateway Closed",
+            description: "Return to the crystal and try to open the next stage again."
           }
         }
       ]
@@ -672,6 +880,8 @@ function formatZoneName(zoneId: string) {
   switch (zoneId) {
     case ROOKGUARD_ZONE_ID:
       return "RookGuard Gateway Crystal";
+    case ROOKGUARD_STAGE_TWO_ZONE_ID:
+      return "RookGuard Gateway Crystal - Stage 2";
     default:
       return zoneId;
   }

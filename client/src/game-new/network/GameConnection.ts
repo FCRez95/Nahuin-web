@@ -94,6 +94,12 @@ export class GameConnection {
     });
   }
 
+  sendAdvanceRookGuardStage() {
+    return this.send({
+      type: "advance_rookguard_stage"
+    });
+  }
+
   sendPickupLoot(
     playerId: string,
     containerId: string,

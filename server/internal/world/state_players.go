@@ -34,6 +34,14 @@ type PlayerPositionUpdateResult struct {
 	Reason            string
 }
 
+type PlayerZoneTransitionResult struct {
+	PlayerFound    bool
+	Accepted       bool
+	Reason         string
+	PreviousZoneID string
+	Player         RuntimePlayer
+}
+
 type SpellCreationStartResult struct {
 	PlayerFound       bool
 	CooldownActive    bool
@@ -108,6 +116,51 @@ func (s *State) AddOrUpdatePlayer(player *RuntimePlayer) {
 	s.Players[player.PlayerID] = player
 }
 
+func (s *State) MovePlayerToZone(
+	playerID string,
+	expectedZoneID string,
+	nextZoneID string,
+	position Position,
+) PlayerZoneTransitionResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	player, ok := s.Players[playerID]
+	if !ok || player == nil {
+		return PlayerZoneTransitionResult{}
+	}
+
+	result := PlayerZoneTransitionResult{
+		PlayerFound:    true,
+		PreviousZoneID: player.ZoneID,
+	}
+
+	if expectedZoneID != "" && player.ZoneID != expectedZoneID {
+		result.Reason = "wrong_zone"
+		return result
+	}
+
+	gameplayMap := s.GameplayMaps[nextZoneID]
+	if gameplayMap == nil {
+		result.Reason = "zone_not_found"
+		return result
+	}
+
+	if !gameplayMap.IsWalkablePosition(position, playerBodyRadius) {
+		result.Reason = "blocked_spawn"
+		return result
+	}
+
+	player.ZoneID = nextZoneID
+	player.Position = position
+	player.SelectedTargetID = ""
+	player.LastPositionUnix = time.Now().UnixMilli()
+
+	result.Accepted = true
+	result.Player = copyRuntimePlayer(player)
+	return result
+}
+
 func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -117,10 +170,7 @@ func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
 		return RuntimePlayer{}, false
 	}
 
-	playerCopy := *player
-	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
-	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
+	playerCopy := copyRuntimePlayer(player)
 
 	delete(s.Players, playerID)
 	return playerCopy, true
@@ -295,10 +345,7 @@ func (s *State) PlayerCopy(playerID string) (RuntimePlayer, bool) {
 		return RuntimePlayer{}, false
 	}
 
-	playerCopy := *player
-	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
-	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
+	playerCopy := copyRuntimePlayer(player)
 
 	return playerCopy, true
 }
@@ -313,14 +360,18 @@ func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []Run
 			continue
 		}
 
-		playerCopy := *player
-		playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
-		playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
-		playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
-		players = append(players, playerCopy)
+		players = append(players, copyRuntimePlayer(player))
 	}
 
 	return players
+}
+
+func copyRuntimePlayer(player *RuntimePlayer) RuntimePlayer {
+	playerCopy := *player
+	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
+	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
+	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
+	return playerCopy
 }
 
 func (s *State) PlayerIDsInZone(zoneID string) map[string]bool {

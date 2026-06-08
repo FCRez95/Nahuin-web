@@ -422,6 +422,13 @@ export type SaveAndLeaveWorldFailedMessage = {
   };
 };
 
+export type RookGuardStageTransitionFailedMessage = {
+  type: "rookguard_stage_transition_failed";
+  payload: {
+    reason: string;
+  };
+};
+
 export type ServerMessage =
   | WorldSnapshotMessage
   | MonsterStateMessage
@@ -443,6 +450,7 @@ export type ServerMessage =
   | EnterWorldFailedMessage
   | SaveAndLeaveWorldSucceededMessage
   | SaveAndLeaveWorldFailedMessage
+  | RookGuardStageTransitionFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

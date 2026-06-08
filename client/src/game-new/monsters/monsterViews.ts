@@ -159,6 +159,8 @@ function currentMonsterWorldPosition(map: GameplayMap, view: MonsterView): Vec2 
 
 function monsterColor(monsterType: string) {
   switch (monsterType) {
+    case "crystal_dummy":
+      return 0x67e8f9;
     case "slime":
       return 0x84cc16;
     case "wolf":

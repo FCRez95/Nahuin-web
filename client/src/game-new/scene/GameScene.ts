@@ -40,6 +40,7 @@ import { FloatingTextController } from "../effects/FloatingTextController";
 import { LootSceneController } from "../loot/LootSceneController";
 import { MonsterController } from "../monsters/MonsterController";
 import {
+  createMonsterView,
   isDeadMonster,
   removeMonsterView,
   setMonsterHealth,
@@ -72,6 +73,7 @@ export class GameScene {
   private playerView?: PlayerView;
   private remotePlayers = new Map<string, PlayerView>();
   private monsters = new Map<string, MonsterView>();
+  private localMonsterIds = new Set<string>();
   private tutorialTargetGraphic?: Graphics;
   private gatewayCrystalVisual?: Container;
   private removeResizeHandler?: () => void;
@@ -103,6 +105,7 @@ export class GameScene {
     this.playerView = undefined;
     this.remotePlayers.clear();
     this.monsters.clear();
+    this.localMonsterIds.clear();
   }
 
   async applyWorldSnapshot(snapshot: WorldSnapshotMessage["payload"]) {
@@ -117,6 +120,7 @@ export class GameScene {
     this.playerView = views.player;
     this.remotePlayers = views.players;
     this.monsters = views.monsters;
+    this.localMonsterIds.clear();
     this.monsterController?.replace(this.monsters);
     this.updateCamera();
   }
@@ -293,6 +297,31 @@ export class GameScene {
     return this.monsters.get(monsterId);
   }
 
+  spawnLocalMonster(snapshot: MonsterStateMessage["payload"]["monsters"][number]) {
+    if (!this.pixi || !this.map) {
+      return false;
+    }
+
+    this.removeMonster(snapshot.monsterId);
+    const view = createMonsterView(this.pixi.entityLayer, this.map, snapshot);
+    if (!view) {
+      return false;
+    }
+
+    this.monsters.set(snapshot.monsterId, view);
+    this.localMonsterIds.add(snapshot.monsterId);
+    return true;
+  }
+
+  removeLocalMonster(monsterId: string) {
+    this.localMonsterIds.delete(monsterId);
+    return this.removeMonster(monsterId);
+  }
+
+  isLocalMonster(monsterId: string) {
+    return this.localMonsterIds.has(monsterId);
+  }
+
   applyLootContainer(payload: LootContainerPayload) {
     return this.lootController?.applyContainer(payload);
   }
@@ -333,6 +362,7 @@ export class GameScene {
 
     removeMonsterView(monster);
     this.monsters.delete(monsterId);
+    this.localMonsterIds.delete(monsterId);
     return true;
   }
 
@@ -436,6 +466,7 @@ export class GameScene {
 
     this.clearTutorialTargetTile();
     this.clearGatewayCrystalVisual();
+    this.localMonsterIds.clear();
     const map = await loadMap(mapPathForZone(zoneId));
 
     this.map = map;

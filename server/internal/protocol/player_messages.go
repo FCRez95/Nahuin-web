@@ -67,6 +67,15 @@ type SaveAndLeaveWorldSucceededMessage struct {
 	Type string `json:"type"`
 }
 
+type RookGuardStageTransitionFailedPayload struct {
+	Reason string `json:"reason"`
+}
+
+type RookGuardStageTransitionFailedMessage struct {
+	Type    string                                `json:"type"`
+	Payload RookGuardStageTransitionFailedPayload `json:"payload"`
+}
+
 type CharacterLevelUpMessage struct {
 	Type    string         `json:"type"`
 	Payload PlayerSnapshot `json:"payload"`

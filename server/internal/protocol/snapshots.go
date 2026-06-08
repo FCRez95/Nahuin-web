@@ -102,6 +102,15 @@ func BuildSaveAndLeaveWorldFailedMessage(reason string) SaveAndLeaveWorldFailedM
 	}
 }
 
+func BuildRookGuardStageTransitionFailedMessage(reason string) RookGuardStageTransitionFailedMessage {
+	return RookGuardStageTransitionFailedMessage{
+		Type: "rookguard_stage_transition_failed",
+		Payload: RookGuardStageTransitionFailedPayload{
+			Reason: reason,
+		},
+	}
+}
+
 func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessage {
 	snapshots := make([]MonsterSnapshot, 0, len(monsters))
 
