@@ -1,4 +1,4 @@
-import { Graphics, type Ticker } from "pixi.js";
+import { Container, Graphics, Sprite, type Ticker } from "pixi.js";
 import type {
   GameplayMap,
   LootContainerPayload,
@@ -30,6 +30,7 @@ import {
 import {
   createWalkabilityIndex,
   distance,
+  setDisplayPosition,
   stageToWorld,
   type WalkabilityIndex
 } from "../map/coordinates";
@@ -45,6 +46,10 @@ import {
   setMonsterSelected,
   type MonsterView
 } from "../monsters/monsterViews";
+
+const ROOKGUARD_ZONE_ID = "rookguard_zone1";
+const ROOKGUARD_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
+const ROOKGUARD_CRYSTAL_VISUAL_SCALE = 3;
 
 export type SceneMovementState = {
   player: PlayerSnapshot;
@@ -68,6 +73,7 @@ export class GameScene {
   private remotePlayers = new Map<string, PlayerView>();
   private monsters = new Map<string, MonsterView>();
   private tutorialTargetGraphic?: Graphics;
+  private gatewayCrystalVisual?: Container;
   private removeResizeHandler?: () => void;
 
   async load(stage: HTMLElement) {
@@ -81,6 +87,7 @@ export class GameScene {
     this.removeResizeHandler?.();
     this.removeResizeHandler = undefined;
     this.clearTutorialTargetTile();
+    this.clearGatewayCrystalVisual();
     this.pixi?.destroy();
     this.pixi = undefined;
     this.assets = undefined;
@@ -236,6 +243,31 @@ export class GameScene {
     this.tutorialTargetGraphic?.removeFromParent();
     this.tutorialTargetGraphic?.destroy();
     this.tutorialTargetGraphic = undefined;
+  }
+
+  private renderGatewayCrystalVisual() {
+    if (!this.pixi || !this.assets || !this.map || this.map.zoneId !== ROOKGUARD_ZONE_ID) {
+      return;
+    }
+
+    this.clearGatewayCrystalVisual();
+
+    const container = new Container();
+    const sprite = new Sprite(this.assets.gatewayCrystalTexture);
+    sprite.anchor.set(0.5, 0.62);
+    sprite.width = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
+    sprite.height = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
+    container.addChild(sprite);
+    setDisplayPosition(container, this.map, ROOKGUARD_CRYSTAL_CELL);
+
+    this.gatewayCrystalVisual = container;
+    this.pixi.objectLayer.addChild(container);
+  }
+
+  private clearGatewayCrystalVisual() {
+    this.gatewayCrystalVisual?.removeFromParent();
+    this.gatewayCrystalVisual?.destroy({ children: true });
+    this.gatewayCrystalVisual = undefined;
   }
 
   findMonsterAt(position: Vec2) {
@@ -403,6 +435,7 @@ export class GameScene {
     }
 
     this.clearTutorialTargetTile();
+    this.clearGatewayCrystalVisual();
     const map = await loadMap(mapPathForZone(zoneId));
 
     this.map = map;
@@ -418,6 +451,7 @@ export class GameScene {
     });
 
     renderMap(this.pixi.tileLayer, map, this.assets);
+    this.renderGatewayCrystalVisual();
     this.monsterController = new MonsterController({
       entityLayer: this.pixi.entityLayer,
       map,
