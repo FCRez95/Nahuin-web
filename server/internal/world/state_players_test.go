@@ -58,6 +58,32 @@ func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
 	}
 }
 
+func TestUpdatePlayerPositionBlocksOtherPlayersInRookGuardZone2(t *testing.T) {
+	state := NewState()
+	firstPlayer := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	firstPlayer.ZoneID = ZoneRookGuard2
+	secondPlayer := testRuntimePlayer("player-2", Position{X: 2, Y: 1})
+	secondPlayer.ZoneID = ZoneRookGuard2
+	state.AddOrUpdatePlayer(firstPlayer)
+	state.AddOrUpdatePlayer(secondPlayer)
+
+	result := state.UpdatePlayerPosition(
+		"player-1",
+		Position{X: 1.4, Y: 1},
+		PlayerPositionValidationOptions{},
+	)
+
+	if !result.PlayerFound {
+		t.Fatal("expected player to exist")
+	}
+	if result.Accepted {
+		t.Fatal("expected RookGuard stage 2 movement into another player to be rejected")
+	}
+	if result.Reason != PlayerPositionCorrectionPlayerCollision {
+		t.Fatalf("expected player collision reason, got %q", result.Reason)
+	}
+}
+
 func TestMovePlayerToZoneMovesRookGuardPlayerToStageTwo(t *testing.T) {
 	state := NewState()
 	state.SetGameplayMaps(map[string]*GameplayMap{

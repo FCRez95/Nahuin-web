@@ -8,10 +8,5 @@ const (
 var RookGuardStageTwoStartPosition = Position{X: 9, Y: 4}
 
 func IsOnlinePlayerZone(zoneID string) bool {
-	switch zoneID {
-	case ZoneRookGuard1, ZoneRookGuard2:
-		return false
-	default:
-		return true
-	}
+	return zoneID != ZoneRookGuard1
 }

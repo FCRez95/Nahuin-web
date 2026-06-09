@@ -102,6 +102,25 @@ func TestVisiblePlayerCopiesInZoneShowsOtherPlayersInOnlineZones(t *testing.T) {
 	}
 }
 
+func TestVisiblePlayerCopiesInZoneShowsOtherPlayersInRookGuardZone2(t *testing.T) {
+	state := world.NewState()
+	firstPlayer := testRuntimePlayer("player-1", world.Position{X: 1, Y: 1})
+	firstPlayer.ZoneID = world.ZoneRookGuard2
+	secondPlayer := testRuntimePlayer("player-2", world.Position{X: 2, Y: 1})
+	secondPlayer.ZoneID = world.ZoneRookGuard2
+	state.AddOrUpdatePlayer(firstPlayer)
+	state.AddOrUpdatePlayer(secondPlayer)
+
+	server := NewServer(state)
+	players := server.visiblePlayerCopiesInZone(world.ZoneRookGuard2, "player-1")
+	if len(players) != 1 {
+		t.Fatalf("expected one visible RookGuard stage 2 player, got %d", len(players))
+	}
+	if players[0].PlayerID != "player-2" {
+		t.Fatalf("expected player-2 to be visible, got %q", players[0].PlayerID)
+	}
+}
+
 func testRuntimePlayer(playerID string, position world.Position) *world.RuntimePlayer {
 	return &world.RuntimePlayer{
 		PlayerID:  playerID,
