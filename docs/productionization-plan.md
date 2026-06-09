@@ -1,0 +1,199 @@
+# Productionization Plan
+
+Nahuin is currently a technical prototype. It demonstrates a server-authoritative multiplayer loop, realtime state synchronization, Supabase-backed character persistence, and a playable browser client. It is not production software and should not be described as shipped, validated, or used by real players.
+
+This plan documents what would need to change before treating the project as production-ready.
+
+## Current Prototype Status
+
+Implemented:
+
+- Browser client with Pixi.js rendering, input, UI, and WebSocket networking.
+- Go server with authoritative in-memory world state.
+- WebSocket message handling for entering the world, movement, targeting, loot, equipment, magic, combat, and save-and-leave.
+- Server movement validation for walkability, monster collision, player collision in online zones, speed, and dead-player state.
+- Server-ticked monster movement, attacks, status effects, and player auto attacks.
+- Zone-scoped snapshots and broadcasts.
+- Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
+- Tests for many core Go systems.
+
+Not production-ready:
+
+- No deployed production environment.
+- No public demo mode independent of Supabase credentials.
+- No crash-safe autosave.
+- No reconnect/resume flow.
+- No structured observability.
+- No load testing or capacity targets.
+- No horizontal scaling design.
+- No production security hardening pass.
+
+## Missing Production Features
+
+- Public deployment configuration for client and server.
+- Environment separation for local, staging, and production.
+- CI pipeline for Go tests, client build, migration checks, and static analysis.
+- Browser automation for critical gameplay flows.
+- Load tests for movement, combat ticks, monster broadcasts, and persistence.
+- Reconnect and session resume after tab refresh, network drop, or server restart.
+- Periodic autosave and graceful shutdown save drain.
+- User-facing error recovery for failed saves, failed reconnects, and stale sessions.
+- Content tooling for maps, monsters, loot tables, items, and magic graph changes.
+- Admin tooling for inspecting live sessions and character state.
+- Schema/type generation or validation for the WebSocket protocol.
+- A first-class demo path if reviewers or testers should run the game without Supabase setup.
+
+## Reliability Gaps
+
+- Live world state is process-local memory.
+- Character progress is saved only on explicit `save_and_leave_world`.
+- A crash can lose unsaved HP, mana, XP, inventory, equipment, magic progression, zone, and position changes.
+- WebSocket disconnect cleanup removes active players but does not currently guarantee a persistence save.
+- There is no retry queue for failed Supabase saves.
+- There is no graceful shutdown flow that stops new sessions, saves active players, and waits for in-flight writes.
+- There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
+- Slow clients and failed writes are logged, but there is no backpressure or client eviction strategy.
+- Full-zone monster-state broadcasts can become expensive as zone complexity grows.
+
+Production work:
+
+- Add periodic checkpoint saves with idempotent payloads.
+- Save or mark dirty state on disconnect.
+- Add graceful shutdown and active-player drain.
+- Add retryable persistence with bounded queues and clear failure behavior.
+- Track save versions or timestamps to avoid stale writes.
+- Define reconnect semantics and session recovery windows.
+
+## Security Gaps
+
+- WebSocket origin patterns currently allow all origins.
+- There is no per-connection or per-account message rate limiting.
+- Payload validation is mostly JSON decode plus domain logic, not a complete schema validation layer.
+- Anti-cheat protections are limited to server authority and movement validation.
+- No abuse detection, moderation tools, or audit trail exist.
+- No production secret-management story is included.
+- No CSP, security headers, or deployment proxy hardening is documented.
+- No dependency vulnerability scanning is configured.
+
+Production work:
+
+- Restrict WebSocket origins to known client domains.
+- Require HTTPS/WSS.
+- Add rate limits per IP, account, character, and message type.
+- Add schema validation for every inbound message.
+- Add suspicious movement/action telemetry and enforcement thresholds.
+- Add security headers and dependency scanning in CI.
+- Review Supabase RLS and RPC `security definer` behavior before launch.
+- Keep all service secrets out of client builds.
+
+## Deployment Plan
+
+A reasonable production path would be:
+
+1. Containerize the Go server.
+2. Build the Vite client into static assets.
+3. Serve the client through a CDN/static host.
+4. Route `/ws`, `/healthz`, and server HTTP endpoints to the Go service through a reverse proxy that supports WebSocket upgrades.
+5. Use HTTPS/WSS only.
+6. Manage `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and deployment configuration through environment-specific secret storage.
+7. Run Supabase migrations through CI/CD or a controlled release process.
+8. Add staging before production.
+9. Add smoke tests for auth, character creation, world entry, movement, save-and-leave, and health checks.
+
+The current repo does not yet include Dockerfiles, deployment manifests, hosted environment config, or CI.
+
+## Observability And Debugging Plan
+
+Current state:
+
+- Basic logs.
+- `/healthz`.
+- No metrics, traces, dashboards, or frontend error reporting.
+
+Needed signals:
+
+- active WebSocket connections
+- active players by zone
+- session enters/leaves/failures
+- duplicate session rejection count
+- inbound message rate by type
+- outbound message rate by type
+- tick duration and tick overrun count
+- state lock wait time if contention appears
+- player correction count by reason
+- combat result counts and error paths
+- spell creation/casting failures by reason
+- loot pickup failures
+- Supabase load/save latency and failure rate
+- reconnect/disconnect reasons
+- frontend runtime errors and failed network requests
+
+Needed tools:
+
+- Structured logs with request/session/player correlation IDs.
+- Metrics endpoint for Prometheus or equivalent.
+- Dashboards for server health, gameplay health, and persistence health.
+- Error reporting for browser runtime exceptions.
+- Trace spans around enter-world, save-and-leave, and high-latency Supabase calls.
+- Debug commands or admin views for active zones, players, monsters, and dirty character state.
+
+## Scaling Risks
+
+Current scaling model:
+
+- Single Go process.
+- Single shared `world.State`.
+- Mutex-protected maps.
+- Zone-scoped but still coarse broadcasts.
+- JSON messages.
+- Supabase used for character persistence, not high-frequency state sync.
+
+Risks:
+
+- One process is a hard ceiling for shared-zone capacity.
+- The global state lock can become a bottleneck.
+- Monster movement and combat loops scale with active players and monsters.
+- Full monster-state broadcasts scale poorly with zone size.
+- Multiple server instances would need sticky routing or zone ownership.
+- Cross-instance player visibility and zone transfer are not designed.
+- Persistence writes could spike if many players disconnect or save simultaneously.
+
+Production options:
+
+- Partition runtime state by zone or instance.
+- Run one authoritative owner per zone.
+- Add sticky routing for WebSocket sessions.
+- Use a broker only for cross-zone/global events, not per-frame gameplay.
+- Replace full-state broadcasts with deltas and interest management.
+- Add binary or compressed protocol only after measuring message pressure.
+- Load test before choosing infrastructure.
+
+## Next Milestones
+
+1. Add CI for `go test ./...` and `pnpm run build`.
+2. Add a documented demo path or seed flow so reviewers can run the game without private Supabase setup.
+3. Add browser smoke tests for auth, character creation, world entry, movement correction, combat, loot, and save-and-leave.
+4. Add periodic autosave plus save-on-disconnect behavior.
+5. Harden WebSocket origin checks and inbound message validation.
+6. Add structured logging and baseline metrics.
+7. Containerize the server and document deployment.
+8. Run a small local load test to measure tick duration, message rate, and correction behavior.
+9. Introduce zone ownership or partitioning only after the single-process ceiling is measured.
+10. Expand the magic/content systems with tests and tooling rather than hand-editing every behavior.
+
+## Production Readiness Definition
+
+Before calling Nahuin production-ready, the project should be able to demonstrate:
+
+- repeatable deployment
+- passing CI
+- migration discipline
+- authenticated WebSocket access with origin controls
+- autosave and crash-recovery behavior
+- reconnect/resume behavior
+- tested critical gameplay flows
+- basic load-test results
+- metrics and logs sufficient to debug realtime failures
+- clear rollback and incident response procedures
+
+Until then, the honest framing is: a technical prototype that proves architecture, judgement, and implementation depth, not a shipped multiplayer product.

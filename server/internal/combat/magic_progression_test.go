@@ -7,7 +7,7 @@ import (
 	"nahuin/server/internal/world"
 )
 
-const magicProgressionTestXPPerAction = 50
+const magicProgressionTestRemainingXP = 1
 
 func TestAwardMagicSkillXPAwardsSpecializationPointAtLevelTen(t *testing.T) {
 	player := &world.RuntimePlayer{
@@ -15,7 +15,7 @@ func TestAwardMagicSkillXPAwardsSpecializationPointAtLevelTen(t *testing.T) {
 			Skills: character.Skills{
 				Magic: &character.Progress{
 					Level:             9,
-					CurrentExperience: character.ExperienceToNextSkillLevel(9) - magicProgressionTestXPPerAction,
+					CurrentExperience: character.ExperienceToNextSkillLevel(9) - magicProgressionTestRemainingXP,
 					ExperienceToNext:  character.ExperienceToNextSkillLevel(9),
 				},
 			},
@@ -41,7 +41,7 @@ func TestAwardMagicSkillXPDoesNotAwardSpecializationPointBeforeMilestone(t *test
 			Skills: character.Skills{
 				Magic: &character.Progress{
 					Level:             8,
-					CurrentExperience: character.ExperienceToNextSkillLevel(8) - magicProgressionTestXPPerAction,
+					CurrentExperience: character.ExperienceToNextSkillLevel(8) - magicProgressionTestRemainingXP,
 					ExperienceToNext:  character.ExperienceToNextSkillLevel(8),
 				},
 			},

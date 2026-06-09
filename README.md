@@ -1,0 +1,158 @@
+# Nahuin
+
+Nahuin is a browser-based real-time RPG prototype built to explore server-authoritative multiplayer game architecture. It is not a production product and should be read as technical proof: a playable slice for movement, combat, loot, character progression, magic composition, persistence, and realtime synchronization.
+
+The core engineering question behind the project is: how much of a multiplayer RPG loop can be moved out of the browser and into an authoritative backend while still keeping the client responsive?
+
+## What The Prototype Is
+
+Nahuin currently implements a small online RPG loop:
+
+1. A player signs in with Supabase Auth and creates a character.
+2. New characters start in a RookGuard tutorial zone.
+3. The player moves around a tile-based Pixi.js world.
+4. The server validates movement against map walkability, monsters, players, death state, and speed limits.
+5. The player selects monsters, auto-attacks, compose and casts spells, receives combat results, earns XP, and can collect loot.
+6. Equipment, inventory, skills, character level, magic state, zone, HP, mana, and position can be persisted to Supabase on explicit save-and-leave.
+
+The playable surface is intentionally small. The deeper proof is in the client/server split, realtime state model, and prototype-to-production thinking.
+
+## Core Gameplay Loop
+
+- Create or select a character.
+- Enter the world over a WebSocket session.
+- Receive an initial `world_snapshot` for the current zone.
+- Move locally for responsiveness while sending position updates to the server.
+- Accept server corrections when movement violates world rules.
+- Select a target, let server-side combat ticks resolve attacks, and receive combat result messages.
+- Cast magic built from elemental and specialization marks.
+- Pick up loot, equip items, and refresh character state.
+- Save runtime character state before returning to the character screen.
+
+## Tech Stack
+
+- **Client:** TypeScript, Vite, Pixi.js, Supabase JS, browser WebSocket API, PWA assets.
+- **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
+- **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
+- **Content:** JSON tile maps plus Go content registries for monsters, items, loot, stats, and magic behavior.
+
+## Architecture Summary
+
+The Go server is authoritative for mutable world state. The browser renders the game, captures input, performs local movement for feel, and sends intent/state updates. The server owns combat, loot, equipment changes, magic creation/casting, zone transitions, movement validation, duplicate session protection, and persistence writes.
+
+At a high level:
+
+```mermaid
+flowchart LR
+  Browser["Pixi/Vite browser client"] -->|"WebSocket messages"| Server["Go game server"]
+  Server -->|"snapshots, corrections, combat, loot"| Browser
+  Server -->|"load/save character state"| Supabase["Supabase Auth + Postgres"]
+  Browser -->|"auth, character CRUD"| Supabase
+```
+
+See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, synchronization model, and scaling assumptions.
+
+## What Is Implemented
+
+- Supabase-backed account login, character creation, character deletion, and first-login tracking.
+- WebSocket entry into the game world with one active session per character.
+- Zone-aware world snapshots and broadcasts.
+- RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
+- Tile-map loading on both client and server.
+- Server-side movement validation for walkability, collisions, living/dead state, and speed.
+- Client-side optimistic local movement with server correction messages.
+- Monster spawn, wander, chase, return, status effects, and attacks.
+- Player target selection and server-ticked auto attacks.
+- Spell preparation and casting for the currently implemented magic slice.
+- Loot container creation, pickup, inventory, equipment, character refresh, XP, skill level, and character level events.
+- Supabase persistence for durable character runtime state when the player explicitly saves and leaves.
+- Go tests around transport/session behavior, world state rules, map validation, persistence mapping, protocol snapshots, combat, and magic progression.
+
+## What Is Planned Or Incomplete
+
+- A production deployment pipeline.
+- Durable world state beyond character save data.
+- Crash-safe autosave or periodic save checkpoints.
+- Reconnect/resume support.
+- Load testing and capacity targets.
+- Horizontal scaling or multi-zone sharding.
+- Structured observability, metrics, tracing, and frontend error reporting.
+- Hardened WebSocket origin checks, rate limits, abuse controls, and full input validation.
+- A public demo mode that does not require Supabase credentials.
+- Complete magic progression beyond the implemented slice.
+- Production-grade content tooling and admin workflows.
+
+See [docs/productionization-plan.md](docs/productionization-plan.md) for the full gap analysis.
+
+## Running Locally
+
+Prerequisites:
+
+- Go 1.24.x
+- Node.js and pnpm
+- Supabase project credentials if you want the normal auth/character flow
+
+Start the server from the `server` directory so map paths resolve correctly:
+
+```sh
+cd server
+go run ./cmd/game-server
+```
+
+Start the client:
+
+```sh
+cd client
+pnpm install
+pnpm run dev
+```
+
+Then open `http://localhost:5173`.
+
+The Vite dev server proxies `/ws`, `/dev`, and `/healthz` to `http://localhost:8080` by default. Override that with `NAHUIN_SERVER_URL` when needed.
+
+For Supabase-backed gameplay, set these in `client/.env.local` and in the server environment:
+
+```sh
+VITE_SUPABASE_URL=...
+VITE_SUPABASE_ANON_KEY=...
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
+```
+
+More setup detail is in [docs/development.md](docs/development.md).
+
+## Verification
+
+Server tests:
+
+```sh
+cd server
+go test ./...
+```
+
+Client build:
+
+```sh
+cd client
+pnpm run build
+```
+
+There are currently no browser automation tests or load tests.
+
+## Repository Map
+
+- `client/` - TypeScript/Pixi browser client, auth screens, character screens, game rendering, input, UI, networking.
+- `server/` - Go authoritative game server, transport, world state, combat, magic, content, persistence adapters.
+- `supabase/migrations/` - Postgres schema, RLS policies, character/magic persistence RPCs.
+- `docs/magic-system.md` - Broader magic-system design notes.
+- `docs/architecture.md` - Current runtime architecture and state synchronization.
+- `docs/development.md` - Local development workflow.
+- `docs/decisions.md` - Key architecture and product-engineering tradeoffs.
+- `docs/productionization-plan.md` - Honest path from prototype to production-ready system.
+
+## Known Limitations
+
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, writes character state only through explicit save flows, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
+
+Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.
