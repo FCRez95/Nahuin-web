@@ -53,6 +53,9 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
 - Observation: The existing Stage 2 spawn `(9,4)` is two units from the Crystal at `(9,6)`, well inside the newly selected six-unit audible interaction range.
   Evidence: `server/internal/world/zones.go` defines the spawn and the existing map places the Crystal at the center.
 
+- Observation: Combat targeting cannot be moved ahead of loot by merely reordering the current calls. `TargetController.handleSceneTap` clears the selected target whenever its tap does not hit a live monster, so calling it first would consume the semantic effect of a loot tap before loot has a chance to handle it.
+  Evidence: `client/src/game-new/targeting/TargetController.ts::handleSceneTap` calls `clearTarget` after a failed `findMonsterAt`, while `LootController.handleSceneTap` relies on receiving the tap later.
+
 ## Decision Log
 
 - Decision: Model the Stage 2 Gateway Crystal as runtime NPC `rookguard_gateway_crystal`, while retaining visual ID `rookguard_gateway_crystal` so it renders as a Crystal rather than a humanoid.
@@ -115,8 +118,8 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
   Rationale: Server-resolved dialogue removes the need for a Crystal-specific presentation controller. The Stage 2 controller owns only the once-per-session automatic interaction trigger and its IDs; NPC rendering/dialogue is generic and quest request state belongs to `QuestController`.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Keep `GameClient` as composition root and ordered tap/message dispatcher, with tap priority Stage 1 tutorial Crystal, snapshot NPCs, loot, then combat targeting.
-  Rationale: The desired improvement is narrower responsibility, not a new event bus or dependency-injection framework. Tap priority makes an intentional tap on a visible NPC resolve as interaction rather than another overlapping rendered entity; physical collision is handled separately.
+- Decision: Keep `GameClient` as composition root and ordered tap/message dispatcher, with tap priority Stage 1 tutorial Crystal, snapshot NPCs, combat targeting, loot, then an unclaimed-scene action.
+  Rationale: The desired improvement is narrower responsibility, not a new event bus or dependency-injection framework. An intentional NPC tap remains accessible, while a live monster overlapping or standing near a loot bag is selected before the bag opens because combat is time-sensitive. Only a tap claimed by no controller clears the current target, so opening loot preserves the existing selected-target behavior. Physical collision is handled separately.
   Date/Author: 2026-07-21 / Codex.
 
 - Decision: Do not add a frontend test framework in this refactor.
@@ -240,12 +243,15 @@ Add `client/src/game-new/tutorials/RookGuardStageOneController.ts`. Move the com
 
 Add `client/src/game-new/tutorials/RookGuardStageTwoController.ts`. It owns only constants `rookguard_zone2`, `rookguard_gateway_crystal`, and `rookguard_first_steps_beyond_stone`, plus the once-per-client-session automatic interaction guard. After journal then scene snapshot application, if entering Stage 2 without the quest, set the guard before calling `NPCController.interact`. It contains no dialogue pages and no acceptance implementation.
 
+Refine `TargetController` before changing tap order. Replace the current all-in-one tap behavior with `trySelectTargetAt(tap): boolean`, which selects a live monster and returns `true` or returns `false` without clearing the current selection. Add `handleUnclaimedSceneTap()` (or an equivalently explicit name) to perform the existing clear-target behavior only after tutorial, NPC, combat, and loot handlers all decline the tap. Do not clear the current target when an NPC or loot interaction consumes a tap.
+
 Reduce `GameClient` to controller construction/destruction, connection/application lifecycle, ticker setup, ordered message forwarding, and snapshot coordination. Tap order is:
 
     if (stageOneController.handleSceneTap(tap)) return;
     if (npcController.handleSceneTap(tap)) return;
+    if (targetController.trySelectTargetAt(tap)) return;
     if (lootController.handleSceneTap(tap)) return;
-    targetController.handleSceneTap(tap);
+    targetController.handleUnclaimedSceneTap();
 
 Apply snapshot in journal → scene/NPCs → Stage 1/Stage 2 notification order. Forward NPC/quest/target/transition responses to owners. Remove Stage 2 Crystal coordinates, tap method, prose, lesson cases, journal state, and request timers from `GameClient`. Ensure every pending controller operation resolves safely on destruction.
 
@@ -335,7 +341,7 @@ Manual desktop scenarios:
 8. Reconnect, sign out/in, and restart after saving Stage 2. Confirm journal durability and offer suppression.
 9. Forge unknown NPC, `rookguard_crys`, old ID `rookguard_stage2_gateway_crystal`, extra `characterId`, and out-of-range requests. Confirm controlled failure and no other-character mutation.
 10. Disconnect during pending interaction/acceptance. Confirm timers clean up, no stale modal appears after destruction, and reconnect restores authoritative state. With quest persistence disabled, interaction/dialogue still works while acceptance visibly fails and remains retryable.
-11. Confirm NPC taps consume only the visible NPC footprint; loot and monster taps elsewhere retain existing behavior. If rendered entities overlap unusually, the NPC tap resolves deterministically without affecting physical collision logic.
+11. Confirm NPC taps consume only the visible NPC footprint. Place or observe a live monster on/near a loot bag and confirm tapping their overlapping selection area targets the monster instead of opening loot; after the monster is absent, the same bag opens normally. Confirm tapping loot or an NPC preserves the current combat target, while tapping empty unclaimed terrain clears it. If an NPC and monster render unusually close, the NPC tap resolves first without affecting physical collision logic.
 
 Repeat Stage 1, Stage 2 automatic/manual interaction, collision, acceptance, and Menu journal on supported mobile portrait/landscape layouts. Confirm resize preserves NPC rendering/tap alignment.
 
@@ -347,6 +353,7 @@ Source-level acceptance requires:
 - `QuestController` owns journal and acceptance lifecycle.
 - `NPCSceneController` owns NPC views/spatial lookup.
 - `NPCController` owns generic interaction, resolved-dialogue rendering, and choice dispatch with no NPC-specific prose.
+- `TargetController` exposes a non-destructive combat-target probe plus an explicit unclaimed-tap clear action, so combat precedes loot without swallowing loot input.
 - Server immutable quest/NPC/dialogue registries own content and validation; `RuntimeNPC` owns placement/body.
 - No client NPC/dialogue content registry, unused speculative fields, or new framework was added.
 
@@ -462,4 +469,4 @@ Client ownership at completion:
 
 Do not add Supabase NPC dependencies, a frontend content registry, state library, event bus, plugin system, generic scripting engine, ECS, localization system, or new UI framework. Use existing Pixi, `GameConnection`, `GameShell`, `ConversationModal`, Go WebSocket transport, and quest persistence.
 
-Revision note (2026-07-21): Revised the original plan after design review to clarify tap detection, use ID `rookguard_gateway_crystal`, set range `6.0`, move NPC prose into resolved server dialogue, model placement with `RuntimeNPC`, make center terrain walkable dirt, add authoritative/predicted NPC collision, and replace the proposed Crystal prose controller with a minimal automatic-trigger Stage 2 controller.
+Revision note (2026-07-21): Revised the original plan after design review to clarify tap detection, use ID `rookguard_gateway_crystal`, set range `6.0`, move NPC prose into resolved server dialogue, model placement with `RuntimeNPC`, make center terrain walkable dirt, add authoritative/predicted NPC collision, replace the proposed Crystal prose controller with a minimal automatic-trigger Stage 2 controller, and prioritize combat targeting over loot through a non-destructive target probe followed by explicit unclaimed-tap clearing.
