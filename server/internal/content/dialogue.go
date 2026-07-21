@@ -227,6 +227,9 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 	if err := validateRequiredText("dialogue speaker name", dialogue.SpeakerName, maxShortContentBytes); err != nil {
 		return fmt.Errorf("dialogue %q: %w", dialogue.ID, err)
 	}
+	if hasDialoguePlaceholder(dialogue.SpeakerName) {
+		return fmt.Errorf("dialogue %q speaker name contains an unresolved placeholder", dialogue.ID)
+	}
 	if len(dialogue.Pages) == 0 || len(dialogue.Pages) > maxDialoguePages {
 		return fmt.Errorf("dialogue %q must contain between 1 and %d pages", dialogue.ID, maxDialoguePages)
 	}
@@ -236,6 +239,9 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 		if err := validateRequiredText("dialogue page text", page.Text, maxDialogueTextBytes); err != nil {
 			return fmt.Errorf("dialogue %q page %d: %w", dialogue.ID, pageIndex, err)
 		}
+		if _, _, err := resolveDialogueText(page.Text, map[string]string{"currentObjective": "objective"}); err != nil {
+			return fmt.Errorf("dialogue %q page %d: %w", dialogue.ID, pageIndex, err)
+		}
 		if len(page.Choices) > maxDialogueChoices {
 			return fmt.Errorf("dialogue %q page %d exceeds %d choices", dialogue.ID, pageIndex, maxDialogueChoices)
 		}
@@ -243,8 +249,14 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 			if err := validateRequiredText("dialogue task title", page.TaskStatus.Title, maxShortContentBytes); err != nil {
 				return fmt.Errorf("dialogue %q page %d: %w", dialogue.ID, pageIndex, err)
 			}
+			if hasDialoguePlaceholder(page.TaskStatus.Title) {
+				return fmt.Errorf("dialogue %q page %d task title contains an unresolved placeholder", dialogue.ID, pageIndex)
+			}
 			if err := validateRequiredText("dialogue task description", page.TaskStatus.Description, maxDialogueTextBytes); err != nil {
 				return fmt.Errorf("dialogue %q page %d: %w", dialogue.ID, pageIndex, err)
+			}
+			if hasDialoguePlaceholder(page.TaskStatus.Description) {
+				return fmt.Errorf("dialogue %q page %d task description contains an unresolved placeholder", dialogue.ID, pageIndex)
 			}
 		}
 		for _, choice := range page.Choices {
@@ -258,6 +270,9 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 			if err := validateRequiredText("dialogue choice label", choice.Label, maxShortContentBytes); err != nil {
 				return fmt.Errorf("dialogue %q choice %q: %w", dialogue.ID, choice.ChoiceID, err)
 			}
+			if hasDialoguePlaceholder(choice.Label) {
+				return fmt.Errorf("dialogue %q choice %q label contains an unresolved placeholder", dialogue.ID, choice.ChoiceID)
+			}
 			if choice.Action == nil {
 				return fmt.Errorf("dialogue %q choice %q has no action", dialogue.ID, choice.ChoiceID)
 			}
@@ -270,6 +285,10 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 		}
 	}
 	return nil
+}
+
+func hasDialoguePlaceholder(text string) bool {
+	return strings.Contains(text, "{{") || strings.Contains(text, "}}")
 }
 
 func validateDialogueSetDefinition(set DialogueSetDefinition) error {

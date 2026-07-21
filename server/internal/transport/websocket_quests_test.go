@@ -38,6 +38,7 @@ type questTestAccepter struct {
 	calls       int
 	characterID string
 	err         error
+	result      *character.QuestProgress
 	started     chan struct{}
 	release     chan struct{}
 }
@@ -63,7 +64,10 @@ func (a *questTestAccepter) AcceptCharacterQuest(ctx context.Context, characterI
 	if a.err != nil {
 		return character.QuestProgress{}, a.err
 	}
-	return character.QuestProgress{QuestID: questID, Status: character.QuestStatusActive, AcceptedAtUnix: 123, Requirements: []character.QuestRequirementProgress{{RequirementID: content.QuestRequirementIDSpeakWithCrys}, {RequirementID: content.QuestRequirementIDReturnToGatewayCrystal}}}, nil
+	if a.result != nil {
+		return *a.result, nil
+	}
+	return canonicalQuestProgress(questID), nil
 }
 
 func TestAcceptQuestPersistsBeforeAcknowledgementAndUsesBoundCharacter(t *testing.T) {
@@ -117,6 +121,216 @@ func TestAcceptQuestRejectsWrongZoneAndRollsBackPersistenceFailure(t *testing.T)
 	if failing.calls != 2 {
 		t.Fatalf("failed acceptance leaked into runtime state; calls=%d", failing.calls)
 	}
+}
+
+func TestAcceptQuestRejectsForgedNPCsBeforeAndAfterAcceptance(t *testing.T) {
+	tests := []struct {
+		name       string
+		payload    map[string]any
+		wantReason string
+	}{
+		{name: "missing NPC", payload: map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone}, wantReason: "invalid_payload"},
+		{name: "unknown NPC", payload: map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": "missing"}, wantReason: "npc_not_found"},
+		{name: "reserved Crys target", payload: map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.QuestTargetIDRookGuardCrys}, wantReason: "npc_not_found"},
+		{name: "retired Crystal ID", payload: map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": "rookguard_stage2_gateway_crystal"}, wantReason: "npc_not_found"},
+	}
+	for _, alreadyAccepted := range []bool{false, true} {
+		stateName := "before acceptance"
+		if alreadyAccepted {
+			stateName = "after acceptance"
+		}
+		t.Run(stateName, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					accepter := &questTestAccepter{}
+					player := &world.RuntimePlayer{PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}}
+					if alreadyAccepted {
+						player.Quests = []character.QuestProgress{canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)}
+					}
+					server := NewServer(world.NewState())
+					server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
+					server.QuestAccepter = accepter
+					httpServer := httptest.NewServer(serverHandler(server))
+					defer httpServer.Close()
+					conn := dialAndEnter(t, httpServer.URL, "player")
+					defer conn.CloseNow()
+
+					sendQuestRequest(t, conn, test.payload)
+					var failed protocol.QuestAcceptFailedMessage
+					readJSON(t, conn, &failed)
+					if failed.Payload.Reason != test.wantReason || accepter.calls != 0 {
+						t.Fatalf("forged acceptance was not rejected before persistence: %+v calls=%d", failed, accepter.calls)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestAcceptQuestRejectsRegisteredWrongGiverBeforeAndAfterAcceptance(t *testing.T) {
+	registry := registryWithSecondQuestGiver(t)
+	for _, alreadyAccepted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before acceptance", true: "after acceptance"}[alreadyAccepted], func(t *testing.T) {
+			accepter := &questTestAccepter{}
+			player := &world.RuntimePlayer{PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}}
+			if alreadyAccepted {
+				player.Quests = []character.QuestProgress{canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)}
+			}
+			server := NewServer(world.NewState(), registry)
+			server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
+			server.QuestAccepter = accepter
+			httpServer := httptest.NewServer(serverHandler(server))
+			defer httpServer.Close()
+			conn := dialAndEnter(t, httpServer.URL, "player")
+			defer conn.CloseNow()
+
+			sendQuestRequest(t, conn, map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": "other_npc"})
+			var failed protocol.QuestAcceptFailedMessage
+			readJSON(t, conn, &failed)
+			if failed.Payload.Reason != "quest_giver_mismatch" || accepter.calls != 0 {
+				t.Fatalf("wrong giver was not rejected before persistence: %+v calls=%d", failed, accepter.calls)
+			}
+		})
+	}
+}
+
+func TestAcceptQuestValidatesFirstAcceptanceRangeAndPersistenceResult(t *testing.T) {
+	t.Run("out of range never persists", func(t *testing.T) {
+		accepter := &questTestAccepter{}
+		server := NewServer(world.NewState())
+		server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 2.99, Y: 6}}}}
+		server.QuestAccepter = accepter
+		httpServer := httptest.NewServer(serverHandler(server))
+		defer httpServer.Close()
+		conn := dialAndEnter(t, httpServer.URL, "player")
+		defer conn.CloseNow()
+
+		sendQuestRequest(t, conn, map[string]any{"requestId": "out-of-range", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+		var failed protocol.QuestAcceptFailedMessage
+		readJSON(t, conn, &failed)
+		if failed.Payload.Reason != "out_of_range" || accepter.calls != 0 {
+			t.Fatalf("out-of-range acceptance reached persistence: %+v calls=%d", failed, accepter.calls)
+		}
+	})
+
+	t.Run("exactly six units persists", func(t *testing.T) {
+		accepter := &questTestAccepter{}
+		server := NewServer(world.NewState())
+		server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 3, Y: 6}}}}
+		server.QuestAccepter = accepter
+		httpServer := httptest.NewServer(serverHandler(server))
+		defer httpServer.Close()
+		conn := dialAndEnter(t, httpServer.URL, "player")
+		defer conn.CloseNow()
+
+		sendQuestRequest(t, conn, map[string]any{"requestId": "boundary", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+		var accepted protocol.QuestAcceptedMessage
+		readJSON(t, conn, &accepted)
+		if accepted.Payload.RequestID != "boundary" || accepter.calls != 1 {
+			t.Fatalf("boundary acceptance failed: %+v calls=%d", accepted, accepter.calls)
+		}
+	})
+
+	invalidResults := map[string]character.QuestProgress{
+		"wrong quest": canonicalQuestProgress("other_quest"),
+		"invalid status": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Status = "invalid"
+			return value
+		}(),
+		"missing accepted time": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.AcceptedAtUnix = 0
+			return value
+		}(),
+		"missing requirement": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Requirements = value.Requirements[:1]
+			return value
+		}(),
+		"duplicate requirement": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Requirements[1].RequirementID = value.Requirements[0].RequirementID
+			return value
+		}(),
+		"negative count": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Requirements[0].CurrentCount = -1
+			return value
+		}(),
+		"count above requirement": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Requirements[0].CurrentCount = 2
+			return value
+		}(),
+		"completed without time": func() character.QuestProgress {
+			value := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+			value.Status = character.QuestStatusCompleted
+			return value
+		}(),
+	}
+	for name, invalid := range invalidResults {
+		t.Run(name, func(t *testing.T) {
+			accepter := &questTestAccepter{result: &invalid}
+			httpServer, app, conn := openQuestTestConnection(t, "player", world.ZoneRookGuard2, accepter)
+			defer httpServer.Close()
+			defer conn.CloseNow()
+			sendQuestRequest(t, conn, map[string]any{"requestId": "invalid-result", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+			var failed protocol.QuestAcceptFailedMessage
+			readJSON(t, conn, &failed)
+			if failed.Payload.Reason != "invalid_persistence_result" || accepter.calls != 1 {
+				t.Fatalf("invalid persistence result was accepted: %+v calls=%d", failed, accepter.calls)
+			}
+			if _, exists := app.State.PlayerQuestProgress("player", content.QuestIDRookGuardFirstStepsBeyondStone); exists {
+				t.Fatal("invalid persistence result changed live state")
+			}
+		})
+	}
+}
+
+func TestAcceptQuestRejectsInvalidAlreadyLoadedProgress(t *testing.T) {
+	accepter := &questTestAccepter{}
+	invalid := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
+	invalid.Requirements = invalid.Requirements[:1]
+	server := NewServer(world.NewState())
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}, Quests: []character.QuestProgress{invalid}}}}
+	server.QuestAccepter = accepter
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	conn := dialAndEnter(t, httpServer.URL, "player")
+	defer conn.CloseNow()
+
+	sendQuestRequest(t, conn, map[string]any{"requestId": "invalid-loaded", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	var failed protocol.QuestAcceptFailedMessage
+	readJSON(t, conn, &failed)
+	if failed.Payload.Reason != "invalid_quest_progress" || accepter.calls != 0 {
+		t.Fatalf("invalid loaded progress was acknowledged: %+v calls=%d", failed, accepter.calls)
+	}
+}
+
+func TestAcceptQuestCommitSurvivesClientLeavingBeforeAcknowledgement(t *testing.T) {
+	accepter := &questTestAccepter{started: make(chan struct{}, 1), release: make(chan struct{})}
+	httpServer, app, conn := openQuestTestConnection(t, "player", world.ZoneRookGuard2, accepter)
+	defer httpServer.Close()
+	sendQuestRequest(t, conn, map[string]any{"requestId": "leaving", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	select {
+	case <-accepter.started:
+	case <-time.After(time.Second):
+		t.Fatal("persistence did not start")
+	}
+	conn.CloseNow()
+	close(accepter.release)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, exists := app.State.PlayerCopy("player"); !exists {
+			if accepter.calls != 1 {
+				t.Fatalf("committed request was repeated: calls=%d", accepter.calls)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("disconnected player was not removed after committed acceptance")
 }
 
 func TestAcceptQuestDuplicateIsIdempotentAndSuccessIsUnicast(t *testing.T) {
@@ -203,4 +417,52 @@ func readJSON(t *testing.T, conn *websocket.Conn, target any) {
 	if err := wsjson.Read(ctx, conn, target); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func canonicalQuestProgress(questID string) character.QuestProgress {
+	return character.QuestProgress{
+		QuestID:        questID,
+		Status:         character.QuestStatusActive,
+		AcceptedAtUnix: 123,
+		Requirements: []character.QuestRequirementProgress{
+			{RequirementID: content.QuestRequirementIDSpeakWithCrys},
+			{RequirementID: content.QuestRequirementIDReturnToGatewayCrystal},
+		},
+	}
+}
+
+func registryWithSecondQuestGiver(t *testing.T) *content.Registry {
+	t.Helper()
+	defaults, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	quests := defaults.Quests().All()
+	npcs := defaults.NPCs().All()
+	dialogues := defaults.Dialogues().All()
+	sets := defaults.Dialogues().Sets()
+
+	const (
+		questID = "other_quest"
+		npcID   = "other_npc"
+		setID   = "other_dialogues"
+	)
+	quests = append(quests, content.QuestDefinition{
+		QuestID: questID, Title: "Other Quest", Description: "Return to the other giver.", QuestGiverID: npcID,
+		Requirements: []content.QuestRequirementDefinition{{RequirementID: "return_to_other", Type: content.QuestRequirementTypeReturnToQuestGiver, TargetID: npcID, RequiredCount: 1, Text: "Return to the other giver."}},
+	})
+	npcs = append(npcs, content.NPCDefinition{NPCID: npcID, Name: "Other NPC", BodyRadius: 0.35, InteractionDistance: 6, VisualID: npcID, DialogueSetID: setID})
+	action := &content.DialogueActionDefinition{Type: content.DialogueActionTypeAcceptQuest, QuestID: questID}
+	dialogues = append(dialogues,
+		content.DialogueDefinition{ID: "other_offer", SpeakerName: "Other NPC", Pages: []content.DialoguePageDefinition{{Text: "An offer.", Choices: []content.DialogueChoiceDefinition{{ChoiceID: "accept_other", Label: "Accept", Action: action}}}, {Text: "Accepted."}}},
+		content.DialogueDefinition{ID: "other_active", SpeakerName: "Other NPC", Pages: []content.DialoguePageDefinition{{Text: "Active: {{currentObjective}}"}}},
+		content.DialogueDefinition{ID: "other_ready", SpeakerName: "Other NPC", Pages: []content.DialoguePageDefinition{{Text: "Ready."}}},
+		content.DialogueDefinition{ID: "other_completed", SpeakerName: "Other NPC", Pages: []content.DialoguePageDefinition{{Text: "Completed."}}},
+	)
+	sets = append(sets, content.DialogueSetDefinition{ID: setID, QuestID: questID, OfferDialogueID: "other_offer", ActiveDialogueID: "other_active", ReadyDialogueID: "other_ready", CompletedDialogueID: "other_completed"})
+	registry, err := content.NewRegistry(quests, npcs, dialogues, sets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
 }

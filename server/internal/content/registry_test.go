@@ -182,6 +182,12 @@ func TestDialogueRegistryRejectsInvalidDefinitionsAndResolution(t *testing.T) {
 		},
 		"empty page":     func(value *DialogueDefinition) { value.Pages[0].Text = "" },
 		"oversized page": func(value *DialogueDefinition) { value.Pages[0].Text = strings.Repeat("x", maxDialogueTextBytes+1) },
+		"unknown placeholder": func(value *DialogueDefinition) {
+			value.Pages[0].Text = "Unknown {{questTitle}}"
+		},
+		"malformed placeholder": func(value *DialogueDefinition) {
+			value.Pages[0].Text = "Malformed {{currentObjective"
+		},
 		"too many choices": func(value *DialogueDefinition) {
 			value.Pages[0].Choices = make([]DialogueChoiceDefinition, maxDialogueChoices+1)
 		},
@@ -190,6 +196,9 @@ func TestDialogueRegistryRejectsInvalidDefinitionsAndResolution(t *testing.T) {
 		},
 		"empty task description": func(value *DialogueDefinition) {
 			value.Pages[0].TaskStatus = &DialogueTaskStatusDefinition{Title: "title"}
+		},
+		"task placeholder": func(value *DialogueDefinition) {
+			value.Pages[0].TaskStatus = &DialogueTaskStatusDefinition{Title: "{{currentObjective}}", Description: "description"}
 		},
 		"empty choice ID": func(value *DialogueDefinition) { value.Pages[0].Choices[0].ChoiceID = "" },
 		"duplicate choice ID": func(value *DialogueDefinition) {

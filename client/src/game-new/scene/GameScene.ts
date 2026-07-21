@@ -39,6 +39,7 @@ import { renderMap } from "../map/renderMap";
 import { FloatingTextController } from "../effects/FloatingTextController";
 import { LootSceneController } from "../loot/LootSceneController";
 import { MonsterController } from "../monsters/MonsterController";
+import { NPCSceneController, type NPCView } from "../npcs/NPCSceneController";
 import {
   createMonsterView,
   isDeadMonster,
@@ -48,10 +49,8 @@ import {
   type MonsterView
 } from "../monsters/monsterViews";
 
-const ROOKGUARD_CRYSTAL_CELLS: Readonly<Record<string, Vec2>> = {
-  rookguard_zone1: { x: 9, y: 5 },
-  rookguard_zone2: { x: 9, y: 6 }
-};
+const ROOKGUARD_STAGE_ONE_ZONE_ID = "rookguard_zone1";
+const ROOKGUARD_STAGE_ONE_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
 const ROOKGUARD_CRYSTAL_VISUAL_SCALE = 3;
 
 export type SceneMovementState = {
@@ -60,6 +59,7 @@ export type SceneMovementState = {
   walkabilityIndex: WalkabilityIndex;
   monsters: Map<string, MonsterView>;
   players: Map<string, PlayerView>;
+  npcs: Map<string, NPCView>;
 };
 
 export class GameScene {
@@ -71,6 +71,7 @@ export class GameScene {
   private floatingTexts?: FloatingTextController;
   private lootController?: LootSceneController;
   private monsterController?: MonsterController;
+  private npcController?: NPCSceneController;
   private player?: PlayerSnapshot;
   private playerView?: PlayerView;
   private remotePlayers = new Map<string, PlayerView>();
@@ -92,16 +93,18 @@ export class GameScene {
     this.removeResizeHandler = undefined;
     this.clearTutorialTargetTile();
     this.clearGatewayCrystalVisual();
+    this.floatingTexts?.destroy();
+    this.floatingTexts = undefined;
+    this.lootController?.destroy();
+    this.lootController = undefined;
+    this.npcController?.destroy();
+    this.npcController = undefined;
     this.pixi?.destroy();
     this.pixi = undefined;
     this.assets = undefined;
     this.map = undefined;
     this.walkabilityIndex = undefined;
     this.camera = undefined;
-    this.floatingTexts?.destroy();
-    this.floatingTexts = undefined;
-    this.lootController?.destroy();
-    this.lootController = undefined;
     this.monsterController = undefined;
     this.player = undefined;
     this.playerView = undefined;
@@ -122,6 +125,7 @@ export class GameScene {
     this.playerView = views.player;
     this.remotePlayers = views.players;
     this.monsters = views.monsters;
+    this.npcController?.replace(snapshot.npcs);
     this.localMonsterIds.clear();
     this.monsterController?.replace(this.monsters);
     this.updateCamera();
@@ -198,7 +202,8 @@ export class GameScene {
       map: this.map,
       walkabilityIndex: this.walkabilityIndex,
       monsters: this.monsters,
-      players: this.remotePlayers
+      players: this.remotePlayers,
+      npcs: this.npcController?.views() ?? new Map<string, NPCView>()
     };
   }
 
@@ -256,8 +261,7 @@ export class GameScene {
       return;
     }
 
-    const crystalCell = ROOKGUARD_CRYSTAL_CELLS[this.map.zoneId];
-    if (!crystalCell) {
+    if (this.map.zoneId !== ROOKGUARD_STAGE_ONE_ZONE_ID) {
       return;
     }
 
@@ -269,7 +273,7 @@ export class GameScene {
     sprite.width = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
     sprite.height = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
     container.addChild(sprite);
-    setDisplayPosition(container, this.map, crystalCell);
+    setDisplayPosition(container, this.map, ROOKGUARD_STAGE_ONE_CRYSTAL_CELL);
 
     this.gatewayCrystalVisual = container;
     this.pixi.objectLayer.addChild(container);
@@ -343,6 +347,14 @@ export class GameScene {
 
   lootById(containerId: string) {
     return this.lootController?.container(containerId);
+  }
+
+  findNPCAt(position: Vec2) {
+    return this.npcController?.findAt(position);
+  }
+
+  npcById(npcId: string) {
+    return this.npcController?.npc(npcId);
   }
 
   setSelectedMonster(monsterId?: string) {
@@ -473,6 +485,8 @@ export class GameScene {
 
     this.clearTutorialTargetTile();
     this.clearGatewayCrystalVisual();
+    this.npcController?.destroy();
+    this.npcController = undefined;
     this.localMonsterIds.clear();
     const map = await loadMap(mapPathForZone(zoneId));
 
@@ -485,6 +499,11 @@ export class GameScene {
     this.lootController = new LootSceneController({
       lootLayer: this.pixi.lootLayer,
       lootTexture: this.assets.lootTexture,
+      map
+    });
+    this.npcController = new NPCSceneController({
+      objectLayer: this.pixi.objectLayer,
+      gatewayCrystalTexture: this.assets.gatewayCrystalTexture,
       map
     });
 

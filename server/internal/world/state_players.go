@@ -152,7 +152,7 @@ func (s *State) MovePlayerToZone(
 		result.Reason = "blocked_spawn"
 		return result
 	}
-	if isMovementBlockedByNPC(nextZoneID, player.Position, position, playerBodyRadius, s.NPCs) {
+	if isPositionOverlappingNPC(nextZoneID, position, playerBodyRadius, s.NPCs) {
 		result.Reason = PlayerPositionCorrectionNPCCollision
 		return result
 	}

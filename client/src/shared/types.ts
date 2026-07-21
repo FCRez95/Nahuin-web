@@ -106,6 +106,16 @@ export type MonsterSnapshot = {
   activeEffects: MonsterStatusEffect[];
 };
 
+export type NPCSnapshot = {
+  npcId: string;
+  name: string;
+  zoneId: string;
+  position: Vec2;
+  bodyRadius: number;
+  interactionDistance: number;
+  visualId: string;
+};
+
 export type MonsterStatusEffect = {
   effectType: string;
   expiresAtUnix: number;
@@ -120,7 +130,8 @@ export type WorldSnapshotMessage = {
     player?: PlayerSnapshot;
     players: PlayerSnapshot[];
     monsters: MonsterSnapshot[];
-	quests: QuestJournalSummary;
+    npcs: NPCSnapshot[];
+    quests: QuestJournalSummary;
   };
 };
 
@@ -373,6 +384,53 @@ export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: 
 export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary } };
 export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
 
+export type DialogueChoiceAction = {
+  type: "accept_quest";
+  questId: string;
+};
+
+export type ResolvedDialogueChoice = {
+  choiceId: string;
+  label: string;
+  action: DialogueChoiceAction;
+};
+
+export type ResolvedDialogueTaskStatus = {
+  title: string;
+  description: string;
+};
+
+export type ResolvedDialoguePage = {
+  text: string;
+  allowBack?: boolean;
+  taskStatus?: ResolvedDialogueTaskStatus;
+  choices?: ResolvedDialogueChoice[];
+};
+
+export type ResolvedDialogue = {
+  dialogueId: string;
+  speakerName: string;
+  pages: ResolvedDialoguePage[];
+};
+
+export type NPCInteractionStartedMessage = {
+  type: "npc_interaction_started";
+  payload: {
+    requestId: string;
+    npc: NPCSnapshot;
+    dialogue: ResolvedDialogue;
+  };
+};
+
+export type NPCInteractionFailedMessage = {
+  type: "npc_interaction_failed";
+  payload: {
+    requestId: string;
+    npcId: string;
+    reason: string;
+  };
+};
+
 export type LootContainerPayload = {
   containerId: string;
   zoneId: string;
@@ -462,8 +520,10 @@ export type ServerMessage =
   | SaveAndLeaveWorldSucceededMessage
   | SaveAndLeaveWorldFailedMessage
   | RookGuardStageTransitionFailedMessage
-	| QuestAcceptedMessage
-	| QuestAcceptFailedMessage
+  | QuestAcceptedMessage
+  | QuestAcceptFailedMessage
+  | NPCInteractionStartedMessage
+  | NPCInteractionFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

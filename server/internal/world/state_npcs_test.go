@@ -100,6 +100,45 @@ func TestMovePlayerToZoneRejectsNPCCollisionAtDestination(t *testing.T) {
 	}
 }
 
+func TestMovePlayerToZoneDoesNotApplyMovingApartRecoveryAcrossZones(t *testing.T) {
+	state := NewState()
+	state.SetGameplayMaps(map[string]*GameplayMap{
+		ZoneRookGuard2: testGameplayMap(ZoneRookGuard2, []Cell{{X: 9, Y: 6}}),
+	})
+	player := testRuntimePlayer("player", Position{X: 9, Y: 6})
+	player.ZoneID = ZoneRookGuard1
+	state.AddOrUpdatePlayer(player)
+	state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 9, Y: 6}, BodyRadius: 0.35}
+
+	result := state.MovePlayerToZone("player", ZoneRookGuard1, ZoneRookGuard2, Position{X: 9.1, Y: 6})
+	if result.Accepted || result.Reason != PlayerPositionCorrectionNPCCollision {
+		t.Fatalf("cross-zone coordinates must not trigger moving-apart recovery: %+v", result)
+	}
+}
+
+func TestReturningMonsterDoesNotSnapIntoNPC(t *testing.T) {
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 2, Y: 2})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	monster.Position = Position{X: 2.04, Y: 2}
+	monster.State = MonsterStateReturning
+	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: monster.SpawnPosition, BodyRadius: 0.35}
+
+	changed := updateSingleMonsterMovement(
+		monster,
+		nil,
+		map[string]*RuntimeMonster{monster.MonsterID: monster},
+		map[string]*RuntimeNPC{npc.NPCID: npc},
+		nil,
+		0.1,
+		1,
+	)
+	if changed || monster.Position != (Position{X: 2.04, Y: 2}) || monster.State != MonsterStateReturning {
+		t.Fatalf("return snap overlapped NPC: changed=%t monster=%+v", changed, monster)
+	}
+}
+
 func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 0, Y: 0})
 	if monster == nil {

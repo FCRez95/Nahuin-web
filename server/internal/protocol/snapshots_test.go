@@ -92,6 +92,10 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, nil); err == nil {
 		t.Fatal("a collision-active NPC without content must fail snapshot projection")
 	}
+	otherZone, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, []world.RuntimeNPC{crystal}, nil, nil)
+	if err != nil || len(otherZone.Payload.NPCs) != 0 {
+		t.Fatalf("snapshot builder must filter NPCs from another zone: %+v err=%v", otherZone.Payload.NPCs, err)
+	}
 }
 
 func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {

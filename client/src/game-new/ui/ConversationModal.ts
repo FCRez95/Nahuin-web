@@ -17,7 +17,7 @@ export type ConversationPage = {
   continueLabel?: string;
   taskStatus?: ConversationTaskStatus;
   choices?: ConversationChoice[];
-	allowBack?: boolean;
+  allowBack?: boolean;
 };
 
 export type Conversation = {
@@ -32,8 +32,9 @@ export class ConversationModal {
   private conversation?: Conversation;
   private pageIndex = 0;
   private open = false;
-	private pendingChoice = false;
-	private errorMessage = "";
+  private pendingChoice = false;
+  private errorMessage = "";
+  private conversationGeneration = 0;
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -59,7 +60,7 @@ export class ConversationModal {
           </aside>
         </div>
         <footer class="game-client-conversation-actions" data-conversation-actions></footer>
-		<p class="game-client-conversation-error" data-conversation-error aria-live="polite"></p>
+        <p class="game-client-conversation-error" data-conversation-error aria-live="polite"></p>
       </section>
     `;
 
@@ -71,6 +72,7 @@ export class ConversationModal {
   }
 
   destroy() {
+    this.conversationGeneration++;
     this.conversation = undefined;
     this.open = false;
     this.backdrop?.remove();
@@ -82,10 +84,11 @@ export class ConversationModal {
       return;
     }
 
+    this.conversationGeneration++;
     this.conversation = conversation;
-		this.pageIndex = 0;
-		this.pendingChoice = false;
-		this.errorMessage = "";
+    this.pageIndex = 0;
+    this.pendingChoice = false;
+    this.errorMessage = "";
     this.open = true;
     this.backdrop.hidden = false;
     this.render();
@@ -114,9 +117,11 @@ export class ConversationModal {
     const taskTitleEl = requireEl(this.backdrop, "[data-conversation-task-title]");
     const taskDescriptionEl = requireEl(this.backdrop, "[data-conversation-task-description]");
     const actionsEl = requireEl(this.backdrop, "[data-conversation-actions]");
-		const errorEl = requireEl(this.backdrop, "[data-conversation-error]");
-		errorEl.textContent = this.errorMessage;
-		this.backdrop.querySelector("[role=dialog]")?.setAttribute("aria-busy", String(this.pendingChoice));
+    const errorEl = requireEl(this.backdrop, "[data-conversation-error]");
+    errorEl.textContent = this.errorMessage;
+    this.backdrop
+      .querySelector("[role=dialog]")
+      ?.setAttribute("aria-busy", String(this.pendingChoice));
 
     speakerEl.textContent = page.speakerName ?? this.conversation.speakerName;
     progressEl.textContent = `${this.pageIndex + 1}/${pages.length}`;
@@ -135,7 +140,7 @@ export class ConversationModal {
 
     actionsEl.replaceChildren();
     actionsEl.classList.toggle("has-back", this.pageIndex > 0);
-		const backButton = page.allowBack === false ? undefined : this.createBackButton();
+    const backButton = page.allowBack === false ? undefined : this.createBackButton();
     if (backButton) {
       actionsEl.append(backButton);
     }
@@ -148,7 +153,7 @@ export class ConversationModal {
         button.type = "button";
         button.className = "game-client-conversation-primary-button";
         button.textContent = choice.label;
-			button.disabled = this.pendingChoice;
+        button.disabled = this.pendingChoice;
         button.addEventListener("click", () => {
           void this.choose(choice);
         });
@@ -181,6 +186,7 @@ export class ConversationModal {
     back.type = "button";
     back.className = "game-client-conversation-back-button";
     back.textContent = "Back";
+    back.disabled = this.pendingChoice;
     back.addEventListener("click", () => {
       this.back();
     });
@@ -188,15 +194,31 @@ export class ConversationModal {
   }
 
   private async choose(choice: ConversationChoice) {
-		if (!this.conversation || this.pendingChoice) {
+    if (!this.conversation || this.pendingChoice) {
       return;
     }
-		this.pendingChoice = true; this.errorMessage = ""; this.render();
-		let shouldAdvance: void | boolean;
-		try { shouldAdvance = await this.conversation.onChoice?.(choice.id, this.pageIndex); }
-		catch (error) { this.pendingChoice=false; this.errorMessage=error instanceof Error ? error.message : "Unable to continue."; this.render(); return; }
-		this.pendingChoice = false;
-		if (shouldAdvance === false) { this.render(); return; }
+    const generation = this.conversationGeneration;
+    const conversation = this.conversation;
+    const pageIndex = this.pageIndex;
+    this.pendingChoice = true;
+    this.errorMessage = "";
+    this.render();
+    let shouldAdvance: void | boolean;
+    try {
+      shouldAdvance = await conversation.onChoice?.(choice.id, pageIndex);
+    } catch (error) {
+      if (!this.isCurrentConversation(conversation, generation)) return;
+      this.pendingChoice = false;
+      this.errorMessage = error instanceof Error ? error.message : "Unable to continue.";
+      this.render();
+      return;
+    }
+    if (!this.isCurrentConversation(conversation, generation)) return;
+    this.pendingChoice = false;
+    if (shouldAdvance === false) {
+      this.render();
+      return;
+    }
     if (choice.closesConversation) {
       await this.complete();
       return;
@@ -226,7 +248,7 @@ export class ConversationModal {
   }
 
   private back() {
-    if (!this.conversation || this.pageIndex <= 0) {
+    if (!this.conversation || this.pendingChoice || this.pageIndex <= 0) {
       return;
     }
 
@@ -236,6 +258,7 @@ export class ConversationModal {
 
   private async complete() {
     const conversation = this.conversation;
+    this.conversationGeneration++;
     this.conversation = undefined;
     this.pageIndex = 0;
     this.open = false;
@@ -243,6 +266,12 @@ export class ConversationModal {
       this.backdrop.hidden = true;
     }
     await conversation?.onComplete?.();
+  }
+
+  private isCurrentConversation(conversation: Conversation, generation: number) {
+    return this.open &&
+      this.conversation === conversation &&
+      this.conversationGeneration === generation;
   }
 }
 

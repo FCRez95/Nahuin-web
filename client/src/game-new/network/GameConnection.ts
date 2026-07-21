@@ -100,9 +100,13 @@ export class GameConnection {
     });
   }
 
-	sendAcceptQuest(questId: string, requestId: string) {
-		return this.send({ type: "accept_quest", payload: { requestId, questId } });
-	}
+  sendAcceptQuest(questId: string, npcId: string, requestId: string) {
+    return this.send({ type: "accept_quest", payload: { requestId, questId, npcId } });
+  }
+
+  sendInteractNPC(npcId: string, requestId: string) {
+    return this.send({ type: "interact_npc", payload: { requestId, npcId } });
+  }
 
   sendPickupLoot(
     playerId: string,

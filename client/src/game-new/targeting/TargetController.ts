@@ -15,18 +15,22 @@ export class TargetController {
 
   constructor(private readonly options: TargetControllerOptions) {}
 
-  handleSceneTap(tap: SceneTap) {
+  trySelectTargetAt(tap: SceneTap) {
     const worldPosition = this.options.scene.screenToWorld(tap.x, tap.y);
     if (!worldPosition) {
-      return;
+      return false;
     }
 
     const monster = this.options.scene.findMonsterAt(worldPosition);
     if (monster) {
       this.selectMonster(monster.snapshot);
-      return;
+      return true;
     }
 
+    return false;
+  }
+
+  handleUnclaimedSceneTap() {
     this.clearTarget();
   }
 

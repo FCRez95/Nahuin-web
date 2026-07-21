@@ -3,11 +3,12 @@ package protocol
 import (
 	"fmt"
 	"math"
+	"time"
+
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
-	"time"
 )
 
 func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
@@ -66,6 +67,9 @@ func BuildWorldSnapshot(
 
 	npcSnapshots := make([]NPCSnapshot, 0, len(npcs))
 	for _, npc := range npcs {
+		if npc.ZoneID != zoneID {
+			continue
+		}
 		snapshot, err := NPCToSnapshot(registry, npc)
 		if err != nil {
 			return WorldSnapshotMessage{}, fmt.Errorf("build NPC snapshot: %w", err)

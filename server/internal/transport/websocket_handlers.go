@@ -57,6 +57,9 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		return fail("npc_not_found")
 	}
 	if existing, ok := questProgress(player.Quests, payload.QuestID); ok {
+		if !validCanonicalQuestProgress(questDefinition, existing) {
+			return fail("invalid_quest_progress")
+		}
 		summary, valid := protocol.BuildQuestSummary(s.Content, existing)
 		if !valid {
 			return fail("invalid_quest_progress")
@@ -163,7 +166,8 @@ func validCanonicalQuestProgress(definition content.QuestDefinition, progress ch
 		return false
 	}
 	for _, requirement := range definition.Requirements {
-		if _, ok := requirements[requirement.RequirementID]; !ok {
+		currentCount, ok := requirements[requirement.RequirementID]
+		if !ok || currentCount > requirement.RequiredCount {
 			return false
 		}
 	}

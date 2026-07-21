@@ -123,3 +123,20 @@ func isMovementBlockedByNPC(
 	}
 	return false
 }
+
+func isPositionOverlappingNPC(
+	zoneID string,
+	position Position,
+	movingBodyRadius float64,
+	npcs map[string]*RuntimeNPC,
+) bool {
+	for _, npc := range npcs {
+		if npc == nil || npc.ZoneID != zoneID {
+			continue
+		}
+		if DistanceBetween(position, npc.Position) < movingBodyRadius+npc.BodyRadius {
+			return true
+		}
+	}
+	return false
+}

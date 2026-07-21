@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"math"
 
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
@@ -81,7 +82,7 @@ func NPCToSnapshot(registry *content.Registry, npc world.RuntimeNPC) (NPCSnapsho
 	if !ok {
 		return NPCSnapshot{}, fmt.Errorf("runtime NPC %q has no content definition", npc.NPCID)
 	}
-	if npc.NPCID == "" || npc.ZoneID == "" || npc.BodyRadius <= 0 {
+	if npc.NPCID == "" || npc.ZoneID == "" || npc.BodyRadius <= 0 || math.IsNaN(npc.BodyRadius) || math.IsInf(npc.BodyRadius, 0) {
 		return NPCSnapshot{}, fmt.Errorf("runtime NPC %q is invalid", npc.NPCID)
 	}
 	return NPCSnapshot{

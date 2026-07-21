@@ -88,6 +88,9 @@ func updateSingleMonsterMovement(
 		distanceToSpawn := DistanceBetween(monster.Position, monster.SpawnPosition)
 
 		if distanceToSpawn <= spawnReturnStopDistance {
+			if !canMonsterMoveTo(monster, monster.SpawnPosition, players, monsters, npcs, gameplayMap) {
+				break
+			}
 			monster.Position = monster.SpawnPosition
 			monster.WanderTarget = nil
 			monster.NextWanderUnix = now + wanderIntervalMs

@@ -24,8 +24,8 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
 - [x] (2026-07-21 20:25Z) Milestone 1: replaced the package-global quest map with validated, deterministic, defensive-copy quest, NPC, dialogue, and aggregate registries containing the canonical Crystal content.
 - [x] (2026-07-21 20:25Z) Milestone 2: added deterministic runtime NPC initialization, changed Stage 2 center terrain to walkable dirt, and applied endpoint/moving-apart NPC collision to player movement, zone entry, monster chase/wander/return, and knockback.
 - [x] (2026-07-21 20:25Z) Milestone 3: added joined zone NPC snapshots, pure authoritative dialogue resolution, authenticated/range-validated NPC interaction, giver-bound acceptance, and canonical persistence-result validation. Focused and full Go suites pass.
-- [ ] Milestone 4: render and locate NPCs on the client, add predicted NPC collision, and split Stage 1, Stage 2, NPC, and quest orchestration out of `GameClient`.
-- [ ] Milestone 5: complete automated and manual regression validation and update this plan with evidence and outcomes.
+- [x] (2026-07-21 20:47Z) Milestone 4: added snapshot-driven NPC rendering/spatial lookup and predicted collision, moved Stage 1 intact, and extracted generic NPC, quest, and Stage 2 automatic-interaction orchestration from `GameClient`.
+- [ ] (2026-07-21 20:47Z) Milestone 5: all automated gates, source assertions, and locally available browser checks are complete. The authenticated Supabase-backed gameplay/reconnect/persistence walkthrough remains unexecuted because this workspace has no local Supabase client configuration or test account; the limitation and the browser evidence are recorded below.
 
 ## Surprises & Discoveries
 
@@ -64,6 +64,9 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
 
 - Observation: The sandboxed Go process could not consistently read the existing user-level Go build cache after the first baseline run.
   Evidence: A focused run failed with `open .../Library/Caches/go-build/...: operation not permitted`; rerunning the same `go test` command with approved build-cache access succeeded. This changed no source or test behavior.
+
+- Observation: The normal browser route cannot enter the game in this workspace without external Supabase client configuration and an authenticated test character.
+  Evidence: Browser validation reached the existing login boundary. A temporary Vite-only fixture, removed immediately after use, then exercised the real `GameScene`, `NPCSceneController`, movement prediction, and `ConversationModal` without substituting application implementations. It showed the Crystal on walkable center dirt, successful NPC lookup, predicted overlap rejection, a visible/tappable magenta fallback plus development warning for an unknown visual, stable alignment in portrait and landscape viewports, and a replacement conversation remaining current after an older asynchronous choice resolved. The in-app browser also reported a Vite HMR WebSocket transport error, but the fixture loaded and produced no application runtime errors.
 
 ## Decision Log
 
@@ -155,9 +158,17 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
   Rationale: Every real server and existing transport fixture then starts with the collision-active Crystal, snapshot projection cannot silently omit it, and production still fails clearly while constructing content in `cmd/game-server/main.go`. The compatibility form avoids unrelated fixture boilerplate and does not expose mutable globals.
   Date/Author: 2026-07-21 / Codex.
 
+- Decision: Use a disposable local browser fixture for the portions of client validation that do not require Supabase, and do not retain a one-off harness in the repository.
+  Rationale: The repository deliberately has no frontend test framework and the configured login boundary cannot be crossed without external credentials. Exercising the real Pixi scene and modal implementations provides direct visual/lifecycle evidence while keeping the implementation free of validation-only production files.
+  Date/Author: 2026-07-21 / Codex.
+
 ## Outcomes & Retrospective
 
-Milestones 1–3 are implemented. The server now owns validated quest/NPC/dialogue content, one runtime Stage 2 Crystal body, collision, joined NPC snapshots, resolved dialogue, and giver/range-authorized quest acceptance. At the 2026-07-21 20:25Z checkpoint, `go test ./...` passes. Client extraction, production build verification, browser walkthroughs, and final source assertions remain. At completion, confirm specifically that `GameClient` no longer contains RookGuard dialogue prose, lesson-state transitions, quest request timers, quest-journal mutation, or Stage 2 Crystal coordinates, and that Stage 2 NPC prose is absent from the client and comes from resolved server dialogue.
+Milestones 1–4 are implemented. The server owns validated quest/NPC/dialogue content, one runtime Stage 2 Crystal body, endpoint collision, zone-filtered joined NPC snapshots, resolved dialogue, and giver/range-authorized quest acceptance. The final audit additionally rejects malformed placeholders at registry construction, validates already-loaded and persistence-returned progress against the canonical quest shape, prevents cross-zone transition recovery from accepting an NPC overlap, prevents a returning monster from snapping into an NPC, and selects the monster's zone map for knockback.
+
+On the client, `GameClient` is now the composition/lifecycle and ordered forwarding boundary. `RookGuardStageOneController` owns the original local tutorial, `RookGuardStageTwoController` owns only bounded automatic interaction, `NPCSceneController` owns snapshot views and spatial lookup, `NPCController` renders server-resolved semantic dialogue and dispatches typed choices, and `QuestController` owns journal/acceptance correlation. NPC taps precede the non-destructive combat probe, combat precedes loot, and only an unclaimed tap clears the selected target. Conversation/controller generations prevent an older awaited choice or destroyed controller from advancing newer UI.
+
+Validation at 2026-07-21 20:47Z passed `go test ./...`, `pnpm exec tsc --noEmit`, `pnpm run build`, synchronized-map comparison, `git diff --check`, the negative `GameClient` responsibility assertion, and the client-wide static Stage 2 prose assertion. The build transformed 806 modules and retained only the pre-existing Vite warning for a minified chunk above 500 kB (`648.11 kB`). Real browser checks through the temporary removed fixture covered known and fallback NPC visuals, tapping, predicted collision, center dirt, resize alignment, and stale asynchronous conversation protection. The authenticated full-game manual scenarios—including durable Supabase acceptance/reconnect, live server correction, Stage 1 replay, monster/loot overlap, and complete mobile gameplay—remain unverified in this environment for the configuration reason recorded above; no claim is made that those credential-dependent scenarios ran.
 
 The intended outcome is a minimal expandable seam, not a complete NPC, dialogue, quest, movement, concurrency, or frontend-testing engine. Crys rendering and dialogue, talk-to-NPC objective completion, turn-in, rewards, moving/repeated NPCs, separate instance/type IDs, persisted NPC state, shops, combat NPCs, dialogue conditions beyond the four quest states, localization, non-quest dialogue actions, swept collision across all body pairs, distributed quest coordination, versioned world contexts, and a client test harness remain future work.
 
@@ -549,3 +560,5 @@ Do not add Supabase NPC dependencies, a frontend content registry, state library
 Revision note (2026-07-21): Revised the original plan after design review to clarify tap detection, use ID `rookguard_gateway_crystal`, set range `6.0`, move NPC prose into resolved server dialogue, model placement with `RuntimeNPC`, make center terrain walkable dirt, add authoritative/predicted NPC collision, replace the proposed Crystal prose controller with a minimal automatic-trigger Stage 2 controller, and prioritize combat targeting over loot. A later review added local authorization, persistence-outcome, registry, visual-fallback, retry, and async-generation safeguards while explicitly deferring codebase-wide swept collision, reusable instance/type identity, distributed coordination, and frontend test infrastructure to follow-on ExecPlans.
 
 Implementation note (2026-07-21 20:25Z): Completed server Milestones 1–3 and updated the living sections with the registry, runtime NPC, collision, protocol, authorization, snapshot-invariant, and test evidence. Client Milestone 4 and final validation remain.
+
+Implementation note (2026-07-21 20:47Z): Completed the client orchestration/rendering work, final server hardening, all automated checks, source assertions, and locally executable browser validation. Left Milestone 5 open only for the authenticated Supabase-backed end-to-end manual walkthrough, which cannot run from the current unconfigured login environment.

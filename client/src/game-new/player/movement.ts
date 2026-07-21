@@ -7,6 +7,7 @@ import {
 } from "../map/coordinates";
 import type { PlayerView } from "../entities/playerViews";
 import type { MonsterView } from "../monsters/monsterViews";
+import type { NPCView } from "../npcs/NPCSceneController";
 
 export type PlayerMovementContext = {
   player: PlayerSnapshot;
@@ -16,10 +17,11 @@ export type PlayerMovementContext = {
   walkabilityIndex: WalkabilityIndex;
   monsters: Map<string, MonsterView>;
   players: Map<string, PlayerView>;
+  npcs: Map<string, NPCView>;
 };
 
 export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undefined {
-  const { player, input, deltaSeconds, map, walkabilityIndex, monsters, players } = context;
+  const { player, input, deltaSeconds, map, walkabilityIndex, monsters, players, npcs } = context;
   if (input.x === 0 && input.y === 0) {
     return undefined;
   }
@@ -59,6 +61,20 @@ export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undef
       position,
       otherPlayer.targetPosition,
       PLAYER_RADIUS * 2
+    )) {
+      return undefined;
+    }
+  }
+
+  for (const npc of npcs.values()) {
+    if (npc.snapshot.zoneId !== player.zoneId) {
+      continue;
+    }
+    if (isMovementBlockedByBody(
+      player.position,
+      position,
+      npc.snapshot.position,
+      PLAYER_RADIUS + npc.snapshot.bodyRadius
     )) {
       return undefined;
     }
