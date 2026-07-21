@@ -1,26 +1,30 @@
-# Split GameClient orchestration and establish minimal NPC, quest, and Crystal interactions
+# Split GameClient orchestration and establish minimal NPC, quest, dialogue, and Crystal interactions
 
-This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.md` from the repository root. A future implementer should be able to start with only the working tree and this file; do not assume access to the conversation that produced it.
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.MD` from the repository root. A future implementer should be able to start with only the working tree and this file; do not assume access to the conversation that produced it.
 
 ## Purpose / Big Picture
 
-After this refactor, `client/src/game-new/GameClient.ts` remains the application-level composition root and WebSocket dispatcher, but no longer owns the RookGuard Stage 1 tutorial state machine, quest-journal request orchestration, Stage 2 Crystal hit testing, or Stage 2 Crystal conversation decisions. Stage 1 remains a deliberately client-only tutorial and moves intact into its own controller. Stage 2 becomes the first example of the normal expandable world-content path: its Gateway Crystal is a server-known stationary NPC, appears in the player's world snapshot, is rendered and found under a tap through a scene-owned collection modeled after loot bags, and is interacted with through a server-validated NPC command.
+After this refactor, `client/src/game-new/GameClient.ts` remains the application-level composition root and WebSocket dispatcher, but no longer owns the RookGuard Stage 1 tutorial state machine, quest-journal request orchestration, detection of a player's tap on the Stage 2 Crystal, or Stage 2 Crystal conversation content. “Detecting a tap on the Stage 2 Crystal” means converting a screen tap into a world position and finding the rendered Crystal NPC there; it does not refer to Stage 1's separate tutorial about selecting and clearing the Crystal dummy.
 
-The server gains small validated registries for quests and NPCs. They contain only data used by this implementation. A quest retains its current identifier, title, description, giver identifier, requirements, and XP reward. An NPC contains only its identifier, display name, zone, position, interaction distance, and visual identifier. The registries validate unique identifiers and the cross-reference from a quest giver to a real NPC. They do not anticipate shops, schedules, factions, combat, movement, branching dialogue, prerequisites, voice, portraits, generic components, or unused reward forms.
+Stage 1 remains a deliberately client-only tutorial and moves intact into `RookGuardStageOneController`. Stage 2 becomes the first example of the normal expandable NPC path: its Gateway Crystal is runtime NPC `rookguard_gateway_crystal`, appears in the player's world snapshot, is rendered and located under a tap through a scene-owned collection patterned after loot bags, and is interacted with through a server-validated command. The Crystal can be heard from up to six world units away.
 
-The Stage 2 Crystal's manual and automatic conversations preserve the existing player experience, but both begin with the same `interact_npc` request. The server derives the player from the authenticated WebSocket connection, finds the NPC in the registry, and validates zone and distance before acknowledging the interaction. Quest acceptance includes the NPC identifier and is accepted only when the quest names that NPC as its giver and the player remains in range. The client still owns the current Stage 2 prose and page layout; the server owns which NPC was successfully interacted with and which quest definitions are valid. This is the minimum boundary needed to add Crys and later NPCs without adding more zone/cell conditionals to `GameClient`.
+The server gains small validated registries for quests, NPCs, and dialogues. They contain only data used by this implementation. A quest retains its current identifier, title, description, giver identifier, requirements, and XP reward. An NPC definition contains only its identifier, display name, body radius, interaction distance, visual identifier, and dialogue-set identifier. Zone and position belong to `world.RuntimeNPC`, following the existing split between monster content and `RuntimeMonster` rather than putting world coordinates in the content package. A dialogue set links an NPC to the offer, active, ready-to-turn-in, and completed dialogue variants used by the current quest.
 
-The result is observable by completing Stage 1, entering Stage 2, seeing the Crystal rendered from the NPC snapshot, receiving its automatic introduction through an acknowledged NPC interaction, accepting its quest, reopening it by tapping the rendered NPC, and confirming that out-of-range or forged interactions are rejected. Existing loot, targeting, combat, Menu, quest durability, and Stage 1 behavior remain working.
+The server owns canonical NPC prose and resolves the correct dialogue from the authoritative journal. `npc_interaction_started` sends semantic conversation data—speaker, ordered pages, task card, Back behavior, and choices—to the client. The client owns rendering, styling, accessibility, pending/error behavior, and dispatching a declared choice action; it does not contain a second NPC/dialogue registry or copies of Stage 2 Crystal prose.
+
+The Crystal's map cell becomes ordinary walkable dirt. Its runtime NPC body, not terrain, blocks movement. Server movement validation prevents players and monsters from entering the NPC body, and client movement prediction uses NPC snapshots to prevent the local player from visually entering it before a correction arrives.
+
+The result is observable by completing Stage 1 unchanged, entering Stage 2, seeing the Crystal rendered from an NPC snapshot on walkable dirt, receiving its automatic server-resolved introduction, accepting its quest, reopening it by tapping the rendered NPC, and confirming that forged or out-of-range interactions fail. Existing loot, targeting, combat, Menu, quest durability, and multiplayer behavior remain working.
 
 ## Progress
 
-- [x] (2026-07-21) Read `AGENTS.md`, `.agent/PLANS.md`, the completed Stage 2 ExecPlan, and the current client/server quest, snapshot, scene, transport, and loot interaction implementation.
-- [x] (2026-07-21) Chose the minimal registry, NPC snapshot, interaction protocol, controller ownership, compatibility, and validation boundaries recorded below.
-- [x] (2026-07-21) Wrote this implementation-ready ExecPlan without changing application code.
-- [ ] Milestone 1: replace the package-global quest map with validated quest and NPC registries and wire the Stage 2 Crystal definition.
-- [ ] Milestone 2: expose stationary NPCs in world snapshots and implement authenticated, zone- and range-validated NPC interaction and quest-giver validation.
-- [ ] Milestone 3: render and hit-test snapshot NPCs on the client through scene/controller boundaries patterned after loot bags.
-- [ ] Milestone 4: extract quest orchestration and the Stage 1 tutorial from `GameClient`, then route Stage 2 Crystal behavior through the NPC interaction controller.
+- [x] (2026-07-21) Read `AGENTS.md`, `.agent/PLANS.MD`, `.agent/00-rookguard-stage2-main-chamber.md`, and the current client/server quest, snapshot, scene, movement, transport, monster, and loot implementations.
+- [x] (2026-07-21) Chose the minimal registry, runtime NPC, dialogue ownership, collision, protocol, controller, compatibility, and validation boundaries recorded below.
+- [x] (2026-07-21) Revised this implementation-ready ExecPlan after design discussion; no application code was changed.
+- [ ] Milestone 1: replace the package-global quest map with validated quest, NPC, and dialogue registries.
+- [ ] Milestone 2: add the Crystal as a runtime NPC, make its map cell walkable dirt, and add authoritative player/monster NPC collision.
+- [ ] Milestone 3: expose runtime NPC snapshots and implement authenticated, range-validated, server-resolved dialogue plus giver-bound quest acceptance.
+- [ ] Milestone 4: render and locate NPCs on the client, add predicted NPC collision, and split Stage 1, Stage 2, NPC, and quest orchestration out of `GameClient`.
 - [ ] Milestone 5: complete automated and manual regression validation and update this plan with evidence and outcomes.
 
 ## Surprises & Discoveries
@@ -28,257 +32,267 @@ The result is observable by completing Stage 1, entering Stage 2, seeing the Cry
 - Observation: `GameClient` owns the complete Stage 1 tutorial state machine as well as the newly added Stage 2 quest offer, so the orchestration problem predates the quest implementation.
   Evidence: `client/src/game-new/GameClient.ts` declares `RookGuardStageOneLessonState`, updates movement and targeting lessons, selects Crystal dialogue, advances the stage, owns the Stage 2 journal, and correlates quest acceptance.
 
-- Observation: Loot bags already provide the appropriate client shape for world-object interactions: a scene-side collection renders server payloads and resolves a world position to an identified object, while a separate controller translates taps and owns UI behavior.
-  Evidence: `client/src/game-new/loot/LootSceneController.ts::findAt` and `client/src/game-new/loot/LootController.ts::handleSceneTap` have this split. The server independently validates zone and pickup distance in `server/internal/world/state_loot.go` before mutation.
+- Observation: Loot bags already provide the appropriate client shape for world-object taps: a scene-side collection renders identified server payloads and resolves a world position to an object, while a separate controller translates taps and owns UI behavior.
+  Evidence: `client/src/game-new/loot/LootSceneController.ts::findAt` and `client/src/game-new/loot/LootController.ts::handleSceneTap` use this split. Server pickup independently validates zone and range in `server/internal/world/state_loot.go`.
 
-- Observation: The Stage 2 Crystal currently bypasses that shape. Its zone and cell are hard-coded in `GameClient`, its visual is created by a special `GameScene` method, it has no snapshot identity, and its manual interaction distance is checked only in the browser.
-  Evidence: `client/src/game-new/GameClient.ts::handleRookGuardCrystalTap` and `client/src/game-new/scene/GameScene.ts::renderGatewayCrystalVisual` use `ROOKGUARD_CRYSTAL_CELLS`; `server/internal/transport/websocket_handlers.go::handleAcceptQuest` checks Stage 2 but intentionally has no giver or distance input.
+- Observation: The Stage 2 Crystal currently bypasses that shape. Its zone and cell are hard-coded in `GameClient`, its visual is created by a special `GameScene` method, it has no runtime identity, and its manual interaction distance is checked only in the browser.
+  Evidence: `client/src/game-new/GameClient.ts::handleRookGuardCrystalTap` and `client/src/game-new/scene/GameScene.ts::renderGatewayCrystalVisual` use zone-to-cell constants; `server/internal/transport/websocket_handlers.go::handleAcceptQuest` checks Stage 2 but has no giver or distance input.
 
-- Observation: The Stage 2 spawn `(9,4)` is exactly 2 world units from the Crystal at `(9,6)`, while the existing manual client threshold is 1.75. Preserving automatic introduction while making interaction server-validated requires an interaction distance of at least 2.
-  Evidence: `server/internal/world/zones.go` supplies the spawn and the Stage 2 map/Crystal implementation places the Crystal at `(9,6)`.
+- Observation: The repository already separates immutable monster definitions from `world.RuntimeMonster`, which owns position, zone, and body data. Runtime loot similarly owns its position.
+  Evidence: `server/internal/content/monster.go`, `server/internal/world/state_monsters.go`, and `server/internal/world/loot.go` demonstrate that world placement need not be imported into `content`.
+
+- Observation: Player and monster collision already share a “move apart if initially overlapping” rule that NPC collision should preserve.
+  Evidence: `server/internal/world/state_players.go` and `server/internal/world/monster_movement.go` compare current and next distances before rejecting movement; `client/src/game-new/player/movement.ts` mirrors the same rule for prediction.
+
+- Observation: The Stage 2 center `(9,6)` is currently blocked stone in both map copies, so collision is encoded as terrain rather than as the Crystal's body.
+  Evidence: `server/data/maps/rookguard_zone2.json`, `client/public/maps/rookguard_zone2.json`, and `server/internal/world/map_test.go` explicitly require blocked stone at the center.
 
 - Observation: The client has no unit-test runner or DOM/Pixi test harness. Its current verification contract is TypeScript compilation, the Vite production build, and explicit browser walkthroughs.
-  Evidence: `client/package.json` contains only `dev`, `build`, and `preview`; there is no test dependency or test script.
+  Evidence: `client/package.json` contains only `dev`, `build`, and `preview` scripts.
 
-- Observation: The current quest content map already acts informally as a registry and existing server call sites use the package-level `content.GetQuestDefinition` function. Turning it into an injected validated object affects protocol building and transport tests, not only the content package.
-  Evidence: `server/internal/content/quest.go`, `server/internal/protocol/quest_messages.go`, and `server/internal/transport/websocket_handlers.go` all depend on the package-global lookup.
+- Observation: The existing Stage 2 spawn `(9,4)` is two units from the Crystal at `(9,6)`, well inside the newly selected six-unit audible interaction range.
+  Evidence: `server/internal/world/zones.go` defines the spawn and the existing map places the Crystal at the center.
 
 ## Decision Log
 
-- Decision: Model the Stage 2 Gateway Crystal as a stationary NPC, while retaining a visual identifier that allows it to render as a Crystal rather than a humanoid.
-  Rationale: It has a stable identity, dialogue, quest-giver behavior, and future turn-in behavior, so it should traverse the same authoritative interaction path as later NPCs. A separate general-purpose entity-component system would be unused complexity for this refactor.
+- Decision: Model the Stage 2 Gateway Crystal as runtime NPC `rookguard_gateway_crystal`, while retaining visual ID `rookguard_gateway_crystal` so it renders as a Crystal rather than a humanoid.
+  Rationale: It has stable identity, dialogue, quest-giver behavior, future turn-in behavior, and physical presence, so it should use the same authoritative path as later NPCs. The zone already establishes Stage 2; `stage2` is unnecessary in the ID.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Keep the Stage 1 Crystal client-only and move all of its existing behavior into `RookGuardStageOneController`.
-  Rationale: Stage 1 is an isolated tutorial state machine with browser-local lesson progress. Converting it to server NPC content is not needed to establish the expandable Stage 2/NPC path and would enlarge the migration without user-visible benefit.
+- Decision: Keep the Stage 1 Crystal client-only and move all existing Stage 1 behavior into `RookGuardStageOneController`.
+  Rationale: Stage 1 is an isolated browser-local tutorial state machine. Converting it to server NPC content is not required to establish the expandable Stage 2 path and would enlarge the migration without player benefit.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Define `NPCDefinition` with exactly `NPCID`, `Name`, `ZoneID`, `Position`, `InteractionDistance`, and `VisualID`.
-  Rationale: Every field is immediately used for snapshots, rendering, hit testing, dialogue headings, or server validation. Quest offers are derived by querying quest definitions whose `QuestGiverID` matches the NPC; duplicating an offered-quest list would create two sources of truth. No other NPC fields are needed now.
+- Decision: Define static `NPCDefinition` with exactly `NPCID`, `Name`, `BodyRadius`, `InteractionDistance`, `VisualID`, and `DialogueSetID`; define `world.RuntimeNPC` with `NPCID`, `ZoneID`, `Position`, and `BodyRadius`.
+  Rationale: Static content owns identity and presentation. Runtime world state owns placement. Copying the validated body radius into the runtime body follows `RuntimeMonster` and lets movement code remain independent of `content`. Every field is used now; no speculative NPC fields are added.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Keep the current quest definition fields and replace the global map with a `QuestRegistry` value constructed from definitions. Add no prerequisites, levels, repeatability flags, categories, dialogue, or generalized reward arrays.
-  Rationale: The current slice uses every existing field and none of the proposed future fields. Validation and injection provide controlled expansion without predicting future game design.
+- Decision: Keep the current quest definition fields and replace its global map with an immutable validated `QuestRegistry`. Add no prerequisites, levels, repeatability, categories, dialogue fields, or generalized reward arrays.
+  Rationale: The current slice uses every existing field and none of the proposed future fields. Controlled lookup and validation do not require predicting future quest design.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Construct a single immutable `content.Registry` that owns `Quests *QuestRegistry` and `NPCs *NPCRegistry`, validates cross-references once, and is injected into the server and protocol builders.
-  Rationale: Quest-giver validation requires both catalogs. One aggregate makes startup failure explicit and avoids package-global mutable state, while the two subregistries preserve clear responsibilities and isolated tests.
+- Decision: Add a server-side `DialogueRegistry`; `npc_interaction_started` carries one fully resolved dialogue rather than only a dialogue ID or quest lists from which the client invents prose.
+  Rationale: Dialogue is canonical game content. A client registry would require synchronized mappings and could drift from server quest state. The server has the NPC, quest, and journal context needed to select the variant, while the client should remain a generic renderer.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Include NPC snapshots in `WorldSnapshotPayload` and rebuild the client scene's NPC collection from each authoritative world snapshot. Do not add database persistence or mutable NPC world state.
-  Rationale: The only NPC in this slice is stationary static content. Its ID, name, position, interaction range, and visual are sufficient for rendering and interaction. A runtime state table or spawn/despawn protocol would have no current consumer.
+- Decision: A dialogue definition mirrors only `ConversationModal` capabilities used now: ID, speaker, ordered pages, page text, optional Back behavior, optional task card, and optional choices. The only choice action is `accept_quest` with a quest ID.
+  Rationale: This reproduces the current Crystal flow without a scripting engine. A tagged choice action can be extended when a second real action exists.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Use an entity-oriented tap path patterned after loot, but create `NPCSceneController` and `NPCController` rather than coupling NPCs to loot classes.
-  Rationale: Both features need scene-owned rendering and `findAt`, but their payloads, UI, server commands, and mutation timing differ. Reusing the pattern gives consistent ownership without inventing a prematurely generic framework.
+- Decision: A Crystal dialogue set contains exactly one linked quest ID and four variants: offer, active, ready-to-turn-in, and completed. The offer dialogue includes the existing post-accept teaching page after its Accept choice. The interaction service derives a dependency-neutral dialogue variant and replacement values from the character journal, then asks the content registry to resolve concrete pages.
+  Rationale: All four states are already represented by current behavior or protocol status. No general conditional language is needed. The existing asynchronous choice callback can wait for durable acceptance before advancing to the teaching page.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Add `interact_npc { requestId, npcId }` and the unicast responses `npc_interaction_started` and `npc_interaction_failed`. A success contains the request ID, NPC snapshot, quests offered by that NPC, and the player's existing quest summaries for which that NPC is the giver.
-  Rationale: The response gives a client handler enough authoritative context to select the existing offer or reminder dialogue without moving prose/page scripting to Go. It also works for Crys later. It does not create unused generic dialogue trees or server-side conversation sessions.
+- Decision: Construct one immutable `content.Registry` owning `Quests`, `NPCs`, and `Dialogues`, validate cross-references at startup, and inject it into world initialization, transport, interaction, and protocol builders.
+  Rationale: Quest giver, dialogue set, dialogue action, and dialogue quest references cross catalog boundaries. One aggregate fails invalid default content before players connect without exporting mutable global maps.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Give the Stage 2 Crystal an interaction distance of `2.0` world units and use the same server rule for automatic and tapped interactions.
-  Rationale: The existing automatic introduction begins from the Stage 2 spawn exactly 2 units away. This preserves that behavior while removing the prior exception that allowed acceptance without proximity. The client may show an immediate friendly range status, but server validation remains authoritative.
+- Decision: Store NPC instances in `world.State.NPCs`, initialized deterministically at server startup, and include their joined snapshots in `WorldSnapshotPayload`. Do not add NPC persistence.
+  Rationale: Zone, position, body, and collision belong to runtime world state. The Crystal does not move or require restart persistence, so database storage and incremental NPC spawn messages have no current consumer.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Change `accept_quest` to include `npcId` along with `questId` and `requestId`; the server requires the registered NPC to exist, match `QuestGiverID`, share the player's current zone, and be within its interaction distance before persistence.
-  Rationale: This binds acceptance to the same registered giver relationship and spatial rules used for interaction without introducing a stateful conversation token. The character identity remains derived exclusively from the authenticated connection.
+- Decision: Give the Crystal a body radius of `0.35`, change map cell `(9,6)` to walkable dirt, and block player and monster movement against the runtime NPC on both authoritative and predicted paths where applicable.
+  Rationale: NPCs are bodies, not terrain. The radius matches current player/default monster bodies. Server validation is authoritative; client player prediction prevents visible penetration and correction. Monster movement is server-driven and needs no client prediction.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Extract `QuestController` for journal state and request correlation, `NPCController` for taps and interaction responses, `RookGuardStageOneController` for the Stage 1 state machine, and `RookGuardStageTwoCrystalController` for the Crystal-specific conversation pages.
-  Rationale: Quest transport state is generic, NPC interaction is generic, Stage 1 is tutorial-specific, and the Stage 2 prose is content-specific. Combining these would recreate `GameClient` under another name.
+- Decision: Give the Crystal an interaction distance of `6.0` world units and use the same server rule for automatic and tapped interactions.
+  Rationale: The Crystal can be heard through almost the entire starting chamber. Tap radius, body radius, sprite size, and interaction distance remain separate concepts.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Keep `GameClient` as the composition root and ordered tap/message dispatcher.
-  Rationale: It should construct controllers, forward lifecycle events, and decide input priority. A new dependency injection framework or event bus is not justified. The desired improvement is narrower responsibilities, not zero coordination.
+- Decision: Add `interact_npc { requestId, npcId }` and unicast `npc_interaction_started { requestId, npc, dialogue }` / `npc_interaction_failed { requestId, npcId, reason }` responses.
+  Rationale: A success gives the generic client exactly the authoritative actor and semantic pages it must render. It contains no player-private journal and creates no persistent server conversation session.
   Date/Author: 2026-07-21 / Codex.
 
-- Decision: Preserve tap priority as Stage 1 tutorial Crystal, then snapshot NPCs, then loot, then combat targeting.
-  Rationale: Stage 1 remains a local special case; NPCs should consume taps on their rendered footprint; the existing Crystal currently precedes loot and targeting. This order minimizes behavioral change and prevents an NPC tap from selecting a monster behind it.
+- Decision: Change `accept_quest` to include `npcId`; first acceptance requires the runtime NPC to exist, match `QuestGiverID`, share the player's zone, and remain within its registered range.
+  Rationale: This binds acceptance to the same giver and spatial rules as interaction without a stateful conversation token. Character identity remains derived only from the authenticated connection. Already accepted retries remain idempotent even after moving away.
+  Date/Author: 2026-07-21 / Codex.
+
+- Decision: Reuse the loot interaction shape through separate `NPCSceneController` and `NPCController` classes rather than coupling NPCs to loot or creating a generic entity framework.
+  Rationale: Both need scene-owned rendering and spatial lookup, but their payloads, collision, server commands, and UI differ. The pattern is reusable; the concrete classes remain focused.
+  Date/Author: 2026-07-21 / Codex.
+
+- Decision: Extract `QuestController`, `NPCController`, `RookGuardStageOneController`, and `RookGuardStageTwoController`. Do not create `RookGuardStageTwoCrystalController` for prose.
+  Rationale: Server-resolved dialogue removes the need for a Crystal-specific presentation controller. The Stage 2 controller owns only the once-per-session automatic interaction trigger and its IDs; NPC rendering/dialogue is generic and quest request state belongs to `QuestController`.
+  Date/Author: 2026-07-21 / Codex.
+
+- Decision: Keep `GameClient` as composition root and ordered tap/message dispatcher, with tap priority Stage 1 tutorial Crystal, snapshot NPCs, loot, then combat targeting.
+  Rationale: The desired improvement is narrower responsibility, not a new event bus or dependency-injection framework. Tap priority makes an intentional tap on a visible NPC resolve as interaction rather than another overlapping rendered entity; physical collision is handled separately.
   Date/Author: 2026-07-21 / Codex.
 
 - Decision: Do not add a frontend test framework in this refactor.
-  Rationale: The server contains the authoritative registry and security boundaries and can cover them with Go tests. The client refactor is validated by compilation/build plus focused manual behavior. Introducing a runner, DOM environment, Pixi mocks, and configuration would be a separate tooling project.
+  Rationale: Authoritative registry, dialogue resolution, security, and collision behavior can be covered by Go tests. Client extraction is verified by TypeScript/build checks and focused browser scenarios. A DOM/Pixi test harness is separate tooling work.
   Date/Author: 2026-07-21 / Codex.
 
 ## Outcomes & Retrospective
 
-This plan has been written but not implemented. At completion, update this section with the exact controller/file boundaries delivered, test transcripts, any justified deviations, and the observed Stage 1 and Stage 2 browser behavior. Confirm specifically that `GameClient` no longer contains RookGuard dialogue prose, lesson-state transitions, quest request timers, quest-journal mutation, or hard-coded Stage 2 Crystal coordinates.
+This plan is revised but not implemented. At completion, update this section with exact files/controllers delivered, test transcripts, justified deviations, and observed Stage 1/Stage 2 behavior. Confirm specifically that `GameClient` no longer contains RookGuard dialogue prose, lesson-state transitions, quest request timers, quest-journal mutation, or Stage 2 Crystal coordinates. Confirm that Stage 2 NPC prose is absent from the client and comes from resolved server dialogue.
 
-The intended outcome is a minimal expandable seam, not a full NPC or quest engine. Crys rendering and dialogue, talk-to-NPC objective completion, quest turn-in, reward granting, moving NPCs, persistence of NPC state, shops, combat NPCs, branching dialogue, and reusable dialogue authoring remain future work.
+The intended outcome is a minimal expandable seam, not a complete NPC, dialogue, or quest engine. Crys rendering and dialogue, talk-to-NPC objective completion, turn-in, rewards, moving NPCs, persisted NPC state, shops, combat NPCs, dialogue conditions beyond the four quest states, localization, and non-quest dialogue actions remain future work.
 
 ## Context and Orientation
 
-Nahuin is a browser-based multiplayer RPG prototype. The TypeScript client under `client/src/game-new` renders a Pixi.js scene, converts input into commands, and displays HTML modals. The Go server under `server/internal` owns authoritative world and character state and persists character data through Supabase. The completed `.agent/00-rookguard-stage2-main-chamber.md` introduced the Stage 2 Crystal quest and is the behavioral baseline for this refactor.
+Nahuin is a browser-based multiplayer RPG prototype. The TypeScript client under `client/src/game-new` renders a Pixi.js scene, collects input, displays HTML UI, and sends WebSocket messages. The Go server under `server/internal` owns live world and character state, validates gameplay actions, creates snapshots, and persists character data through Supabase. `.agent/00-rookguard-stage2-main-chamber.md` introduced the current Stage 2 Crystal quest and is this refactor's behavioral baseline.
 
-`client/src/game-new/GameClient.ts` currently constructs every controller, dispatches incoming WebSocket messages, routes taps, and additionally owns all RookGuard tutorial and quest behavior. `client/src/game-new/scene/GameScene.ts` owns rendering and currently special-cases the Gateway Crystal using hard-coded zone-to-cell constants. Loot shows the preferred local architecture: `LootSceneController` owns rendered loot instances and spatial lookup, while `LootController` owns tap and modal coordination.
+`client/src/game-new/GameClient.ts` currently constructs every controller, dispatches messages, routes taps, and owns all RookGuard tutorial and quest behavior. `GameScene.ts` special-cases both Crystals through zone/cell constants. Loot demonstrates the desired client ownership: `LootSceneController` owns views and spatial lookup; `LootController` owns taps and modal coordination.
 
-On the server, `server/internal/content/quest.go` contains immutable quest definitions in a package-global map. `server/internal/character/quest.go` contains mutable per-character progress. `server/internal/world/state_quests.go` owns connected-player journal mutation. `server/internal/persistence/supabase_quests.go` persists acceptance. `server/internal/protocol/quest_messages.go` joins immutable definitions to mutable progress. `server/internal/transport/websocket_handlers.go` validates and executes acceptance. This separation remains; only static lookup becomes explicit and NPC-aware.
+On the server, `content/quest.go` holds a package-global quest map. `character/quest.go` holds mutable progress. `world/state_quests.go` owns connected-player journal mutation. `persistence/supabase_quests.go` persists acceptance. `protocol/quest_messages.go` joins static definitions to progress. `transport/websocket_handlers.go` validates acceptance. This separation remains, but content lookup becomes explicit and NPC/dialogue-aware.
 
-An NPC definition in this plan means immutable server-owned content for one stationary non-player character or speaking world actor. An NPC snapshot means the safe subset sent to a client for the player's current zone. An NPC interaction means a request to speak with that registered actor; it is not a persistent database record or multi-message dialogue session. The Stage 2 Gateway Crystal qualifies as an NPC because the player speaks with it and it gives a quest, even though its visual is an object.
+An NPC definition is immutable server content. A runtime NPC is a world instance with position, zone, and collision body. An NPC snapshot joins both into the safe data a client needs to render, predict collision, and request interaction. An interaction is a stateless request to speak with a runtime NPC; the response contains a resolved dialogue but creates no durable conversation session.
 
-The working tree may contain the completed but unstaged Stage 2 implementation and its plan. Preserve all existing user changes. This refactor builds on those files and must not reset, discard, or recreate them wholesale.
+The working tree contains the completed Stage 2 implementation and may contain user changes. Preserve all of them. Do not reset, discard, or recreate unrelated files wholesale.
 
 ## Plan of Work
 
-### Milestone 1: Establish validated static registries
+### Milestone 1: Establish validated quest, NPC, and dialogue registries
 
-Refactor `server/internal/content/quest.go` without changing the current quest's text, ordered requirements, giver ID, or 25 XP reward. Define `QuestRegistry` with an unexported map and methods `Get(questID string) (QuestDefinition, bool)`, `All() []QuestDefinition`, and `ForGiver(npcID string) []QuestDefinition`. Construction must reject an empty quest ID, duplicate quest IDs, an empty giver ID, empty or duplicate requirement IDs within a quest, non-positive required counts, invalid requirement types, and negative XP. Return defensive copies of requirement slices. Sort `All` and `ForGiver` by quest ID so snapshots and tests are deterministic.
+Refactor `server/internal/content/quest.go` without changing the current quest's title, description, ordered requirements, or 25 XP reward, except replace giver/return target `rookguard_stage2_gateway_crystal` with `rookguard_gateway_crystal`. Define immutable `QuestRegistry` methods `Get`, `All`, and `ForGiver`. Reject empty/duplicate quest and requirement IDs, empty giver, non-positive required counts, invalid requirement types, and negative XP. Return defensive copies and deterministic quest-ID order.
 
-Add `server/internal/content/npc.go`. Define `NPCDefinition` with only:
+Add `server/internal/content/npc.go` with:
 
     type NPCDefinition struct {
         NPCID               string
         Name                string
-        ZoneID              string
-        Position            world.Position
+        BodyRadius          float64
         InteractionDistance float64
         VisualID            string
+        DialogueSetID       string
     }
 
-Avoid a `content` to `world` import cycle by placing the shared coordinate struct in a dependency-neutral location or by defining a small `content.Position` value and converting it at the protocol/world boundary. Prefer reusing the existing `world.Position` only if the import graph remains acyclic; verify before editing. Do not weaken package boundaries merely to preserve the illustrative signature above.
+Define immutable `NPCRegistry` methods `Get` and `All`. Reject empty/duplicate IDs, empty names/visual/dialogue-set IDs, and non-positive or non-finite body/interaction distances. Do not put zone or position in `content`.
 
-Define `NPCRegistry` with `Get(npcID string) (NPCDefinition, bool)`, `All() []NPCDefinition`, and `InZone(zoneID string) []NPCDefinition`. Its constructor rejects empty or duplicate IDs, empty names, zones, or visual IDs, non-positive interaction distances, and non-finite coordinates/distances. Return deterministic NPC-ID order.
+Add `server/internal/content/dialogue.go` with the minimum definitions matching current `ConversationModal` semantics:
 
-Add `server/internal/content/registry.go` with:
+    DialogueDefinition: ID, SpeakerName, ordered Pages
+    DialoguePageDefinition: Text, optional AllowBack, optional TaskStatus, optional Choices
+    DialogueTaskStatusDefinition: Title, Description
+    DialogueChoiceDefinition: ChoiceID, Label, Action
+    DialogueActionDefinition: Type, QuestID
+    DialogueSetDefinition: ID, QuestID, OfferDialogueID, ActiveDialogueID, ReadyDialogueID, CompletedDialogueID
 
-    type Registry struct {
-        Quests *QuestRegistry
-        NPCs   *NPCRegistry
+Only action type `accept_quest` is valid and it requires a quest ID. The offer dialogue contains the current five pages, including the task card/Accept choice on page four and post-accept teaching on page five. The active reminder may contain exactly placeholder `{{currentObjective}}`; resolution replaces it with the first ordered incomplete requirement text. Reject unresolved/unknown placeholders. Ready and completed variants preserve current reminder wording.
+
+Define immutable `DialogueRegistry` lookup and resolution methods. To avoid a `content`/`character` dependency cycle, content resolution does not accept character progress or a journal. It accepts a dialogue-set ID, a dependency-neutral variant value (`offer`, `active`, `ready_to_turn_in`, or `completed`), and replacement values such as `currentObjective`, then returns defensive concrete pages with no unresolved rules or placeholders. The interaction service owns journal inspection and selects the variant. Validate empty/duplicate IDs, missing pages/text, invalid choices/actions/task cards, missing referenced dialogues, missing linked quest, action quest mismatches, and missing/unknown replacements.
+
+Add `content.Registry { Quests, NPCs, Dialogues }`, `NewRegistry`, and `NewDefaultRegistry`. Cross-validate every quest giver, return-to-giver target, NPC dialogue set, dialogue link, and action quest. Permit reserved `talk_to_npc` target `rookguard_crys` without registering a fake invisible Crys. Add Crystal definition `rookguard_gateway_crystal`, name `RookGuard Gateway Crystal`, body radius `0.35`, interaction distance `6.0`, visual ID `rookguard_gateway_crystal`, and its dialogue-set ID.
+
+In `server/cmd/game-server/main.go`, construct the default registry once, fail startup clearly if invalid, and inject it. Remove exported mutable quest maps/global lookups from runtime call paths. Update content tests for invalid cases, defensive copies, deterministic order, cross-references, all dialogue states, and objective interpolation.
+
+Acceptance: focused content tests pass and prove the exact current quest/Crystal/dialogue content without adding unused fields.
+
+### Milestone 2: Add runtime NPC placement, walkable center dirt, and collision
+
+Add `server/internal/world/state_npcs.go`:
+
+    type RuntimeNPC struct {
+        NPCID      string   `json:"npcId"`
+        ZoneID     string   `json:"zoneId"`
+        Position   Position `json:"position"`
+        BodyRadius float64  `json:"bodyRadius"`
     }
 
-    func NewRegistry(quests []QuestDefinition, npcs []NPCDefinition) (*Registry, error)
-    func NewDefaultRegistry() (*Registry, error)
+Add `NPCs map[string]*RuntimeNPC` to `world.State`, initialized non-nil. Add deterministic copy and zone-filter methods. Initialize exactly one Crystal from the validated content definition: ID `rookguard_gateway_crystal`, zone `rookguard_zone2`, position `(9,6)`, copied body radius `0.35`. Fail startup/world initialization if its definition is missing or invalid. No database persistence or mutable dialogue fields belong on `RuntimeNPC`.
 
-`NewRegistry` constructs both registries and then verifies that every quest giver exists in the NPC registry. Validate `return_to_quest_giver` targets against the registered giver. Do not yet require every `talk_to_npc` target to be registered: `rookguard_crys` is intentionally reserved by the current quest but Crys is not part of this refactor, and creating an invisible fake NPC would violate the minimal-content goal. Add the Stage 2 Crystal NPC with ID `rookguard_stage2_gateway_crystal`, name `RookGuard Gateway Crystal`, zone `rookguard_zone2`, position `(9,6)`, distance `2.0`, and visual ID `rookguard_gateway_crystal`.
+Change `(9,6)` in both Stage 2 map copies from blocked stone to walkable dirt. Update map invariants/counts from 49 stone and 108 dirt to 48 stone and 109 dirt. Keep perimeter stone blocked and all other reachability guarantees. The center is terrain-walkable even though the runtime Crystal body occupies it.
 
-Update `server/cmd/game-server/main.go` to call `content.NewDefaultRegistry()` once, fail startup with a clear fatal error if validation fails, and inject the result into the transport server. Do not expose writable registry maps. Update content and protocol tests to construct explicit registries rather than depending on mutable globals.
+Extend `State.UpdatePlayerPosition` with reason `npc_collision` and a helper mirroring monster/player collision: same zone, combined radii, and permission to move apart if initially overlapping. Apply it before speed acceptance. Also prevent `MovePlayerToZone` from placing a player inside an NPC unless a deliberate recovery rule is documented.
 
-Acceptance for this milestone is that registry tests reject every invalid case above, return defensive copies and deterministic order, resolve the Stage 2 Crystal, and prove the existing quest references real NPCs. No client behavior changes yet.
+Extend `canMonsterMoveTo` and every chase, wander, return, and knockback call path to receive runtime NPCs and reject same-zone body collision. Preserve moving-apart recovery. NPCs in this slice are always collision-active. Add tests for player/monster blocking, different-zone non-blocking, exactly-at-boundary movement, moving apart from overlap, zone-entry collision, and walkable center terrain.
 
-### Milestone 2: Add authoritative NPC snapshots and interactions
+Acceptance: server tests show terrain alone permits `(9,6)`, while players and monsters cannot enter the Crystal's runtime body.
 
-Add `server/internal/protocol/npc_messages.go`. Define `NPCSnapshot` with the exact JSON fields `npcId`, `name`, `zoneId`, `position`, `interactionDistance`, and `visualId`. Add `NPCs []NPCSnapshot` to `WorldSnapshotPayload`. Change `BuildWorldSnapshot` to accept the content registry or the already filtered definitions and include only NPCs whose definition zone equals the snapshot zone. Empty zones serialize `[]`, not `null`. NPC snapshots are public zone content and contain no quest journal or player-private information.
+### Milestone 3: Add NPC snapshots, authoritative interaction, dialogue, and giver validation
 
-Add protocol types for:
+Add `protocol.NPCSnapshot` fields `npcId`, `name`, `zoneId`, `position`, `bodyRadius`, `interactionDistance`, and `visualId`, built by joining `RuntimeNPC` to its definition. Add `npcs` to `WorldSnapshotPayload`; include only zone NPCs and serialize empty `[]`. Do not include dialogue or journal data in snapshots.
 
-    interact_npc payload:            requestId, npcId
-    npc_interaction_started payload: requestId, npc, availableQuests, currentQuests
-    npc_interaction_failed payload:  requestId, npcId, reason
+Add protocol messages:
 
-`availableQuests` contains summaries for quests whose giver is the NPC and which do not appear in the player's active or completed journal. `currentQuests` contains summaries for active, ready-to-turn-in, or completed journal entries whose definition names that NPC as giver. Preserve registry order. These lists are interaction-local and unicast; do not add them to `NPCSnapshot` or other-player messages.
+    interact_npc:            { requestId, npcId }
+    npc_interaction_started: { requestId, npc, dialogue }
+    npc_interaction_failed:  { requestId, npcId, reason }
 
-Because a quest with no progress cannot be passed through the existing progress-to-summary function, split protocol construction cleanly: add a builder that projects a `QuestDefinition` into offer display data without inventing accepted timestamps or mutable counts, or define a minimal `QuestOfferSummary` containing the fields the existing Crystal task card uses. Prefer `QuestOfferSummary` if it prevents fake progress fields. Do not add acceptance controls or dialogue pages to the server protocol.
+The dialogue protocol projection includes only resolved ID, speaker, pages, Back setting, task status, choices, and typed choice action. It contains no HTML/CSS, conditions, templates, or private journal.
 
-Add a small server-side interaction service, either `server/internal/interaction/service.go` or focused methods in `world`, that receives the registry, player copy, and NPC ID and returns a validated interaction result. It must reject unknown NPCs, players not in the world, wrong-zone interactions, and distances greater than the registered `InteractionDistance`. Use the existing Euclidean distance helper so NPCs and loot follow the same spatial meaning. Keep validation pure enough for table-driven tests.
+Add `server/internal/interaction/service.go`. Given registry, player, runtime NPC, and journal, it validates existence, same zone, and `DistanceBetween(player.Position, npc.Position) <= 6.0`; selects and resolves the dialogue variant; builds the NPC snapshot and response. Keep this logic pure enough for table-driven tests.
 
-Inject `Content *content.Registry` into `transport.Server`. Add `interact_npc` handling to `server/internal/transport/websocket.go`. The handler trims and bounds the request ID using the existing quest convention, derives the player solely from `client.PlayerID`, validates through the interaction service, builds the filtered quest context from the player's journal, and unicasts either `npc_interaction_started` or a stable failure reason. It performs no persistence and changes no quest count in this slice.
+Inject `Content *content.Registry` into `transport.Server`. Add `interact_npc` handling: trim/bound request IDs, derive character from `Client.PlayerID`, fetch runtime NPC from `State`, resolve interaction, and unicast success/failure. Interaction itself changes no quest progress.
 
-Change `AcceptQuestPayload` to require `NPCID` as `npcId`. In `handleAcceptQuest`, retain authentication, request, content, idempotency, and persist-before-acknowledgement checks, but replace the Stage 2 zone constant check with registry validation: the quest must exist, the NPC must exist, `QuestGiverID` must equal `npcId`, and the player must currently share the NPC's zone and be within its registered range. Apply the same validation before returning success for a first acceptance. For an already accepted quest, keep idempotent success without requiring current range, matching the existing retry contract after a lost acknowledgement. Never trust a client-supplied character ID, NPC position, range, zone, or quest content.
+Change `accept_quest` payload to `{ requestId, questId, npcId }`. Before first persistence require registered quest and runtime NPC, `QuestGiverID == npcId`, same zone, and current distance within the NPC definition's range. Keep authentication, bound-character identity, persistence-before-memory/acknowledgement, failure rollback, and unicast behavior. An already accepted quest remains idempotent without current range so a retry after a lost acknowledgement succeeds.
 
-Update all `BuildQuestSummary`, `BuildQuestJournalSummary`, world snapshot, character summary, and transport call sites to receive the registry explicitly. Avoid storing the registry in global variables. Update the real-WebSocket quest tests to include `npcId` and add cases for an unknown NPC, wrong giver, wrong zone, out of range, exactly-at-range success, persisted-before-acknowledgement, duplicate idempotency after moving away, and unicast interaction responses. Update snapshot tests to prove only the current zone's NPCs appear and NPC snapshots carry no journal data.
+Update protocol builders to receive registries explicitly. Extend real-WebSocket tests for unauthenticated/unbound, unknown NPC, wrong giver, wrong zone, out of range, exactly six units, resolved offer/active/ready/completed dialogue, choice action projection, persistence ordering, failure rollback, forged character fields, duplicate acceptance after moving away, and unicast/privacy. Snapshot tests prove zone filtering and absence of dialogue/journal leakage.
 
-Acceptance for this milestone is that server tests prove an authenticated player at Stage 2 spawn can interact with and accept from the Crystal, a remote or forged request cannot, and existing persistence/idempotency guarantees remain intact.
+Acceptance: a player within six units receives canonical resolved dialogue and can durably accept only the Crystal's quest; forged or distant requests never reach persistence.
 
-### Milestone 3: Render and locate snapshot NPCs like loot bags
+### Milestone 4: Render NPCs, predict collision, and split GameClient orchestration
 
-Extend `client/src/shared/types.ts` with types matching `NPCSnapshot`, the new world snapshot field, the interaction request responses, and the amended quest acceptance payload. Keep types narrow and do not define unused NPC state.
+Extend `client/src/shared/types.ts` for `NPCSnapshot`, resolved dialogue messages, choice actions, the `npcs` snapshot field, and amended quest acceptance. Do not define unused NPC state.
 
-Add `client/src/game-new/npcs/NPCSceneController.ts`, patterned after `LootSceneController`. It owns `Map<string, NPCView>`, renders each snapshot on the Pixi object layer, updates existing views by ID, removes views absent from a replacement snapshot, exposes `findAt(position)` and `npc(npcId)`, and destroys all views when the map changes or the scene is destroyed. Hit testing uses the rendered NPC's position with the same `0.65` world-unit threshold as loot unless visual inspection demonstrates that the 3-tile Crystal sprite requires a different explicit constant. Interaction range must not be conflated with tap hit radius.
+Add `client/src/game-new/npcs/NPCSceneController.ts`, patterned after `LootSceneController`. It owns `Map<string, NPCView>`, replaces views from snapshots, renders known `visualId` values on the object layer, exposes `findAt` and `npc`, and destroys views on map changes/client teardown. Support only `rookguard_gateway_crystal` using the existing texture. Unknown visuals fail safely with a development warning. Keep tap radius separate from body and interaction radii; start with loot's `0.65` world-unit tap radius unless visual walkthrough demonstrates a concrete need to adjust it.
 
-Use `visualId` to select a known texture. For this milestone support exactly `rookguard_gateway_crystal`, mapped to the already loaded `gatewayCrystalTexture`. Unknown visual IDs must not crash the snapshot; skip them with a visible development warning or return a controlled no-view result. Do not introduce a generalized asset manifest until a second NPC visual requires it.
+In `GameScene`, remove Stage 2 from the hard-coded Crystal renderer, retain a Stage 1-only visual path, create/apply/destroy `NPCSceneController`, and expose narrow `findNPCAt`, `npcById`, and NPC-view access needed by movement. Add NPC views to `SceneMovementState`.
 
-In `GameScene`, remove the Stage 2 entry from the hard-coded Crystal renderer and eventually remove `renderGatewayCrystalVisual` entirely from the normal Stage 2 path. Keep any Stage 1 Crystal rendering needed by `RookGuardStageOneController`, but give the tutorial controller a narrow scene method such as `setStageOneCrystalVisible` or preserve a Stage 1-only renderer without zone 2 constants. Create/recreate `NPCSceneController` when a map loads, apply `snapshot.npcs` after map loading, and expose narrow methods `findNPCAt`, `npcById`, and any replacement method required by the controller. Do not leak Pixi containers into `GameClient`.
+Extend `client/src/game-new/player/movement.ts` to block predicted local movement against NPC snapshot positions/body radii using the existing moving-apart helper. Server correction remains authoritative. Do not add client monster AI/collision prediction because monster positions are server-driven.
 
-Add `client/src/game-new/npcs/NPCController.ts`. It converts scene taps to world coordinates, asks `GameScene.findNPCAt`, optionally gives immediate range feedback from the snapshot and player position, creates a request ID, records one pending interaction, sends `interact_npc`, and correlates success/failure/timeout. A server success invokes a supplied callback with authoritative interaction context. A failure displays a useful status and leaves the world usable. Clear timers during destruction and connection teardown.
+Add `client/src/game-new/quests/QuestController.ts` owning journal replacement/query, pending acceptance/request IDs/timeouts, `accept(questId, npcId)`, accepted/failed messages, late authoritative success, callback-driven Menu refresh, and teardown. It contains no NPC prose.
 
-Follow the existing tap ownership contract: `NPCController.handleSceneTap` returns `false` if no rendered NPC was hit and `true` when it consumes an NPC tap, even if the player is too far away. Do not put quest or Crystal dialogue into this controller.
+Add `client/src/game-new/npcs/NPCController.ts` owning tap-to-NPC lookup, optional friendly range feedback, pending interaction correlation/timeouts, `interact(npcId)`, response/failure handling, resolved dialogue rendering through `GameShell`, and typed choice dispatch. For `accept_quest`, invoke `QuestController.accept` and let `ConversationModal` advance only after success. Clear timers on teardown. The controller is generic and contains no Crystal prose or quest-state branching.
 
-Acceptance for this milestone is that the Stage 2 Crystal appears solely because it is present in `world_snapshot.npcs`, tapping it resolves its NPC ID without hard-coded zone/cell checks, map changes cleanly destroy views, and loot/targeting still receive taps not consumed by an NPC.
+Add `client/src/game-new/tutorials/RookGuardStageOneController.ts`. Move the complete Stage 1 lesson type/state, dialogue, Crystal tap, movement target, dummy target/clear, transition, and failure behavior without rewriting it. Expose narrow lifecycle/event methods used by `GameClient`. Keep first-login repository bookkeeping at the existing application boundary if appropriate.
 
-### Milestone 4: Split GameClient and preserve both RookGuard flows
+Add `client/src/game-new/tutorials/RookGuardStageTwoController.ts`. It owns only constants `rookguard_zone2`, `rookguard_gateway_crystal`, and `rookguard_first_steps_beyond_stone`, plus the once-per-client-session automatic interaction guard. After journal then scene snapshot application, if entering Stage 2 without the quest, set the guard before calling `NPCController.interact`. It contains no dialogue pages and no acceptance implementation.
 
-Add `client/src/game-new/quests/QuestController.ts`. Move the local `QuestJournalSummary`, pending acceptance, request sequence, timeout cleanup, `find` helpers, `quest_accepted`, and `quest_accept_failed` behavior out of `GameClient`. Its public surface should stay small:
-
-    replaceJournal(journal: QuestJournalSummary): void
-    journal(): QuestJournalSummary
-    find(questId: string): QuestSummary | undefined
-    accept(questId: string, npcId: string): Promise<boolean>
-    applyAccepted(message: QuestAcceptedMessage): void
-    applyFailed(message: QuestAcceptFailedMessage): void
-    destroy(): void
-
-Allow a callback such as `onJournalChanged` so `GameClient` can ask `CharacterController.refreshIfOpen()` without making `QuestController` depend on the Menu implementation. Preserve the late-success behavior: authoritative success updates the journal and resolves a same-quest retry even if the original request timed out, while stale failures are request-correlated.
-
-Add `client/src/game-new/tutorials/RookGuardStageOneController.ts`. Move the Stage 1 lesson type, constants, conversation methods, Crystal tap detection, movement-goal updates, target selection/clearing reactions, transition pending state, and transition failure recovery from `GameClient`. Inject only the collaborators it uses: scene, shell, connection, and small callbacks if lifecycle coordination requires them. Preserve all current dialogue text, target tiles, dummy behavior, first-login conditions, stage transition request, and status messages. It must expose lifecycle/event methods rather than requiring `GameClient` internals, for example:
-
-    handleSceneTap(tap: SceneTap): boolean
-    applyWorldSnapshot(message: WorldSnapshotMessage): void
-    applyPlayerMovedOrCorrected(): void
-    applyTargetSelected(...): void
-    applyTargetCleared(...): void
-    applyTransitionSucceeded(...): void
-    applyTransitionFailed(...): void
-    destroy(): void
-
-Choose exact names based on existing message flow, but do not create a generic event bus. Keep `is_first_login` bookkeeping at the same application boundary if it depends on browser repositories rather than game controllers; the tutorial controller may signal that Stage 2 was entered.
-
-Add `client/src/game-new/npcs/RookGuardStageTwoCrystalController.ts`. This controller owns only the current Stage 2 Crystal content and decisions. Given an authoritative `NPCInteractionStartedMessage`, it verifies the NPC ID, examines `availableQuests` and `currentQuests`, and shows the existing offer, accepted teaching, active-objective, ready-to-turn-in, or completed conversation. Acceptance calls `QuestController.accept(questId, npcId)` and advances only after success. Preserve the non-backtrackable acceptance page and retryable failure UI.
-
-Preserve automatic Stage 2 introduction with one session guard, but initiate it through `NPCController.interact(crystalNpcId)` after the Stage 2 world snapshot has been applied and only when `QuestController.find(firstQuestId)` is absent. Set the guard before sending to avoid overlapping snapshots. Because the spawn is exactly within the registered 2.0 range, this uses the same authoritative interaction path as a tap. If the server rejects it, do not mark the quest accepted or open the offer; show a status and allow a later manual tap.
-
-Reduce `GameClient` to construction, lifecycle, ticker setup, ordered message forwarding, and high-level coordination. Its tap method becomes structurally:
+Reduce `GameClient` to controller construction/destruction, connection/application lifecycle, ticker setup, ordered message forwarding, and snapshot coordination. Tap order is:
 
     if (stageOneController.handleSceneTap(tap)) return;
     if (npcController.handleSceneTap(tap)) return;
     if (lootController.handleSceneTap(tap)) return;
     targetController.handleSceneTap(tap);
 
-Its message switch forwards NPC interaction responses, quest responses, snapshots, target events, and transition results to the owning controllers. It may coordinate the order of snapshot application—journal first, scene including NPCs second, automatic interaction third—but must not contain quest IDs, NPC cells, Crystal dialogue prose, lesson-state cases, or request timers.
+Apply snapshot in journal → scene/NPCs → Stage 1/Stage 2 notification order. Forward NPC/quest/target/transition responses to owners. Remove Stage 2 Crystal coordinates, tap method, prose, lesson cases, journal state, and request timers from `GameClient`. Ensure every pending controller operation resolves safely on destruction.
 
-Remove Stage 2 Crystal constants and special tap handling from `GameClient`. Remove obsolete Stage 2 special rendering from `GameScene`. Ensure every new controller is destroyed and pending timers resolve safely when `GameClient.destroy` runs. Do not alter the existing Menu quest presentation except to obtain its data through the unchanged character summary API and refresh callback.
+Acceptance: Stage 1 is behaviorally unchanged; Stage 2 dialogue arrives only from the server; player prediction respects the NPC body; the Menu refreshes after acceptance; and source inspection confirms responsibilities live in the named controllers.
 
-Acceptance for this milestone is that browser behavior matches the completed Stage 2 plan while source inspection shows the responsibilities have moved to the named controllers. Stage 1 remains unchanged to the player; Stage 2 now reaches the same conversation only after server interaction acknowledgement.
+### Milestone 5: Verify and document the result
 
-### Milestone 5: Verify regressions and document the result
+Run all automated checks and manual scenarios below. Update every living section with timestamps, evidence, deviations, and outcomes. Do not mark complete merely because compilation passes.
 
-Run all automated checks below. Then perform the manual desktop and mobile walkthroughs. Update `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` with timestamps, concise evidence, and any deviations. Do not mark the plan complete merely because the code compiles.
-
-At the end, use `rg` to verify that `GameClient.ts` has no RookGuard conversation prose, `RookGuardStageOneLessonState`, `ROOKGUARD_STAGE_TWO_CRYSTAL_CELL`, quest timeout fields, or direct `sendAcceptQuest` call. It is acceptable for it to name the controllers and message types needed for forwarding.
+Use `rg` to prove `GameClient.ts` contains no RookGuard prose, `RookGuardStageOneLessonState`, Stage 2 Crystal cell constants, quest journal/request fields, or direct accept/interact serialization. It may name controllers and message types for composition/forwarding. Use `rg` across the client to prove Stage 2 Crystal prose exists nowhere outside received protocol data/rendering tests—there should be no static client copy.
 
 ## Concrete Steps
 
-Work from the repository root:
+From the repository root:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
-
-Before implementation, inspect and preserve the current dirty tree:
-
     git status --short
     git diff --check
 
-Implement Milestone 1, format changed Go files, and run focused content tests:
+Implement Milestone 1, format, and run content tests:
 
     cd server
-    gofmt -w internal/content/quest.go internal/content/quest_registry.go internal/content/npc.go internal/content/registry.go internal/content/quest_test.go internal/content/npc_test.go internal/content/registry_test.go cmd/game-server/main.go
+    gofmt -w internal/content/quest.go internal/content/quest_registry.go internal/content/npc.go internal/content/dialogue.go internal/content/registry.go internal/content/*_test.go cmd/game-server/main.go
     go test ./internal/content ./cmd/game-server
 
-The filenames may be consolidated if that makes the package clearer, but keep quest and NPC definitions discoverable and keep tests focused. Do not create placeholder files solely to match this command.
+Filenames may be consolidated when clearer; do not create placeholders merely to match the illustrative command.
 
-Implement Milestone 2 and run focused authoritative tests:
+Implement Milestone 2, keep map copies synchronized, and run world tests:
 
-    gofmt -w internal/protocol/npc_messages.go internal/protocol/quest_messages.go internal/protocol/world_messages.go internal/protocol/snapshots.go internal/protocol/snapshots_test.go internal/interaction/service.go internal/interaction/service_test.go internal/transport/server.go internal/transport/websocket.go internal/transport/websocket_handlers.go internal/transport/websocket_npcs_test.go internal/transport/websocket_quests_test.go
-    go test ./internal/content ./internal/interaction ./internal/protocol ./internal/transport
+    gofmt -w internal/world/state.go internal/world/state_npcs.go internal/world/state_players.go internal/world/monster_movement.go internal/world/monster_effects.go internal/world/world.go internal/world/*_test.go
+    go test ./internal/world
+    cd ..
+    cmp -s client/public/maps/rookguard_zone2.json server/data/maps/rookguard_zone2.json
 
-If validation lives in `world` instead of a new `interaction` package, adjust the paths and command while retaining the pure service boundary and tests. Record the decision in this plan.
+Implement Milestone 3 and run authoritative protocol/interaction/transport tests:
 
-Implement Milestones 3 and 4, then compile and build the client:
+    cd server
+    gofmt -w internal/protocol/npc_messages.go internal/protocol/quest_messages.go internal/protocol/world_messages.go internal/protocol/snapshots.go internal/protocol/*_test.go internal/interaction/service.go internal/interaction/service_test.go internal/transport/server.go internal/transport/websocket.go internal/transport/websocket_handlers.go internal/transport/websocket_npcs_test.go internal/transport/websocket_quests_test.go
+    go test ./internal/content ./internal/world ./internal/protocol ./internal/interaction ./internal/transport
+
+Implement Milestone 4, then compile and build:
 
     cd ../client
     pnpm exec tsc --noEmit
     pnpm run build
 
-Run the full repository checks:
+Run the full checks:
 
     cd ../server
     go test ./...
@@ -286,136 +300,166 @@ Run the full repository checks:
     cmp -s client/public/maps/rookguard_zone2.json server/data/maps/rookguard_zone2.json
     git diff --check
     rg -n "RookGuardStageOneLessonState|ROOKGUARD_STAGE_TWO_CRYSTAL_CELL|sendAcceptQuest|Welcome, adventurer|Movement Lesson" client/src/game-new/GameClient.ts
+    rg -n "Welcome, adventurer|First Steps Beyond Stone asks|Your current objective" client/src
 
-The final `rg` should return no matches. `go test`, TypeScript, Vite, map comparison, and `git diff --check` must exit zero. Vite may report the repository's existing large-chunk warning; record any new warning separately.
+Both final `rg` commands should return no matches. All other commands must exit zero. Vite may retain the existing large-chunk warning; record any new warning.
 
-Start the server and client using the existing documented environment from `docs/development.md`, then open the Vite URL for the manual scenarios. Never expose `SUPABASE_SERVICE_ROLE_KEY` to a `VITE_` variable or browser configuration.
+Start server/client with the documented environment in `docs/development.md`. Never expose `SUPABASE_SERVICE_ROLE_KEY` to a `VITE_` variable or browser.
 
 ## Validation and Acceptance
 
 Automated Go tests must prove:
 
-- The default registries contain exactly the current Stage 2 Crystal and current quest content expected by this slice.
-- Duplicate/empty IDs, invalid distances/counts/types, missing giver NPCs, and invalid return-to-giver targets fail construction. Reserved `talk_to_npc` targets such as Crys remain legal until that NPC is introduced.
-- Returned requirement slices cannot mutate stored definitions and registry order is deterministic.
-- Stage 1 snapshots contain no registered Stage 2 NPC; Stage 2 snapshots contain the Crystal with the correct ID, name, position, range, and visual.
-- NPC interaction rejects unauthenticated/unbound, unknown, wrong-zone, and out-of-range requests and accepts a player exactly 2.0 units away.
-- Interaction success is unicast and exposes only the relevant available/current quest projections.
-- Quest acceptance rejects a missing or forged `npcId`, a giver mismatch, and a player outside the registered range before calling persistence.
-- First acceptance still persists before memory and acknowledgement; persistence failure leaves memory unchanged.
-- A duplicate retry for an already accepted quest remains idempotent even if the player has moved away, preserving lost-acknowledgement recovery.
-- NPC snapshots and interactions never expose another player's quest journal.
+- Default registries contain exactly the current Crystal, quest, dialogue set, and dialogue variants.
+- Empty/duplicate IDs, invalid radii/ranges/counts/types, missing giver, invalid return target, missing dialogue links, bad choice actions, and unresolved placeholders fail construction. Reserved `rookguard_crys` remains legal without a fake NPC.
+- Registry slices are defensive and ordering deterministic.
+- Runtime initialization creates one `rookguard_gateway_crystal` at Stage 2 `(9,6)` with body radius `0.35`.
+- Stage 2 `(9,6)` is walkable dirt and map copies/counts remain synchronized.
+- Player and monster movement cannot enter the NPC body, ignores other-zone NPCs, permits exact boundary movement, and permits moving apart from overlap.
+- Stage 1 snapshots exclude the Crystal; Stage 2 snapshots include the correct joined NPC data and no dialogue/journal.
+- Interaction rejects unbound, unknown, wrong-zone, and distance greater than six; exactly six succeeds.
+- Server dialogue resolution returns offer, active objective, ready, and completed pages with correct semantic choices and no unresolved text.
+- Interaction success is unicast and leaks no journal.
+- Acceptance rejects missing/forged NPC, giver mismatch, and out-of-range first acceptance before persistence.
+- Persistence-before-memory/acknowledgement, rollback, bound character, duplicate retry after moving away, and unicast guarantees remain.
 
-On desktop, perform these observable scenarios:
+Manual desktop scenarios:
 
-1. Enter Stage 1 and confirm its Crystal still renders at `(9,5)`, all existing introductory, movement, targeting, dummy, and transition conversations behave identically, and loot/target selection still works. Confirm no server NPC interaction is needed for Stage 1.
-2. Enter Stage 2 and confirm the Crystal renders at `(9,6)` from the NPC snapshot. Confirm the automatic introduction opens only after an `npc_interaction_started` response and still opens once per unaccepted client session.
-3. Before acceptance, tap the Crystal at the spawn and at `(9,5)` and confirm the same registered NPC is found. Move more than 2 world units away, tap it, and confirm a clear range error with no conversation or quest mutation.
-4. Accept “First Steps Beyond Stone” and confirm the request includes the Crystal NPC ID, advances only after durable acknowledgement, appears under Menu → Quests, does not change XP, and cannot be offered twice.
-5. Click the Crystal again and confirm the current objective reminder appears. Reconnect, sign out/in, and restart the server after saving the Stage 2 zone; confirm the journal remains durable and the offer stays suppressed.
-6. In browser DevTools, attempt `interact_npc` with an unknown NPC ID and `accept_quest` with `rookguard_crys` or an extra `characterId`. Confirm controlled failures and no mutation of another character.
-7. Kill or disconnect the client during pending NPC interaction and quest acceptance attempts. Confirm timers are cleaned up, no stale modal appears after destruction, and reconnect loads authoritative state.
-8. Kill quest persistence or omit the service-role key while retaining normal character loading. NPC interaction should still return the offer context, but acceptance must fail visibly and remain retryable.
+1. Complete Stage 1. Confirm Crystal rendering, intro, movement lesson, Crystal dummy targeting/clearing, and transition are unchanged and use no server NPC interaction.
+2. Enter Stage 2. Confirm the center visibly uses dirt beneath the Crystal, the Crystal renders from the NPC snapshot, and automatic introduction opens only after `npc_interaction_started`, once per unaccepted session.
+3. Walk around the Crystal. Confirm the local player stops at its body on the client without correction jitter. Attempt forged movement through it and confirm server `npc_collision` correction. Observe any Stage 2 monster pathing/knockback near it and confirm the monster cannot cross its body.
+4. Tap the visible Crystal from several points within six units and confirm interaction. Move beyond six units, tap it, and confirm a clear failure with no dialogue or mutation. Confirm tapping nearby empty dirt does not interact.
+5. Inspect the interaction payload: it includes resolved semantic pages and choices but no HTML/CSS or full journal. Confirm the client bundle/source has no static Stage 2 Crystal prose.
+6. Accept “First Steps Beyond Stone.” Confirm the typed choice waits for durable acknowledgement, includes NPC ID `rookguard_gateway_crystal`, advances to teaching only after success, refreshes Menu → Quests, leaves XP unchanged, and cannot offer twice.
+7. Reopen the Crystal and confirm the server sends the current-objective reminder. Seed ready/completed states and confirm their server-selected reminders.
+8. Reconnect, sign out/in, and restart after saving Stage 2. Confirm journal durability and offer suppression.
+9. Forge unknown NPC, `rookguard_crys`, old ID `rookguard_stage2_gateway_crystal`, extra `characterId`, and out-of-range requests. Confirm controlled failure and no other-character mutation.
+10. Disconnect during pending interaction/acceptance. Confirm timers clean up, no stale modal appears after destruction, and reconnect restores authoritative state. With quest persistence disabled, interaction/dialogue still works while acceptance visibly fails and remains retryable.
+11. Confirm NPC taps consume only the visible NPC footprint; loot and monster taps elsewhere retain existing behavior. If rendered entities overlap unusually, the NPC tap resolves deterministically without affecting physical collision logic.
 
-Repeat the Stage 1 tap flow, Stage 2 automatic interaction, manual Crystal tap, out-of-range status, quest acceptance, and Menu journal on the existing supported mobile portrait and landscape layouts. Confirm NPC hit testing follows the rendered Crystal after resize and does not steal taps on nearby empty tiles, loot bags, or monsters.
+Repeat Stage 1, Stage 2 automatic/manual interaction, collision, acceptance, and Menu journal on supported mobile portrait/landscape layouts. Confirm resize preserves NPC rendering/tap alignment.
 
 Source-level acceptance requires:
 
-- `GameClient` contains controller construction/forwarding but no Stage 1 lesson implementation, Stage 2 Crystal conversation, quest request timer, journal mutation, or Crystal coordinate hit testing.
-- Stage 1 behavior lives in `tutorials/RookGuardStageOneController.ts`.
-- Generic journal/request behavior lives in `quests/QuestController.ts`.
-- Generic snapshot-NPC tap/request behavior lives in `npcs/NPCController.ts` and `npcs/NPCSceneController.ts`.
-- Stage 2-specific prose and quest interpretation live in `npcs/RookGuardStageTwoCrystalController.ts`.
-- Server quest and NPC definitions are accessed through immutable validated registries, not exported mutable maps.
-- No unused speculative fields or frameworks were added.
+- `GameClient` contains composition/forwarding only for these flows.
+- `RookGuardStageOneController` owns all Stage 1 tutorial state/prose.
+- `RookGuardStageTwoController` owns only automatic trigger/session gating and IDs.
+- `QuestController` owns journal and acceptance lifecycle.
+- `NPCSceneController` owns NPC views/spatial lookup.
+- `NPCController` owns generic interaction, resolved-dialogue rendering, and choice dispatch with no NPC-specific prose.
+- Server immutable quest/NPC/dialogue registries own content and validation; `RuntimeNPC` owns placement/body.
+- No client NPC/dialogue content registry, unused speculative fields, or new framework was added.
 
 ## Idempotence and Recovery
 
-Registry construction is read-only and repeatable. Invalid default content must fail server startup before accepting players rather than silently omitting content. World snapshots rebuild the client's stationary NPC collection idempotently by ID; repeated snapshots must update or preserve one view, never duplicate it.
+Registry construction and runtime NPC initialization are deterministic and repeatable. Invalid default content fails startup before players connect. Snapshot replacement updates one client view per NPC ID and never duplicates it. Map edits are identical in client/server copies.
 
-NPC interaction is read-only and safe to retry with a new request ID. Quest acceptance retains the database RPC's existing idempotence and persist-before-acknowledgement order. If acceptance commits but the response is lost, the existing quest row is loaded on reconnect; a retry returns canonical progress without resetting timestamps or counters. The new giver/range checks apply before first persistence, while an already accepted record remains a successful retry path.
+NPC interaction is read-only and retryable with a new request ID. Quest acceptance retains database idempotence and persist-before-acknowledgement. If persistence commits but acknowledgement is lost, reconnect loads the row; an already accepted retry succeeds without range enforcement and never resets progress. First acceptance always revalidates runtime giver, zone, and range.
 
-Implement the extraction incrementally. First add registry and NPC paths alongside the existing Crystal special case, prove snapshot rendering and interaction, then switch Stage 2 routing and remove obsolete code. Move Stage 1 behavior without rewriting its prose or state transitions. At each milestone, keep compilation and focused tests passing so a partial refactor can be resumed safely.
+Implement incrementally: add registries; add runtime NPC/collision while the terrain still safely blocks until the runtime body is tested; switch the center to dirt in the same milestone that collision becomes authoritative; add snapshots/interaction; then switch client rendering/orchestration and remove the old Stage 2 special case. Keep focused tests passing at each boundary.
 
-Do not reset or discard the existing dirty worktree. If a new path fails, restore behavior by leaving the old call path in place until the replacement is proven; remove it only within the same milestone that switches all consumers. No database migration is expected because NPCs are static and the existing quest tables already store all mutable data used here.
+Do not reset or discard the dirty worktree. No Supabase migration is expected: NPCs/dialogues are static/runtime content and existing quest tables hold all mutable data used here.
 
 ## Artifacts and Notes
 
-The intended default registry content is conceptually:
+Default content/runtime values:
 
-    NPC:
-      npcId: rookguard_stage2_gateway_crystal
+    NPC definition:
+      npcId: rookguard_gateway_crystal
       name: RookGuard Gateway Crystal
+      bodyRadius: 0.35
+      interactionDistance: 6.0
+      visualId: rookguard_gateway_crystal
+      dialogueSetId: rookguard_gateway_crystal_dialogues
+
+    Runtime NPC:
+      npcId: rookguard_gateway_crystal
       zoneId: rookguard_zone2
       position: { x: 9, y: 6 }
-      interactionDistance: 2.0
-      visualId: rookguard_gateway_crystal
+      bodyRadius: 0.35
 
     Quest:
       questId: rookguard_first_steps_beyond_stone
-      questGiverId: rookguard_stage2_gateway_crystal
+      questGiverId: rookguard_gateway_crystal
       requirements:
         - speak_with_crys -> rookguard_crys
-        - return_to_gateway_crystal -> rookguard_stage2_gateway_crystal
+        - return_to_gateway_crystal -> rookguard_gateway_crystal
       reward experience: 25
 
-The `rookguard_crys` target is intentionally a reserved ID because Crys is not implemented in this refactor. Validate `QuestGiverID` and `return_to_quest_giver` targets now, but allow reserved `talk_to_npc` target IDs. Do not create a fake, invisible Crys NPC merely to satisfy validation.
-
-An interaction success should resemble:
+Interaction success shape:
 
     {
       "type": "npc_interaction_started",
       "payload": {
         "requestId": "npc-interaction-1",
         "npc": {
-          "npcId": "rookguard_stage2_gateway_crystal",
+          "npcId": "rookguard_gateway_crystal",
           "name": "RookGuard Gateway Crystal",
           "zoneId": "rookguard_zone2",
           "position": { "x": 9, "y": 6 },
-          "interactionDistance": 2,
+          "bodyRadius": 0.35,
+          "interactionDistance": 6,
           "visualId": "rookguard_gateway_crystal"
         },
-        "availableQuests": [/* First Steps offer projection when absent */],
-        "currentQuests": []
+        "dialogue": {
+          "dialogueId": "rookguard_gateway_crystal_offer",
+          "speakerName": "RookGuard Gateway Crystal",
+          "pages": [
+            { "text": "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal." },
+            {
+              "text": "First Steps Beyond Stone asks you to speak with Crys, the guide for this new stage of the Crystal trials. He can teach you more about this zone. Then return to me for your reward.",
+              "allowBack": false,
+              "taskStatus": { "title": "First Steps Beyond Stone", "description": "Speak with Crys, the guide for this new stage of the Crystal trials, to learn more about this zone, then return to the RookGuard Gateway Crystal." },
+              "choices": [
+                {
+                  "choiceId": "accept_rookguard_first_steps_beyond_stone",
+                  "label": "Accept quest",
+                  "action": { "type": "accept_quest", "questId": "rookguard_first_steps_beyond_stone" }
+                }
+              ]
+            }
+          ]
+        }
       }
     }
 
-Do not copy dialogue pages into this message. The Crystal-specific client controller uses the authoritative NPC and quest context to select the existing pages.
+The abbreviated pages above illustrate ownership and shape; the registry must preserve all five current offer pages and exact prose. No dialogue pages belong in `NPCSnapshot` or a client registry.
 
 ## Interfaces and Dependencies
 
-At completion, the stable server-facing interfaces are:
+Stable server interfaces at completion:
 
-    content.NewRegistry(quests, npcs) (*content.Registry, error)
+    content.NewRegistry(...) (*content.Registry, error)
     content.NewDefaultRegistry() (*content.Registry, error)
-    (*content.QuestRegistry).Get(string) (content.QuestDefinition, bool)
-    (*content.QuestRegistry).All() []content.QuestDefinition
-    (*content.QuestRegistry).ForGiver(string) []content.QuestDefinition
-    (*content.NPCRegistry).Get(string) (content.NPCDefinition, bool)
-    (*content.NPCRegistry).InZone(string) []content.NPCDefinition
+    (*content.QuestRegistry).Get / All / ForGiver
+    (*content.NPCRegistry).Get / All
+    (*content.DialogueRegistry).Get / Resolve
+    world.RuntimeNPC
+    (*world.State).NPCCopy / NPCCopiesInZone
+    interaction.Service.Interact(...)
 
-`transport.Server` owns a read-only `Content *content.Registry`. Protocol builders accept the relevant registry explicitly. The NPC interaction validator depends on registry definitions and world player position, not on transport or persistence. `CharacterQuestAccepter` remains the narrow persistence capability unless naming it becomes actively misleading; do not expand it with unused progress/turn-in methods.
+`transport.Server` owns read-only `Content *content.Registry`. World initialization receives the registry only to create validated runtime bodies; ordinary movement uses `State.NPCs` and runtime body radii, avoiding a `world` dependency on `content`. Protocol/interaction builders accept the registry explicitly. `CharacterQuestAccepter` remains narrow and gains no unused progress/turn-in methods.
 
-At completion, the client ownership is:
+Client ownership at completion:
 
     GameClient
-      constructs and forwards lifecycle/messages
+      composition, lifecycle, ordered forwarding
 
     RookGuardStageOneController
-      owns the complete client-only Stage 1 tutorial
+      complete client-only Stage 1 tutorial
+
+    RookGuardStageTwoController
+      automatic Stage 2 Crystal interaction guard only
 
     NPCSceneController
-      owns rendered snapshot NPC views and spatial lookup
+      rendered NPC views and spatial lookup
 
     NPCController
-      owns generic NPC taps, interaction requests, correlation, and range feedback
-
-    RookGuardStageTwoCrystalController
-      owns Stage 2 Crystal conversation and quest-specific presentation decisions
+      generic taps, interaction requests, resolved dialogue rendering, choice dispatch
 
     QuestController
-      owns the private journal and authoritative acceptance request lifecycle
+      private journal and authoritative acceptance lifecycle
 
-Do not add Supabase dependencies for NPCs. Do not add a frontend state library, event bus, plugin system, generic scripting engine, ECS, dialogue database, or new UI framework. Use the existing Pixi scene, `GameConnection`, `GameShell`, `ConversationModal`, Go WebSocket transport, and existing quest persistence.
+Do not add Supabase NPC dependencies, a frontend content registry, state library, event bus, plugin system, generic scripting engine, ECS, localization system, or new UI framework. Use existing Pixi, `GameConnection`, `GameShell`, `ConversationModal`, Go WebSocket transport, and quest persistence.
 
-Revision note (2026-07-21): Created this ExecPlan to capture the agreed minimal refactor: extract Stage 1 and quest orchestration from `GameClient`, make the Stage 2 Crystal a server-known stationary NPC, follow the loot scene/controller interaction pattern, and introduce validated quest/NPC registries without speculative definition fields.
+Revision note (2026-07-21): Revised the original plan after design review to clarify tap detection, use ID `rookguard_gateway_crystal`, set range `6.0`, move NPC prose into resolved server dialogue, model placement with `RuntimeNPC`, make center terrain walkable dirt, add authoritative/predicted NPC collision, and replace the proposed Crystal prose controller with a minimal automatic-trigger Stage 2 controller.
