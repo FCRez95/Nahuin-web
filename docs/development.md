@@ -24,6 +24,7 @@ The server reads:
 ADDR=0.0.0.0:8080
 SUPABASE_URL=...
 SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
 NAHUIN_VALIDATE_PLAYER_SPEED=true
 ```
 
@@ -31,6 +32,7 @@ Notes:
 
 - `ADDR` defaults to `0.0.0.0:8080`.
 - Supabase persistence is disabled when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are missing.
+- Quest acceptance is disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 

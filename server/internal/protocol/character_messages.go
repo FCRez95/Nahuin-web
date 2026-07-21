@@ -21,6 +21,7 @@ type CharacterSummaryResponse struct {
 	EquippedItems    []content.ItemDefinition   `json:"equippedItems"`
 	Inventory        []InventoryItemSummary     `json:"inventory"`
 	Magic            CharacterMagicSummary      `json:"magic"`
+	Quests           QuestJournalSummary        `json:"quests"`
 }
 
 type InventoryItemSummary struct {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -20,6 +21,9 @@ type CharacterLoader interface {
 type CharacterSaver interface {
 	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer, accessToken string) error
 }
+type CharacterQuestAccepter interface {
+	AcceptCharacterQuest(context.Context, string, string) (character.QuestProgress, error)
+}
 
 type Client struct {
 	Conn        *websocket.Conn
@@ -32,6 +36,7 @@ type Server struct {
 	State                       *world.State
 	CharacterLoader             CharacterLoader
 	CharacterSaver              CharacterSaver
+	QuestAccepter               CharacterQuestAccepter
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}

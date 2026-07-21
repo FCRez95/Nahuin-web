@@ -26,7 +26,7 @@ import {
   itemImageUrl
 } from "./itemDetails";
 
-export type CharacterModalTab = "overview" | "equipment" | "magic-marks";
+export type CharacterModalTab = "overview" | "equipment" | "magic-marks" | "quests";
 
 export type CharacterModalState = {
   open: boolean;
@@ -105,14 +105,15 @@ export class CharacterModal {
   mount() {
     this.root.insertAdjacentHTML("beforeend", `
       <div class="game-client-character-backdrop" data-game-ui data-character-panel hidden>
-        <section class="game-client-character-modal" data-game-ui role="dialog" aria-modal="true" aria-label="Character">
+        <section class="game-client-character-modal" data-game-ui role="dialog" aria-modal="true" aria-label="Menu">
           <header class="game-client-character-header">
             <div class="game-client-character-topbar">
-              <h2 data-character-title>Character</h2>
-              <nav class="game-client-character-tabs" aria-label="Character sections">
+              <h2 data-character-title>Menu</h2>
+              <nav class="game-client-character-tabs" aria-label="Menu sections">
                 <button type="button" data-character-tab="overview">Overview</button>
                 <button type="button" data-character-tab="equipment">Equipment</button>
                 <button type="button" data-character-tab="magic-marks">Magic Marks</button>
+				<button type="button" data-character-tab="quests">Quests</button>
               </nav>
               <button type="button" class="game-client-character-exit" data-exit-character>Exit</button>
               <button type="button" class="game-client-character-close" data-close-character aria-label="Close">X</button>
@@ -300,6 +301,7 @@ export class CharacterModal {
       this.contentEl.append(this.renderMagicMarks(this.state.summary));
       return;
     }
+		if (this.state.activeTab === "quests") { this.contentEl.append(this.renderQuests(this.state.summary)); return; }
 
     this.contentEl.append(this.renderEquipment(this.state.summary));
   }
@@ -309,7 +311,7 @@ export class CharacterModal {
     if (this.titleEl) {
       this.titleEl.textContent = summary
         ? `${summary.name} - Level ${summary.characterLevel.level}`
-        : "Character";
+		: "Menu";
     }
   }
 
@@ -345,6 +347,17 @@ export class CharacterModal {
     view.append(bars, columns);
     return view;
   }
+
+	private renderQuests(summary: CharacterSummaryResponse) {
+		const view=document.createElement("div"); view.className="game-client-quests-view";
+		for (const [title, quests, empty] of [["Active Quests",summary.quests.activeQuests,"No active quests."],["Quest History",summary.quests.questHistory,"No completed quests yet."]] as const) {
+			const section=document.createElement("section"); section.className="game-client-quest-section"; const heading=document.createElement("h3"); heading.textContent=title; section.append(heading);
+			if (!quests.length) { const message=document.createElement("p"); message.className="game-client-quest-empty"; message.textContent=empty; section.append(message); }
+			for (const quest of quests) { const card=document.createElement("article"); card.className="game-client-quest-card"; const h=document.createElement("h4"); h.textContent=quest.title; const description=document.createElement("p"); description.textContent=quest.description; const status=document.createElement("small"); status.textContent=quest.status.replaceAll("_"," "); const list=document.createElement("ul"); for(const objective of quest.requirements){const item=document.createElement("li");item.textContent=`${objective.currentCount}/${objective.requiredCount} ${objective.text}`;list.append(item)} const reward=document.createElement("strong"); reward.textContent=`Reward: ${quest.rewards.experience} XP`; card.append(h,status,description,list,reward); section.append(card); }
+			view.append(section);
+		}
+		return view;
+	}
 
   private renderBattleStats(summary: CharacterSummaryResponse) {
     const stats = summary.finalBattleStats;
@@ -1024,7 +1037,7 @@ function equipmentSlotLabel(slot: EquipmentSlot) {
 }
 
 function isCharacterModalTab(tab: string | undefined): tab is CharacterModalTab {
-  return tab === "overview" || tab === "equipment" || tab === "magic-marks";
+	return tab === "overview" || tab === "equipment" || tab === "magic-marks" || tab === "quests";
 }
 
 function selectedMagicCrystal(

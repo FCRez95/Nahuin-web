@@ -38,6 +38,12 @@ func main() {
 	} else {
 		log.Printf("supabase character persistence disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
 	}
+	if questStore, configured := persistence.NewSupabaseQuestStoreFromEnv(); configured {
+		server.QuestAccepter = questStore
+		log.Printf("supabase quest persistence enabled")
+	} else {
+		log.Printf("supabase quest persistence disabled: missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY")
+	}
 	log.Printf("player speed validation enabled: %t", server.ValidatePlayerMovementSpeed)
 
 	go server.StartGameLoop(context.Background())

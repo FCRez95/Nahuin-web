@@ -6,24 +6,6 @@
   "originY": 0,
   "tiles": [
     {
-      "x": 0,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 2,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
       "x": 3,
       "y": 0,
       "tileId": "stone",
@@ -102,87 +84,51 @@
       "walkable": false
     },
     {
-      "x": 16,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 17,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 18,
-      "y": 0,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 0,
+      "x": 3,
       "y": 1,
       "tileId": "stone",
       "walkable": false
     },
     {
-      "x": 1,
+      "x": 4,
       "y": 1,
       "tileId": "dirt",
       "walkable": true
     },
     {
-      "x": 2,
-      "y": 1,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 3,
-      "y": 1,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 4,
-      "y": 1,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
       "x": 5,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 6,
       "y": 1,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -194,73 +140,37 @@
     {
       "x": 12,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 1,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 1,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 1,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 1,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 1,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 1,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 2,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 2,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 2,
-      "tileId": "dirt",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 2,
-      "tileId": "grass",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -272,7 +182,7 @@
     {
       "x": 6,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "sand",
       "walkable": true
     },
     {
@@ -284,31 +194,31 @@
     {
       "x": 8,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 2,
-      "tileId": "sand",
+      "tileId": "grass",
       "walkable": true
     },
     {
@@ -320,79 +230,43 @@
     {
       "x": 14,
       "y": 2,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 2,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 2,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 2,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 2,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 3,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 3,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 3,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 3,
-      "tileId": "dirt",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
       "y": 3,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "sand",
       "walkable": true
     },
     {
       "x": 6,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -404,86 +278,50 @@
     {
       "x": 9,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 3,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 3,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 3,
-      "tileId": "dirt",
+      "tileId": "grass",
       "walkable": true
     },
     {
       "x": 14,
       "y": 3,
-      "tileId": "water",
-      "walkable": false
+      "tileId": "dirt",
+      "walkable": true
     },
     {
       "x": 15,
       "y": 3,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 3,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 3,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 3,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 4,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 4,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 4,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 4,
-      "tileId": "sand",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
@@ -494,25 +332,25 @@
     {
       "x": 5,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 6,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -524,85 +362,49 @@
     {
       "x": 10,
       "y": 4,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 4,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 4,
-      "tileId": "water",
-      "walkable": false
+      "tileId": "dirt",
+      "walkable": true
     },
     {
       "x": 15,
       "y": 4,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 4,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 4,
-      "tileId": "sand",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 4,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 5,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 5,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 5,
-      "tileId": "sand",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 5,
-      "tileId": "water",
+      "tileId": "stone",
       "walkable": false
     },
     {
       "x": 4,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -614,25 +416,25 @@
     {
       "x": 6,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 5,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -644,85 +446,49 @@
     {
       "x": 11,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 5,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 5,
-      "tileId": "water",
-      "walkable": false
-    },
-    {
-      "x": 15,
-      "y": 5,
       "tileId": "dirt",
       "walkable": true
     },
     {
-      "x": 16,
-      "y": 5,
-      "tileId": "sand",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 5,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
+      "x": 15,
       "y": 5,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 6,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 6,
-      "tileId": "sand",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 6,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 6,
-      "tileId": "water",
+      "tileId": "stone",
       "walkable": false
     },
     {
       "x": 4,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -734,25 +500,25 @@
     {
       "x": 7,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 6,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 6,
-      "tileId": "grass",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 10,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -764,115 +530,79 @@
     {
       "x": 12,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 6,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 6,
-      "tileId": "water",
-      "walkable": false
+      "tileId": "dirt",
+      "walkable": true
     },
     {
       "x": 15,
       "y": 6,
-      "tileId": "sand",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 6,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 6,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 6,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 7,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 7,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 7,
-      "tileId": "dirt",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 7,
-      "tileId": "water",
+      "tileId": "stone",
       "walkable": false
     },
     {
       "x": 4,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 6,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 7,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -884,85 +614,49 @@
     {
       "x": 13,
       "y": 7,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 7,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 7,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 7,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 7,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 7,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 8,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 8,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 8,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 8,
-      "tileId": "water",
+      "tileId": "stone",
       "walkable": false
     },
     {
       "x": 4,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 6,
       "y": 8,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -974,25 +668,25 @@
     {
       "x": 9,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1004,56 +698,20 @@
     {
       "x": 14,
       "y": 8,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 8,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 8,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 8,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 8,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 9,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 9,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 9,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 9,
-      "tileId": "grass",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
@@ -1064,7 +722,7 @@
     {
       "x": 5,
       "y": 9,
-      "tileId": "sand",
+      "tileId": "grass",
       "walkable": true
     },
     {
@@ -1076,13 +734,13 @@
     {
       "x": 7,
       "y": 9,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 9,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1094,13 +752,13 @@
     {
       "x": 10,
       "y": 9,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 11,
       "y": 9,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1112,7 +770,7 @@
     {
       "x": 13,
       "y": 9,
-      "tileId": "grass",
+      "tileId": "sand",
       "walkable": true
     },
     {
@@ -1124,85 +782,49 @@
     {
       "x": 15,
       "y": 9,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 9,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 9,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 9,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 10,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 10,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 10,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 10,
-      "tileId": "grass",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
       "y": 10,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 10,
-      "tileId": "dirt",
+      "tileId": "grass",
       "walkable": true
     },
     {
       "x": 6,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 7,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1214,85 +836,49 @@
     {
       "x": 11,
       "y": 10,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 12,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 10,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 10,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 10,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 10,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 10,
       "tileId": "stone",
       "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 11,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 11,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 2,
-      "y": 11,
-      "tileId": "grass",
-      "walkable": true
     },
     {
       "x": 3,
       "y": 11,
-      "tileId": "sand",
-      "walkable": true
+      "tileId": "stone",
+      "walkable": false
     },
     {
       "x": 4,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 5,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1304,25 +890,25 @@
     {
       "x": 7,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 8,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 9,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 10,
       "y": 11,
-      "tileId": "sand",
+      "tileId": "dirt",
       "walkable": true
     },
     {
@@ -1334,60 +920,24 @@
     {
       "x": 12,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 13,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 14,
       "y": 11,
-      "tileId": "grass",
+      "tileId": "dirt",
       "walkable": true
     },
     {
       "x": 15,
       "y": 11,
-      "tileId": "grass",
-      "walkable": true
-    },
-    {
-      "x": 16,
-      "y": 11,
-      "tileId": "dirt",
-      "walkable": true
-    },
-    {
-      "x": 17,
-      "y": 11,
-      "tileId": "sand",
-      "walkable": true
-    },
-    {
-      "x": 18,
-      "y": 11,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 0,
-      "y": 12,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 1,
-      "y": 12,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 2,
-      "y": 12,
       "tileId": "stone",
       "walkable": false
     },
@@ -1465,24 +1015,6 @@
     },
     {
       "x": 15,
-      "y": 12,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 16,
-      "y": 12,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 17,
-      "y": 12,
-      "tileId": "stone",
-      "walkable": false
-    },
-    {
-      "x": 18,
       "y": 12,
       "tileId": "stone",
       "walkable": false

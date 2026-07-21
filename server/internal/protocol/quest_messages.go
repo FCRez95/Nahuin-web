@@ -1,0 +1,93 @@
+package protocol
+
+import (
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+)
+
+type QuestRequirementSummary struct {
+	RequirementID string                       `json:"requirementId"`
+	Type          content.QuestRequirementType `json:"type"`
+	TargetID      string                       `json:"targetId"`
+	RequiredCount int                          `json:"requiredCount"`
+	CurrentCount  int                          `json:"currentCount"`
+	Text          string                       `json:"text"`
+}
+type QuestRewardSummary struct {
+	Experience int `json:"experience"`
+}
+type QuestSummary struct {
+	QuestID         string                    `json:"questId"`
+	Title           string                    `json:"title"`
+	Description     string                    `json:"description"`
+	QuestGiverID    string                    `json:"questGiverId"`
+	Status          character.QuestStatus     `json:"status"`
+	Requirements    []QuestRequirementSummary `json:"requirements"`
+	Rewards         QuestRewardSummary        `json:"rewards"`
+	AcceptedAtUnix  int64                     `json:"acceptedAtUnix"`
+	CompletedAtUnix int64                     `json:"completedAtUnix,omitempty"`
+}
+type QuestJournalSummary struct {
+	ActiveQuests []QuestSummary `json:"activeQuests"`
+	QuestHistory []QuestSummary `json:"questHistory"`
+}
+
+func BuildQuestSummary(progress character.QuestProgress) (QuestSummary, bool) {
+	definition, ok := content.GetQuestDefinition(progress.QuestID)
+	if !ok {
+		return QuestSummary{}, false
+	}
+	counts := map[string]int{}
+	for _, requirement := range progress.Requirements {
+		counts[requirement.RequirementID] = requirement.CurrentCount
+	}
+	requirements := make([]QuestRequirementSummary, 0, len(definition.Requirements))
+	for _, requirement := range definition.Requirements {
+		requirements = append(requirements, QuestRequirementSummary{requirement.RequirementID, requirement.Type, requirement.TargetID, requirement.RequiredCount, counts[requirement.RequirementID], requirement.Text})
+	}
+	return QuestSummary{definition.QuestID, definition.Title, definition.Description, definition.QuestGiverID, progress.Status, requirements, QuestRewardSummary{definition.Rewards.Experience}, progress.AcceptedAtUnix, progress.CompletedAtUnix}, true
+}
+func BuildQuestJournalSummary(progress []character.QuestProgress) QuestJournalSummary {
+	journal := QuestJournalSummary{ActiveQuests: []QuestSummary{}, QuestHistory: []QuestSummary{}}
+	for _, item := range progress {
+		summary, ok := BuildQuestSummary(item)
+		if !ok {
+			continue
+		}
+		if item.Status == character.QuestStatusCompleted {
+			journal.QuestHistory = append(journal.QuestHistory, summary)
+		} else {
+			journal.ActiveQuests = append(journal.ActiveQuests, summary)
+		}
+	}
+	return journal
+}
+
+type AcceptQuestPayload struct {
+	RequestID string `json:"requestId"`
+	QuestID   string `json:"questId"`
+}
+type QuestAcceptedPayload struct {
+	RequestID string       `json:"requestId"`
+	Quest     QuestSummary `json:"quest"`
+}
+type QuestAcceptedMessage struct {
+	Type    string               `json:"type"`
+	Payload QuestAcceptedPayload `json:"payload"`
+}
+type QuestAcceptFailedPayload struct {
+	RequestID string `json:"requestId"`
+	QuestID   string `json:"questId"`
+	Reason    string `json:"reason"`
+}
+type QuestAcceptFailedMessage struct {
+	Type    string                   `json:"type"`
+	Payload QuestAcceptFailedPayload `json:"payload"`
+}
+
+func BuildQuestAcceptedMessage(requestID string, quest QuestSummary) QuestAcceptedMessage {
+	return QuestAcceptedMessage{"quest_accepted", QuestAcceptedPayload{requestID, quest}}
+}
+func BuildQuestAcceptFailedMessage(requestID, questID, reason string) QuestAcceptFailedMessage {
+	return QuestAcceptFailedMessage{"quest_accept_failed", QuestAcceptFailedPayload{requestID, questID, reason}}
+}

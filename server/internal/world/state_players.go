@@ -88,6 +88,7 @@ type RuntimePlayer struct {
 	IsFirstLogin              bool                      `json:"-"`
 	PreparedSpell             *magic.PreparedSpell      `json:"-"`
 	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
+	Quests                    []character.QuestProgress `json:"-"`
 }
 
 func BuildDevPlayer() *RuntimePlayer {
@@ -368,6 +369,11 @@ func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []Run
 
 func copyRuntimePlayer(player *RuntimePlayer) RuntimePlayer {
 	playerCopy := *player
+	playerCopy.Quests = make([]character.QuestProgress, len(player.Quests))
+	for index, quest := range player.Quests {
+		playerCopy.Quests[index] = quest
+		playerCopy.Quests[index].Requirements = append([]character.QuestRequirementProgress(nil), quest.Requirements...)
+	}
 	playerCopy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
 	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
 	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)

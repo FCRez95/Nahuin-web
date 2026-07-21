@@ -20,10 +20,11 @@ type MonsterStatusEffectPayload struct {
 }
 
 type WorldSnapshotPayload struct {
-	ZoneID   string            `json:"zoneId"`
-	Player   *PlayerSnapshot   `json:"player,omitempty"`
-	Players  []PlayerSnapshot  `json:"players"`
-	Monsters []MonsterSnapshot `json:"monsters"`
+	ZoneID   string              `json:"zoneId"`
+	Player   *PlayerSnapshot     `json:"player,omitempty"`
+	Players  []PlayerSnapshot    `json:"players"`
+	Monsters []MonsterSnapshot   `json:"monsters"`
+	Quests   QuestJournalSummary `json:"quests"`
 }
 
 type WorldSnapshotMessage struct {

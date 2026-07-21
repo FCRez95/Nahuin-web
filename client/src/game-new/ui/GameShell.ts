@@ -112,8 +112,9 @@ export class GameShell {
           </section>
         </div>
         <section class="game-client-status" data-game-ui data-game-status role="status"></section>
-        <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Character">
+        <button type="button" class="game-client-character-button" data-game-ui data-open-character aria-label="Menu" title="Menu">
           <img src="/assets/ui/character_btn.png" alt="" draggable="false" />
+		  <span class="game-client-character-button-label">Menu</span>
         </button>
       </div>
       <div class="touch-joystick touch-joystick-dynamic" data-touch-joystick aria-label="Movement joystick">

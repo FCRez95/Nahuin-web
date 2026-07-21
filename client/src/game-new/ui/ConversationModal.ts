@@ -17,12 +17,13 @@ export type ConversationPage = {
   continueLabel?: string;
   taskStatus?: ConversationTaskStatus;
   choices?: ConversationChoice[];
+	allowBack?: boolean;
 };
 
 export type Conversation = {
   speakerName: string;
   pages: ConversationPage[];
-  onChoice?: (choiceId: string, pageIndex: number) => void | Promise<void>;
+  onChoice?: (choiceId: string, pageIndex: number) => void | boolean | Promise<void | boolean>;
   onComplete?: () => void | Promise<void>;
 };
 
@@ -31,6 +32,8 @@ export class ConversationModal {
   private conversation?: Conversation;
   private pageIndex = 0;
   private open = false;
+	private pendingChoice = false;
+	private errorMessage = "";
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -56,6 +59,7 @@ export class ConversationModal {
           </aside>
         </div>
         <footer class="game-client-conversation-actions" data-conversation-actions></footer>
+		<p class="game-client-conversation-error" data-conversation-error aria-live="polite"></p>
       </section>
     `;
 
@@ -79,7 +83,9 @@ export class ConversationModal {
     }
 
     this.conversation = conversation;
-    this.pageIndex = 0;
+		this.pageIndex = 0;
+		this.pendingChoice = false;
+		this.errorMessage = "";
     this.open = true;
     this.backdrop.hidden = false;
     this.render();
@@ -108,6 +114,9 @@ export class ConversationModal {
     const taskTitleEl = requireEl(this.backdrop, "[data-conversation-task-title]");
     const taskDescriptionEl = requireEl(this.backdrop, "[data-conversation-task-description]");
     const actionsEl = requireEl(this.backdrop, "[data-conversation-actions]");
+		const errorEl = requireEl(this.backdrop, "[data-conversation-error]");
+		errorEl.textContent = this.errorMessage;
+		this.backdrop.querySelector("[role=dialog]")?.setAttribute("aria-busy", String(this.pendingChoice));
 
     speakerEl.textContent = page.speakerName ?? this.conversation.speakerName;
     progressEl.textContent = `${this.pageIndex + 1}/${pages.length}`;
@@ -126,7 +135,7 @@ export class ConversationModal {
 
     actionsEl.replaceChildren();
     actionsEl.classList.toggle("has-back", this.pageIndex > 0);
-    const backButton = this.createBackButton();
+		const backButton = page.allowBack === false ? undefined : this.createBackButton();
     if (backButton) {
       actionsEl.append(backButton);
     }
@@ -139,6 +148,7 @@ export class ConversationModal {
         button.type = "button";
         button.className = "game-client-conversation-primary-button";
         button.textContent = choice.label;
+			button.disabled = this.pendingChoice;
         button.addEventListener("click", () => {
           void this.choose(choice);
         });
@@ -178,11 +188,15 @@ export class ConversationModal {
   }
 
   private async choose(choice: ConversationChoice) {
-    if (!this.conversation) {
+		if (!this.conversation || this.pendingChoice) {
       return;
     }
-
-    await this.conversation.onChoice?.(choice.id, this.pageIndex);
+		this.pendingChoice = true; this.errorMessage = ""; this.render();
+		let shouldAdvance: void | boolean;
+		try { shouldAdvance = await this.conversation.onChoice?.(choice.id, this.pageIndex); }
+		catch (error) { this.pendingChoice=false; this.errorMessage=error instanceof Error ? error.message : "Unable to continue."; this.render(); return; }
+		this.pendingChoice = false;
+		if (shouldAdvance === false) { this.render(); return; }
     if (choice.closesConversation) {
       await this.complete();
       return;

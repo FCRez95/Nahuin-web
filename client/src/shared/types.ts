@@ -120,6 +120,7 @@ export type WorldSnapshotMessage = {
     player?: PlayerSnapshot;
     players: PlayerSnapshot[];
     monsters: MonsterSnapshot[];
+	quests: QuestJournalSummary;
   };
 };
 
@@ -360,7 +361,17 @@ export type CharacterSummaryResponse = {
   equippedItems: ItemDefinition[];
   inventory: InventoryItemSummary[];
   magic: CharacterMagicSummary;
+  quests: QuestJournalSummary;
 };
+
+export type QuestStatus = "active" | "ready_to_turn_in" | "completed";
+export type QuestRequirementType = "talk_to_npc" | "return_to_quest_giver";
+export type QuestRequirementSummary = { requirementId: string; type: QuestRequirementType; targetId: string; requiredCount: number; currentCount: number; text: string };
+export type QuestRewardSummary = { experience: number };
+export type QuestSummary = { questId: string; title: string; description: string; questGiverId: string; status: QuestStatus; requirements: QuestRequirementSummary[]; rewards: QuestRewardSummary; acceptedAtUnix: number; completedAtUnix?: number };
+export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: QuestSummary[] };
+export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary } };
+export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
 
 export type LootContainerPayload = {
   containerId: string;
@@ -451,6 +462,8 @@ export type ServerMessage =
   | SaveAndLeaveWorldSucceededMessage
   | SaveAndLeaveWorldFailedMessage
   | RookGuardStageTransitionFailedMessage
+	| QuestAcceptedMessage
+	| QuestAcceptFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

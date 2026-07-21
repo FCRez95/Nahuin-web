@@ -100,6 +100,10 @@ export class GameConnection {
     });
   }
 
+	sendAcceptQuest(questId: string, requestId: string) {
+		return this.send({ type: "accept_quest", payload: { requestId, questId } });
+	}
+
   sendPickupLoot(
     playerId: string,
     containerId: string,

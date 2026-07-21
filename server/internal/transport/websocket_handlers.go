@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 
 	"nahuin/server/internal/combat"
 	"nahuin/server/internal/content"
@@ -13,6 +14,60 @@ import (
 
 	"github.com/coder/websocket"
 )
+
+func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	var payload protocol.AcceptQuestPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptFailedMessage("", "", "invalid_payload"))
+	}
+	payload.RequestID = strings.TrimSpace(payload.RequestID)
+	payload.QuestID = strings.TrimSpace(payload.QuestID)
+	fail := func(reason string) error {
+		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptFailedMessage(payload.RequestID, payload.QuestID, reason))
+	}
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" {
+		return fail("invalid_payload")
+	}
+	if client.PlayerID == "" {
+		return fail("player_not_in_world")
+	}
+	if strings.TrimSpace(client.AccessToken) == "" {
+		return fail("missing_access_token")
+	}
+	if _, ok := content.GetQuestDefinition(payload.QuestID); !ok {
+		return fail("quest_not_found")
+	}
+	player, ok := s.State.PlayerCopy(client.PlayerID)
+	if !ok {
+		return fail("player_not_in_world")
+	}
+	if existing, ok := s.State.PlayerQuestProgress(client.PlayerID, payload.QuestID); ok {
+		summary, valid := protocol.BuildQuestSummary(existing)
+		if !valid {
+			return fail("quest_not_found")
+		}
+		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
+	}
+	if player.ZoneID != world.ZoneRookGuard2 {
+		return fail("quest_not_available")
+	}
+	if s.QuestAccepter == nil {
+		return fail("persistence_unavailable")
+	}
+	progress, err := s.QuestAccepter.AcceptCharacterQuest(ctx, client.PlayerID, payload.QuestID)
+	if err != nil {
+		log.Printf("quest acceptance failed: %v", err)
+		return fail("persistence_failed")
+	}
+	if !s.State.UpsertPlayerQuestProgress(client.PlayerID, progress) {
+		return fail("player_not_in_world")
+	}
+	summary, valid := protocol.BuildQuestSummary(progress)
+	if !valid {
+		return fail("quest_not_found")
+	}
+	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
+}
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var playerID string

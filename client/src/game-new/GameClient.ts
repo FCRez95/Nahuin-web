@@ -12,6 +12,9 @@ import type {
   PlayerJoinedMessage,
   PlayerLeftMessage,
   PlayerMovedMessage,
+	QuestAcceptedMessage,
+	QuestAcceptFailedMessage,
+	QuestJournalSummary,
   SaveAndLeaveWorldFailedMessage,
   ServerMessage,
   SpellCreatedMessage,
@@ -55,6 +58,8 @@ type RookGuardStageOneLessonState =
 const ROOKGUARD_ZONE_ID = "rookguard_zone1";
 const ROOKGUARD_STAGE_TWO_ZONE_ID = "rookguard_zone2";
 const ROOKGUARD_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
+const ROOKGUARD_STAGE_TWO_CRYSTAL_CELL: Vec2 = { x: 9, y: 6 };
+const ROOKGUARD_FIRST_QUEST_ID = "rookguard_first_steps_beyond_stone";
 const ROOKGUARD_MOVEMENT_TARGET_CELL: Vec2 = { x: 13, y: 7 };
 const ROOKGUARD_CRYSTAL_DUMMY_ID = "rookguard_crystal_dummy";
 const ROOKGUARD_CRYSTAL_DUMMY_CELL: Vec2 = { x: 12, y: 4 };
@@ -90,6 +95,10 @@ export class GameClient {
   private pendingRookGuardFirstLoginSeen = false;
   private currentZoneId?: string;
   private rookGuardLessonState: RookGuardStageOneLessonState = "not_started";
+	private quests: QuestJournalSummary = { activeQuests: [], questHistory: [] };
+	private rookGuardStageTwoIntroShownThisSession = false;
+	private questRequestSequence = 0;
+	private pendingQuestAcceptance?: { requestId: string; resolve: (accepted: boolean) => void; timeoutId: number };
   private pendingSaveAndLeave?: {
     resolve: (result: SaveAndLeaveResult) => void;
     timeoutId: number;
@@ -201,6 +210,7 @@ export class GameClient {
       saved: false,
       reason: "Game closed before character was saved"
     });
+		if (this.pendingQuestAcceptance) { window.clearTimeout(this.pendingQuestAcceptance.timeoutId); this.pendingQuestAcceptance.resolve(false); this.pendingQuestAcceptance=undefined; }
     this.playerController = undefined;
     this.targetController = undefined;
     this.battleController = undefined;
@@ -254,6 +264,8 @@ export class GameClient {
       case "world_snapshot":
         void this.applyWorldSnapshot(message as WorldSnapshotMessage);
         return;
+		case "quest_accepted": this.applyQuestAccepted(message as QuestAcceptedMessage); return;
+		case "quest_accept_failed": this.applyQuestAcceptFailed(message as QuestAcceptFailedMessage); return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);
         this.targetController?.syncWithScene();
@@ -468,6 +480,9 @@ export class GameClient {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
+		this.quests = message.payload.quests;
+		const showStageTwoIntro = message.payload.zoneId === ROOKGUARD_STAGE_TWO_ZONE_ID && !this.findFirstQuest() && !this.rookGuardStageTwoIntroShownThisSession;
+		if (showStageTwoIntro) this.rookGuardStageTwoIntroShownThisSession = true;
     this.currentZoneId = message.payload.zoneId;
     await this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
@@ -475,6 +490,7 @@ export class GameClient {
     this.targetController?.syncWithScene();
     this.playerController?.resetLastSentPosition();
     this.characterController?.refreshIfOpen();
+		if (showStageTwoIntro && this.currentZoneId === ROOKGUARD_STAGE_TWO_ZONE_ID && !this.findFirstQuest()) this.showStageTwoQuestConversation();
 
     const playerName = message.payload.player?.name ?? "character";
     if (message.payload.zoneId !== ROOKGUARD_ZONE_ID) {
@@ -574,12 +590,13 @@ export class GameClient {
   }
 
   private handleRookGuardCrystalTap(tap: SceneTap) {
-    if (this.currentZoneId !== ROOKGUARD_ZONE_ID) {
+		if (this.currentZoneId !== ROOKGUARD_ZONE_ID && this.currentZoneId !== ROOKGUARD_STAGE_TWO_ZONE_ID) {
       return false;
     }
+		const crystalCell = this.currentZoneId === ROOKGUARD_STAGE_TWO_ZONE_ID ? ROOKGUARD_STAGE_TWO_CRYSTAL_CELL : ROOKGUARD_CRYSTAL_CELL;
 
     const worldPosition = this.scene?.screenToWorld(tap.x, tap.y);
-    if (!worldPosition || !isSameCell(cellFromWorld(worldPosition), ROOKGUARD_CRYSTAL_CELL)) {
+		if (!worldPosition || !isSameCell(cellFromWorld(worldPosition), crystalCell)) {
       return false;
     }
 
@@ -588,10 +605,11 @@ export class GameClient {
       return true;
     }
 
-    if (distanceToCell(player.position, ROOKGUARD_CRYSTAL_CELL) > ROOKGUARD_CRYSTAL_INTERACTION_DISTANCE) {
+		if (distanceToCell(player.position, crystalCell) > ROOKGUARD_CRYSTAL_INTERACTION_DISTANCE) {
       this.shell?.setStatus("Move closer to the crystal before speaking with it");
       return true;
     }
+		if (this.currentZoneId === ROOKGUARD_STAGE_TWO_ZONE_ID) { this.showStageTwoQuestConversation(); return true; }
 
     switch (this.rookGuardLessonState) {
       case "movement_go_to_target":
@@ -848,6 +866,42 @@ export class GameClient {
       ]
     });
   }
+
+	private findFirstQuest() { return [...this.quests.activeQuests, ...this.quests.questHistory].find((quest) => quest.questId === ROOKGUARD_FIRST_QUEST_ID); }
+
+	private showStageTwoQuestConversation() {
+		const existing = this.findFirstQuest();
+		if (existing) {
+			const objective = existing.requirements.find((item) => item.currentCount < item.requiredCount);
+			this.shell?.showConversation({ speakerName: "RookGuard Gateway Crystal", pages: [{ text: existing.status === "completed" ? "First Steps Beyond Stone is complete." : existing.status === "ready_to_turn_in" ? "Your objectives are complete." : `Your current objective: ${objective?.text ?? "Continue your quest."}` }] });
+			return;
+		}
+		this.shell?.showConversation({ speakerName: "RookGuard Gateway Crystal", pages: [
+			{ text: "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal." },
+			{ text: "This chamber is a controlled echo of the world beyond. Here, you will learn the main mechanics needed to survive outside the Crystal." },
+			{ text: "Your first lesson is quests. A quest gives you an objective, records your progress, and asks you to return when the work is done." },
+			{ text: "First Steps Beyond Stone asks you to speak with Crys, the guide for this new stage of the Crystal trials. He can teach you more about this zone. Then return to me for your reward.", allowBack: false, taskStatus: { title: "First Steps Beyond Stone", description: "Speak with Crys, the guide for this new stage of the Crystal trials, to learn more about this zone, then return to the RookGuard Gateway Crystal." }, choices: [{ id: "accept_rookguard_first_steps_beyond_stone", label: "Accept quest" }] },
+			{ text: "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed.", allowBack: false }
+		], onChoice: async () => { if (this.findFirstQuest()) return true; const accepted = await this.acceptFirstQuest(); if (!accepted) throw new Error("The quest could not be accepted. Please try again."); return true; } });
+	}
+
+	private acceptFirstQuest() {
+		if (this.pendingQuestAcceptance) return Promise.resolve(false);
+		const requestId = `quest-accept-${++this.questRequestSequence}`;
+		return new Promise<boolean>((resolve) => {
+			const timeoutId = window.setTimeout(() => { if (this.pendingQuestAcceptance?.requestId === requestId) { this.pendingQuestAcceptance=undefined; resolve(false); } }, 10000);
+			this.pendingQuestAcceptance={requestId,resolve,timeoutId};
+			if (!this.connection?.sendAcceptQuest(ROOKGUARD_FIRST_QUEST_ID,requestId)) { window.clearTimeout(timeoutId); this.pendingQuestAcceptance=undefined; resolve(false); }
+		});
+	}
+
+	private applyQuestAccepted(message: QuestAcceptedMessage) {
+		this.quests.activeQuests = this.quests.activeQuests.filter((quest) => quest.questId !== message.payload.quest.questId);
+		this.quests.questHistory = this.quests.questHistory.filter((quest) => quest.questId !== message.payload.quest.questId);
+		(message.payload.quest.status === "completed" ? this.quests.questHistory : this.quests.activeQuests).push(message.payload.quest);
+		this.characterController?.refreshIfOpen(); const pending=this.pendingQuestAcceptance; if(!pending)return; this.pendingQuestAcceptance=undefined; window.clearTimeout(pending.timeoutId); pending.resolve(true);
+	}
+	private applyQuestAcceptFailed(message: QuestAcceptFailedMessage) { const pending=this.pendingQuestAcceptance; if(!pending||pending.requestId!==message.payload.requestId)return; this.pendingQuestAcceptance=undefined; window.clearTimeout(pending.timeoutId); pending.resolve(false); }
 
   private setConnectionStatus(status: ConnectionStatus) {
     switch (status) {

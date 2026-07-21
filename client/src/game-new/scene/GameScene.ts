@@ -48,8 +48,10 @@ import {
   type MonsterView
 } from "../monsters/monsterViews";
 
-const ROOKGUARD_ZONE_ID = "rookguard_zone1";
-const ROOKGUARD_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
+const ROOKGUARD_CRYSTAL_CELLS: Readonly<Record<string, Vec2>> = {
+  rookguard_zone1: { x: 9, y: 5 },
+  rookguard_zone2: { x: 9, y: 6 }
+};
 const ROOKGUARD_CRYSTAL_VISUAL_SCALE = 3;
 
 export type SceneMovementState = {
@@ -250,7 +252,12 @@ export class GameScene {
   }
 
   private renderGatewayCrystalVisual() {
-    if (!this.pixi || !this.assets || !this.map || this.map.zoneId !== ROOKGUARD_ZONE_ID) {
+    if (!this.pixi || !this.assets || !this.map) {
+      return;
+    }
+
+    const crystalCell = ROOKGUARD_CRYSTAL_CELLS[this.map.zoneId];
+    if (!crystalCell) {
       return;
     }
 
@@ -262,7 +269,7 @@ export class GameScene {
     sprite.width = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
     sprite.height = TILE_SIZE * ROOKGUARD_CRYSTAL_VISUAL_SCALE;
     container.addChild(sprite);
-    setDisplayPosition(container, this.map, ROOKGUARD_CRYSTAL_CELL);
+    setDisplayPosition(container, this.map, crystalCell);
 
     this.gatewayCrystalVisual = container;
     this.pixi.objectLayer.addChild(container);

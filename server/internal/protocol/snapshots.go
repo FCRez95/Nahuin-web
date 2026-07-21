@@ -74,6 +74,12 @@ func BuildWorldSnapshot(
 			Player:   playerSnapshot,
 			Players:  playerSnapshots,
 			Monsters: snapshots,
+			Quests: BuildQuestJournalSummary(func() []character.QuestProgress {
+				if player != nil {
+					return player.Quests
+				}
+				return nil
+			}()),
 		},
 	}
 }
@@ -178,6 +184,7 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
 		Magic:            BuildCharacterMagicSummary(player.Magic, player.MagicSpecializationPoints),
+		Quests:           BuildQuestJournalSummary(player.Quests),
 	}
 }
 

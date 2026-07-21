@@ -187,6 +187,10 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 	if err != nil {
 		return nil, err
 	}
+	quests, err := store.loadQuestProgress(ctx, characterID, accessToken)
+	if err != nil {
+		return nil, err
+	}
 
 	stats := character.NewBasePlayerStats()
 	applySkillRows(&stats.Skills, skills)
@@ -216,8 +220,8 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		inventory = append(inventory, item)
 	}
 
-	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, and %d magic paths\n",
-		characterRecord.Name, len(skills), len(equipmentRows), len(inventoryRows), len(characterMagic.Paths))
+	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, %d magic paths, and %d quests\n",
+		characterRecord.Name, len(skills), len(equipmentRows), len(inventoryRows), len(characterMagic.Paths), len(quests))
 	return &world.RuntimePlayer{
 		PlayerID:       characterRecord.ID,
 		Name:           characterRecord.Name,
@@ -235,6 +239,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		Magic:                     characterMagic,
 		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
 		IsFirstLogin:              characterRecord.IsFirstLogin,
+		Quests:                    quests,
 	}, nil
 }
 

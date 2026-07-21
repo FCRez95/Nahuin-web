@@ -819,11 +819,13 @@ input:focus {
 
 .game-client-character-button {
   display: grid;
+	grid-template-rows: 38px auto;
   flex: 0 0 auto;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  min-height: 54px;
+	width: 64px;
+	height: auto;
+	min-height: 64px;
+	gap: 2px;
   margin-left: auto;
   border-color: rgba(255, 242, 184, 0.26);
   background: rgba(11, 24, 31, 0.7);
@@ -831,6 +833,19 @@ input:focus {
   padding: 7px;
   pointer-events: auto;
 }
+
+.game-client-character-button-label { color: #fff; font-size: 9px; font-weight: 800; line-height: 1; text-transform: uppercase; text-align: center; }
+.game-client-character-button img { width: 38px; height: 38px; }
+.game-client-quests-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.game-client-quest-section { min-width: 0; }
+.game-client-quest-card { display: grid; gap: 8px; margin: 10px 0; padding: 14px; border: 1px solid rgba(197,160,89,.45); border-radius: 8px; background: rgba(15,12,9,.72); }
+.game-client-quest-card h4, .game-client-quest-card p, .game-client-quest-card ul { margin: 0; }
+.game-client-quest-card small { text-transform: capitalize; color: #d6b970; }
+.game-client-quest-empty, .game-client-conversation-error { color: #d9c9ad; }
+.game-client-conversation-error { margin: 0 20px 14px; min-height: 1.2em; color: #fca5a5; }
+.game-client-conversation-actions button:disabled { opacity: .55; cursor: wait; }
+
+@media (max-width: 520px) { .game-client-quests-view { grid-template-columns: 1fr; } }
 
 .game-client-character-button img {
   display: block;
@@ -2418,11 +2433,14 @@ input:focus {
   }
 
   .game-client-character-button {
-    width: 48px;
-    height: 48px;
-    min-height: 48px;
+	grid-template-rows: 32px auto;
+	width: 54px;
+	height: auto;
+	min-height: 54px;
     padding: 6px;
   }
+	.game-client-character-button img { width: 32px; height: 32px; }
+	.game-client-character-button-label { font-size: 8px; }
 
   .game-client-magic-panel {
     right: max(46px, calc(env(safe-area-inset-right) + 10px));
