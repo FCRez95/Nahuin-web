@@ -71,7 +71,7 @@ func TestAcceptQuestPersistsBeforeAcknowledgementAndUsesBoundCharacter(t *testin
 	server, app, conn := openQuestTestConnection(t, "player-a", world.ZoneRookGuard2, accepter)
 	defer server.Close()
 	defer conn.CloseNow()
-	sendQuestRequest(t, conn, map[string]any{"requestId": "request-1", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "characterId": "player-b"})
+	sendQuestRequest(t, conn, map[string]any{"requestId": "request-1", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal, "characterId": "player-b"})
 	select {
 	case <-accepter.started:
 	case <-time.After(time.Second):
@@ -96,10 +96,10 @@ func TestAcceptQuestRejectsWrongZoneAndRollsBackPersistenceFailure(t *testing.T)
 	httpServer, _, conn := openQuestTestConnection(t, "player-a", world.ZoneRookGuard1, accepter)
 	defer httpServer.Close()
 	defer conn.CloseNow()
-	sendQuestRequest(t, conn, map[string]any{"requestId": "wrong-zone", "questId": content.QuestIDRookGuardFirstStepsBeyondStone})
+	sendQuestRequest(t, conn, map[string]any{"requestId": "wrong-zone", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
 	var failed protocol.QuestAcceptFailedMessage
 	readJSON(t, conn, &failed)
-	if failed.Payload.Reason != "quest_not_available" || accepter.calls != 0 {
+	if failed.Payload.Reason != "wrong_zone" || accepter.calls != 0 {
 		t.Fatalf("wrong-zone acceptance reached persistence: %+v calls=%d", failed, accepter.calls)
 	}
 
@@ -107,12 +107,12 @@ func TestAcceptQuestRejectsWrongZoneAndRollsBackPersistenceFailure(t *testing.T)
 	httpServer2, _, conn2 := openQuestTestConnection(t, "player-b", world.ZoneRookGuard2, failing)
 	defer httpServer2.Close()
 	defer conn2.CloseNow()
-	sendQuestRequest(t, conn2, map[string]any{"requestId": "failure", "questId": content.QuestIDRookGuardFirstStepsBeyondStone})
+	sendQuestRequest(t, conn2, map[string]any{"requestId": "failure", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
 	readJSON(t, conn2, &failed)
 	if failed.Payload.Reason != "persistence_failed" {
 		t.Fatalf("unexpected failure: %+v", failed)
 	}
-	sendQuestRequest(t, conn2, map[string]any{"requestId": "retry", "questId": content.QuestIDRookGuardFirstStepsBeyondStone})
+	sendQuestRequest(t, conn2, map[string]any{"requestId": "retry", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
 	readJSON(t, conn2, &failed)
 	if failing.calls != 2 {
 		t.Fatalf("failed acceptance leaked into runtime state; calls=%d", failing.calls)
@@ -123,7 +123,7 @@ func TestAcceptQuestDuplicateIsIdempotentAndSuccessIsUnicast(t *testing.T) {
 	accepter := &questTestAccepter{}
 	state := world.NewState()
 	server := NewServer(state)
-	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player-a": {PlayerID: "player-a", Name: "A", ZoneID: world.ZoneRookGuard2}, "player-b": {PlayerID: "player-b", Name: "B", ZoneID: world.ZoneRookGuard2}}}
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player-a": {PlayerID: "player-a", Name: "A", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}}, "player-b": {PlayerID: "player-b", Name: "B", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}}}}
 	server.QuestAccepter = accepter
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
@@ -133,10 +133,11 @@ func TestAcceptQuestDuplicateIsIdempotentAndSuccessIsUnicast(t *testing.T) {
 	defer b.CloseNow()
 	var joined protocol.PlayerStateMessage
 	readJSON(t, a, &joined)
-	sendQuestRequest(t, a, map[string]any{"requestId": "one", "questId": content.QuestIDRookGuardFirstStepsBeyondStone})
+	sendQuestRequest(t, a, map[string]any{"requestId": "one", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, a, &accepted)
-	sendQuestRequest(t, a, map[string]any{"requestId": "two", "questId": content.QuestIDRookGuardFirstStepsBeyondStone})
+	state.UpdatePlayerPosition("player-a", world.Position{X: 1, Y: 1}, world.PlayerPositionValidationOptions{})
+	sendQuestRequest(t, a, map[string]any{"requestId": "two", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
 	readJSON(t, a, &accepted)
 	if accepted.Payload.RequestID != "two" || accepter.calls != 1 {
 		t.Fatalf("duplicate was not idempotent: %+v calls=%d", accepted, accepter.calls)
@@ -156,7 +157,7 @@ func TestAcceptQuestDuplicateIsIdempotentAndSuccessIsUnicast(t *testing.T) {
 func openQuestTestConnection(t *testing.T, id, zone string, accepter *questTestAccepter) (*httptest.Server, *Server, *websocket.Conn) {
 	t.Helper()
 	server := NewServer(world.NewState())
-	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{id: {PlayerID: id, Name: id, ZoneID: zone}}}
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{id: {PlayerID: id, Name: id, ZoneID: zone, Position: world.Position{X: 9, Y: 4}}}}
 	server.QuestAccepter = accepter
 	httpServer := httptest.NewServer(serverHandler(server))
 	return httpServer, server, dialAndEnter(t, httpServer.URL, id)

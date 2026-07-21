@@ -32,8 +32,11 @@ type QuestJournalSummary struct {
 	QuestHistory []QuestSummary `json:"questHistory"`
 }
 
-func BuildQuestSummary(progress character.QuestProgress) (QuestSummary, bool) {
-	definition, ok := content.GetQuestDefinition(progress.QuestID)
+func BuildQuestSummary(registry *content.Registry, progress character.QuestProgress) (QuestSummary, bool) {
+	if registry == nil || registry.Quests() == nil {
+		return QuestSummary{}, false
+	}
+	definition, ok := registry.Quests().Get(progress.QuestID)
 	if !ok {
 		return QuestSummary{}, false
 	}
@@ -47,10 +50,10 @@ func BuildQuestSummary(progress character.QuestProgress) (QuestSummary, bool) {
 	}
 	return QuestSummary{definition.QuestID, definition.Title, definition.Description, definition.QuestGiverID, progress.Status, requirements, QuestRewardSummary{definition.Rewards.Experience}, progress.AcceptedAtUnix, progress.CompletedAtUnix}, true
 }
-func BuildQuestJournalSummary(progress []character.QuestProgress) QuestJournalSummary {
+func BuildQuestJournalSummary(registry *content.Registry, progress []character.QuestProgress) QuestJournalSummary {
 	journal := QuestJournalSummary{ActiveQuests: []QuestSummary{}, QuestHistory: []QuestSummary{}}
 	for _, item := range progress {
-		summary, ok := BuildQuestSummary(item)
+		summary, ok := BuildQuestSummary(registry, item)
 		if !ok {
 			continue
 		}
@@ -66,6 +69,7 @@ func BuildQuestJournalSummary(progress []character.QuestProgress) QuestJournalSu
 type AcceptQuestPayload struct {
 	RequestID string `json:"requestId"`
 	QuestID   string `json:"questId"`
+	NPCID     string `json:"npcId"`
 }
 type QuestAcceptedPayload struct {
 	RequestID string       `json:"requestId"`

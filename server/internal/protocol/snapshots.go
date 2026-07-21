@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"math"
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
@@ -45,11 +46,13 @@ func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
 }
 
 func BuildWorldSnapshot(
+	registry *content.Registry,
 	zoneID string,
 	monsters []world.RuntimeMonster,
+	npcs []world.RuntimeNPC,
 	player *world.RuntimePlayer,
 	players []world.RuntimePlayer,
-) WorldSnapshotMessage {
+) (WorldSnapshotMessage, error) {
 	snapshots := make([]MonsterSnapshot, 0, len(monsters))
 
 	for _, monster := range monsters {
@@ -59,6 +62,15 @@ func BuildWorldSnapshot(
 	playerSnapshots := make([]PlayerSnapshot, 0, len(players))
 	for _, otherPlayer := range players {
 		playerSnapshots = append(playerSnapshots, PlayerToSnapshot(otherPlayer))
+	}
+
+	npcSnapshots := make([]NPCSnapshot, 0, len(npcs))
+	for _, npc := range npcs {
+		snapshot, err := NPCToSnapshot(registry, npc)
+		if err != nil {
+			return WorldSnapshotMessage{}, fmt.Errorf("build NPC snapshot: %w", err)
+		}
+		npcSnapshots = append(npcSnapshots, snapshot)
 	}
 
 	var playerSnapshot *PlayerSnapshot
@@ -74,14 +86,15 @@ func BuildWorldSnapshot(
 			Player:   playerSnapshot,
 			Players:  playerSnapshots,
 			Monsters: snapshots,
-			Quests: BuildQuestJournalSummary(func() []character.QuestProgress {
+			NPCs:     npcSnapshots,
+			Quests: BuildQuestJournalSummary(registry, func() []character.QuestProgress {
 				if player != nil {
 					return player.Quests
 				}
 				return nil
 			}()),
 		},
-	}
+	}, nil
 }
 
 func BuildEnterWorldFailedMessage(reason string) EnterWorldFailedMessage {
@@ -166,7 +179,7 @@ func roundPosition(value float64) float64 {
 	return math.Round(value*100) / 100
 }
 
-func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummaryResponse {
+func BuildCharacterSummaryResponse(registry *content.Registry, player *world.RuntimePlayer) CharacterSummaryResponse {
 	finalStats := world.PlayerFinalBattleStats(player, time.Now().UnixMilli())
 
 	return CharacterSummaryResponse{
@@ -184,7 +197,7 @@ func BuildCharacterSummaryResponse(player *world.RuntimePlayer) CharacterSummary
 		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
 		Inventory:        BuildInventorySummary(player.Inventory),
 		Magic:            BuildCharacterMagicSummary(player.Magic, player.MagicSpecializationPoints),
-		Quests:           BuildQuestJournalSummary(player.Quests),
+		Quests:           BuildQuestJournalSummary(registry, player.Quests),
 	}
 }
 

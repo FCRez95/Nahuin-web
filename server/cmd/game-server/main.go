@@ -6,12 +6,17 @@ import (
 	"net/http"
 	"os"
 
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/transport"
 	"nahuin/server/internal/world"
 )
 
 func main() {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		log.Fatalf("failed to construct content registry: %v", err)
+	}
 	state := world.NewState()
 	gameplayMap, err := world.LoadGameplayMap("data/maps/zone_1.json")
 	if err != nil {
@@ -30,7 +35,7 @@ func main() {
 		rookGuardMap.ZoneID:         rookGuardMap,
 		rookGuardStageTwoMap.ZoneID: rookGuardStageTwoMap,
 	})
-	server := transport.NewServer(state)
+	server := transport.NewServer(state, registry)
 	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
 		server.CharacterLoader = characterStore
 		server.CharacterSaver = characterStore

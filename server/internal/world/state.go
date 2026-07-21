@@ -6,6 +6,7 @@ type State struct {
 	mu                      sync.RWMutex
 	Players                 map[string]*RuntimePlayer
 	Monsters                map[string]*RuntimeMonster
+	NPCs                    map[string]*RuntimeNPC
 	LootContainers          map[string]*LootContainer
 	NextLootContainerNumber int
 	GameplayMap             *GameplayMap
@@ -16,6 +17,7 @@ func NewState() *State {
 	return &State{
 		Players:        map[string]*RuntimePlayer{},
 		Monsters:       map[string]*RuntimeMonster{},
+		NPCs:           map[string]*RuntimeNPC{},
 		LootContainers: map[string]*LootContainer{},
 		GameplayMaps:   map[string]*GameplayMap{},
 	}

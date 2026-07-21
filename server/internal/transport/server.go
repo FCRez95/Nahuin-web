@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -34,6 +35,7 @@ type Client struct {
 
 type Server struct {
 	State                       *world.State
+	Content                     *content.Registry
 	CharacterLoader             CharacterLoader
 	CharacterSaver              CharacterSaver
 	QuestAccepter               CharacterQuestAccepter
@@ -43,9 +45,28 @@ type Server struct {
 	playerClients               map[string]*Client
 }
 
-func NewServer(state *world.State) *Server {
+func NewServer(state *world.State, registries ...*content.Registry) *Server {
+	registry := func() *content.Registry {
+		if len(registries) > 0 && registries[0] != nil {
+			return registries[0]
+		}
+		defaultRegistry, err := content.NewDefaultRegistry()
+		if err != nil {
+			panic("construct default content registry: " + err.Error())
+		}
+		return defaultRegistry
+	}()
+	if state == nil {
+		state = world.NewState()
+	}
+	if len(state.NPCCopies()) == 0 {
+		if err := state.InitializeNPCs(registry); err != nil {
+			panic("initialize runtime NPCs: " + err.Error())
+		}
+	}
 	return &Server{
 		State:                       state,
+		Content:                     registry,
 		ValidatePlayerMovementSpeed: envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
 		clients:                     map[*Client]struct{}{},
 		playerClients:               map[string]*Client{},

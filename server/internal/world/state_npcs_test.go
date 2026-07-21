@@ -1,0 +1,138 @@
+package world
+
+import (
+	"testing"
+
+	"nahuin/server/internal/content"
+)
+
+func TestInitializeNPCsCreatesCanonicalGatewayCrystal(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	if state.NPCs == nil {
+		t.Fatal("new state must initialize its NPC map")
+	}
+	if err := state.InitializeNPCs(registry); err != nil {
+		t.Fatal(err)
+	}
+
+	npcs := state.NPCCopies()
+	if len(npcs) != 1 {
+		t.Fatalf("expected one runtime NPC, got %+v", npcs)
+	}
+	npc := npcs[0]
+	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.ZoneID != ZoneRookGuard2 || npc.Position != (Position{X: 9, Y: 6}) || npc.BodyRadius != 0.35 {
+		t.Fatalf("unexpected runtime NPC: %+v", npc)
+	}
+	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 1 {
+		t.Fatal("runtime NPC zone filtering failed")
+	}
+
+	state.NPCs["aaa"] = &RuntimeNPC{NPCID: "aaa", ZoneID: ZoneRookGuard2}
+	ordered := state.NPCCopiesInZone(ZoneRookGuard2)
+	if len(ordered) != 2 || ordered[0].NPCID != "aaa" || ordered[1].NPCID != content.NPCIDRookGuardGatewayCrystal {
+		t.Fatalf("runtime NPC copies are not deterministic: %+v", ordered)
+	}
+}
+
+func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
+	state := NewState()
+	if err := state.InitializeNPCs(nil); err == nil {
+		t.Fatal("nil registry must fail")
+	}
+	empty, err := content.NewRegistry(nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.InitializeNPCs(empty); err == nil {
+		t.Fatal("missing Crystal definition must fail")
+	}
+}
+
+func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
+	tests := []struct {
+		name        string
+		playerZone  string
+		current     Position
+		next        Position
+		npcZone     string
+		wantBlocked bool
+	}{
+		{name: "overlap destination", playerZone: ZoneRookGuard2, current: Position{X: 0, Y: 0}, next: Position{X: 1.4, Y: 0}, npcZone: ZoneRookGuard2, wantBlocked: true},
+		{name: "different zone", playerZone: ZoneRookGuard1, current: Position{X: 0, Y: 0}, next: Position{X: 1.4, Y: 0}, npcZone: ZoneRookGuard2},
+		{name: "exact boundary", playerZone: ZoneRookGuard2, current: Position{X: 0, Y: 0}, next: Position{X: 1.3, Y: 0}, npcZone: ZoneRookGuard2},
+		{name: "move apart while overlapping", playerZone: ZoneRookGuard2, current: Position{X: 2, Y: 0}, next: Position{X: 1.9, Y: 0}, npcZone: ZoneRookGuard2},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := NewState()
+			player := testRuntimePlayer("player", test.current)
+			player.ZoneID = test.playerZone
+			state.AddOrUpdatePlayer(player)
+			state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: test.npcZone, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
+			result := state.UpdatePlayerPosition("player", test.next, PlayerPositionValidationOptions{})
+			if result.Accepted == test.wantBlocked {
+				t.Fatalf("accepted=%t wantBlocked=%t result=%+v", result.Accepted, test.wantBlocked, result)
+			}
+			if test.wantBlocked && result.Reason != PlayerPositionCorrectionNPCCollision {
+				t.Fatalf("expected NPC collision reason, got %+v", result)
+			}
+		})
+	}
+}
+
+func TestMovePlayerToZoneRejectsNPCCollisionAtDestination(t *testing.T) {
+	state := NewState()
+	state.SetGameplayMaps(map[string]*GameplayMap{
+		ZoneRookGuard2: testGameplayMap(ZoneRookGuard2, []Cell{{X: 9, Y: 6}}),
+	})
+	player := testRuntimePlayer("player", Position{X: 1, Y: 1})
+	player.ZoneID = ZoneRookGuard1
+	state.AddOrUpdatePlayer(player)
+	state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 9, Y: 6}, BodyRadius: 0.35}
+
+	result := state.MovePlayerToZone("player", ZoneRookGuard1, ZoneRookGuard2, Position{X: 9, Y: 6})
+	if result.Accepted || result.Reason != PlayerPositionCorrectionNPCCollision {
+		t.Fatalf("expected NPC collision to reject zone entry, got %+v", result)
+	}
+}
+
+func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 0, Y: 0})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
+	if canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+		t.Fatal("monster destination overlapping NPC should be blocked")
+	}
+	if !canMonsterMoveTo(monster, Position{X: 1.3, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+		t.Fatal("monster destination exactly at boundary should be accepted")
+	}
+	npc.ZoneID = ZoneRookGuard1
+	if !canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+		t.Fatal("monster should ignore NPCs in another zone")
+	}
+	npc.ZoneID = ZoneRookGuard2
+	monster.Position = Position{X: 2, Y: 0}
+	if !canMonsterMoveTo(monster, Position{X: 1.9, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+		t.Fatal("overlapping monster should be allowed to move apart")
+	}
+}
+
+func TestPushMonsterAwayRejectsNPCCollision(t *testing.T) {
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 1, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 1.6, Y: 1}, BodyRadius: 0.35}
+	if PushMonsterAway(monster, Position{X: 0, Y: 1}, 0.5, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+		t.Fatal("push destination overlapping NPC should be blocked")
+	}
+	if monster.Position != (Position{X: 1, Y: 1}) {
+		t.Fatalf("blocked push moved monster to %+v", monster.Position)
+	}
+}

@@ -46,6 +46,7 @@ func TestPushMonsterAwayMovesAwayFromSource(t *testing.T) {
 		1.25,
 		map[string]*RuntimePlayer{},
 		map[string]*RuntimeMonster{monster.MonsterID: monster},
+		map[string]*RuntimeNPC{},
 		nil,
 	)
 	if !pushed {

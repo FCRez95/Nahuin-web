@@ -3,11 +3,14 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/combat"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/interaction"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -22,10 +25,11 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.QuestID = strings.TrimSpace(payload.QuestID)
+	payload.NPCID = strings.TrimSpace(payload.NPCID)
 	fail := func(reason string) error {
 		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
-	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" {
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
 	}
 	if client.PlayerID == "" {
@@ -34,22 +38,36 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if strings.TrimSpace(client.AccessToken) == "" {
 		return fail("missing_access_token")
 	}
-	if _, ok := content.GetQuestDefinition(payload.QuestID); !ok {
+	questDefinition, ok := s.Content.Quests().Get(payload.QuestID)
+	if !ok {
 		return fail("quest_not_found")
 	}
-	player, ok := s.State.PlayerCopy(client.PlayerID)
+	npcDefinition, ok := s.Content.NPCs().Get(payload.NPCID)
 	if !ok {
+		return fail("npc_not_found")
+	}
+	if questDefinition.QuestGiverID != payload.NPCID {
+		return fail("quest_giver_mismatch")
+	}
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(client.PlayerID, payload.NPCID)
+	if !playerFound {
 		return fail("player_not_in_world")
 	}
-	if existing, ok := s.State.PlayerQuestProgress(client.PlayerID, payload.QuestID); ok {
-		summary, valid := protocol.BuildQuestSummary(existing)
+	if !npcFound {
+		return fail("npc_not_found")
+	}
+	if existing, ok := questProgress(player.Quests, payload.QuestID); ok {
+		summary, valid := protocol.BuildQuestSummary(s.Content, existing)
 		if !valid {
-			return fail("quest_not_found")
+			return fail("invalid_quest_progress")
 		}
 		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
 	}
-	if player.ZoneID != world.ZoneRookGuard2 {
-		return fail("quest_not_available")
+	if player.ZoneID != npc.ZoneID {
+		return fail("wrong_zone")
+	}
+	if world.DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
+		return fail("out_of_range")
 	}
 	if s.QuestAccepter == nil {
 		return fail("persistence_unavailable")
@@ -59,14 +77,97 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		log.Printf("quest acceptance failed: %v", err)
 		return fail("persistence_failed")
 	}
+	if !validCanonicalQuestProgress(questDefinition, progress) {
+		return fail("invalid_persistence_result")
+	}
+	summary, valid := protocol.BuildQuestSummary(s.Content, progress)
+	if !valid {
+		return fail("invalid_persistence_result")
+	}
 	if !s.State.UpsertPlayerQuestProgress(client.PlayerID, progress) {
 		return fail("player_not_in_world")
 	}
-	summary, valid := protocol.BuildQuestSummary(progress)
-	if !valid {
-		return fail("quest_not_found")
-	}
 	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
+}
+
+func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	var payload protocol.InteractNPCPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionFailedMessage("", "", "invalid_payload"))
+	}
+	payload.RequestID = strings.TrimSpace(payload.RequestID)
+	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	fail := func(reason string) error {
+		return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionFailedMessage(payload.RequestID, payload.NPCID, reason))
+	}
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
+		return fail("invalid_payload")
+	}
+	if client.PlayerID == "" {
+		return fail("player_not_in_world")
+	}
+	if strings.TrimSpace(client.AccessToken) == "" {
+		return fail("missing_access_token")
+	}
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(client.PlayerID, payload.NPCID)
+	if !playerFound {
+		return fail("player_not_in_world")
+	}
+	if !npcFound {
+		return fail("npc_not_found")
+	}
+	result, err := (interaction.Service{Registry: s.Content}).Interact(player, npc, player.Quests)
+	if err != nil {
+		switch {
+		case errors.Is(err, interaction.ErrNPCNotFound):
+			return fail("npc_not_found")
+		case errors.Is(err, interaction.ErrWrongZone):
+			return fail("wrong_zone")
+		case errors.Is(err, interaction.ErrOutOfRange):
+			return fail("out_of_range")
+		default:
+			log.Printf("NPC interaction failed: %v", err)
+			return fail("interaction_unavailable")
+		}
+	}
+	return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionStartedMessage(payload.RequestID, result.NPC, result.Dialogue))
+}
+
+func questProgress(journal []character.QuestProgress, questID string) (character.QuestProgress, bool) {
+	for _, progress := range journal {
+		if progress.QuestID == questID {
+			return progress, true
+		}
+	}
+	return character.QuestProgress{}, false
+}
+
+func validCanonicalQuestProgress(definition content.QuestDefinition, progress character.QuestProgress) bool {
+	if progress.QuestID != definition.QuestID || !progress.Status.Valid() || progress.AcceptedAtUnix <= 0 {
+		return false
+	}
+	if progress.Status == character.QuestStatusCompleted && progress.CompletedAtUnix <= 0 {
+		return false
+	}
+	requirements := make(map[string]int, len(progress.Requirements))
+	for _, requirement := range progress.Requirements {
+		if requirement.RequirementID == "" || requirement.CurrentCount < 0 {
+			return false
+		}
+		if _, duplicate := requirements[requirement.RequirementID]; duplicate {
+			return false
+		}
+		requirements[requirement.RequirementID] = requirement.CurrentCount
+	}
+	if len(requirements) != len(definition.Requirements) {
+		return false
+	}
+	for _, requirement := range definition.Requirements {
+		if _, ok := requirements[requirement.RequirementID]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -90,7 +191,11 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		}
 
 		otherPlayers := s.visiblePlayerCopiesInZone(zoneID, playerID)
-		snapshot := protocol.BuildWorldSnapshot(zoneID, s.State.MonsterCopiesInZone(zoneID), playerSnapshot, otherPlayers)
+		snapshot, err := protocol.BuildWorldSnapshot(s.Content, zoneID, s.State.MonsterCopiesInZone(zoneID), s.State.NPCCopiesInZone(zoneID), playerSnapshot, otherPlayers)
+		if err != nil {
+			log.Printf("enter_world snapshot invariant failed: %v", err)
+			return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+		}
 		return s.WriteJSON(ctx, client, snapshot)
 	}
 
@@ -123,7 +228,13 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	}
 
 	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
-	snapshot := protocol.BuildWorldSnapshot(player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), player, otherPlayers)
+	snapshot, err := protocol.BuildWorldSnapshot(s.Content, player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), s.State.NPCCopiesInZone(player.ZoneID), player, otherPlayers)
+	if err != nil {
+		_, _ = s.State.RemovePlayer(player.PlayerID)
+		s.ReleaseClientPlayerID(client)
+		log.Printf("enter_world snapshot invariant failed: %v", err)
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+	}
 	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
 		return err
 	}
@@ -191,12 +302,18 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 	}
 
 	otherPlayers := s.visiblePlayerCopiesInZone(result.Player.ZoneID, result.Player.PlayerID)
-	snapshot := protocol.BuildWorldSnapshot(
+	snapshot, err := protocol.BuildWorldSnapshot(
+		s.Content,
 		result.Player.ZoneID,
 		s.State.MonsterCopiesInZone(result.Player.ZoneID),
+		s.State.NPCCopiesInZone(result.Player.ZoneID),
 		&result.Player,
 		otherPlayers,
 	)
+	if err != nil {
+		log.Printf("RookGuard stage transition snapshot invariant failed: %v", err)
+		return s.WriteJSON(ctx, client, protocol.BuildRookGuardStageTransitionFailedMessage("world snapshot unavailable"))
+	}
 	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
 		return err
 	}

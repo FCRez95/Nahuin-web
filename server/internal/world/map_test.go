@@ -83,7 +83,7 @@ func TestRookGuardStageTwoMapHasSquareMainChamber(t *testing.T) {
 		tiles[cell] = tile
 		counts[tile.TileID]++
 	}
-	if len(tiles) != 169 || counts["stone"] != 49 || counts["dirt"] != 108 || counts["grass"] != 6 || counts["sand"] != 6 || counts["water"] != 0 {
+	if len(tiles) != 169 || counts["stone"] != 48 || counts["dirt"] != 109 || counts["grass"] != 6 || counts["sand"] != 6 || counts["water"] != 0 {
 		t.Fatalf("unexpected footprint/counts: cells=%d counts=%v", len(tiles), counts)
 	}
 	for y := 0; y <= 12; y++ {
@@ -100,8 +100,8 @@ func TestRookGuardStageTwoMapHasSquareMainChamber(t *testing.T) {
 		}
 	}
 	center := tiles[Cell{X: 9, Y: 6}]
-	if center.TileID != "stone" || center.Walkable || gameMap.IsWalkableCell(9, 6) {
-		t.Fatalf("center must be blocked stone: %+v", center)
+	if center.TileID != "dirt" || !center.Walkable || !gameMap.IsWalkableCell(9, 6) || !gameMap.IsWalkablePosition(Position{X: 9, Y: 6}, 0.35) {
+		t.Fatalf("center terrain must be walkable dirt: %+v", center)
 	}
 	if !gameMap.IsWalkablePosition(Position{X: 9, Y: 4}, 0.35) || !gameMap.IsWalkableCell(9, 5) {
 		t.Fatal("spawn and Crystal approach must remain walkable")

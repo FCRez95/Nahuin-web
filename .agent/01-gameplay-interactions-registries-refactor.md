@@ -21,9 +21,9 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
 - [x] (2026-07-21) Read `AGENTS.md`, `.agent/PLANS.MD`, `.agent/00-rookguard-stage2-main-chamber.md`, and the current client/server quest, snapshot, scene, movement, transport, monster, and loot implementations.
 - [x] (2026-07-21) Chose the minimal registry, runtime NPC, dialogue ownership, collision, protocol, controller, compatibility, and validation boundaries recorded below.
 - [x] (2026-07-21) Revised this implementation-ready ExecPlan after design discussion and external review; separated local NPC/dialogue correctness from later codebase-wide collision, concurrency, identity, and frontend-testing work. No application code was changed.
-- [ ] Milestone 1: replace the package-global quest map with validated quest, NPC, and dialogue registries.
-- [ ] Milestone 2: add the Crystal as a runtime NPC, make its map cell walkable dirt, and add authoritative player/monster NPC collision.
-- [ ] Milestone 3: expose runtime NPC snapshots and implement authenticated, range-validated, server-resolved dialogue plus giver-bound quest acceptance.
+- [x] (2026-07-21 20:25Z) Milestone 1: replaced the package-global quest map with validated, deterministic, defensive-copy quest, NPC, dialogue, and aggregate registries containing the canonical Crystal content.
+- [x] (2026-07-21 20:25Z) Milestone 2: added deterministic runtime NPC initialization, changed Stage 2 center terrain to walkable dirt, and applied endpoint/moving-apart NPC collision to player movement, zone entry, monster chase/wander/return, and knockback.
+- [x] (2026-07-21 20:25Z) Milestone 3: added joined zone NPC snapshots, pure authoritative dialogue resolution, authenticated/range-validated NPC interaction, giver-bound acceptance, and canonical persistence-result validation. Focused and full Go suites pass.
 - [ ] Milestone 4: render and locate NPCs on the client, add predicted NPC collision, and split Stage 1, Stage 2, NPC, and quest orchestration out of `GameClient`.
 - [ ] Milestone 5: complete automated and manual regression validation and update this plan with evidence and outcomes.
 
@@ -61,6 +61,9 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
 
 - Observation: Quest messages for one connection are handled synchronously and one active client owns a character, while the Supabase acceptance function is already one PostgreSQL transaction with unique keys and idempotent inserts.
   Evidence: `server/internal/transport/websocket.go` handles each read before reading the next message, `transport.Server` enforces one active player binding, and `supabase/migrations/20260721120000_rookguard_quest_foundation.sql` uses a database function plus primary keys and `ON CONFLICT DO NOTHING`.
+
+- Observation: The sandboxed Go process could not consistently read the existing user-level Go build cache after the first baseline run.
+  Evidence: A focused run failed with `open .../Library/Caches/go-build/...: operation not permitted`; rerunning the same `go test` command with approved build-cache access succeeded. This changed no source or test behavior.
 
 ## Decision Log
 
@@ -148,9 +151,13 @@ The result is observable by completing Stage 1 unchanged, entering Stage 2, seei
   Rationale: Authoritative registry, dialogue resolution, security, and collision behavior can be covered by Go tests. Client extraction and lifecycle are verified by TypeScript/build checks plus deterministic browser scenarios. Establishing a reusable TypeScript runner, DOM environment, Pixi mocks, and CI integration is deferred to a frontend-testing ExecPlan.
   Date/Author: 2026-07-21 / Codex.
 
+- Decision: Make `transport.NewServer` the runtime-NPC initialization boundary while production explicitly supplies the startup-validated aggregate content registry; retain its no-registry test-call form by constructing the same validated default registry.
+  Rationale: Every real server and existing transport fixture then starts with the collision-active Crystal, snapshot projection cannot silently omit it, and production still fails clearly while constructing content in `cmd/game-server/main.go`. The compatibility form avoids unrelated fixture boilerplate and does not expose mutable globals.
+  Date/Author: 2026-07-21 / Codex.
+
 ## Outcomes & Retrospective
 
-This plan is revised but not implemented. At completion, update this section with exact files/controllers delivered, test transcripts, justified deviations, and observed Stage 1/Stage 2 behavior. Confirm specifically that `GameClient` no longer contains RookGuard dialogue prose, lesson-state transitions, quest request timers, quest-journal mutation, or Stage 2 Crystal coordinates. Confirm that Stage 2 NPC prose is absent from the client and comes from resolved server dialogue.
+Milestones 1–3 are implemented. The server now owns validated quest/NPC/dialogue content, one runtime Stage 2 Crystal body, collision, joined NPC snapshots, resolved dialogue, and giver/range-authorized quest acceptance. At the 2026-07-21 20:25Z checkpoint, `go test ./...` passes. Client extraction, production build verification, browser walkthroughs, and final source assertions remain. At completion, confirm specifically that `GameClient` no longer contains RookGuard dialogue prose, lesson-state transitions, quest request timers, quest-journal mutation, or Stage 2 Crystal coordinates, and that Stage 2 NPC prose is absent from the client and comes from resolved server dialogue.
 
 The intended outcome is a minimal expandable seam, not a complete NPC, dialogue, quest, movement, concurrency, or frontend-testing engine. Crys rendering and dialogue, talk-to-NPC objective completion, turn-in, rewards, moving/repeated NPCs, separate instance/type IDs, persisted NPC state, shops, combat NPCs, dialogue conditions beyond the four quest states, localization, non-quest dialogue actions, swept collision across all body pairs, distributed quest coordination, versioned world contexts, and a client test harness remain future work.
 
@@ -540,3 +547,5 @@ Client ownership at completion:
 Do not add Supabase NPC dependencies, a frontend content registry, state library, event bus, plugin system, generic scripting engine, ECS, localization system, or new UI framework. Use existing Pixi, `GameConnection`, `GameShell`, `ConversationModal`, Go WebSocket transport, and quest persistence.
 
 Revision note (2026-07-21): Revised the original plan after design review to clarify tap detection, use ID `rookguard_gateway_crystal`, set range `6.0`, move NPC prose into resolved server dialogue, model placement with `RuntimeNPC`, make center terrain walkable dirt, add authoritative/predicted NPC collision, replace the proposed Crystal prose controller with a minimal automatic-trigger Stage 2 controller, and prioritize combat targeting over loot. A later review added local authorization, persistence-outcome, registry, visual-fallback, retry, and async-generation safeguards while explicitly deferring codebase-wide swept collision, reusable instance/type identity, distributed coordination, and frontend test infrastructure to follow-on ExecPlans.
+
+Implementation note (2026-07-21 20:25Z): Completed server Milestones 1–3 and updated the living sections with the registry, runtime NPC, collision, protocol, authorization, snapshot-invariant, and test evidence. Client Milestone 4 and final validation remain.

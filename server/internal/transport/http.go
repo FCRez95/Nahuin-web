@@ -60,7 +60,7 @@ func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	response := protocol.BuildCharacterSummaryResponse(&player)
+	response := protocol.BuildCharacterSummaryResponse(s.Content, &player)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

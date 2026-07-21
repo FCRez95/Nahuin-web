@@ -70,6 +70,7 @@ func PushMonsterAway(
 	distance float64,
 	players map[string]*RuntimePlayer,
 	monsters map[string]*RuntimeMonster,
+	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 ) bool {
 	if monster == nil || distance <= 0 {
@@ -94,7 +95,7 @@ func PushMonsterAway(
 			Y: monster.Position.Y + unitY*attemptDistance,
 		}
 
-		if !canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
+		if !canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
 			continue
 		}
 

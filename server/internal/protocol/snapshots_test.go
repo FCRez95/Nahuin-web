@@ -3,13 +3,15 @@ package protocol
 import (
 	"encoding/json"
 	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 	"testing"
 )
 
 func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
+	registry := testContentRegistry(t)
 	progress := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusActive, AcceptedAtUnix: 123, Requirements: []character.QuestRequirementProgress{{RequirementID: "return_to_gateway_crystal", CurrentCount: 1}}}
-	journal := BuildQuestJournalSummary([]character.QuestProgress{progress})
+	journal := BuildQuestJournalSummary(registry, []character.QuestProgress{progress})
 	if len(journal.ActiveQuests) != 1 || len(journal.QuestHistory) != 0 {
 		t.Fatalf("unexpected partition: %+v", journal)
 	}
@@ -18,7 +20,10 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 		t.Fatalf("unexpected requirement join: %+v", quest.Requirements)
 	}
 	player := &world.RuntimePlayer{PlayerID: "player-1", Quests: []character.QuestProgress{progress}}
-	snapshot := BuildWorldSnapshot("rookguard_zone2", nil, player, nil)
+	snapshot, err := BuildWorldSnapshot(registry, "rookguard_zone2", nil, nil, player, []world.RuntimePlayer{{PlayerID: "other", Quests: []character.QuestProgress{progress}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(snapshot.Payload.Quests.ActiveQuests) != 1 {
 		t.Fatal("self journal missing")
 	}
@@ -31,21 +36,61 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 	if _, exists := fields["quests"]; exists {
 		t.Fatal("PlayerSnapshot leaked quest journal")
 	}
-	empty, _ := json.Marshal(BuildQuestJournalSummary(nil))
+	empty, _ := json.Marshal(BuildQuestJournalSummary(registry, nil))
 	if string(empty) != "{\"activeQuests\":[],\"questHistory\":[]}" {
 		t.Fatalf("empty journal must use arrays: %s", empty)
 	}
 }
 
 func TestQuestJournalPartitionsReadyAndCompleted(t *testing.T) {
+	registry := testContentRegistry(t)
 	ready := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusReadyToTurnIn, AcceptedAtUnix: 1}
 	completed := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusCompleted, AcceptedAtUnix: 1, CompletedAtUnix: 2}
-	journal := BuildQuestJournalSummary([]character.QuestProgress{ready, completed})
+	journal := BuildQuestJournalSummary(registry, []character.QuestProgress{ready, completed})
 	if len(journal.ActiveQuests) != 1 || journal.ActiveQuests[0].Status != character.QuestStatusReadyToTurnIn {
 		t.Fatalf("ready quest partitioned incorrectly: %+v", journal)
 	}
 	if len(journal.QuestHistory) != 1 || journal.QuestHistory[0].CompletedAtUnix != 2 {
 		t.Fatalf("completed quest partitioned incorrectly: %+v", journal)
+	}
+}
+
+func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
+	registry := testContentRegistry(t)
+	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
+	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crystal}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Payload.NPCs) != 1 {
+		t.Fatalf("expected one NPC snapshot, got %+v", snapshot.Payload.NPCs)
+	}
+	npc := snapshot.Payload.NPCs[0]
+	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 9, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
+		t.Fatalf("unexpected NPC snapshot: %+v", npc)
+	}
+	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(stageOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) == "" || len(stageOne.Payload.NPCs) != 0 {
+		t.Fatalf("Stage 1 should have an empty NPC list: %s", encoded)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(encoded, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	payload := envelope["payload"].(map[string]any)
+	if npcs, ok := payload["npcs"].([]any); !ok || len(npcs) != 0 {
+		t.Fatalf("empty NPCs must serialize as []: %s", encoded)
+	}
+
+	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, nil); err == nil {
+		t.Fatal("a collision-active NPC without content must fail snapshot projection")
 	}
 }
 
@@ -89,4 +134,13 @@ func TestPlayerToSnapshotUsesLevelAdjustedMaxVitals(t *testing.T) {
 	if snapshot.Stats.MaxMana != 110 {
 		t.Fatalf("expected level-adjusted max mana 110, got %d", snapshot.Stats.MaxMana)
 	}
+}
+
+func testContentRegistry(t *testing.T) *content.Registry {
+	t.Helper()
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
 }

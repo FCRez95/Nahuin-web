@@ -73,6 +73,8 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			err = s.handleAdvanceRookGuardStage(ctx, client)
 		case "accept_quest":
 			err = s.handleAcceptQuest(ctx, client, msg.Payload)
+		case "interact_npc":
+			err = s.handleInteractNPC(ctx, client, msg.Payload)
 		case "player_position":
 			s.handlePlayerPosition(ctx, client, msg.Payload)
 		case "select_target":

@@ -1,0 +1,332 @@
+package content
+
+import (
+	"math"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
+	registry := mustDefaultRegistry(t)
+
+	quests := registry.Quests().All()
+	if len(quests) != 1 {
+		t.Fatalf("expected one quest, got %d", len(quests))
+	}
+	quest := quests[0]
+	if quest.QuestID != QuestIDRookGuardFirstStepsBeyondStone || quest.Title != "First Steps Beyond Stone" || quest.QuestGiverID != NPCIDRookGuardGatewayCrystal || quest.Rewards.Experience != 25 {
+		t.Fatalf("unexpected quest definition: %+v", quest)
+	}
+	if len(quest.Requirements) != 2 || quest.Requirements[0].RequirementID != QuestRequirementIDSpeakWithCrys || quest.Requirements[1].RequirementID != QuestRequirementIDReturnToGatewayCrystal {
+		t.Fatalf("unexpected requirements: %+v", quest.Requirements)
+	}
+	if quest.Requirements[0].TargetID != QuestTargetIDRookGuardCrys || quest.Requirements[1].TargetID != NPCIDRookGuardGatewayCrystal {
+		t.Fatalf("unexpected requirement targets: %+v", quest.Requirements)
+	}
+
+	npcs := registry.NPCs().All()
+	if len(npcs) != 1 {
+		t.Fatalf("expected one NPC, got %d", len(npcs))
+	}
+	npc := npcs[0]
+	if npc.NPCID != NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != NPCIDRookGuardGatewayCrystal || npc.DialogueSetID != DialogueSetIDRookGuardGatewayCrystal {
+		t.Fatalf("unexpected NPC definition: %+v", npc)
+	}
+
+	sets := registry.Dialogues().Sets()
+	if len(sets) != 1 || len(registry.Dialogues().All()) != 4 {
+		t.Fatalf("unexpected dialogue catalog: sets=%+v dialogues=%+v", sets, registry.Dialogues().All())
+	}
+	offer, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantOffer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer.ID != DialogueIDRookGuardGatewayOffer || offer.SpeakerName != npc.Name || len(offer.Pages) != 5 {
+		t.Fatalf("unexpected offer dialogue: %+v", offer)
+	}
+	if offer.Pages[0].Text != "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal." || offer.Pages[3].TaskStatus == nil || offer.Pages[3].TaskStatus.Title != quest.Title || len(offer.Pages[3].Choices) != 1 || offer.Pages[4].Text != "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed." {
+		t.Fatalf("canonical offer content changed: %+v", offer.Pages)
+	}
+	action := offer.Pages[3].Choices[0].Action
+	if action == nil || action.Type != DialogueActionTypeAcceptQuest || action.QuestID != quest.QuestID {
+		t.Fatalf("unexpected offer action: %+v", action)
+	}
+
+	active, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, map[string]string{"currentObjective": "Speak with Crys and learn more about this zone."})
+	if err != nil || active.Pages[0].Text != "Your current objective: Speak with Crys and learn more about this zone." {
+		t.Fatalf("unexpected active dialogue: %+v err=%v", active, err)
+	}
+	ready, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantReadyToTurnIn, nil)
+	if err != nil || ready.Pages[0].Text != "Your objectives are complete." {
+		t.Fatalf("unexpected ready dialogue: %+v err=%v", ready, err)
+	}
+	completed, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantCompleted, nil)
+	if err != nil || completed.Pages[0].Text != "First Steps Beyond Stone is complete." {
+		t.Fatalf("unexpected completed dialogue: %+v err=%v", completed, err)
+	}
+}
+
+func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
+	questRegistry, err := NewQuestRegistry([]QuestDefinition{
+		validQuest("quest-z", "npc-z"),
+		validQuest("quest-a", "npc-a"),
+		validQuest("quest-m", "npc-a"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := questRegistry.All()
+	if got := []string{all[0].QuestID, all[1].QuestID, all[2].QuestID}; !reflect.DeepEqual(got, []string{"quest-a", "quest-m", "quest-z"}) {
+		t.Fatalf("quest order is not deterministic: %v", got)
+	}
+	forGiver := questRegistry.ForGiver("npc-a")
+	if got := []string{forGiver[0].QuestID, forGiver[1].QuestID}; !reflect.DeepEqual(got, []string{"quest-a", "quest-m"}) {
+		t.Fatalf("giver order is not deterministic: %v", got)
+	}
+	all[0].Requirements[0].Text = "mutated"
+	again, _ := questRegistry.Get("quest-a")
+	if again.Requirements[0].Text == "mutated" {
+		t.Fatal("quest requirements were not defensively copied")
+	}
+
+	registry := mustDefaultRegistry(t)
+	dialogue, _ := registry.Dialogues().Get(DialogueIDRookGuardGatewayOffer)
+	dialogue.Pages[0].Text = "mutated page"
+	*dialogue.Pages[3].AllowBack = true
+	dialogue.Pages[3].TaskStatus.Title = "mutated task"
+	dialogue.Pages[3].Choices[0].ChoiceID = "mutated choice"
+	dialogue.Pages[3].Choices[0].Action.QuestID = "mutated quest"
+	againDialogue, _ := registry.Dialogues().Get(DialogueIDRookGuardGatewayOffer)
+	if againDialogue.Pages[0].Text == "mutated page" || againDialogue.Pages[3].AllowBack == nil || *againDialogue.Pages[3].AllowBack || againDialogue.Pages[3].TaskStatus.Title == "mutated task" || againDialogue.Pages[3].Choices[0].ChoiceID == "mutated choice" || againDialogue.Pages[3].Choices[0].Action.QuestID == "mutated quest" {
+		t.Fatal("dialogue lookup leaked nested registry state")
+	}
+
+	resolved, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, map[string]string{"currentObjective": "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved.Pages[0].Text = "mutated resolution"
+	resolvedAgain, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, map[string]string{"currentObjective": "Second"})
+	if err != nil || resolvedAgain.Pages[0].Text != "Your current objective: Second" {
+		t.Fatalf("resolved dialogue mutated registry state: %+v err=%v", resolvedAgain, err)
+	}
+}
+
+func TestQuestRegistryRejectsInvalidDefinitions(t *testing.T) {
+	tests := map[string]func(*QuestDefinition){
+		"empty quest ID":              func(value *QuestDefinition) { value.QuestID = "" },
+		"whitespace quest ID":         func(value *QuestDefinition) { value.QuestID = " quest " },
+		"empty title":                 func(value *QuestDefinition) { value.Title = "" },
+		"empty description":           func(value *QuestDefinition) { value.Description = "" },
+		"empty giver":                 func(value *QuestDefinition) { value.QuestGiverID = "" },
+		"empty requirement ID":        func(value *QuestDefinition) { value.Requirements[0].RequirementID = "" },
+		"duplicate requirement ID":    func(value *QuestDefinition) { value.Requirements = append(value.Requirements, value.Requirements[0]) },
+		"invalid requirement type":    func(value *QuestDefinition) { value.Requirements[0].Type = "collect_everything" },
+		"empty requirement target":    func(value *QuestDefinition) { value.Requirements[0].TargetID = "" },
+		"non-positive required count": func(value *QuestDefinition) { value.Requirements[0].RequiredCount = 0 },
+		"empty requirement text":      func(value *QuestDefinition) { value.Requirements[0].Text = "" },
+		"negative XP":                 func(value *QuestDefinition) { value.Rewards.Experience = -1 },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			definition := validQuest("quest", "npc")
+			mutate(&definition)
+			if _, err := NewQuestRegistry([]QuestDefinition{definition}); err == nil {
+				t.Fatal("expected construction to fail")
+			}
+		})
+	}
+	definition := validQuest("quest", "npc")
+	if _, err := NewQuestRegistry([]QuestDefinition{definition, definition}); err == nil {
+		t.Fatal("duplicate quest IDs must fail")
+	}
+}
+
+func TestNPCRegistryRejectsInvalidDefinitions(t *testing.T) {
+	tests := map[string]func(*NPCDefinition){
+		"empty ID":              func(value *NPCDefinition) { value.NPCID = "" },
+		"empty name":            func(value *NPCDefinition) { value.Name = "" },
+		"zero body":             func(value *NPCDefinition) { value.BodyRadius = 0 },
+		"infinite body":         func(value *NPCDefinition) { value.BodyRadius = math.Inf(1) },
+		"NaN interaction":       func(value *NPCDefinition) { value.InteractionDistance = math.NaN() },
+		"empty visual":          func(value *NPCDefinition) { value.VisualID = "" },
+		"empty dialogue set ID": func(value *NPCDefinition) { value.DialogueSetID = "" },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			definition := validNPC("npc", "set")
+			mutate(&definition)
+			if _, err := NewNPCRegistry([]NPCDefinition{definition}); err == nil {
+				t.Fatal("expected construction to fail")
+			}
+		})
+	}
+	definition := validNPC("npc", "set")
+	if _, err := NewNPCRegistry([]NPCDefinition{definition, definition}); err == nil {
+		t.Fatal("duplicate NPC IDs must fail")
+	}
+}
+
+func TestDialogueRegistryRejectsInvalidDefinitionsAndResolution(t *testing.T) {
+	dialogue := validDialogue("dialogue")
+	invalid := map[string]func(*DialogueDefinition){
+		"empty dialogue ID": func(value *DialogueDefinition) { value.ID = "" },
+		"empty speaker":     func(value *DialogueDefinition) { value.SpeakerName = "" },
+		"no pages":          func(value *DialogueDefinition) { value.Pages = nil },
+		"too many pages": func(value *DialogueDefinition) {
+			value.Pages = make([]DialoguePageDefinition, maxDialoguePages+1)
+			for index := range value.Pages {
+				value.Pages[index].Text = "page"
+			}
+		},
+		"empty page":     func(value *DialogueDefinition) { value.Pages[0].Text = "" },
+		"oversized page": func(value *DialogueDefinition) { value.Pages[0].Text = strings.Repeat("x", maxDialogueTextBytes+1) },
+		"too many choices": func(value *DialogueDefinition) {
+			value.Pages[0].Choices = make([]DialogueChoiceDefinition, maxDialogueChoices+1)
+		},
+		"empty task title": func(value *DialogueDefinition) {
+			value.Pages[0].TaskStatus = &DialogueTaskStatusDefinition{Description: "description"}
+		},
+		"empty task description": func(value *DialogueDefinition) {
+			value.Pages[0].TaskStatus = &DialogueTaskStatusDefinition{Title: "title"}
+		},
+		"empty choice ID": func(value *DialogueDefinition) { value.Pages[0].Choices[0].ChoiceID = "" },
+		"duplicate choice ID": func(value *DialogueDefinition) {
+			value.Pages[0].Choices = append(value.Pages[0].Choices, value.Pages[0].Choices[0])
+		},
+		"empty choice label": func(value *DialogueDefinition) { value.Pages[0].Choices[0].Label = "" },
+		"missing choice action": func(value *DialogueDefinition) {
+			value.Pages[0].Choices[0].Action = nil
+		},
+		"invalid action":       func(value *DialogueDefinition) { value.Pages[0].Choices[0].Action.Type = "open_shop" },
+		"missing action quest": func(value *DialogueDefinition) { value.Pages[0].Choices[0].Action.QuestID = "" },
+	}
+	for name, mutate := range invalid {
+		t.Run(name, func(t *testing.T) {
+			value := copyDialogueDefinition(dialogue)
+			mutate(&value)
+			if _, err := NewDialogueRegistry([]DialogueDefinition{value}, []DialogueSetDefinition{validSet("set", value.ID)}); err == nil {
+				t.Fatal("expected construction to fail")
+			}
+		})
+	}
+	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue, dialogue}, nil); err == nil {
+		t.Fatal("duplicate dialogue IDs must fail")
+	}
+	set := validSet("set", dialogue.ID)
+	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue}, []DialogueSetDefinition{set, set}); err == nil {
+		t.Fatal("duplicate dialogue-set IDs must fail")
+	}
+
+	registry := mustDefaultRegistry(t).Dialogues()
+	if _, err := registry.Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, nil); err == nil {
+		t.Fatal("missing replacement must fail")
+	}
+	if _, err := registry.Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantOffer, map[string]string{"unknown": "value"}); err == nil {
+		t.Fatal("unknown replacement must fail")
+	}
+	if _, err := registry.Resolve(DialogueSetIDRookGuardGatewayCrystal, "unknown", nil); err == nil {
+		t.Fatal("unknown variant must fail")
+	}
+}
+
+func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
+	tests := map[string]func([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition){
+		"missing giver": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			quests[0].QuestGiverID = "missing"
+			return quests, npcs, dialogues, sets
+		},
+		"invalid return target": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			quests[0].Requirements[1].TargetID = QuestTargetIDRookGuardCrys
+			return quests, npcs, dialogues, sets
+		},
+		"missing dialogue set": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			npcs[0].DialogueSetID = "missing"
+			return quests, npcs, dialogues, sets
+		},
+		"missing linked dialogue": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			sets[0].CompletedDialogueID = "missing"
+			return quests, npcs, dialogues, sets
+		},
+		"wrong action quest": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			dialogues[0].Pages[3].Choices[0].Action.QuestID = "different"
+			return quests, npcs, dialogues, sets
+		},
+		"acceptance on last page": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			dialogues[0].Pages[4].Choices = dialogues[0].Pages[3].Choices
+			dialogues[0].Pages[3].Choices = nil
+			return quests, npcs, dialogues, sets
+		},
+		"acceptance outside offer": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+			dialogues[1].Pages[0].Choices = dialogues[0].Pages[3].Choices
+			return quests, npcs, dialogues, sets
+		},
+	}
+
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			quests, npcs, dialogues, sets := defaultParts(t)
+			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
+			if _, err := NewRegistry(quests, npcs, dialogues, sets); err == nil {
+				t.Fatal("expected cross-reference validation to fail")
+			}
+		})
+	}
+
+	quests, npcs, dialogues, sets := defaultParts(t)
+	quests[0].Requirements[0].TargetID = QuestTargetIDRookGuardCrys
+	if _, err := NewRegistry(quests, npcs, dialogues, sets); err != nil {
+		t.Fatalf("reserved Crys target should be accepted without a fake NPC: %v", err)
+	}
+}
+
+func mustDefaultRegistry(t *testing.T) *Registry {
+	t.Helper()
+	registry, err := NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
+}
+
+func defaultParts(t *testing.T) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
+	t.Helper()
+	registry := mustDefaultRegistry(t)
+	dialogues := make([]DialogueDefinition, 0, 4)
+	for _, dialogueID := range []string{
+		DialogueIDRookGuardGatewayOffer,
+		DialogueIDRookGuardGatewayActive,
+		DialogueIDRookGuardGatewayReady,
+		DialogueIDRookGuardGatewayCompleted,
+	} {
+		dialogue, ok := registry.Dialogues().Get(dialogueID)
+		if !ok {
+			t.Fatalf("missing default dialogue %q", dialogueID)
+		}
+		dialogues = append(dialogues, dialogue)
+	}
+	return registry.Quests().All(), registry.NPCs().All(), dialogues, registry.Dialogues().Sets()
+}
+
+func validQuest(questID, giverID string) QuestDefinition {
+	return QuestDefinition{
+		QuestID: questID, Title: "Quest", Description: "Description", QuestGiverID: giverID,
+		Requirements: []QuestRequirementDefinition{{RequirementID: "requirement", Type: QuestRequirementTypeTalkToNPC, TargetID: giverID, RequiredCount: 1, Text: "Do the thing."}},
+	}
+}
+
+func validNPC(npcID, dialogueSetID string) NPCDefinition {
+	return NPCDefinition{NPCID: npcID, Name: "NPC", BodyRadius: 0.35, InteractionDistance: 6, VisualID: "visual", DialogueSetID: dialogueSetID}
+}
+
+func validDialogue(dialogueID string) DialogueDefinition {
+	return DialogueDefinition{
+		ID: dialogueID, SpeakerName: "NPC",
+		Pages: []DialoguePageDefinition{{Text: "Page", Choices: []DialogueChoiceDefinition{{ChoiceID: "choice", Label: "Accept", Action: &DialogueActionDefinition{Type: DialogueActionTypeAcceptQuest, QuestID: "quest"}}}}, {Text: "Teaching"}},
+	}
+}
+
+func validSet(setID, dialogueID string) DialogueSetDefinition {
+	return DialogueSetDefinition{ID: setID, QuestID: "quest", OfferDialogueID: dialogueID, ActiveDialogueID: dialogueID, ReadyDialogueID: dialogueID, CompletedDialogueID: dialogueID}
+}

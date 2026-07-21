@@ -97,6 +97,7 @@ func applyPreparedSpellElementalEffect(
 			effect.PushDistanceTiles,
 			state.Players,
 			state.Monsters,
+			state.NPCs,
 			state.GameplayMap,
 		)
 	default:

@@ -34,7 +34,7 @@ func (s *State) UpdateMonsterMovement(deltaSeconds float64) bool {
 		}
 
 		gameplayMap := s.gameplayMapForZoneLocked(monster.ZoneID)
-		if updateSingleMonsterMovement(monster, s.Players, s.Monsters, gameplayMap, deltaSeconds, now) {
+		if updateSingleMonsterMovement(monster, s.Players, s.Monsters, s.NPCs, gameplayMap, deltaSeconds, now) {
 			changed = true
 		}
 	}
@@ -46,6 +46,7 @@ func updateSingleMonsterMovement(
 	monster *RuntimeMonster,
 	players map[string]*RuntimePlayer,
 	monsters map[string]*RuntimeMonster,
+	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 	deltaSeconds float64,
 	now int64,
@@ -69,7 +70,7 @@ func updateSingleMonsterMovement(
 			break
 		}
 
-		updateIdleWander(monster, players, monsters, gameplayMap, movementSpeed, deltaSeconds, now)
+		updateIdleWander(monster, players, monsters, npcs, gameplayMap, movementSpeed, deltaSeconds, now)
 	case MonsterStateChasing:
 		if !foundPlayer || distanceToPlayer > monster.Stats.ChaseRange {
 			monster.WanderTarget = nil
@@ -80,7 +81,7 @@ func updateSingleMonsterMovement(
 		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, nearestPlayer.Position, stepDistance)
 
-		if canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
+		if canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
 			monster.Position = nextPosition
 		}
 	case MonsterStateReturning:
@@ -97,7 +98,7 @@ func updateSingleMonsterMovement(
 		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, monster.SpawnPosition, stepDistance)
 
-		if canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
+		if canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
 			monster.Position = nextPosition
 		}
 	default:
@@ -111,6 +112,7 @@ func updateIdleWander(
 	monster *RuntimeMonster,
 	players map[string]*RuntimePlayer,
 	monsters map[string]*RuntimeMonster,
+	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 	movementSpeed float64,
 	deltaSeconds float64,
@@ -140,7 +142,7 @@ func updateIdleWander(
 	stepDistance := movementSpeed * deltaSeconds
 	nextPosition := MoveToward(monster.Position, *monster.WanderTarget, stepDistance)
 
-	if !canMonsterMoveTo(monster, nextPosition, players, monsters, gameplayMap) {
+	if !canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
 		monster.WanderTarget = nil
 		monster.NextWanderUnix = now + wanderIntervalMs
 		return
@@ -208,6 +210,7 @@ func canMonsterMoveTo(
 	nextPosition Position,
 	players map[string]*RuntimePlayer,
 	monsters map[string]*RuntimeMonster,
+	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 ) bool {
 	if gameplayMap != nil && !gameplayMap.IsWalkablePosition(nextPosition, monster.BodyRadius) {
@@ -219,6 +222,10 @@ func canMonsterMoveTo(
 	}
 
 	if isMonsterMovementBlockedByMonster(monster.ZoneID, monster.MonsterID, monster.Position, nextPosition, monster.BodyRadius, monsters) {
+		return false
+	}
+
+	if isMovementBlockedByNPC(monster.ZoneID, monster.Position, nextPosition, monster.BodyRadius, npcs) {
 		return false
 	}
 

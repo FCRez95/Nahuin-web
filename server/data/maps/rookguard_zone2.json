@@ -512,8 +512,8 @@
     {
       "x": 9,
       "y": 6,
-      "tileId": "stone",
-      "walkable": false
+      "tileId": "dirt",
+      "walkable": true
     },
     {
       "x": 10,

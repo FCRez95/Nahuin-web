@@ -24,6 +24,7 @@ type WorldSnapshotPayload struct {
 	Player   *PlayerSnapshot     `json:"player,omitempty"`
 	Players  []PlayerSnapshot    `json:"players"`
 	Monsters []MonsterSnapshot   `json:"monsters"`
+	NPCs     []NPCSnapshot       `json:"npcs"`
 	Quests   QuestJournalSummary `json:"quests"`
 }
 

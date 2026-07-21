@@ -11,6 +11,7 @@ import (
 const (
 	PlayerPositionCorrectionBlockedTerrain   = "blocked_terrain"
 	PlayerPositionCorrectionMonsterCollision = "monster_collision"
+	PlayerPositionCorrectionNPCCollision     = "npc_collision"
 	PlayerPositionCorrectionPlayerCollision  = "player_collision"
 	PlayerPositionCorrectionMovementTooFast  = "movement_too_fast"
 	PlayerPositionCorrectionPlayerDead       = "player_dead"
@@ -151,6 +152,10 @@ func (s *State) MovePlayerToZone(
 		result.Reason = "blocked_spawn"
 		return result
 	}
+	if isMovementBlockedByNPC(nextZoneID, player.Position, position, playerBodyRadius, s.NPCs) {
+		result.Reason = PlayerPositionCorrectionNPCCollision
+		return result
+	}
 
 	player.ZoneID = nextZoneID
 	player.Position = position
@@ -212,6 +217,12 @@ func (s *State) UpdatePlayerPosition(
 	if isPlayerMovementBlockedByMonster(player.ZoneID, player.Position, position, playerBodyRadius, s.Monsters) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionMonsterCollision
+		return result
+	}
+
+	if isMovementBlockedByNPC(player.ZoneID, player.Position, position, playerBodyRadius, s.NPCs) {
+		player.LastPositionUnix = now
+		result.Reason = PlayerPositionCorrectionNPCCollision
 		return result
 	}
 
