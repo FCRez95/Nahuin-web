@@ -109,7 +109,7 @@ The intended outcome is a minimal expandable seam, not a full NPC or quest engin
 
 ## Context and Orientation
 
-Nahuin is a browser-based multiplayer RPG prototype. The TypeScript client under `client/src/game-new` renders a Pixi.js scene, converts input into commands, and displays HTML modals. The Go server under `server/internal` owns authoritative world and character state and persists character data through Supabase. The completed `.agent/rookguard-stage2-main-chamber.md` introduced the Stage 2 Crystal quest and is the behavioral baseline for this refactor.
+Nahuin is a browser-based multiplayer RPG prototype. The TypeScript client under `client/src/game-new` renders a Pixi.js scene, converts input into commands, and displays HTML modals. The Go server under `server/internal` owns authoritative world and character state and persists character data through Supabase. The completed `.agent/00-rookguard-stage2-main-chamber.md` introduced the Stage 2 Crystal quest and is the behavioral baseline for this refactor.
 
 `client/src/game-new/GameClient.ts` currently constructs every controller, dispatches incoming WebSocket messages, routes taps, and additionally owns all RookGuard tutorial and quest behavior. `client/src/game-new/scene/GameScene.ts` owns rendering and currently special-cases the Gateway Crystal using hard-coded zone-to-cell constants. Loot shows the preferred local architecture: `LootSceneController` owns rendered loot instances and spatial lookup, while `LootController` owns tap and modal coordination.
 
