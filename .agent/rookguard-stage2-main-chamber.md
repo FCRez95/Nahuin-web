@@ -22,8 +22,12 @@ The finished behavior is visible by entering Stage 2 in a browser, accepting the
 - [x] (2026-07-21 12:51Z) Milestone 3: exposed the private journal in self snapshots and character summaries and added authenticated, bound-character, persist-before-acknowledgement `accept_quest` handling without adding quests to `PlayerSnapshot`.
 - [x] (2026-07-21 13:03Z) Milestone 4: added automatic Stage 2 conversation, acknowledgement-gated Accept, Menu → Quests teaching/presentation, current-objective Crystal reminder, generic pending/error conversation behavior, and a visible Menu label.
 - [x] (2026-07-21) Milestone 5: applied the migration to the development database, completed the manual authenticated validation matrix, and repeated the automated checks. The user confirmed the database, gameplay, durability, desktop/mobile, and automated scenarios are working.
+- [x] (2026-07-21) Post-implementation review remediation: added focused content, nested state-copy, protocol privacy/partitioning, Supabase load/write/failure, and real-WebSocket acceptance tests; fixed late authoritative success replacing a stale offer; fixed Menu icon sizing precedence; and placed the four mobile Menu tabs on a dedicated second grid row.
 
 ## Surprises & Discoveries
+
+- Observation: The first implementation passed the repository's pre-existing suites but had not added the focused authoritative acceptance coverage required by this plan; an independent review caught the coverage gap plus three client recovery/layout defects.
+  Evidence: The remediation adds `server/internal/transport/websocket_quests_test.go`, `server/internal/persistence/supabase_quests_test.go`, `server/internal/world/state_quests_test.go`, and `server/internal/content/quest_test.go`, and extends protocol tests. The real-WebSocket suite blocks persistence and proves runtime state remains absent until release, then covers wrong-zone rejection, failure rollback, bound-character spoof resistance, duplicate idempotency, and unicast privacy.
 
 - Observation: The map dimensions and the visible floor need not match. Stage 1 declares `27×26` but serializes only a `19×11` chamber; missing cells are neither rendered nor walkable on both client and server. This makes a centered sparse `13×13` Stage 2 chamber inside the existing `19×13` declaration a repository-native way to produce a square visible room without changing dimensions.
   Evidence: `server/internal/world/map.go` and `client/src/game-new/map/coordinates.ts` both treat absent cells as blocked, while `client/src/game-new/map/renderMap.ts` renders only serialized cells.
@@ -668,3 +672,5 @@ Plan revision note (2026-07-21 07:03Z): Renamed the future Stage 2 guide to Crys
 Plan revision note (2026-07-21 13:08Z): Implemented Milestones 1–4 and completed the local automated portion of Milestone 5. Updated progress and retrospective with passing command evidence and explicitly retained the development-database and authenticated desktop/mobile checks as unverified operational work.
 
 Plan revision note (2026-07-21): Marked Milestone 5 and the ExecPlan complete after the user confirmed the development migration, full manual validation, and repeated automated checks all succeeded.
+
+Plan revision note (2026-07-21): Updated after independent review. Added the missing authoritative quest test suites and corrected late-success conversation recovery, desktop Menu image sizing, and narrow-screen four-tab placement.

@@ -97,6 +97,7 @@ export class GameClient {
   private rookGuardLessonState: RookGuardStageOneLessonState = "not_started";
 	private quests: QuestJournalSummary = { activeQuests: [], questHistory: [] };
 	private rookGuardStageTwoIntroShownThisSession = false;
+	private rookGuardStageTwoOfferOpen = false;
 	private questRequestSequence = 0;
 	private pendingQuestAcceptance?: { requestId: string; resolve: (accepted: boolean) => void; timeoutId: number };
   private pendingSaveAndLeave?: {
@@ -872,10 +873,12 @@ export class GameClient {
 	private showStageTwoQuestConversation() {
 		const existing = this.findFirstQuest();
 		if (existing) {
+			this.rookGuardStageTwoOfferOpen = false;
 			const objective = existing.requirements.find((item) => item.currentCount < item.requiredCount);
 			this.shell?.showConversation({ speakerName: "RookGuard Gateway Crystal", pages: [{ text: existing.status === "completed" ? "First Steps Beyond Stone is complete." : existing.status === "ready_to_turn_in" ? "Your objectives are complete." : `Your current objective: ${objective?.text ?? "Continue your quest."}` }] });
 			return;
 		}
+		this.rookGuardStageTwoOfferOpen = true;
 		this.shell?.showConversation({ speakerName: "RookGuard Gateway Crystal", pages: [
 			{ text: "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal." },
 			{ text: "This chamber is a controlled echo of the world beyond. Here, you will learn the main mechanics needed to survive outside the Crystal." },
@@ -899,7 +902,15 @@ export class GameClient {
 		this.quests.activeQuests = this.quests.activeQuests.filter((quest) => quest.questId !== message.payload.quest.questId);
 		this.quests.questHistory = this.quests.questHistory.filter((quest) => quest.questId !== message.payload.quest.questId);
 		(message.payload.quest.status === "completed" ? this.quests.questHistory : this.quests.activeQuests).push(message.payload.quest);
-		this.characterController?.refreshIfOpen(); const pending=this.pendingQuestAcceptance; if(!pending)return; this.pendingQuestAcceptance=undefined; window.clearTimeout(pending.timeoutId); pending.resolve(true);
+		this.characterController?.refreshIfOpen();
+		const pending=this.pendingQuestAcceptance;
+		const replaceStaleOffer = !pending && this.rookGuardStageTwoOfferOpen;
+		this.rookGuardStageTwoOfferOpen = false;
+		if (replaceStaleOffer) {
+			this.shell?.showConversation({ speakerName: "RookGuard Gateway Crystal", pages: [{ text: "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed.", allowBack: false }] });
+			return;
+		}
+		if(!pending)return; this.pendingQuestAcceptance=undefined; window.clearTimeout(pending.timeoutId); pending.resolve(true);
 	}
 	private applyQuestAcceptFailed(message: QuestAcceptFailedMessage) { const pending=this.pendingQuestAcceptance; if(!pending||pending.requestId!==message.payload.requestId)return; this.pendingQuestAcceptance=undefined; window.clearTimeout(pending.timeoutId); pending.resolve(false); }
 

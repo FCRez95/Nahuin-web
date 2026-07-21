@@ -1,10 +1,53 @@
 package protocol
 
 import (
+	"encoding/json"
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/world"
 	"testing"
 )
+
+func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
+	progress := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusActive, AcceptedAtUnix: 123, Requirements: []character.QuestRequirementProgress{{RequirementID: "return_to_gateway_crystal", CurrentCount: 1}}}
+	journal := BuildQuestJournalSummary([]character.QuestProgress{progress})
+	if len(journal.ActiveQuests) != 1 || len(journal.QuestHistory) != 0 {
+		t.Fatalf("unexpected partition: %+v", journal)
+	}
+	quest := journal.ActiveQuests[0]
+	if quest.Requirements[0].RequirementID != "speak_with_crys" || quest.Requirements[0].CurrentCount != 0 || quest.Requirements[1].CurrentCount != 1 {
+		t.Fatalf("unexpected requirement join: %+v", quest.Requirements)
+	}
+	player := &world.RuntimePlayer{PlayerID: "player-1", Quests: []character.QuestProgress{progress}}
+	snapshot := BuildWorldSnapshot("rookguard_zone2", nil, player, nil)
+	if len(snapshot.Payload.Quests.ActiveQuests) != 1 {
+		t.Fatal("self journal missing")
+	}
+	encoded, _ := json.Marshal(PlayerToSnapshot(*player))
+	if string(encoded) == "" || json.Valid(encoded) == false {
+		t.Fatal("invalid player snapshot")
+	}
+	var fields map[string]any
+	_ = json.Unmarshal(encoded, &fields)
+	if _, exists := fields["quests"]; exists {
+		t.Fatal("PlayerSnapshot leaked quest journal")
+	}
+	empty, _ := json.Marshal(BuildQuestJournalSummary(nil))
+	if string(empty) != "{\"activeQuests\":[],\"questHistory\":[]}" {
+		t.Fatalf("empty journal must use arrays: %s", empty)
+	}
+}
+
+func TestQuestJournalPartitionsReadyAndCompleted(t *testing.T) {
+	ready := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusReadyToTurnIn, AcceptedAtUnix: 1}
+	completed := character.QuestProgress{QuestID: "rookguard_first_steps_beyond_stone", Status: character.QuestStatusCompleted, AcceptedAtUnix: 1, CompletedAtUnix: 2}
+	journal := BuildQuestJournalSummary([]character.QuestProgress{ready, completed})
+	if len(journal.ActiveQuests) != 1 || journal.ActiveQuests[0].Status != character.QuestStatusReadyToTurnIn {
+		t.Fatalf("ready quest partitioned incorrectly: %+v", journal)
+	}
+	if len(journal.QuestHistory) != 1 || journal.QuestHistory[0].CompletedAtUnix != 2 {
+		t.Fatalf("completed quest partitioned incorrectly: %+v", journal)
+	}
+}
 
 func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
 	summary := BuildInventorySummary([]character.InventoryItem{{
