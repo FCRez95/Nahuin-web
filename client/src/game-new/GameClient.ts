@@ -16,6 +16,9 @@ import type {
   PlayerMovedMessage,
   QuestAcceptedMessage,
   QuestAcceptFailedMessage,
+  QuestCompletedMessage,
+  QuestCompleteFailedMessage,
+  QuestProgressedMessage,
   SaveAndLeaveWorldFailedMessage,
   ServerMessage,
   SpellCreatedMessage,
@@ -24,7 +27,7 @@ import type {
   WorldSnapshotMessage
 } from "../shared/types";
 import { CharacterController } from "./character/CharacterController";
-import { fetchCharacterSummary } from "./character/characterSummaryApi";
+import type { CharacterSummaryLoader } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
@@ -37,6 +40,7 @@ import { GameConnection, type ConnectionStatus } from "./network/GameConnection"
 import { NPCController } from "./npcs/NPCController";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
+import { mergePlayerProgression } from "./progression/playerProgression";
 import { QuestController } from "./quests/QuestController";
 import { GameScene } from "./scene/GameScene";
 import { TargetController } from "./targeting/TargetController";
@@ -53,6 +57,7 @@ export type GameClientOptions = {
   root: HTMLDivElement;
   characterId: string;
   accessToken: string;
+  loadCharacterSummary: CharacterSummaryLoader;
   isFirstLogin: boolean;
   onFirstLoginSeen?: () => void | Promise<void>;
   onBackToCharacters: () => void | Promise<void>;
@@ -127,18 +132,21 @@ export class GameClient {
       this.characterController = new CharacterController({
         shell,
         connection,
-        getPlayer: () => this.scene?.playerSnapshot()
+        getPlayer: () => this.scene?.playerSnapshot(),
+        loadCharacterSummary: this.options.loadCharacterSummary
       });
       this.magicController = new MagicController({
         shell,
         connection,
         scene,
         getPlayer: () => this.scene?.playerSnapshot(),
-        getSelectedTargetId: () => this.targetController?.selectedTarget()
+        getSelectedTargetId: () => this.targetController?.selectedTarget(),
+        loadCharacterSummary: this.options.loadCharacterSummary
       });
       this.questController = new QuestController({
         connection,
-        onJournalChanged: () => this.characterController?.refreshIfOpen()
+        onJournalChanged: () => this.characterController?.refreshIfOpen(),
+        onLateAuthoritativeChange: () => this.npcController?.recoverAfterLateQuestChange()
       });
       this.npcController = new NPCController({
         scene,
@@ -232,7 +240,7 @@ export class GameClient {
 
   private tick(ticker: Ticker) {
     const deltaSeconds = ticker.deltaMS / 1000;
-    if (!this.shell?.isConversationOpen()) {
+    if (!this.shell?.isBlockingInteractionOpen()) {
       this.playerController?.tick(deltaSeconds);
       this.rookGuardStageOneController?.tick();
     }
@@ -249,6 +257,15 @@ export class GameClient {
         return;
       case "quest_accept_failed":
         this.questController?.applyFailed(message as QuestAcceptFailedMessage);
+        return;
+      case "quest_progressed":
+        this.questController?.applyProgressed(message as QuestProgressedMessage);
+        return;
+      case "quest_completed":
+        this.applyQuestCompleted(message as QuestCompletedMessage);
+        return;
+      case "quest_complete_failed":
+        this.questController?.applyCompleteFailed(message as QuestCompleteFailedMessage);
         return;
       case "npc_interaction_started":
         this.npcController?.applyStarted(message as NPCInteractionStartedMessage);
@@ -406,40 +423,30 @@ export class GameClient {
   }
 
   private applyCharacterLevelUp(message: CharacterLevelUpMessage) {
-    this.progressionController?.applyCharacterLevelUp();
-    const updatedPlayer = this.scene?.applyPlayerSnapshot(message.payload);
-    if (updatedPlayer) {
-      this.shell?.setPlayer(updatedPlayer);
-      this.magicController?.syncWithPlayer();
-    }
-    void this.refreshPlayerHudFromCharacterSummary();
+    if (!message.payload) return;
+    this.applyProgression({
+      characterLevel: message.payload.characterLevel,
+      maxHp: message.payload.stats.maxHp,
+      maxMana: message.payload.stats.maxMana
+    });
   }
 
-  private async refreshPlayerHudFromCharacterSummary() {
-    const player = this.scene?.playerSnapshot();
-    if (!player) return;
-    try {
-      const summary = await fetchCharacterSummary(player.playerId);
-      const updatedPlayer = this.scene?.applyPlayerSnapshot({
-        ...player,
-        name: summary.name,
-        characterLevel: summary.characterLevel,
-        currentHp: summary.currentHp,
-        currentMana: summary.currentMana,
-        equipment: summary.equipment,
-        stats: {
-          ...player.stats,
-          maxHp: summary.maxHp,
-          maxMana: summary.maxMana,
-          skills: summary.skills
-        }
-      });
-      if (updatedPlayer) {
-        this.shell?.setPlayer(updatedPlayer);
-        this.magicController?.syncWithPlayer();
-      }
-    } catch (error) {
-      console.error("Failed to refresh player HUD after level up", error);
+  private applyQuestCompleted(message: QuestCompletedMessage) {
+    this.questController?.applyCompleted(message);
+    this.applyProgression(message.payload.progression);
+  }
+
+  private applyProgression(incoming: QuestCompletedMessage["payload"]["progression"]) {
+    const current = this.scene?.playerSnapshot();
+    if (!current) return;
+    const result = mergePlayerProgression(current, incoming);
+    if (!result.applied) return;
+    const updatedPlayer = this.scene?.applyPlayerSnapshot(result.player);
+    if (!updatedPlayer) return;
+    this.shell?.setPlayer(updatedPlayer);
+    this.magicController?.syncWithPlayer();
+    if (result.leveledUp) {
+      this.progressionController?.applyCharacterLevelUp();
     }
   }
 

@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import type { GameplayMap, NPCSnapshot, Vec2 } from "../../shared/types";
 import { TILE_SIZE } from "../constants";
 import { distance, setDisplayPosition } from "../map/coordinates";
@@ -63,6 +63,24 @@ export class NPCSceneController {
       sprite.width = TILE_SIZE * GATEWAY_CRYSTAL_SCALE;
       sprite.height = TILE_SIZE * GATEWAY_CRYSTAL_SCALE;
       container.addChild(sprite);
+    } else if (snapshot.visualId === "rookguard_crys") {
+      const radius = TILE_SIZE * snapshot.bodyRadius;
+      const body = new Graphics()
+        .circle(0, 0, radius)
+        .fill({ color: 0xd6a84b })
+        .stroke({ color: 0x4a2c12, width: 3 });
+      const label = new Text({
+        text: "Crys",
+        style: {
+          fill: "#fde68a",
+          fontSize: 13,
+          fontWeight: "800",
+          stroke: { color: "#4a2c12", width: 3 }
+        }
+      });
+      label.anchor.set(0.5, 1);
+      label.y = -radius - 5;
+      container.addChild(body, label);
     } else {
       if (import.meta.env.DEV) {
         console.warn(`Unsupported NPC visual '${snapshot.visualId}' for '${snapshot.npcId}'`);

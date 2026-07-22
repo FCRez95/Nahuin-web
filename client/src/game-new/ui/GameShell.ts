@@ -1,4 +1,5 @@
 import type {
+  InformationDialogue,
   LootContainerPayload,
   MonsterSnapshot,
   MonsterStatusEffect,
@@ -12,6 +13,7 @@ import {
   type CharacterModalState
 } from "./CharacterModal";
 import { ConversationModal, type Conversation } from "./ConversationModal";
+import { InformationDialogueModal } from "./InformationDialogueModal";
 import { LootModal, type LootModalActions } from "./LootModal";
 import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./MagicPanel";
 import { formatNumber } from "./itemDetails";
@@ -50,6 +52,7 @@ export class GameShell {
   private characterModal?: CharacterModal;
   private magicPanel?: MagicPanel;
   private conversationModal?: ConversationModal;
+  private informationDialogueModal?: InformationDialogueModal;
 
   constructor(private readonly options: GameShellOptions) {}
 
@@ -130,6 +133,8 @@ export class GameShell {
     this.magicPanel.mount();
     this.conversationModal = new ConversationModal(this.options.root);
     this.conversationModal.mount();
+    this.informationDialogueModal = new InformationDialogueModal(this.options.root);
+    this.informationDialogueModal.mount();
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
@@ -243,11 +248,26 @@ export class GameShell {
   }
 
   showConversation(conversation: Conversation) {
-    this.conversationModal?.show(conversation);
+    const focusTarget = this.informationDialogueModal?.close(false);
+    this.conversationModal?.show(conversation, focusTarget);
   }
 
-  isConversationOpen() {
-    return this.conversationModal?.isOpen() ?? false;
+  showInformationDialogue(information: InformationDialogue) {
+    const focusTarget = this.conversationModal?.close(false);
+    this.informationDialogueModal?.show(information, focusTarget);
+  }
+
+  closeConversation() {
+    this.conversationModal?.close();
+  }
+
+  closeInformationDialogue() {
+    this.informationDialogueModal?.close();
+  }
+
+  isBlockingInteractionOpen() {
+    return (this.conversationModal?.isOpen() ?? false) ||
+      (this.informationDialogueModal?.isOpen() ?? false);
   }
 
   destroy() {
@@ -261,6 +281,8 @@ export class GameShell {
     this.magicPanel = undefined;
     this.conversationModal?.destroy();
     this.conversationModal = undefined;
+    this.informationDialogueModal?.destroy();
+    this.informationDialogueModal = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }

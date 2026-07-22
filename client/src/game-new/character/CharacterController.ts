@@ -18,12 +18,13 @@ import {
   type CharacterModalTab,
   targetSlotForInventoryItem
 } from "../ui/CharacterModal";
-import { fetchCharacterSummary } from "./characterSummaryApi";
+import type { CharacterSummaryLoader } from "./characterSummaryApi";
 
 export type CharacterControllerOptions = {
   shell: GameShell;
   connection: GameConnection;
   getPlayer: () => PlayerSnapshot | undefined;
+  loadCharacterSummary: CharacterSummaryLoader;
 };
 
 export class CharacterController {
@@ -160,7 +161,7 @@ export class CharacterController {
     this.render();
 
     try {
-      const summary = await fetchCharacterSummary(player.playerId, abortController.signal);
+      const summary = await this.options.loadCharacterSummary(player.playerId, abortController.signal);
       if (requestId !== this.requestId) {
         return;
       }

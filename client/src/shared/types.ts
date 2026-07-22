@@ -383,9 +383,13 @@ export type QuestSummary = { questId: string; title: string; description: string
 export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: QuestSummary[] };
 export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary } };
 export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
+export type QuestProgressedMessage = { type: "quest_progressed"; payload: { requestId: string; requirementId: string; quest: QuestSummary } };
+export type PlayerProgressionSnapshot = { characterLevel: Progress; maxHp: number; maxMana: number };
+export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; progression: PlayerProgressionSnapshot } };
+export type QuestCompleteFailedMessage = { type: "quest_complete_failed"; payload: { requestId: string; questId: string; reason: string } };
 
 export type DialogueChoiceAction = {
-  type: "accept_quest";
+  type: "accept_quest" | "complete_quest";
   questId: string;
 };
 
@@ -413,12 +417,29 @@ export type ResolvedDialogue = {
   pages: ResolvedDialoguePage[];
 };
 
+export type InformationDialogueTopic = {
+  topicId: string;
+  label: string;
+  text: string;
+};
+
+export type InformationDialogue = {
+  informationId: string;
+  title: string;
+  introduction: string;
+  topics: InformationDialogueTopic[];
+};
+
+export type NPCInteraction =
+  | { type: "quest_dialogue"; dialogue: ResolvedDialogue }
+  | { type: "information_dialogue"; information: InformationDialogue };
+
 export type NPCInteractionStartedMessage = {
   type: "npc_interaction_started";
   payload: {
     requestId: string;
     npc: NPCSnapshot;
-    dialogue: ResolvedDialogue;
+    interaction: NPCInteraction;
   };
 };
 
@@ -522,6 +543,9 @@ export type ServerMessage =
   | RookGuardStageTransitionFailedMessage
   | QuestAcceptedMessage
   | QuestAcceptFailedMessage
+  | QuestProgressedMessage
+  | QuestCompletedMessage
+  | QuestCompleteFailedMessage
   | NPCInteractionStartedMessage
   | NPCInteractionFailedMessage
   | { type: string; payload?: unknown };

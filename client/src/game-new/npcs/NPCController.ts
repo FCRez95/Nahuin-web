@@ -28,6 +28,7 @@ export class NPCController {
   private generation = 0;
   private destroyed = false;
   private pending?: PendingInteraction;
+  private activeNPCId?: string;
 
   constructor(private readonly options: NPCControllerOptions) {}
 
@@ -87,7 +88,17 @@ export class NPCController {
       return;
     }
 
-    this.showResolvedDialogue(message, pending.generation);
+    const { interaction } = message.payload;
+    this.options.quests.invalidateGeneration();
+    this.activeNPCId = message.payload.npc.npcId;
+    switch (interaction.type) {
+      case "quest_dialogue":
+        this.showResolvedDialogue(message, interaction.dialogue, pending.generation);
+        break;
+      case "information_dialogue":
+        this.options.shell.showInformationDialogue(interaction.information);
+        break;
+    }
     this.finishPending(true);
   }
 
@@ -109,10 +120,25 @@ export class NPCController {
     this.finishPending(false);
   }
 
-  private showResolvedDialogue(message: NPCInteractionStartedMessage, generation: number) {
-    const { dialogue, npc } = message.payload;
+  recoverAfterLateQuestChange() {
+    const npcId = this.activeNPCId;
+    this.options.shell.closeConversation();
+    if (npcId && this.options.connection.isOpen()) {
+      void this.interact(npcId);
+    } else {
+      this.options.shell.setStatus("Quest progress changed. Speak with the NPC again.");
+    }
+  }
+
+  private showResolvedDialogue(
+    message: NPCInteractionStartedMessage,
+    dialogue: Extract<NPCInteractionStartedMessage["payload"]["interaction"], { type: "quest_dialogue" }>["dialogue"],
+    generation: number
+  ) {
+    const { npc } = message.payload;
     this.options.shell.showConversation({
       speakerName: dialogue.speakerName,
+      closable: true,
       pages: dialogue.pages.map((page) => ({
         text: page.text,
         allowBack: page.allowBack,
@@ -132,15 +158,18 @@ export class NPCController {
         if (!choice) {
           throw new Error("That conversation choice is no longer available.");
         }
-        if (choice.action.type !== "accept_quest") {
-          throw new Error("That conversation action is not supported.");
-        }
-        const accepted = await this.options.quests.accept(choice.action.questId, npc.npcId);
+        const succeeded = choice.action.type === "accept_quest"
+          ? await this.options.quests.accept(choice.action.questId, npc.npcId)
+          : await this.options.quests.complete(choice.action.questId, npc.npcId);
         if (this.destroyed || generation !== this.generation) {
           return false;
         }
-        if (!accepted) {
-          throw new Error("The quest could not be accepted. Please try again.");
+        if (!succeeded) {
+          throw new Error(
+            choice.action.type === "complete_quest"
+              ? "The quest could not be completed or saved. Please try again."
+              : "The quest could not be accepted. Please try again."
+          );
         }
         return true;
       }

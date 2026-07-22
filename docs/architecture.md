@@ -10,8 +10,9 @@ This document describes the current implementation, not a future idealized syste
 flowchart TD
   Client["Browser client\nTypeScript + Pixi.js"] -->|"WebSocket /ws\nJSON envelopes"| Server["Go game server"]
   Server -->|"world snapshots\nstate deltas\ncorrections\ncombat results"| Client
-  Client -->|"Supabase Auth\ncharacter CRUD"| Supabase["Supabase"]
-  Server -->|"REST/RPC with user access token"| Supabase
+  Client -->|"Supabase Auth\ncharacter CRUD under RLS"| Supabase["Supabase"]
+  Server -->|"token + RLS\nload and authorize"| Supabase
+  Server -->|"service role\nquest/runtime writes"| Supabase
   Server --> Maps["JSON gameplay maps"]
   Server --> Content["Go content registries"]
   Client --> Assets["sprites, terrain, map JSON"]
@@ -31,7 +32,7 @@ Responsibilities:
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
 - Send WebSocket messages such as `enter_world`, `player_position`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
-- Apply server messages such as `world_snapshot`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `quest_progressed`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
 
 The client is not trusted for combat, inventory, loot, magic results, equipment changes, or final movement validity.
@@ -49,9 +50,9 @@ Responsibilities:
 - Hold live world state in memory in `world.State`.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster movement, monster status effects, monster attacks, and player auto attacks.
-- Process authoritative combat, spell, loot, equipment, magic progression, and zone-transition mutations.
+- Process authoritative NPC interaction, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
-- Save character runtime state to Supabase when `save_and_leave_world` succeeds.
+- Save a complete detached runtime snapshot through the service role when quest completion succeeds and when `save_and_leave_world` succeeds.
 
 The server currently runs as a single process with one in-memory world.
 
@@ -67,8 +68,10 @@ Supabase provides:
 - `character_elemental_marks`.
 - `character_magic_paths`.
 - `character_learned_magic_marks`.
+- `character_quests` and `character_quest_requirements`, including the accepted requirement count/order snapshot.
 - Row level security policies so authenticated users can read and mutate only their own character data.
-- RPCs such as `save_runtime_character_state` and `mark_character_first_login_seen`.
+- Browser-appropriate RPCs such as `mark_character_first_login_seen`.
+- Service-role-only RPCs for quest acceptance/progression/completion and `save_runtime_character_state`.
 
 Supabase is not used as the realtime world-state engine. It is the durable backing store for character state.
 
@@ -100,7 +103,9 @@ This is important because the browser is a hostile environment in any real multi
 | Magic | Builds UI and sends requested path | Validates path, mana, cooldown, effects |
 | Loot | Displays containers and modals | Owns drops, pickup, inventory mutation |
 | Equipment | Sends equip/unequip requests | Owns equipment mutation and stat refresh |
-| Persistence | Auth and character list via Supabase | Runtime load/save via Supabase token |
+| NPC interactions | Renders typed quest/information modals | Resolves authoritative content and range |
+| Quest progression | Sends interaction/accept/complete intent only | Derives requirements, persists, validates, and rewards |
+| Persistence | Auth, character CRUD, token/RLS reads | Token-backed load/authorization; service-role gameplay writes |
 
 ## Networking Model
 
@@ -119,6 +124,9 @@ Important inbound messages:
 - `enter_world`
 - `save_and_leave_world`
 - `advance_rookguard_stage`
+- `accept_quest`
+- `interact_npc`
+- `complete_quest`
 - `player_position`
 - `select_target`
 - `clear_target`
@@ -147,6 +155,10 @@ Important outbound messages:
 - `loot_container_removed`
 - `character_level_up`
 - `skill_level_up`
+- `npc_interaction_started`
+- `quest_accepted`
+- `quest_progressed`
+- `quest_completed`
 - `character_refresh_required`
 
 The client sends player position updates at most every 150 ms and only after a minimum movement distance. The server broadcasts accepted movement to other clients in the same online zone. Rejected movement produces a direct correction message to the moving client.
@@ -157,6 +169,8 @@ State sync is snapshot-plus-events:
 
 - `world_snapshot` hydrates the client with current zone, local player, visible players, and monsters.
 - Incremental messages update players, monsters, loot containers, combat effects, and progression.
+- The gameplay HUD is event-driven: the world snapshot initializes it, and narrow authoritative WebSocket results update it. HTTP character summaries never replace scene or HUD state.
+- Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
 - Full monster-state payloads are broadcast when monster movement or status effects change.
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
@@ -186,6 +200,7 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 - HP and mana
 - character level and XP
 - skill progress
+- accepted quest progress
 - equipment
 - inventory
 - selected target
@@ -208,11 +223,15 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 
 ### Persistent State
 
-Supabase stores durable character records, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, and magic specialization points.
+Supabase stores durable character records, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals.
 
-The current save strategy is explicit: the client sends `save_and_leave_world`, the server removes the player from live state, calls Supabase RPC `save_runtime_character_state`, and only then confirms the leave. If the save fails, the server restores the player to memory and reports failure.
+Authenticated entry loads the character with the player's access token under RLS and records `Client.PersistenceAuthorized` only after the returned identity and accepted quest snapshots match the bound player and current immutable content registry. Legacy string-form entry can render existing development state but cannot invoke quest or character persistence.
 
-This is reasonable for a prototype. It is not crash-safe enough for production.
+Quest acceptance snapshots every requirement's ID, required count, and contiguous sequence index. Later progression RPCs accept only character/quest/requirement identity, derive counts/status from that durable snapshot, and return canonical state. The Go quest-flow layer validates both the complete snapshot and the exact requested transition before changing live memory.
+
+Quest completion first commits the quest transaction, applies the ready-to-completed reward under the world lock, and captures a fully detached `world.RuntimePlayer` persistence snapshot. The service-role saver writes that complete capture-point projection before acknowledgement. A fresh live copy then produces only character level/experience and derived maximum HP/mana for `quest_completed`; the client merges that narrow projection monotonically so unrelated newer state cannot regress. A transient per-client/quest marker permits retry of a failed character save without awarding XP twice and is cleared before successful acknowledgement.
+
+Save-and-leave uses the same service-role saver after removing a snapshot from live state, restoring it if persistence fails. Quest completion instead keeps the player in the world. These are separate quest and character database transactions; a process failure between them remains a known durability window. This is reasonable for a prototype, but not crash-safe enough for production.
 
 ## Zones And Visibility
 
@@ -235,7 +254,8 @@ Current assumptions:
 - A 100 ms server tick is enough for monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
 - Broadcasting full monster snapshots on monster-state changes is acceptable for small zones.
-- Supabase saves happen on explicit exit, not every tick.
+- Supabase runtime saves happen on quest completion and explicit exit, not every tick.
+- Quest reward idempotence is guaranteed only inside this one authoritative process; distributed ownership and cross-process reconciliation are not implemented.
 
 Scaling risks:
 
@@ -251,8 +271,10 @@ Scaling risks:
 Implemented security-relevant behavior:
 
 - Supabase Auth is used for accounts and sessions.
-- Supabase RLS restricts character data to the owning account.
-- The server loads/saves character data using the player's access token.
+- Supabase RLS restricts browser reads and permitted account/character operations to the owning account.
+- The server loads and authorizes characters using the player's access token, but gameplay-authoritative quest and complete runtime writes use only the server-side service role.
+- Service-role writes require a token-authenticated `PersistenceAuthorized` binding whose target, bound, loaded, and snapshot character IDs agree.
+- `/dev/player/character-summary` validates bearer-token ownership before looking up live state; missing, malformed, expired, and other-owner tokens share a non-enumerating unauthorized response.
 - Duplicate active sessions for the same character are rejected.
 - Sensitive server handlers use the WebSocket-bound character rather than trusting payload `playerId` values.
 - Movement speed validation is enabled by default through `NAHUIN_VALIDATE_PLAYER_SPEED`.
@@ -294,6 +316,10 @@ Useful future signals:
 - Combat: `server/internal/combat/`
 - Magic: `server/internal/magic/`
 - Supabase persistence: `server/internal/persistence/supabase_characters.go`
+- Quest persistence: `server/internal/persistence/supabase_quests.go`
+- Quest flow validation: `server/internal/questflow/service.go`
 - Client connection: `client/src/game-new/network/GameConnection.ts`
 - Client orchestration: `client/src/game-new/GameClient.ts`
+- Quest client state: `client/src/game-new/quests/QuestController.ts`
+- Monotonic progression merge: `client/src/game-new/progression/playerProgression.ts`
 - Shared TypeScript protocol types: `client/src/shared/types.ts`

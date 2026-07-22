@@ -23,6 +23,7 @@ export type ConversationPage = {
 export type Conversation = {
   speakerName: string;
   pages: ConversationPage[];
+  closable?: boolean;
   onChoice?: (choiceId: string, pageIndex: number) => void | boolean | Promise<void | boolean>;
   onComplete?: () => void | Promise<void>;
 };
@@ -35,6 +36,7 @@ export class ConversationModal {
   private pendingChoice = false;
   private errorMessage = "";
   private conversationGeneration = 0;
+  private previouslyFocused?: HTMLElement;
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -51,6 +53,7 @@ export class ConversationModal {
             <h2 id="game-client-conversation-speaker" data-conversation-speaker></h2>
           </div>
           <span class="game-client-conversation-progress" data-conversation-progress></span>
+          <button type="button" class="game-client-conversation-close" data-close-conversation aria-label="Close conversation">Close</button>
         </header>
         <div class="game-client-conversation-body">
           <p data-conversation-text></p>
@@ -67,19 +70,20 @@ export class ConversationModal {
     backdrop.addEventListener("click", (event) => {
       event.stopPropagation();
     });
+    backdrop.querySelector("[data-close-conversation]")?.addEventListener("click", () => {
+      this.close();
+    });
     this.backdrop = backdrop;
     this.root.append(backdrop);
   }
 
   destroy() {
-    this.conversationGeneration++;
-    this.conversation = undefined;
-    this.open = false;
+    this.close(false);
     this.backdrop?.remove();
     this.backdrop = undefined;
   }
 
-  show(conversation: Conversation) {
+  show(conversation: Conversation, previouslyFocused?: HTMLElement) {
     if (!this.backdrop) {
       return;
     }
@@ -90,12 +94,36 @@ export class ConversationModal {
     this.pendingChoice = false;
     this.errorMessage = "";
     this.open = true;
+    this.previouslyFocused = previouslyFocused ?? (
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    );
     this.backdrop.hidden = false;
     this.render();
   }
 
   isOpen() {
     return this.open;
+  }
+
+  close(restoreFocus = true) {
+    if (!this.open && !this.conversation) {
+      return undefined;
+    }
+    const focusTarget = this.previouslyFocused;
+    this.conversationGeneration++;
+    this.conversation = undefined;
+    this.pageIndex = 0;
+    this.pendingChoice = false;
+    this.errorMessage = "";
+    this.open = false;
+    this.previouslyFocused = undefined;
+    if (this.backdrop) {
+      this.backdrop.hidden = true;
+    }
+    if (restoreFocus) {
+      focusTarget?.focus();
+    }
+    return focusTarget;
   }
 
   private render() {
@@ -118,10 +146,15 @@ export class ConversationModal {
     const taskDescriptionEl = requireEl(this.backdrop, "[data-conversation-task-description]");
     const actionsEl = requireEl(this.backdrop, "[data-conversation-actions]");
     const errorEl = requireEl(this.backdrop, "[data-conversation-error]");
+    const closeEl = this.backdrop.querySelector<HTMLButtonElement>("[data-close-conversation]");
     errorEl.textContent = this.errorMessage;
     this.backdrop
       .querySelector("[role=dialog]")
       ?.setAttribute("aria-busy", String(this.pendingChoice));
+    if (closeEl) {
+      closeEl.hidden = !this.conversation.closable;
+      closeEl.disabled = this.pendingChoice;
+    }
 
     speakerEl.textContent = page.speakerName ?? this.conversation.speakerName;
     progressEl.textContent = `${this.pageIndex + 1}/${pages.length}`;
@@ -258,13 +291,7 @@ export class ConversationModal {
 
   private async complete() {
     const conversation = this.conversation;
-    this.conversationGeneration++;
-    this.conversation = undefined;
-    this.pageIndex = 0;
-    this.open = false;
-    if (this.backdrop) {
-      this.backdrop.hidden = true;
-    }
+    this.close();
     await conversation?.onComplete?.();
   }
 

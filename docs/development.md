@@ -32,7 +32,7 @@ Notes:
 
 - `ADDR` defaults to `0.0.0.0:8080`.
 - Supabase persistence is disabled when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are missing.
-- Quest acceptance is disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
+- Quest mutations and complete runtime-character saves are disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 
@@ -105,6 +105,17 @@ supabase db push
 
 Without the CLI, apply the SQL files through the Supabase dashboard SQL editor.
 
+The Crys/Quest 1 migration at `supabase/migrations/20260722010000_crys_quest_progression_and_completion.sql` is a development cutover and intentionally does not support mixed old/new application and database versions. It aborts unless both quest progression tables are empty. Apply it with this maintenance sequence:
+
+1. Stop the game server.
+2. Optionally retain a development backup.
+3. Delete/reset disposable development data until `character_quests` and `character_quest_requirements` are both empty.
+4. Review and apply the migration manually.
+5. Deploy or start the matching server and client revisions together.
+6. Smoke test acceptance, Crys progression, Crystal return/turn-in, the 25 XP reward, retry, and save-and-leave.
+
+Browser access tokens and RLS remain responsible for loading and authorizing a character. Quest mutation RPCs and `save_runtime_character_state` are service-role-only writes made by the Go server after an authenticated character binding. Never expose the service-role key to the browser or call those RPCs from client code.
+
 The current application flow expects Supabase configuration for login, signup, character creation, character selection, and entering the game from the UI. The server still has `/dev/player` support for development state creation, but the current browser router does not expose a polished no-auth demo route.
 
 ## Useful Endpoints
@@ -113,7 +124,7 @@ Server:
 
 - `GET /healthz` - returns `{"status":"ok"}`.
 - `GET /dev/player` - creates/adds a development player in memory and returns its summary.
-- `GET /dev/player/character-summary?playerId=...` - returns the in-memory runtime character summary.
+- `GET /dev/player/character-summary?playerId=...` - returns the in-memory runtime character summary only when `Authorization: Bearer <current Supabase access token>` owns `playerId`. Authorization happens before the live-player lookup, so unauthorized responses do not reveal whether a player is online.
 - `GET /ws` - WebSocket endpoint.
 
 ## Verification
@@ -123,16 +134,19 @@ Run Go tests:
 ```sh
 cd server
 go test ./...
+go test -race ./internal/transport ./internal/world
 ```
 
-Run the client production build:
+Run client tests, type checking, and the production build:
 
 ```sh
 cd client
+pnpm test
+pnpm exec tsc --noEmit
 pnpm run build
 ```
 
-There are no committed frontend unit tests, browser automation tests, or load tests yet.
+The committed frontend tests cover pure quest-operation correlation/timeouts, progression merging, and current-token summary loading. Browser layout and end-to-end persistence still require manual smoke testing.
 
 ## Development Workflow Notes
 
@@ -170,8 +184,15 @@ There are no committed frontend unit tests, browser automation tests, or load te
 ### Character Does Not Persist
 
 - Use the in-game save-and-leave flow.
-- Confirm `SUPABASE_URL` and `SUPABASE_ANON_KEY` are configured in the server environment.
+- Confirm `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and the server-only `SUPABASE_SERVICE_ROLE_KEY` are configured in the server environment.
+- Confirm the character entered through the authenticated object-form `enter_world` flow. The legacy string form is read-only and cannot invoke service-role writes.
 - Check whether `save_and_leave_world_failed` is returned to the client.
+
+### Character Summary Returns Unauthorized
+
+- Confirm the request includes a current Supabase access token rather than the token captured when the game first opened.
+- Confirm the token owns the requested `playerId`.
+- Character and Magic panels obtain a fresh session token per summary request; the gameplay HUD does not use summary polling.
 
 ## Repo Areas
 

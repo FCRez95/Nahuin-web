@@ -1,29 +1,33 @@
 import type {
   QuestAcceptedMessage,
   QuestAcceptFailedMessage,
+  QuestCompletedMessage,
+  QuestCompleteFailedMessage,
   QuestJournalSummary,
+  QuestProgressedMessage,
   QuestSummary
 } from "../../shared/types";
 import type { GameConnection } from "../network/GameConnection";
-
-type PendingAcceptance = {
-  requestId: string;
-  generation: number;
-  timeoutId: number;
-  resolve: (accepted: boolean) => void;
-};
+import {
+  QUEST_ACCEPT_TIMEOUT_MS,
+  QUEST_COMPLETE_TIMEOUT_MS,
+  QuestOperationState
+} from "./QuestOperationState";
 
 export type QuestControllerOptions = {
   connection: GameConnection;
   onJournalChanged: () => void;
+  onLateAuthoritativeChange?: () => void;
 };
 
 export class QuestController {
   private journal: QuestJournalSummary = { activeQuests: [], questHistory: [] };
   private requestSequence = 0;
-  private generation = 0;
   private destroyed = false;
-  private pending?: PendingAcceptance;
+  private readonly operations = new QuestOperationState({
+    setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+    clearTimeout: (handle) => window.clearTimeout(handle as number)
+  });
 
   constructor(private readonly options: QuestControllerOptions) {}
 
@@ -47,21 +51,30 @@ export class QuestController {
     if (this.quest(questId)) {
       return Promise.resolve(true);
     }
-    if (this.pending) {
+    const requestId = `quest-accept-${++this.requestSequence}`;
+    return new Promise<boolean>((resolve) => {
+      if (!this.operations.begin("accept", requestId, QUEST_ACCEPT_TIMEOUT_MS, resolve)) {
+        resolve(false);
+        return;
+      }
+      if (!this.options.connection.sendAcceptQuest(questId, npcId, requestId)) {
+        this.operations.sendFailed(requestId);
+      }
+    });
+  }
+
+  complete(questId: string, npcId: string) {
+    if (this.destroyed) {
       return Promise.resolve(false);
     }
-
-    const requestId = `quest-accept-${++this.requestSequence}`;
-    const generation = this.generation;
+    const requestId = `quest-complete-${++this.requestSequence}`;
     return new Promise<boolean>((resolve) => {
-      const timeoutId = window.setTimeout(() => {
-        if (this.pending?.requestId === requestId) {
-          this.finishPending(false);
-        }
-      }, 10000);
-      this.pending = { requestId, generation, timeoutId, resolve };
-      if (!this.options.connection.sendAcceptQuest(questId, npcId, requestId)) {
-        this.finishPending(false);
+      if (!this.operations.begin("complete", requestId, QUEST_COMPLETE_TIMEOUT_MS, resolve)) {
+        resolve(false);
+        return;
+      }
+      if (!this.options.connection.sendCompleteQuest(questId, npcId, requestId)) {
+        this.operations.sendFailed(requestId);
       }
     });
   }
@@ -73,23 +86,39 @@ export class QuestController {
     this.upsertQuest(message.payload.quest);
     this.options.onJournalChanged();
 
-    const pending = this.pending;
-    if (!pending || pending.requestId !== message.payload.requestId) {
-      return;
+    const disposition = this.operations.receive("accept", message.payload.requestId, true);
+    if (disposition === "late_success") {
+      this.options.onLateAuthoritativeChange?.();
     }
-    if (pending.generation !== this.generation) {
-      this.finishPending(false);
-      return;
-    }
-    this.finishPending(true);
   }
 
   applyFailed(message: QuestAcceptFailedMessage) {
-    const pending = this.pending;
-    if (!pending || pending.requestId !== message.payload.requestId) {
-      return;
+    this.operations.receive("accept", message.payload.requestId, false);
+  }
+
+  applyProgressed(message: QuestProgressedMessage) {
+    if (this.destroyed) return;
+    this.upsertQuest(message.payload.quest);
+    this.options.onJournalChanged();
+  }
+
+  applyCompleted(message: QuestCompletedMessage) {
+    if (this.destroyed) return "duplicate_or_unknown" as const;
+    this.upsertQuest(message.payload.quest);
+    this.options.onJournalChanged();
+    const disposition = this.operations.receive("complete", message.payload.requestId, true);
+    if (disposition === "late_success") {
+      this.options.onLateAuthoritativeChange?.();
     }
-    this.finishPending(false);
+    return disposition;
+  }
+
+  applyCompleteFailed(message: QuestCompleteFailedMessage) {
+    return this.operations.receive("complete", message.payload.requestId, false);
+  }
+
+  invalidateGeneration() {
+    this.operations.invalidateGeneration();
   }
 
   destroy() {
@@ -97,8 +126,7 @@ export class QuestController {
       return;
     }
     this.destroyed = true;
-    this.generation++;
-    this.finishPending(false);
+    this.operations.destroy();
   }
 
   private upsertQuest(quest: QuestSummary) {
@@ -113,15 +141,5 @@ export class QuestController {
     } else {
       this.journal.activeQuests.push(quest);
     }
-  }
-
-  private finishPending(accepted: boolean) {
-    const pending = this.pending;
-    if (!pending) {
-      return;
-    }
-    this.pending = undefined;
-    window.clearTimeout(pending.timeoutId);
-    pending.resolve(accepted);
   }
 }

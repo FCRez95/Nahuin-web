@@ -471,7 +471,8 @@ input:focus {
 
 .game-client-shell.is-mobile-landscape-fallback .game-client-loot-backdrop,
 .game-client-shell.is-mobile-landscape-fallback .game-client-character-backdrop,
-.game-client-shell.is-mobile-landscape-fallback .game-client-conversation-backdrop {
+.game-client-shell.is-mobile-landscape-fallback .game-client-conversation-backdrop,
+.game-client-shell.is-mobile-landscape-fallback .game-client-information-backdrop {
   width: 100%;
   height: 100%;
 }
@@ -1119,7 +1120,7 @@ input:focus {
 
 .game-client-conversation-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: start;
   gap: 14px;
   min-width: 0;
@@ -1160,6 +1161,157 @@ input:focus {
   font-weight: 900;
   line-height: 1;
   padding: 7px 9px;
+}
+
+.game-client-conversation-close,
+.game-client-information-close {
+  min-height: 40px;
+  border-color: rgba(255, 242, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #feeebf;
+  font-weight: 900;
+}
+
+.game-client-information-backdrop {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.1), rgba(2, 6, 23, 0.62));
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.game-client-information-backdrop[hidden] {
+  display: none;
+}
+
+.game-client-information-modal {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 12px;
+  width: min(820px, 100%);
+  max-height: min(560px, 90vh);
+  max-height: min(560px, 90dvh);
+  overflow: hidden;
+  border: 1px solid rgba(237, 214, 156, 0.32);
+  border-radius: 8px;
+  background:
+    linear-gradient(rgba(4, 29, 38, 0.82), rgba(4, 20, 31, 0.92)),
+    url("/assets/ui/common/main_panel_texture.png") center / cover;
+  box-shadow:
+    0 24px 58px rgba(0, 0, 0, 0.52),
+    inset 0 0 0 1px rgba(255, 244, 196, 0.08);
+  color: #feeebf;
+  padding: 16px;
+}
+
+.game-client-information-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+}
+
+.game-client-information-header h2 {
+  margin: 3px 0 0;
+  color: #fff2b8;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.game-client-information-eyebrow {
+  display: block;
+  color: #67e8f9;
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.game-client-information-introduction {
+  margin: 0;
+  border-block: 1px solid rgba(255, 242, 184, 0.12);
+  color: #fff7d6;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  padding: 12px 0;
+}
+
+.game-client-information-content {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.game-client-information-topics,
+.game-client-information-detail {
+  min-height: 0;
+  overflow: auto;
+}
+
+.game-client-information-topics {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.game-client-information-topic {
+  min-height: 40px;
+  width: 100%;
+  border-color: rgba(103, 232, 249, 0.2);
+  background: rgba(8, 47, 73, 0.48);
+  color: #cffafe;
+  font-weight: 800;
+  text-align: left;
+}
+
+.game-client-information-topic.is-active,
+.game-client-information-topic:focus-visible {
+  border-color: rgba(214, 168, 75, 0.78);
+  background: rgba(99, 62, 14, 0.72);
+  color: #fff2b8;
+  outline: 2px solid rgba(103, 232, 249, 0.24);
+  outline-offset: -2px;
+}
+
+.game-client-information-detail {
+  border: 1px solid rgba(255, 242, 184, 0.12);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.3);
+  padding: 14px;
+}
+
+.game-client-information-detail h3 {
+  margin: 0 0 8px;
+  color: #fde68a;
+  font-size: 17px;
+}
+
+.game-client-information-detail p {
+  margin: 0;
+  color: #fff7d6;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+@media (max-width: 520px) and (orientation: portrait) {
+  .game-client-information-content {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(120px, auto) minmax(0, 1fr);
+  }
 }
 
 .game-client-conversation-body {

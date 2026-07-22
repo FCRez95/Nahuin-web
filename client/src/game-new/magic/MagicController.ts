@@ -5,7 +5,7 @@ import type {
   SpellCreationFailedMessage,
   SpellResultMessage
 } from "../../shared/types";
-import { fetchCharacterSummary } from "../character/characterSummaryApi";
+import type { CharacterSummaryLoader } from "../character/characterSummaryApi";
 import { distance } from "../map/coordinates";
 import type { GameConnection } from "../network/GameConnection";
 import type { GameScene } from "../scene/GameScene";
@@ -21,6 +21,7 @@ export type MagicControllerOptions = {
   scene: GameScene;
   getPlayer: () => PlayerSnapshot | undefined;
   getSelectedTargetId: () => string | undefined;
+  loadCharacterSummary: CharacterSummaryLoader;
 };
 
 export class MagicController {
@@ -184,7 +185,7 @@ export class MagicController {
     this.render();
 
     try {
-      const summary = await fetchCharacterSummary(player.playerId, abortController.signal);
+      const summary = await this.options.loadCharacterSummary(player.playerId, abortController.signal);
       if (requestId !== this.requestId) {
         return;
       }

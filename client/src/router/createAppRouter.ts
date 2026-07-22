@@ -120,6 +120,7 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
     routeCleanup = createGameClientPage(options.root, {
       characterId: selectedCharacterId,
       accessToken: session.access_token,
+      getAccessToken: async () => (await currentSession(options.supabase))?.access_token,
       isFirstLogin: window.localStorage.getItem("nahuin.selectedCharacterIsFirstLogin") === "true",
       onFirstLoginSeen: async () => {
         if (!options.supabase) {

@@ -104,6 +104,10 @@ export class GameConnection {
     return this.send({ type: "accept_quest", payload: { requestId, questId, npcId } });
   }
 
+  sendCompleteQuest(questId: string, npcId: string, requestId: string) {
+    return this.send({ type: "complete_quest", payload: { requestId, questId, npcId } });
+  }
+
   sendInteractNPC(npcId: string, requestId: string) {
     return this.send({ type: "interact_npc", payload: { requestId, npcId } });
   }
