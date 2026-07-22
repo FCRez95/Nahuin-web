@@ -10,7 +10,7 @@ import (
 )
 
 func TestTrySetClientPlayerIDRejectsDuplicateActiveSession(t *testing.T) {
-	server := NewServer(world.NewState())
+	server := newTestServer(t)
 	firstClient := &Client{}
 	secondClient := &Client{}
 
@@ -41,7 +41,7 @@ func TestHandlePlayerPositionUsesBoundClientPlayerID(t *testing.T) {
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", world.Position{X: 1, Y: 1}))
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-2", world.Position{X: 5, Y: 5}))
 
-	server := NewServer(state)
+	server := newTestServerWithState(t, state)
 	client := &Client{PlayerID: "player-1"}
 	payload, err := json.Marshal(protocol.PlayerPositionPayload{
 		PlayerID: "player-2",
@@ -80,7 +80,7 @@ func TestVisiblePlayerCopiesInZoneHidesRookGuardZone1Players(t *testing.T) {
 	state.AddOrUpdatePlayer(firstPlayer)
 	state.AddOrUpdatePlayer(secondPlayer)
 
-	server := NewServer(state)
+	server := newTestServerWithState(t, state)
 	players := server.visiblePlayerCopiesInZone(world.ZoneRookGuard1, "player-1")
 	if len(players) != 0 {
 		t.Fatalf("expected no visible RookGuard players, got %d", len(players))
@@ -92,7 +92,7 @@ func TestVisiblePlayerCopiesInZoneShowsOtherPlayersInOnlineZones(t *testing.T) {
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", world.Position{X: 1, Y: 1}))
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-2", world.Position{X: 2, Y: 1}))
 
-	server := NewServer(state)
+	server := newTestServerWithState(t, state)
 	players := server.visiblePlayerCopiesInZone("zone_1", "player-1")
 	if len(players) != 1 {
 		t.Fatalf("expected one visible online-zone player, got %d", len(players))
@@ -111,7 +111,7 @@ func TestVisiblePlayerCopiesInZoneShowsOtherPlayersInRookGuardZone2(t *testing.T
 	state.AddOrUpdatePlayer(firstPlayer)
 	state.AddOrUpdatePlayer(secondPlayer)
 
-	server := NewServer(state)
+	server := newTestServerWithState(t, state)
 	players := server.visiblePlayerCopiesInZone(world.ZoneRookGuard2, "player-1")
 	if len(players) != 1 {
 		t.Fatalf("expected one visible RookGuard stage 2 player, got %d", len(players))

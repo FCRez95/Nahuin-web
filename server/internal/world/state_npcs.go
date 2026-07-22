@@ -7,7 +7,21 @@ import (
 	"nahuin/server/internal/content"
 )
 
-var RookGuardGatewayCrystalPosition = Position{X: 9, Y: 6}
+var (
+	RookGuardGatewayCrystalPosition = Position{X: 9, Y: 6}
+	RookGuardCrysPosition           = Position{X: 4, Y: 11}
+)
+
+type npcPlacement struct {
+	NPCID    string
+	ZoneID   string
+	Position Position
+}
+
+var defaultNPCPlacements = []npcPlacement{
+	{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: ZoneRookGuard2, Position: RookGuardGatewayCrystalPosition},
+	{NPCID: content.NPCIDRookGuardCrys, ZoneID: ZoneRookGuard2, Position: RookGuardCrysPosition},
+}
 
 type RuntimeNPC struct {
 	NPCID      string   `json:"npcId"`
@@ -20,24 +34,42 @@ func (s *State) InitializeNPCs(registry *content.Registry) error {
 	if registry == nil || registry.NPCs() == nil {
 		return fmt.Errorf("content registry is required to initialize NPCs")
 	}
-	definition, ok := registry.NPCs().Get(content.NPCIDRookGuardGatewayCrystal)
-	if !ok {
-		return fmt.Errorf("required NPC definition %q is missing", content.NPCIDRookGuardGatewayCrystal)
-	}
-	if definition.BodyRadius <= 0 {
-		return fmt.Errorf("required NPC definition %q has invalid body radius", definition.NPCID)
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.NPCs = map[string]*RuntimeNPC{
-		definition.NPCID: {
+
+	npcs := make(map[string]*RuntimeNPC, len(defaultNPCPlacements))
+	for _, placement := range defaultNPCPlacements {
+		if _, exists := npcs[placement.NPCID]; exists {
+			return fmt.Errorf("duplicate NPC placement %q", placement.NPCID)
+		}
+		definition, ok := registry.NPCs().Get(placement.NPCID)
+		if !ok {
+			return fmt.Errorf("required NPC definition %q is missing", placement.NPCID)
+		}
+		if definition.BodyRadius <= 0 {
+			return fmt.Errorf("required NPC definition %q has invalid body radius", definition.NPCID)
+		}
+		gameplayMap := s.GameplayMaps[placement.ZoneID]
+		if gameplayMap == nil {
+			return fmt.Errorf("required NPC placement %q references missing zone map %q", placement.NPCID, placement.ZoneID)
+		}
+		if !gameplayMap.IsWalkablePosition(placement.Position, definition.BodyRadius) {
+			return fmt.Errorf("required NPC placement %q is not walkable at %+v", placement.NPCID, placement.Position)
+		}
+		candidate := &RuntimeNPC{
 			NPCID:      definition.NPCID,
-			ZoneID:     ZoneRookGuard2,
-			Position:   RookGuardGatewayCrystalPosition,
+			ZoneID:     placement.ZoneID,
+			Position:   placement.Position,
 			BodyRadius: definition.BodyRadius,
-		},
+		}
+		for _, existing := range npcs {
+			if existing.ZoneID == candidate.ZoneID && DistanceBetween(existing.Position, candidate.Position) < existing.BodyRadius+candidate.BodyRadius {
+				return fmt.Errorf("NPC placements %q and %q overlap", existing.NPCID, candidate.NPCID)
+			}
+		}
+		npcs[candidate.NPCID] = candidate
 	}
+	s.NPCs = npcs
 	return nil
 }
 

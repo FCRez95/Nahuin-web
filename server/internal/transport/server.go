@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -20,17 +21,26 @@ type CharacterLoader interface {
 }
 
 type CharacterSaver interface {
-	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer, accessToken string) error
+	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer) error
 }
-type CharacterQuestAccepter interface {
-	AcceptCharacterQuest(context.Context, string, string) (character.QuestProgress, error)
+
+type CharacterQuestStore interface {
+	AcceptCharacterQuest(context.Context, string, content.QuestDefinition) (character.QuestProgress, error)
+	AdvanceCharacterQuestRequirement(context.Context, string, string, string) (character.QuestProgress, error)
+	CompleteCharacterQuest(context.Context, string, string) (character.QuestProgress, error)
+}
+
+type CharacterAuthorizer interface {
+	AuthorizeCharacter(context.Context, string, string) error
 }
 
 type Client struct {
-	Conn        *websocket.Conn
-	WriteMu     sync.Mutex
-	PlayerID    string
-	AccessToken string
+	Conn                    *websocket.Conn
+	WriteMu                 sync.Mutex
+	PlayerID                string
+	AccessToken             string
+	PersistenceAuthorized   bool
+	pendingQuestPersistence map[string]struct{}
 }
 
 type Server struct {
@@ -38,7 +48,8 @@ type Server struct {
 	Content                     *content.Registry
 	CharacterLoader             CharacterLoader
 	CharacterSaver              CharacterSaver
-	QuestAccepter               CharacterQuestAccepter
+	CharacterAuthorizer         CharacterAuthorizer
+	QuestStore                  CharacterQuestStore
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}
@@ -105,11 +116,11 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	delete(s.clients, client)
 	if playerID != "" && s.playerClients[playerID] == client {
 		delete(s.playerClients, playerID)
-		client.PlayerID = ""
-		client.AccessToken = ""
+		clearClientPersistenceBinding(client)
 		s.clientsMu.Unlock()
 		return playerID, true
 	}
+	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
 
 	return "", false
@@ -168,8 +179,75 @@ func (s *Server) ReleaseClientPlayerID(client *Client) {
 	if client.PlayerID != "" && s.playerClients[client.PlayerID] == client {
 		delete(s.playerClients, client.PlayerID)
 	}
+	clearClientPersistenceBinding(client)
+}
+
+func clearClientPersistenceBinding(client *Client) {
 	client.PlayerID = ""
 	client.AccessToken = ""
+	client.PersistenceAuthorized = false
+	client.pendingQuestPersistence = nil
+}
+
+func (s *Server) authorizeClientPersistence(client *Client, playerID, accessToken string) bool {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	if client == nil || client.PlayerID != playerID || strings.TrimSpace(accessToken) == "" {
+		return false
+	}
+	client.AccessToken = accessToken
+	client.PersistenceAuthorized = true
+	client.pendingQuestPersistence = map[string]struct{}{}
+	return true
+}
+
+func (s *Server) requirePersistenceAuthorization(client *Client, targetPlayerID string) error {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+	if client == nil || !client.PersistenceAuthorized || client.PlayerID == "" || client.PlayerID != targetPlayerID {
+		return fmt.Errorf("persistence is not authorized")
+	}
+	return nil
+}
+
+func (s *Server) persistenceBinding(client *Client) (string, bool) {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+	if client == nil {
+		return "", false
+	}
+	return client.PlayerID, client.PersistenceAuthorized
+}
+
+func (s *Server) markQuestPersistencePending(client *Client, questID string) error {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	if client == nil || !client.PersistenceAuthorized || client.PlayerID == "" {
+		return fmt.Errorf("persistence is not authorized")
+	}
+	if client.pendingQuestPersistence == nil {
+		client.pendingQuestPersistence = map[string]struct{}{}
+	}
+	client.pendingQuestPersistence[questID] = struct{}{}
+	return nil
+}
+
+func (s *Server) isQuestPersistencePending(client *Client, questID string) bool {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+	if client == nil {
+		return false
+	}
+	_, ok := client.pendingQuestPersistence[questID]
+	return ok
+}
+
+func (s *Server) clearQuestPersistencePending(client *Client, questID string) {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	if client != nil {
+		delete(client.pendingQuestPersistence, questID)
+	}
 }
 
 func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message any) {

@@ -9,7 +9,8 @@ import (
 const (
 	QuestIDRookGuardFirstStepsBeyondStone    = "rookguard_first_steps_beyond_stone"
 	NPCIDRookGuardGatewayCrystal             = "rookguard_gateway_crystal"
-	QuestTargetIDRookGuardCrys               = "rookguard_crys"
+	NPCIDRookGuardCrys                       = "rookguard_crys"
+	QuestTargetIDRookGuardCrys               = NPCIDRookGuardCrys
 	QuestRequirementIDSpeakWithCrys          = "speak_with_crys"
 	QuestRequirementIDReturnToGatewayCrystal = "return_to_gateway_crystal"
 )
@@ -122,6 +123,9 @@ func validateQuestDefinition(definition QuestDefinition) error {
 	}
 	if definition.Rewards.Experience < 0 {
 		return fmt.Errorf("quest %q has negative experience reward", definition.QuestID)
+	}
+	if len(definition.Requirements) == 0 {
+		return fmt.Errorf("quest %q must contain at least one requirement", definition.QuestID)
 	}
 
 	requirementIDs := make(map[string]struct{}, len(definition.Requirements))

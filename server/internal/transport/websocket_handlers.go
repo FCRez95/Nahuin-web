@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"nahuin/server/internal/interaction"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -32,10 +34,11 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
 	}
-	if client.PlayerID == "" {
+	playerID, persistenceAuthorized := s.persistenceBinding(client)
+	if playerID == "" {
 		return fail("player_not_in_world")
 	}
-	if strings.TrimSpace(client.AccessToken) == "" {
+	if !persistenceAuthorized || s.requirePersistenceAuthorization(client, playerID) != nil {
 		return fail("missing_access_token")
 	}
 	questDefinition, ok := s.Content.Quests().Get(payload.QuestID)
@@ -49,7 +52,7 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if questDefinition.QuestGiverID != payload.NPCID {
 		return fail("quest_giver_mismatch")
 	}
-	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(client.PlayerID, payload.NPCID)
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
@@ -57,7 +60,7 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		return fail("npc_not_found")
 	}
 	if existing, ok := questProgress(player.Quests, payload.QuestID); ok {
-		if !validCanonicalQuestProgress(questDefinition, existing) {
+		if questflow.ValidateProgressSnapshot(questDefinition, existing) != nil {
 			return fail("invalid_quest_progress")
 		}
 		summary, valid := protocol.BuildQuestSummary(s.Content, existing)
@@ -72,22 +75,22 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if world.DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
 		return fail("out_of_range")
 	}
-	if s.QuestAccepter == nil {
+	if s.QuestStore == nil {
 		return fail("persistence_unavailable")
 	}
-	progress, err := s.QuestAccepter.AcceptCharacterQuest(ctx, client.PlayerID, payload.QuestID)
+	progress, err := s.QuestStore.AcceptCharacterQuest(ctx, playerID, questDefinition)
 	if err != nil {
 		log.Printf("quest acceptance failed: %v", err)
 		return fail("persistence_failed")
 	}
-	if !validCanonicalQuestProgress(questDefinition, progress) {
+	if err := questflow.ValidateProgressSnapshot(questDefinition, progress); err != nil {
 		return fail("invalid_persistence_result")
 	}
 	summary, valid := protocol.BuildQuestSummary(s.Content, progress)
 	if !valid {
 		return fail("invalid_persistence_result")
 	}
-	if !s.State.UpsertPlayerQuestProgress(client.PlayerID, progress) {
+	if !s.State.UpsertPlayerQuestProgress(playerID, progress) {
 		return fail("player_not_in_world")
 	}
 	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
@@ -106,20 +109,19 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
 	}
-	if client.PlayerID == "" {
+	playerID, _ := s.persistenceBinding(client)
+	if playerID == "" {
 		return fail("player_not_in_world")
 	}
-	if strings.TrimSpace(client.AccessToken) == "" {
-		return fail("missing_access_token")
-	}
-	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(client.PlayerID, payload.NPCID)
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
 	if !npcFound {
 		return fail("npc_not_found")
 	}
-	result, err := (interaction.Service{Registry: s.Content}).Interact(player, npc, player.Quests)
+	interactionService := interaction.Service{Registry: s.Content}
+	npcDefinition, err := interactionService.Validate(player, npc)
 	if err != nil {
 		switch {
 		case errors.Is(err, interaction.ErrNPCNotFound):
@@ -133,7 +135,62 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 			return fail("interaction_unavailable")
 		}
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionStartedMessage(payload.RequestID, result.NPC, result.Dialogue))
+
+	mutation, err := (questflow.Service{Registry: s.Content}).PlanNPCInteraction(player.Quests, payload.NPCID)
+	if err != nil {
+		log.Printf("NPC quest flow failed: %v", err)
+		return fail("interaction_unavailable")
+	}
+	if mutation != nil {
+		if s.requirePersistenceAuthorization(client, playerID) != nil {
+			return fail("missing_access_token")
+		}
+		if s.QuestStore == nil {
+			return fail("persistence_unavailable")
+		}
+		definition, ok := s.Content.Quests().Get(mutation.QuestID)
+		if !ok {
+			return fail("interaction_unavailable")
+		}
+		before, ok := questProgress(player.Quests, mutation.QuestID)
+		if !ok {
+			return fail("invalid_quest_progress")
+		}
+		progress, persistErr := s.QuestStore.AdvanceCharacterQuestRequirement(ctx, playerID, mutation.QuestID, mutation.RequirementID)
+		if persistErr != nil {
+			log.Printf("quest advancement failed: %v", persistErr)
+			return fail("persistence_failed")
+		}
+		if err := questflow.ValidateProgressSnapshot(definition, progress); err != nil || questflow.ValidateAdvancementTransition(definition, before, progress, mutation.RequirementID) != nil {
+			return fail("invalid_persistence_result")
+		}
+		if !s.State.UpsertPlayerQuestProgress(playerID, progress) {
+			return fail("player_not_in_world")
+		}
+		summary, ok := protocol.BuildQuestSummary(s.Content, progress)
+		if !ok {
+			return fail("invalid_persistence_result")
+		}
+		if err := s.WriteJSON(ctx, client, protocol.BuildQuestProgressedMessage(payload.RequestID, mutation.RequirementID, summary)); err != nil {
+			return err
+		}
+		player, _, playerFound, _ = s.State.PlayerNPCContext(playerID, payload.NPCID)
+		if !playerFound {
+			return fail("player_not_in_world")
+		}
+	}
+
+	result, err := interactionService.Resolve(npc, npcDefinition, player.Quests)
+	if err != nil {
+		log.Printf("NPC interaction resolution failed: %v", err)
+		return fail("interaction_unavailable")
+	}
+	message, err := protocol.BuildNPCInteractionStartedMessage(payload.RequestID, result.NPC, result.Interaction)
+	if err != nil {
+		log.Printf("NPC interaction payload invariant failed: %v", err)
+		return fail("interaction_unavailable")
+	}
+	return s.WriteJSON(ctx, client, message)
 }
 
 func questProgress(journal []character.QuestProgress, questID string) (character.QuestProgress, bool) {
@@ -145,33 +202,109 @@ func questProgress(journal []character.QuestProgress, questID string) (character
 	return character.QuestProgress{}, false
 }
 
-func validCanonicalQuestProgress(definition content.QuestDefinition, progress character.QuestProgress) bool {
-	if progress.QuestID != definition.QuestID || !progress.Status.Valid() || progress.AcceptedAtUnix <= 0 {
-		return false
+func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	var payload protocol.CompleteQuestPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return s.WriteJSON(ctx, client, protocol.BuildQuestCompleteFailedMessage("", "", "invalid_payload"))
 	}
-	if progress.Status == character.QuestStatusCompleted && progress.CompletedAtUnix <= 0 {
-		return false
+	payload.RequestID = strings.TrimSpace(payload.RequestID)
+	payload.QuestID = strings.TrimSpace(payload.QuestID)
+	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	fail := func(reason string) error {
+		return s.WriteJSON(ctx, client, protocol.BuildQuestCompleteFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
-	requirements := make(map[string]int, len(progress.Requirements))
-	for _, requirement := range progress.Requirements {
-		if requirement.RequirementID == "" || requirement.CurrentCount < 0 {
-			return false
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
+		return fail("invalid_payload")
+	}
+	playerID, _ := s.persistenceBinding(client)
+	if playerID == "" {
+		return fail("player_not_in_world")
+	}
+	if s.requirePersistenceAuthorization(client, playerID) != nil {
+		return fail("missing_access_token")
+	}
+	definition, ok := s.Content.Quests().Get(payload.QuestID)
+	if !ok {
+		return fail("quest_not_found")
+	}
+	if definition.QuestGiverID != payload.NPCID {
+		return fail("quest_giver_mismatch")
+	}
+	npcDefinition, ok := s.Content.NPCs().Get(payload.NPCID)
+	if !ok {
+		return fail("npc_not_found")
+	}
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
+	if !playerFound {
+		return fail("player_not_in_world")
+	}
+	if !npcFound {
+		return fail("npc_not_found")
+	}
+	if player.ZoneID != npc.ZoneID {
+		return fail("wrong_zone")
+	}
+	if world.DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
+		return fail("out_of_range")
+	}
+	liveProgress, ok := questProgress(player.Quests, payload.QuestID)
+	if !ok || questflow.ValidateProgressSnapshot(definition, liveProgress) != nil {
+		return fail("invalid_quest_progress")
+	}
+
+	if liveProgress.Status == character.QuestStatusCompleted && !s.isQuestPersistencePending(client, payload.QuestID) {
+		summary, valid := protocol.BuildQuestSummary(s.Content, liveProgress)
+		responsePlayer, found := s.State.PlayerCopy(playerID)
+		if !valid || !found {
+			return fail("player_not_in_world")
 		}
-		if _, duplicate := requirements[requirement.RequirementID]; duplicate {
-			return false
-		}
-		requirements[requirement.RequirementID] = requirement.CurrentCount
+		return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.Rewards.Experience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
 	}
-	if len(requirements) != len(definition.Requirements) {
-		return false
+	if liveProgress.Status != character.QuestStatusReadyToTurnIn && !(liveProgress.Status == character.QuestStatusCompleted && s.isQuestPersistencePending(client, payload.QuestID)) {
+		return fail("quest_not_ready")
 	}
-	for _, requirement := range definition.Requirements {
-		currentCount, ok := requirements[requirement.RequirementID]
-		if !ok || currentCount > requirement.RequiredCount {
-			return false
-		}
+	if s.QuestStore == nil {
+		return fail("persistence_unavailable")
 	}
-	return true
+	canonicalProgress, err := s.QuestStore.CompleteCharacterQuest(ctx, playerID, payload.QuestID)
+	if err != nil {
+		log.Printf("quest completion failed: %v", err)
+		return fail("persistence_failed")
+	}
+	if questflow.ValidateProgressSnapshot(definition, canonicalProgress) != nil || questflow.ValidateCompletionTransition(definition, liveProgress, canonicalProgress) != nil {
+		return fail("invalid_persistence_result")
+	}
+	persistenceSnapshot, _, err := s.State.ApplyPlayerQuestCompletion(playerID, canonicalProgress, definition.Rewards.Experience)
+	if err != nil {
+		return fail("invalid_quest_progress")
+	}
+	if err := s.markQuestPersistencePending(client, payload.QuestID); err != nil {
+		return fail("missing_access_token")
+	}
+	if err := s.persistRuntimePlayerSnapshot(ctx, client, persistenceSnapshot); err != nil {
+		log.Printf("quest character persistence failed: %v", err)
+		return fail("character_persistence_failed")
+	}
+	s.clearQuestPersistencePending(client, payload.QuestID)
+	responsePlayer, found := s.State.PlayerCopy(playerID)
+	if !found {
+		return fail("player_not_in_world")
+	}
+	summary, valid := protocol.BuildQuestSummary(s.Content, canonicalProgress)
+	if !valid {
+		return fail("invalid_persistence_result")
+	}
+	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.Rewards.Experience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
+}
+
+func (s *Server) persistRuntimePlayerSnapshot(ctx context.Context, client *Client, persistenceSnapshot world.RuntimePlayer) error {
+	if err := s.requirePersistenceAuthorization(client, persistenceSnapshot.PlayerID); err != nil {
+		return err
+	}
+	if s.CharacterSaver == nil {
+		return fmt.Errorf("character saver is not configured")
+	}
+	return s.CharacterSaver.SaveRuntimePlayer(ctx, &persistenceSnapshot)
 }
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -225,8 +358,28 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage(err.Error()))
 	}
 
+	if player == nil || player.PlayerID != strings.TrimSpace(payload.CharacterID) {
+		s.ReleaseClientPlayerID(client)
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character identity mismatch"))
+	}
+	seenQuestIDs := make(map[string]struct{}, len(player.Quests))
+	for _, progress := range player.Quests {
+		if _, duplicate := seenQuestIDs[progress.QuestID]; duplicate {
+			s.ReleaseClientPlayerID(client)
+			return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("quest progress is incompatible with server content"))
+		}
+		seenQuestIDs[progress.QuestID] = struct{}{}
+		definition, ok := s.Content.Quests().Get(progress.QuestID)
+		if !ok || questflow.ValidateProgressSnapshot(definition, progress) != nil {
+			s.ReleaseClientPlayerID(client)
+			return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("quest progress is incompatible with server content"))
+		}
+	}
+	if !s.authorizeClientPersistence(client, player.PlayerID, payload.AccessToken) {
+		s.ReleaseClientPlayerID(client)
+		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
+	}
 	s.State.AddOrUpdatePlayer(player)
-	client.AccessToken = payload.AccessToken
 	if player.ZoneID == "zone_1" {
 		s.State.InitializeZone1Monsters()
 	}
@@ -335,7 +488,7 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 }
 
 func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
-	playerID := client.PlayerID
+	playerID, _ := s.persistenceBinding(client)
 	if playerID == "" {
 		return s.WriteJSON(
 			ctx,
@@ -352,11 +505,11 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		)
 	}
 
-	if client.AccessToken == "" {
+	if s.requirePersistenceAuthorization(client, playerID) != nil {
 		return s.WriteJSON(
 			ctx,
 			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage("missing access token"),
+			protocol.BuildSaveAndLeaveWorldFailedMessage("persistence is not authorized"),
 		)
 	}
 
@@ -369,7 +522,7 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		)
 	}
 
-	if err := s.CharacterSaver.SaveRuntimePlayer(ctx, &player, client.AccessToken); err != nil {
+	if err := s.persistRuntimePlayerSnapshot(ctx, client, player); err != nil {
 		s.State.AddOrUpdatePlayer(&player)
 		log.Printf("save_and_leave_world failed. player=%s reason=%v", playerID, err)
 		return s.WriteJSON(

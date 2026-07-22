@@ -24,6 +24,12 @@ type SupabaseCharacterStore struct {
 	httpClient *http.Client
 }
 
+type SupabaseRuntimeCharacterSaver struct {
+	baseURL        string
+	serviceRoleKey string
+	httpClient     *http.Client
+}
+
 type characterRow struct {
 	ID                        string  `json:"id"`
 	Name                      string  `json:"name"`
@@ -149,6 +155,23 @@ func NewSupabaseCharacterStore(baseURL string, anonKey string) *SupabaseCharacte
 	}
 }
 
+func NewSupabaseRuntimeCharacterSaverFromEnv() (*SupabaseRuntimeCharacterSaver, bool) {
+	baseURL := firstNonEmptyEnv("SUPABASE_URL", "VITE_SUPABASE_URL")
+	serviceRoleKey := strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY"))
+	if baseURL == "" || serviceRoleKey == "" {
+		return nil, false
+	}
+	return NewSupabaseRuntimeCharacterSaver(baseURL, serviceRoleKey), true
+}
+
+func NewSupabaseRuntimeCharacterSaver(baseURL, serviceRoleKey string) *SupabaseRuntimeCharacterSaver {
+	return &SupabaseRuntimeCharacterSaver{
+		baseURL:        strings.TrimRight(baseURL, "/"),
+		serviceRoleKey: strings.TrimSpace(serviceRoleKey),
+		httpClient:     &http.Client{Timeout: 5 * time.Second},
+	}
+}
+
 func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 	ctx context.Context,
 	characterID string,
@@ -243,20 +266,31 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 	}, nil
 }
 
-func (store *SupabaseCharacterStore) SaveRuntimePlayer(
+func (store *SupabaseCharacterStore) AuthorizeCharacter(ctx context.Context, characterID, accessToken string) error {
+	characterID = strings.TrimSpace(characterID)
+	accessToken = strings.TrimSpace(accessToken)
+	if characterID == "" || accessToken == "" {
+		return errors.New("unauthorized")
+	}
+	record, err := store.loadCharacter(ctx, characterID, accessToken)
+	if err != nil || record.ID != characterID {
+		return errors.New("unauthorized")
+	}
+	return nil
+}
+
+func (store *SupabaseRuntimeCharacterSaver) SaveRuntimePlayer(
 	ctx context.Context,
 	player *world.RuntimePlayer,
-	accessToken string,
 ) error {
-	accessToken = strings.TrimSpace(accessToken)
 	if player == nil {
 		return errors.New("missing player")
 	}
 	if strings.TrimSpace(player.PlayerID) == "" {
 		return errors.New("missing character id")
 	}
-	if accessToken == "" {
-		return errors.New("missing access token")
+	if store == nil || strings.TrimSpace(store.serviceRoleKey) == "" {
+		return errors.New("missing service role key")
 	}
 
 	payload := saveRuntimeCharacterStatePayload{
@@ -277,7 +311,7 @@ func (store *SupabaseCharacterStore) SaveRuntimePlayer(
 		LearnedMagicMarks:         buildLearnedMagicMarkSaveRows(player.Magic.LearnedMarks),
 	}
 
-	if err := store.rpc(ctx, "save_runtime_character_state", accessToken, payload); err != nil {
+	if err := store.rpc(ctx, "save_runtime_character_state", payload); err != nil {
 		return err
 	}
 
@@ -516,10 +550,9 @@ func (store *SupabaseCharacterStore) get(
 	return nil
 }
 
-func (store *SupabaseCharacterStore) rpc(
+func (store *SupabaseRuntimeCharacterSaver) rpc(
 	ctx context.Context,
 	functionName string,
-	accessToken string,
 	payload any,
 ) error {
 	body, err := json.Marshal(payload)
@@ -536,8 +569,8 @@ func (store *SupabaseCharacterStore) rpc(
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Prefer", "return=minimal")
-	request.Header.Set("apikey", store.anonKey)
-	request.Header.Set("Authorization", "Bearer "+accessToken)
+	request.Header.Set("apikey", store.serviceRoleKey)
+	request.Header.Set("Authorization", "Bearer "+store.serviceRoleKey)
 
 	response, err := store.httpClient.Do(request)
 	if err != nil {

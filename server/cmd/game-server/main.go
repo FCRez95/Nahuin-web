@@ -38,13 +38,19 @@ func main() {
 	server := transport.NewServer(state, registry)
 	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
 		server.CharacterLoader = characterStore
-		server.CharacterSaver = characterStore
-		log.Printf("supabase character persistence enabled")
+		server.CharacterAuthorizer = characterStore
+		log.Printf("supabase character loading/authorization enabled")
 	} else {
-		log.Printf("supabase character persistence disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
+		log.Printf("supabase character loading/authorization disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
+	}
+	if characterSaver, configured := persistence.NewSupabaseRuntimeCharacterSaverFromEnv(); configured {
+		server.CharacterSaver = characterSaver
+		log.Printf("supabase service-role character saving enabled")
+	} else {
+		log.Printf("supabase service-role character saving disabled: missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY")
 	}
 	if questStore, configured := persistence.NewSupabaseQuestStoreFromEnv(); configured {
-		server.QuestAccepter = questStore
+		server.QuestStore = questStore
 		log.Printf("supabase quest persistence enabled")
 	} else {
 		log.Printf("supabase quest persistence disabled: missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY")

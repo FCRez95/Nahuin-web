@@ -2,10 +2,11 @@ package protocol
 
 import (
 	"encoding/json"
+	"testing"
+
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
-	"testing"
 )
 
 func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
@@ -58,16 +59,21 @@ func TestQuestJournalPartitionsReadyAndCompleted(t *testing.T) {
 func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	registry := testContentRegistry(t)
 	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
-	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crystal}, nil, nil)
+	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 4, Y: 11}, BodyRadius: 0.35}
+	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Payload.NPCs) != 1 {
-		t.Fatalf("expected one NPC snapshot, got %+v", snapshot.Payload.NPCs)
+	if len(snapshot.Payload.NPCs) != 2 {
+		t.Fatalf("expected two Stage 2 NPC snapshots, got %+v", snapshot.Payload.NPCs)
 	}
-	npc := snapshot.Payload.NPCs[0]
+	npc := snapshot.Payload.NPCs[1]
 	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 9, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
 		t.Fatalf("unexpected NPC snapshot: %+v", npc)
+	}
+	crysSnapshot := snapshot.Payload.NPCs[0]
+	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 4, Y: 11}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
+		t.Fatalf("unexpected Crys snapshot: %+v", crysSnapshot)
 	}
 	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil)
 	if err != nil {

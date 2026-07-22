@@ -46,6 +46,21 @@ func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
 	}
 }
 
+type PlayerProgressionSnapshot struct {
+	CharacterLevel character.Progress `json:"characterLevel"`
+	MaxHP          int                `json:"maxHp"`
+	MaxMana        int                `json:"maxMana"`
+}
+
+func PlayerToProgressionSnapshot(player world.RuntimePlayer) PlayerProgressionSnapshot {
+	finalStats := world.PlayerFinalBattleStats(&player, time.Now().UnixMilli())
+	return PlayerProgressionSnapshot{
+		CharacterLevel: player.CharacterLevel,
+		MaxHP:          finalStats.MaxHP,
+		MaxMana:        finalStats.MaxMana,
+	}
+}
+
 func BuildWorldSnapshot(
 	registry *content.Registry,
 	zoneID string,

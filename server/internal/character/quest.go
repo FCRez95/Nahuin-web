@@ -15,6 +15,8 @@ func (status QuestStatus) Valid() bool {
 type QuestRequirementProgress struct {
 	RequirementID string
 	CurrentCount  int
+	RequiredCount int
+	SequenceIndex int
 }
 type QuestProgress struct {
 	QuestID         string

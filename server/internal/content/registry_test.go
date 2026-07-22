@@ -21,17 +21,25 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	if len(quest.Requirements) != 2 || quest.Requirements[0].RequirementID != QuestRequirementIDSpeakWithCrys || quest.Requirements[1].RequirementID != QuestRequirementIDReturnToGatewayCrystal {
 		t.Fatalf("unexpected requirements: %+v", quest.Requirements)
 	}
-	if quest.Requirements[0].TargetID != QuestTargetIDRookGuardCrys || quest.Requirements[1].TargetID != NPCIDRookGuardGatewayCrystal {
+	if quest.Requirements[0].TargetID != NPCIDRookGuardCrys || quest.Requirements[1].TargetID != NPCIDRookGuardGatewayCrystal {
 		t.Fatalf("unexpected requirement targets: %+v", quest.Requirements)
 	}
 
 	npcs := registry.NPCs().All()
-	if len(npcs) != 1 {
-		t.Fatalf("expected one NPC, got %d", len(npcs))
+	if len(npcs) != 2 {
+		t.Fatalf("expected two NPCs, got %d", len(npcs))
 	}
-	npc := npcs[0]
-	if npc.NPCID != NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != NPCIDRookGuardGatewayCrystal || npc.DialogueSetID != DialogueSetIDRookGuardGatewayCrystal {
-		t.Fatalf("unexpected NPC definition: %+v", npc)
+	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
+	if crystal.Name != "RookGuard Gateway Crystal" || crystal.BodyRadius != 0.35 || crystal.InteractionDistance != 6 || crystal.VisualID != NPCIDRookGuardGatewayCrystal || crystal.InteractionType != NPCInteractionTypeQuestDialogue || crystal.InteractionContentID != DialogueSetIDRookGuardGatewayCrystal {
+		t.Fatalf("unexpected Crystal definition: %+v", crystal)
+	}
+	crys, _ := registry.NPCs().Get(NPCIDRookGuardCrys)
+	if crys.Name != "Crys" || crys.BodyRadius != 0.35 || crys.InteractionDistance != 1 || crys.VisualID != NPCIDRookGuardCrys || crys.InteractionType != NPCInteractionTypeInformationDialogue || crys.InteractionContentID != "rookguard_crys_information" {
+		t.Fatalf("unexpected Crys definition: %+v", crys)
+	}
+	information, ok := registry.InformationDialogues().Get("rookguard_crys_information")
+	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 5 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
+		t.Fatalf("unexpected Crys information: %+v", information)
 	}
 
 	sets := registry.Dialogues().Sets()
@@ -42,7 +50,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if offer.ID != DialogueIDRookGuardGatewayOffer || offer.SpeakerName != npc.Name || len(offer.Pages) != 5 {
+	if offer.ID != DialogueIDRookGuardGatewayOffer || offer.SpeakerName != crystal.Name || len(offer.Pages) != 5 {
 		t.Fatalf("unexpected offer dialogue: %+v", offer)
 	}
 	if offer.Pages[0].Text != "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal." || offer.Pages[3].TaskStatus == nil || offer.Pages[3].TaskStatus.Title != quest.Title || len(offer.Pages[3].Choices) != 1 || offer.Pages[4].Text != "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed." {
@@ -58,7 +66,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		t.Fatalf("unexpected active dialogue: %+v err=%v", active, err)
 	}
 	ready, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantReadyToTurnIn, nil)
-	if err != nil || ready.Pages[0].Text != "Your objectives are complete." {
+	if err != nil || len(ready.Pages) != 2 || ready.Pages[0].Text != "Your objectives are complete. Finish First Steps Beyond Stone to receive your reward." || len(ready.Pages[0].Choices) != 1 || ready.Pages[0].Choices[0].Action == nil || ready.Pages[0].Choices[0].Action.Type != DialogueActionTypeCompleteQuest {
 		t.Fatalf("unexpected ready dialogue: %+v err=%v", ready, err)
 	}
 	completed, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantCompleted, nil)
@@ -101,6 +109,12 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 	if againDialogue.Pages[0].Text == "mutated page" || againDialogue.Pages[3].AllowBack == nil || *againDialogue.Pages[3].AllowBack || againDialogue.Pages[3].TaskStatus.Title == "mutated task" || againDialogue.Pages[3].Choices[0].ChoiceID == "mutated choice" || againDialogue.Pages[3].Choices[0].Action.QuestID == "mutated quest" {
 		t.Fatal("dialogue lookup leaked nested registry state")
 	}
+	information, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	information.Topics[0].Text = "mutated information"
+	againInformation, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	if againInformation.Topics[0].Text == "mutated information" {
+		t.Fatal("information dialogue lookup leaked nested registry state")
+	}
 
 	resolved, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, map[string]string{"currentObjective": "First"})
 	if err != nil {
@@ -120,6 +134,7 @@ func TestQuestRegistryRejectsInvalidDefinitions(t *testing.T) {
 		"empty title":                 func(value *QuestDefinition) { value.Title = "" },
 		"empty description":           func(value *QuestDefinition) { value.Description = "" },
 		"empty giver":                 func(value *QuestDefinition) { value.QuestGiverID = "" },
+		"no requirements":             func(value *QuestDefinition) { value.Requirements = nil },
 		"empty requirement ID":        func(value *QuestDefinition) { value.Requirements[0].RequirementID = "" },
 		"duplicate requirement ID":    func(value *QuestDefinition) { value.Requirements = append(value.Requirements, value.Requirements[0]) },
 		"invalid requirement type":    func(value *QuestDefinition) { value.Requirements[0].Type = "collect_everything" },
@@ -145,13 +160,15 @@ func TestQuestRegistryRejectsInvalidDefinitions(t *testing.T) {
 
 func TestNPCRegistryRejectsInvalidDefinitions(t *testing.T) {
 	tests := map[string]func(*NPCDefinition){
-		"empty ID":              func(value *NPCDefinition) { value.NPCID = "" },
-		"empty name":            func(value *NPCDefinition) { value.Name = "" },
-		"zero body":             func(value *NPCDefinition) { value.BodyRadius = 0 },
-		"infinite body":         func(value *NPCDefinition) { value.BodyRadius = math.Inf(1) },
-		"NaN interaction":       func(value *NPCDefinition) { value.InteractionDistance = math.NaN() },
-		"empty visual":          func(value *NPCDefinition) { value.VisualID = "" },
-		"empty dialogue set ID": func(value *NPCDefinition) { value.DialogueSetID = "" },
+		"empty ID":                     func(value *NPCDefinition) { value.NPCID = "" },
+		"empty name":                   func(value *NPCDefinition) { value.Name = "" },
+		"zero body":                    func(value *NPCDefinition) { value.BodyRadius = 0 },
+		"infinite body":                func(value *NPCDefinition) { value.BodyRadius = math.Inf(1) },
+		"NaN interaction":              func(value *NPCDefinition) { value.InteractionDistance = math.NaN() },
+		"empty visual":                 func(value *NPCDefinition) { value.VisualID = "" },
+		"empty interaction type":       func(value *NPCDefinition) { value.InteractionType = "" },
+		"unknown interaction type":     func(value *NPCDefinition) { value.InteractionType = "shop" },
+		"empty interaction content ID": func(value *NPCDefinition) { value.InteractionContentID = "" },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -165,6 +182,43 @@ func TestNPCRegistryRejectsInvalidDefinitions(t *testing.T) {
 	definition := validNPC("npc", "set")
 	if _, err := NewNPCRegistry([]NPCDefinition{definition, definition}); err == nil {
 		t.Fatal("duplicate NPC IDs must fail")
+	}
+}
+
+func TestInformationDialogueRegistryValidatesAndCopiesTopics(t *testing.T) {
+	definition := InformationDialogueDefinition{
+		ID: "information-z", Title: "Title", Introduction: "Introduction",
+		Topics: []InformationDialogueTopicDefinition{{TopicID: "one", Label: "One", Text: "Text"}},
+	}
+	registry, err := NewInformationDialogueRegistry([]InformationDialogueDefinition{
+		definition,
+		{ID: "information-a", Title: "Other", Introduction: "Other introduction", Topics: []InformationDialogueTopicDefinition{{TopicID: "two", Label: "Two", Text: "Other text"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := registry.All(); len(all) != 2 || all[0].ID != "information-a" || all[1].ID != "information-z" {
+		t.Fatalf("information order is not deterministic: %+v", all)
+	}
+	loaded, _ := registry.Get(definition.ID)
+	loaded.Topics[0].Text = "mutated"
+	again, _ := registry.Get(definition.ID)
+	if again.Topics[0].Text == "mutated" {
+		t.Fatal("information topics were not defensively copied")
+	}
+	for name, mutate := range map[string]func(*InformationDialogueDefinition){
+		"no topics":       func(value *InformationDialogueDefinition) { value.Topics = nil },
+		"duplicate topic": func(value *InformationDialogueDefinition) { value.Topics = append(value.Topics, value.Topics[0]) },
+		"placeholder":     func(value *InformationDialogueDefinition) { value.Topics[0].Text = "{{unsupported}}" },
+		"untrimmed label": func(value *InformationDialogueDefinition) { value.Topics[0].Label = " One " },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := copyInformationDialogueDefinition(definition)
+			mutate(&invalid)
+			if _, err := NewInformationDialogueRegistry([]InformationDialogueDefinition{invalid}); err == nil {
+				t.Fatal("expected invalid information dialogue to fail")
+			}
+		})
 	}
 }
 
@@ -251,7 +305,11 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 			return quests, npcs, dialogues, sets
 		},
 		"missing dialogue set": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
-			npcs[0].DialogueSetID = "missing"
+			for index := range npcs {
+				if npcs[index].NPCID == NPCIDRookGuardGatewayCrystal {
+					npcs[index].InteractionContentID = "missing"
+				}
+			}
 			return quests, npcs, dialogues, sets
 		},
 		"missing linked dialogue": func(quests []QuestDefinition, npcs []NPCDefinition, dialogues []DialogueDefinition, sets []DialogueSetDefinition) ([]QuestDefinition, []NPCDefinition, []DialogueDefinition, []DialogueSetDefinition) {
@@ -277,16 +335,16 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			quests, npcs, dialogues, sets := defaultParts(t)
 			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
-			if _, err := NewRegistry(quests, npcs, dialogues, sets); err == nil {
+			if _, err := NewRegistry(quests, npcs, dialogues, sets, mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
 				t.Fatal("expected cross-reference validation to fail")
 			}
 		})
 	}
 
 	quests, npcs, dialogues, sets := defaultParts(t)
-	quests[0].Requirements[0].TargetID = QuestTargetIDRookGuardCrys
-	if _, err := NewRegistry(quests, npcs, dialogues, sets); err != nil {
-		t.Fatalf("reserved Crys target should be accepted without a fake NPC: %v", err)
+	quests[0].Requirements[0].TargetID = "missing"
+	if _, err := NewRegistry(quests, npcs, dialogues, sets, mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
+		t.Fatal("every talk-to-NPC target must name a registered NPC")
 	}
 }
 
@@ -326,7 +384,7 @@ func validQuest(questID, giverID string) QuestDefinition {
 }
 
 func validNPC(npcID, dialogueSetID string) NPCDefinition {
-	return NPCDefinition{NPCID: npcID, Name: "NPC", BodyRadius: 0.35, InteractionDistance: 6, VisualID: "visual", DialogueSetID: dialogueSetID}
+	return NPCDefinition{NPCID: npcID, Name: "NPC", BodyRadius: 0.35, InteractionDistance: 6, VisualID: "visual", InteractionType: NPCInteractionTypeQuestDialogue, InteractionContentID: dialogueSetID}
 }
 
 func validDialogue(dialogueID string) DialogueDefinition {

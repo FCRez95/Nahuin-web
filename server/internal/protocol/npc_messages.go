@@ -47,15 +47,34 @@ type ResolvedDialoguePayload struct {
 	Pages       []DialoguePagePayload `json:"pages"`
 }
 
+type InformationDialogueTopicPayload struct {
+	TopicID string `json:"topicId"`
+	Label   string `json:"label"`
+	Text    string `json:"text"`
+}
+
+type InformationDialoguePayload struct {
+	InformationID string                            `json:"informationId"`
+	Title         string                            `json:"title"`
+	Introduction  string                            `json:"introduction"`
+	Topics        []InformationDialogueTopicPayload `json:"topics"`
+}
+
+type NPCInteractionPayload struct {
+	Type        content.NPCInteractionType  `json:"type"`
+	Dialogue    *ResolvedDialoguePayload    `json:"dialogue,omitempty"`
+	Information *InformationDialoguePayload `json:"information,omitempty"`
+}
+
 type InteractNPCPayload struct {
 	RequestID string `json:"requestId"`
 	NPCID     string `json:"npcId"`
 }
 
 type NPCInteractionStartedPayload struct {
-	RequestID string                  `json:"requestId"`
-	NPC       NPCSnapshot             `json:"npc"`
-	Dialogue  ResolvedDialoguePayload `json:"dialogue"`
+	RequestID   string                `json:"requestId"`
+	NPC         NPCSnapshot           `json:"npc"`
+	Interaction NPCInteractionPayload `json:"interaction"`
 }
 
 type NPCInteractionStartedMessage struct {
@@ -125,15 +144,51 @@ func DialogueToPayload(dialogue content.DialogueDefinition) (ResolvedDialoguePay
 	return payload, nil
 }
 
-func BuildNPCInteractionStartedMessage(requestID string, npc NPCSnapshot, dialogue ResolvedDialoguePayload) NPCInteractionStartedMessage {
+func InformationDialogueToPayload(definition content.InformationDialogueDefinition) InformationDialoguePayload {
+	payload := InformationDialoguePayload{
+		InformationID: definition.ID,
+		Title:         definition.Title,
+		Introduction:  definition.Introduction,
+		Topics:        make([]InformationDialogueTopicPayload, 0, len(definition.Topics)),
+	}
+	for _, topic := range definition.Topics {
+		payload.Topics = append(payload.Topics, InformationDialogueTopicPayload{
+			TopicID: topic.TopicID,
+			Label:   topic.Label,
+			Text:    topic.Text,
+		})
+	}
+	return payload
+}
+
+func BuildNPCInteractionStartedMessage(requestID string, npc NPCSnapshot, interaction NPCInteractionPayload) (NPCInteractionStartedMessage, error) {
+	if err := validateNPCInteractionPayload(interaction); err != nil {
+		return NPCInteractionStartedMessage{}, err
+	}
 	return NPCInteractionStartedMessage{
 		Type: "npc_interaction_started",
 		Payload: NPCInteractionStartedPayload{
-			RequestID: requestID,
-			NPC:       npc,
-			Dialogue:  dialogue,
+			RequestID:   requestID,
+			NPC:         npc,
+			Interaction: interaction,
 		},
+	}, nil
+}
+
+func validateNPCInteractionPayload(interaction NPCInteractionPayload) error {
+	switch interaction.Type {
+	case content.NPCInteractionTypeQuestDialogue:
+		if interaction.Dialogue == nil || interaction.Information != nil {
+			return fmt.Errorf("quest dialogue interaction must contain only dialogue")
+		}
+	case content.NPCInteractionTypeInformationDialogue:
+		if interaction.Information == nil || interaction.Dialogue != nil {
+			return fmt.Errorf("information dialogue interaction must contain only information")
+		}
+	default:
+		return fmt.Errorf("invalid NPC interaction type %q", interaction.Type)
 	}
+	return nil
 }
 
 func BuildNPCInteractionFailedMessage(requestID, npcID, reason string) NPCInteractionFailedMessage {

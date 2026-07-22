@@ -13,7 +13,8 @@ const (
 	DialogueIDRookGuardGatewayReady      = "rookguard_gateway_crystal_ready_to_turn_in"
 	DialogueIDRookGuardGatewayCompleted  = "rookguard_gateway_crystal_completed"
 
-	DialogueActionTypeAcceptQuest = "accept_quest"
+	DialogueActionTypeAcceptQuest   = "accept_quest"
+	DialogueActionTypeCompleteQuest = "complete_quest"
 
 	maxDialoguePages       = 16
 	maxDialogueChoices     = 8
@@ -276,7 +277,7 @@ func validateDialogueDefinition(dialogue DialogueDefinition) error {
 			if choice.Action == nil {
 				return fmt.Errorf("dialogue %q choice %q has no action", dialogue.ID, choice.ChoiceID)
 			}
-			if choice.Action.Type != DialogueActionTypeAcceptQuest {
+			if choice.Action.Type != DialogueActionTypeAcceptQuest && choice.Action.Type != DialogueActionTypeCompleteQuest {
 				return fmt.Errorf("dialogue %q choice %q has invalid action type %q", dialogue.ID, choice.ChoiceID, choice.Action.Type)
 			}
 			if err := validateIdentifier("dialogue action quest ID", choice.Action.QuestID); err != nil {

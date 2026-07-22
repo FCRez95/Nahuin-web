@@ -380,6 +380,7 @@ func (s *State) PlayerCopiesInZone(zoneID string, excludedPlayerID string) []Run
 
 func copyRuntimePlayer(player *RuntimePlayer) RuntimePlayer {
 	playerCopy := *player
+	playerCopy.Stats.Skills = copySkills(player.Stats.Skills)
 	playerCopy.Quests = make([]character.QuestProgress, len(player.Quests))
 	for index, quest := range player.Quests {
 		playerCopy.Quests[index] = quest
@@ -389,6 +390,28 @@ func copyRuntimePlayer(player *RuntimePlayer) RuntimePlayer {
 	playerCopy.Magic = magic.CopyCharacterMagicState(player.Magic)
 	playerCopy.ActiveEffects = append([]PlayerStatusEffect(nil), player.ActiveEffects...)
 	return playerCopy
+}
+
+func copySkills(skills character.Skills) character.Skills {
+	copyProgress := func(progress *character.Progress) *character.Progress {
+		if progress == nil {
+			return nil
+		}
+		value := *progress
+		return &value
+	}
+	return character.Skills{
+		Running:          copyProgress(skills.Running),
+		Dodging:          copyProgress(skills.Dodging),
+		Blocking:         copyProgress(skills.Blocking),
+		UnarmedCombat:    copyProgress(skills.UnarmedCombat),
+		AxeFighting:      copyProgress(skills.AxeFighting),
+		SwordFighting:    copyProgress(skills.SwordFighting),
+		ClubFighting:     copyProgress(skills.ClubFighting),
+		DistanceFighting: copyProgress(skills.DistanceFighting),
+		Shield:           copyProgress(skills.Shield),
+		Magic:            copyProgress(skills.Magic),
+	}
 }
 
 func (s *State) PlayerIDsInZone(zoneID string) map[string]bool {

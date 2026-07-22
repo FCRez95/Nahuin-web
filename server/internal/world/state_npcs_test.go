@@ -1,17 +1,20 @@
 package world
 
 import (
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"nahuin/server/internal/content"
 )
 
-func TestInitializeNPCsCreatesCanonicalGatewayCrystal(t *testing.T) {
+func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	registry, err := content.NewDefaultRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	state := NewState()
+	installRealRookGuardStageTwoMap(t, state)
 	if state.NPCs == nil {
 		t.Fatal("new state must initialize its NPC map")
 	}
@@ -20,20 +23,24 @@ func TestInitializeNPCsCreatesCanonicalGatewayCrystal(t *testing.T) {
 	}
 
 	npcs := state.NPCCopies()
-	if len(npcs) != 1 {
-		t.Fatalf("expected one runtime NPC, got %+v", npcs)
+	if len(npcs) != 2 {
+		t.Fatalf("expected two runtime NPCs, got %+v", npcs)
 	}
-	npc := npcs[0]
-	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.ZoneID != ZoneRookGuard2 || npc.Position != (Position{X: 9, Y: 6}) || npc.BodyRadius != 0.35 {
-		t.Fatalf("unexpected runtime NPC: %+v", npc)
+	crys, ok := state.NPCCopy(content.NPCIDRookGuardCrys)
+	if !ok || crys.ZoneID != ZoneRookGuard2 || crys.Position != RookGuardCrysPosition || crys.BodyRadius != 0.35 {
+		t.Fatalf("unexpected Crys runtime NPC: %+v", crys)
 	}
-	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 1 {
+	crystal, ok := state.NPCCopy(content.NPCIDRookGuardGatewayCrystal)
+	if !ok || crystal.ZoneID != ZoneRookGuard2 || crystal.Position != RookGuardGatewayCrystalPosition || crystal.BodyRadius != 0.35 {
+		t.Fatalf("unexpected Crystal runtime NPC: %+v", crystal)
+	}
+	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 2 {
 		t.Fatal("runtime NPC zone filtering failed")
 	}
 
 	state.NPCs["aaa"] = &RuntimeNPC{NPCID: "aaa", ZoneID: ZoneRookGuard2}
 	ordered := state.NPCCopiesInZone(ZoneRookGuard2)
-	if len(ordered) != 2 || ordered[0].NPCID != "aaa" || ordered[1].NPCID != content.NPCIDRookGuardGatewayCrystal {
+	if len(ordered) != 3 || ordered[0].NPCID != "aaa" || ordered[1].NPCID != content.NPCIDRookGuardCrys || ordered[2].NPCID != content.NPCIDRookGuardGatewayCrystal {
 		t.Fatalf("runtime NPC copies are not deterministic: %+v", ordered)
 	}
 }
@@ -43,13 +50,49 @@ func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
 	if err := state.InitializeNPCs(nil); err == nil {
 		t.Fatal("nil registry must fail")
 	}
-	empty, err := content.NewRegistry(nil, nil, nil, nil)
+	empty, err := content.NewRegistry(nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := state.InitializeNPCs(empty); err == nil {
 		t.Fatal("missing Crystal definition must fail")
 	}
+}
+
+func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	state.NPCs["existing"] = &RuntimeNPC{NPCID: "existing"}
+	if err := state.InitializeNPCs(registry); err == nil {
+		t.Fatal("missing placement map must fail")
+	}
+	if _, ok := state.NPCCopy("existing"); !ok {
+		t.Fatal("failed initialization replaced existing NPC state")
+	}
+	installRealRookGuardStageTwoMap(t, state)
+	if err := state.InitializeNPCs(registry); err != nil {
+		t.Fatal(err)
+	}
+	gameplayMap := state.GameplayMapForZone(ZoneRookGuard2)
+	if !gameplayMap.IsWalkablePosition(RookGuardCrysPosition, 0.35) || !gameplayMap.IsWalkablePosition(RookGuardGatewayCrystalPosition, 0.35) {
+		t.Fatal("canonical NPC placements are not walkable")
+	}
+}
+
+func installRealRookGuardStageTwoMap(t *testing.T, state *State) {
+	t.Helper()
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate world test file")
+	}
+	gameplayMap, err := LoadGameplayMap(filepath.Join(filepath.Dir(filename), "..", "..", "data", "maps", "rookguard_zone2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.SetGameplayMaps(map[string]*GameplayMap{gameplayMap.ZoneID: gameplayMap})
 }
 
 func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {

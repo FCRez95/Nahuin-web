@@ -122,10 +122,10 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 		if r.URL.Path != "/rest/v1/rpc/save_runtime_character_state" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
-		if r.Header.Get("Authorization") != "Bearer test-token" {
+		if r.Header.Get("Authorization") != "Bearer service-secret" {
 			t.Fatalf("unexpected authorization header: %q", r.Header.Get("Authorization"))
 		}
-		if r.Header.Get("apikey") != "anon-key" {
+		if r.Header.Get("apikey") != "service-secret" {
 			t.Fatalf("unexpected apikey header: %q", r.Header.Get("apikey"))
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -141,7 +141,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	stats.Skills.Magic = character.NewProgressPointer(2, character.ExperienceToNextSkillLevel(2))
 	stats.Skills.Magic.CurrentExperience = 15
 
-	store := NewSupabaseCharacterStore(server.URL, "anon-key")
+	store := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret")
 	err := store.SaveRuntimePlayer(context.Background(), &world.RuntimePlayer{
 		PlayerID:       "character-1",
 		Name:           "Noahk",
@@ -180,7 +180,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 			}},
 		},
 		MagicSpecializationPoints: 1,
-	}, "test-token")
+	})
 	if err != nil {
 		t.Fatalf("SaveRuntimePlayer returned error: %v", err)
 	}

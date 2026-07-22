@@ -15,7 +15,7 @@ import (
 )
 
 func TestInteractNPCRequiresBoundAuthenticatedPlayer(t *testing.T) {
-	server := NewServer(world.NewState())
+	server := newTestServer(t)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn, _, err := websocket.Dial(context.Background(), "ws"+httpServer.URL[len("http"):]+"/ws", nil)
@@ -45,10 +45,12 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 		{name: "wrong zone", zone: world.ZoneRookGuard1, position: world.Position{X: 9, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "wrong_zone"},
 		{name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 2.99, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "out_of_range"},
 		{name: "exactly six", zone: world.ZoneRookGuard2, position: world.Position{X: 3, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal},
+		{name: "Crys out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 5.01, Y: 11}, npcID: content.NPCIDRookGuardCrys, wantReason: "out_of_range"},
+		{name: "Crys exactly one", zone: world.ZoneRookGuard2, position: world.Position{X: 5, Y: 11}, npcID: content.NPCIDRookGuardCrys},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server := NewServer(world.NewState())
+			server := newTestServer(t)
 			server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {PlayerID: "player", Name: "Player", ZoneID: test.zone, Position: test.position}}}
 			httpServer := httptest.NewServer(serverHandler(server))
 			defer httpServer.Close()
@@ -65,16 +67,42 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 			}
 			var started protocol.NPCInteractionStartedMessage
 			readJSON(t, conn, &started)
-			if started.Type != "npc_interaction_started" || started.Payload.RequestID != "request" || started.Payload.NPC.NPCID != content.NPCIDRookGuardGatewayCrystal {
+			if started.Type != "npc_interaction_started" || started.Payload.RequestID != "request" || started.Payload.NPC.NPCID != test.npcID {
 				t.Fatalf("unexpected success: %+v", started)
 			}
 		})
 	}
 }
 
+func TestCrysInformationBeforeQuestAcceptanceDoesNotPersist(t *testing.T) {
+	store := &questFlowTestStore{}
+	server := newTestServer(t)
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {
+		PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 4, Y: 10},
+	}}}
+	server.QuestStore = store
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	conn := dialAndEnter(t, httpServer.URL, "player")
+	defer conn.CloseNow()
+
+	sendNPCInteraction(t, conn, "information", content.NPCIDRookGuardCrys)
+	var started protocol.NPCInteractionStartedMessage
+	readJSON(t, conn, &started)
+	if started.Payload.Interaction.Type != content.NPCInteractionTypeInformationDialogue || started.Payload.Interaction.Information == nil {
+		t.Fatalf("unexpected Crys information response: %+v", started)
+	}
+	store.mu.Lock()
+	acceptCalls, advanceCalls, completeCalls := store.acceptCalls, len(store.advanceCalls), store.completeCalls
+	store.mu.Unlock()
+	if acceptCalls != 0 || advanceCalls != 0 || completeCalls != 0 {
+		t.Fatalf("read-only Crys interaction reached quest persistence: accept=%d advance=%d complete=%d", acceptCalls, advanceCalls, completeCalls)
+	}
+}
+
 func TestInteractNPCReturnsResolvedOfferOnlyToRequester(t *testing.T) {
 	state := world.NewState()
-	server := NewServer(state)
+	server := newTestServerWithState(t, state)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
 		"player-a": {PlayerID: "player-a", Name: "A", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}},
 		"player-b": {PlayerID: "player-b", Name: "B", ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 9, Y: 4}},
@@ -89,10 +117,11 @@ func TestInteractNPCReturnsResolvedOfferOnlyToRequester(t *testing.T) {
 	sendNPCInteraction(t, a, "offer", content.NPCIDRookGuardGatewayCrystal)
 	var started protocol.NPCInteractionStartedMessage
 	readJSON(t, a, &started)
-	if started.Payload.Dialogue.DialogueID != content.DialogueIDRookGuardGatewayOffer || len(started.Payload.Dialogue.Pages) != 5 || len(started.Payload.Dialogue.Pages[3].Choices) != 1 {
-		t.Fatalf("unexpected resolved offer: %+v", started.Payload.Dialogue)
+	dialogue := started.Payload.Interaction.Dialogue
+	if started.Payload.Interaction.Type != content.NPCInteractionTypeQuestDialogue || dialogue == nil || dialogue.DialogueID != content.DialogueIDRookGuardGatewayOffer || len(dialogue.Pages) != 5 || len(dialogue.Pages[3].Choices) != 1 {
+		t.Fatalf("unexpected resolved offer: %+v", started.Payload.Interaction)
 	}
-	choice := started.Payload.Dialogue.Pages[3].Choices[0]
+	choice := dialogue.Pages[3].Choices[0]
 	if choice.Action.Type != content.DialogueActionTypeAcceptQuest || choice.Action.QuestID != content.QuestIDRookGuardFirstStepsBeyondStone {
 		t.Fatalf("unexpected typed choice action: %+v", choice)
 	}

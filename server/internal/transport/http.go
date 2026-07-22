@@ -3,9 +3,11 @@ package transport
 import (
 	"encoding/json"
 	"log"
+	"net/http"
+	"strings"
+
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
-	"net/http"
 )
 
 func (s *Server) HealthzHandler(w http.ResponseWriter, r *http.Request) {
@@ -53,10 +55,24 @@ func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "missing playerId", http.StatusBadRequest)
 		return
 	}
+	if s.CharacterAuthorizer == nil {
+		http.Error(w, "character authorization unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+	parts := strings.SplitN(authorization, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := s.CharacterAuthorizer.AuthorizeCharacter(r.Context(), playerID, strings.TrimSpace(parts[1])); err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 
 	player, ok := s.State.PlayerCopy(playerID)
 	if !ok {
-		http.Error(w, "player not found", http.StatusNotFound)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 

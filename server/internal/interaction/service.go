@@ -17,8 +17,8 @@ var (
 )
 
 type Result struct {
-	NPC      protocol.NPCSnapshot
-	Dialogue protocol.ResolvedDialoguePayload
+	NPC         protocol.NPCSnapshot
+	Interaction protocol.NPCInteractionPayload
 }
 
 type Service struct {
@@ -26,27 +26,65 @@ type Service struct {
 }
 
 func (service Service) Interact(player world.RuntimePlayer, npc world.RuntimeNPC, journal []character.QuestProgress) (Result, error) {
-	if service.Registry == nil || service.Registry.NPCs() == nil || service.Registry.Dialogues() == nil || service.Registry.Quests() == nil {
-		return Result{}, fmt.Errorf("content registry is unavailable")
+	npcDefinition, err := service.Validate(player, npc)
+	if err != nil {
+		return Result{}, err
+	}
+	return service.Resolve(npc, npcDefinition, journal)
+}
+
+func (service Service) Validate(player world.RuntimePlayer, npc world.RuntimeNPC) (content.NPCDefinition, error) {
+	if service.Registry == nil || service.Registry.NPCs() == nil {
+		return content.NPCDefinition{}, fmt.Errorf("content registry is unavailable")
 	}
 	npcDefinition, ok := service.Registry.NPCs().Get(npc.NPCID)
 	if !ok {
-		return Result{}, ErrNPCNotFound
+		return content.NPCDefinition{}, ErrNPCNotFound
 	}
 	if player.ZoneID == "" || player.ZoneID != npc.ZoneID {
-		return Result{}, ErrWrongZone
+		return content.NPCDefinition{}, ErrWrongZone
 	}
 	if world.DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
-		return Result{}, ErrOutOfRange
+		return content.NPCDefinition{}, ErrOutOfRange
 	}
+	return npcDefinition, nil
+}
 
-	dialogueSet, ok := service.Registry.Dialogues().Set(npcDefinition.DialogueSetID)
+func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDefinition, journal []character.QuestProgress) (Result, error) {
+	if service.Registry == nil || service.Registry.NPCs() == nil || service.Registry.Dialogues() == nil || service.Registry.InformationDialogues() == nil || service.Registry.Quests() == nil {
+		return Result{}, fmt.Errorf("content registry is unavailable")
+	}
+	npcSnapshot, err := protocol.NPCToSnapshot(service.Registry, npc)
+	if err != nil {
+		return Result{}, err
+	}
+	switch npcDefinition.InteractionType {
+	case content.NPCInteractionTypeQuestDialogue:
+		interaction, err := service.resolveQuestDialogue(npcDefinition, journal)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{NPC: npcSnapshot, Interaction: interaction}, nil
+	case content.NPCInteractionTypeInformationDialogue:
+		definition, ok := service.Registry.InformationDialogues().Get(npcDefinition.InteractionContentID)
+		if !ok {
+			return Result{}, fmt.Errorf("NPC %q references missing information dialogue %q", npc.NPCID, npcDefinition.InteractionContentID)
+		}
+		information := protocol.InformationDialogueToPayload(definition)
+		return Result{NPC: npcSnapshot, Interaction: protocol.NPCInteractionPayload{Type: content.NPCInteractionTypeInformationDialogue, Information: &information}}, nil
+	default:
+		return Result{}, fmt.Errorf("NPC %q has unsupported interaction type %q", npc.NPCID, npcDefinition.InteractionType)
+	}
+}
+
+func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition, journal []character.QuestProgress) (protocol.NPCInteractionPayload, error) {
+	dialogueSet, ok := service.Registry.Dialogues().Set(npcDefinition.InteractionContentID)
 	if !ok {
-		return Result{}, fmt.Errorf("NPC %q references missing dialogue set %q", npc.NPCID, npcDefinition.DialogueSetID)
+		return protocol.NPCInteractionPayload{}, fmt.Errorf("NPC %q references missing dialogue set %q", npcDefinition.NPCID, npcDefinition.InteractionContentID)
 	}
 	questDefinition, ok := service.Registry.Quests().Get(dialogueSet.QuestID)
 	if !ok {
-		return Result{}, fmt.Errorf("dialogue set %q references missing quest %q", dialogueSet.ID, dialogueSet.QuestID)
+		return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue set %q references missing quest %q", dialogueSet.ID, dialogueSet.QuestID)
 	}
 
 	variant := content.DialogueVariantOffer
@@ -61,23 +99,19 @@ func (service Service) Interact(player world.RuntimePlayer, npc world.RuntimeNPC
 		case character.QuestStatusCompleted:
 			variant = content.DialogueVariantCompleted
 		default:
-			return Result{}, fmt.Errorf("quest %q has invalid status %q", progress.QuestID, progress.Status)
+			return protocol.NPCInteractionPayload{}, fmt.Errorf("quest %q has invalid status %q", progress.QuestID, progress.Status)
 		}
 	}
 
 	dialogueDefinition, err := service.Registry.Dialogues().Resolve(dialogueSet.ID, variant, replacements)
 	if err != nil {
-		return Result{}, err
-	}
-	npcSnapshot, err := protocol.NPCToSnapshot(service.Registry, npc)
-	if err != nil {
-		return Result{}, err
+		return protocol.NPCInteractionPayload{}, err
 	}
 	dialogue, err := protocol.DialogueToPayload(dialogueDefinition)
 	if err != nil {
-		return Result{}, err
+		return protocol.NPCInteractionPayload{}, err
 	}
-	return Result{NPC: npcSnapshot, Dialogue: dialogue}, nil
+	return protocol.NPCInteractionPayload{Type: content.NPCInteractionTypeQuestDialogue, Dialogue: &dialogue}, nil
 }
 
 func findQuestProgress(journal []character.QuestProgress, questID string) (character.QuestProgress, bool) {

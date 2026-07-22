@@ -7,12 +7,24 @@ import (
 )
 
 type NPCDefinition struct {
-	NPCID               string
-	Name                string
-	BodyRadius          float64
-	InteractionDistance float64
-	VisualID            string
-	DialogueSetID       string
+	NPCID                string
+	Name                 string
+	BodyRadius           float64
+	InteractionDistance  float64
+	VisualID             string
+	InteractionType      NPCInteractionType
+	InteractionContentID string
+}
+
+type NPCInteractionType string
+
+const (
+	NPCInteractionTypeQuestDialogue       NPCInteractionType = "quest_dialogue"
+	NPCInteractionTypeInformationDialogue NPCInteractionType = "information_dialogue"
+)
+
+func (interactionType NPCInteractionType) valid() bool {
+	return interactionType == NPCInteractionTypeQuestDialogue || interactionType == NPCInteractionTypeInformationDialogue
 }
 
 type NPCRegistry struct {
@@ -74,7 +86,10 @@ func validateNPCDefinition(definition NPCDefinition) error {
 	if err := validateIdentifier("NPC visual ID", definition.VisualID); err != nil {
 		return fmt.Errorf("NPC %q: %w", definition.NPCID, err)
 	}
-	if err := validateIdentifier("NPC dialogue set ID", definition.DialogueSetID); err != nil {
+	if !definition.InteractionType.valid() {
+		return fmt.Errorf("NPC %q has invalid interaction type %q", definition.NPCID, definition.InteractionType)
+	}
+	if err := validateIdentifier("NPC interaction content ID", definition.InteractionContentID); err != nil {
 		return fmt.Errorf("NPC %q: %w", definition.NPCID, err)
 	}
 	return nil

@@ -89,9 +89,61 @@ type QuestAcceptFailedMessage struct {
 	Payload QuestAcceptFailedPayload `json:"payload"`
 }
 
+type QuestProgressedPayload struct {
+	RequestID     string       `json:"requestId"`
+	RequirementID string       `json:"requirementId"`
+	Quest         QuestSummary `json:"quest"`
+}
+
+type QuestProgressedMessage struct {
+	Type    string                 `json:"type"`
+	Payload QuestProgressedPayload `json:"payload"`
+}
+
+type CompleteQuestPayload struct {
+	RequestID string `json:"requestId"`
+	QuestID   string `json:"questId"`
+	NPCID     string `json:"npcId"`
+}
+
+type QuestCompletedPayload struct {
+	RequestID        string                    `json:"requestId"`
+	Quest            QuestSummary              `json:"quest"`
+	RewardExperience int                       `json:"rewardExperience"`
+	Progression      PlayerProgressionSnapshot `json:"progression"`
+}
+
+type QuestCompletedMessage struct {
+	Type    string                `json:"type"`
+	Payload QuestCompletedPayload `json:"payload"`
+}
+
+type QuestCompleteFailedPayload struct {
+	RequestID string `json:"requestId"`
+	QuestID   string `json:"questId"`
+	Reason    string `json:"reason"`
+}
+
+type QuestCompleteFailedMessage struct {
+	Type    string                     `json:"type"`
+	Payload QuestCompleteFailedPayload `json:"payload"`
+}
+
 func BuildQuestAcceptedMessage(requestID string, quest QuestSummary) QuestAcceptedMessage {
 	return QuestAcceptedMessage{"quest_accepted", QuestAcceptedPayload{requestID, quest}}
 }
 func BuildQuestAcceptFailedMessage(requestID, questID, reason string) QuestAcceptFailedMessage {
 	return QuestAcceptFailedMessage{"quest_accept_failed", QuestAcceptFailedPayload{requestID, questID, reason}}
+}
+
+func BuildQuestProgressedMessage(requestID, requirementID string, quest QuestSummary) QuestProgressedMessage {
+	return QuestProgressedMessage{"quest_progressed", QuestProgressedPayload{requestID, requirementID, quest}}
+}
+
+func BuildQuestCompletedMessage(requestID string, quest QuestSummary, rewardExperience int, progression PlayerProgressionSnapshot) QuestCompletedMessage {
+	return QuestCompletedMessage{"quest_completed", QuestCompletedPayload{requestID, quest, rewardExperience, progression}}
+}
+
+func BuildQuestCompleteFailedMessage(requestID, questID, reason string) QuestCompleteFailedMessage {
+	return QuestCompleteFailedMessage{"quest_complete_failed", QuestCompleteFailedPayload{requestID, questID, reason}}
 }
