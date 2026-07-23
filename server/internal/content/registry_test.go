@@ -15,7 +15,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		t.Fatalf("expected one quest, got %d", len(quests))
 	}
 	quest := quests[0]
-	if quest.QuestID != QuestIDRookGuardFirstStepsBeyondStone || quest.Title != "First Steps Beyond Stone" || quest.QuestGiverID != NPCIDRookGuardGatewayCrystal || quest.Rewards.Experience != 25 {
+	if quest.QuestID != QuestIDRookGuardFirstStepsBeyondStone || quest.Title != "First Steps Beyond Stone" || quest.QuestGiverID != NPCIDRookGuardGatewayCrystal || quest.RewardExperience != 25 {
 		t.Fatalf("unexpected quest definition: %+v", quest)
 	}
 	if len(quest.Requirements) != 2 || quest.Requirements[0].RequirementID != QuestRequirementIDSpeakWithCrys || quest.Requirements[1].RequirementID != QuestRequirementIDReturnToGatewayCrystal {
@@ -93,9 +93,10 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 		t.Fatalf("giver order is not deterministic: %v", got)
 	}
 	all[0].Requirements[0].Text = "mutated"
+	all[0].AcceptanceItemIDs = append(all[0].AcceptanceItemIDs, "mutated")
 	again, _ := questRegistry.Get("quest-a")
-	if again.Requirements[0].Text == "mutated" {
-		t.Fatal("quest requirements were not defensively copied")
+	if again.Requirements[0].Text == "mutated" || len(again.AcceptanceItemIDs) != 0 {
+		t.Fatal("quest definition slices were not defensively copied")
 	}
 
 	registry := mustDefaultRegistry(t)
@@ -127,6 +128,84 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 	}
 }
 
+func TestQuestRegistryValidatesActionRequirementsAndRewards(t *testing.T) {
+	validWeaponLesson := QuestDefinition{
+		QuestID: "weapon_lesson", Title: "Weapon", Description: "Train.", QuestGiverID: "giver",
+		Requirements: []QuestRequirementDefinition{
+			{RequirementID: "hits", Type: QuestRequirementTypeWeaponHits, RequiredSkillID: SkillIDAxeFighting, RequiredCount: 20, Text: "Hit."},
+			{RequirementID: "kills", Type: QuestRequirementTypeMonsterKills, RequiredSkillID: SkillIDAxeFighting, RequiredCount: 5, Text: "Kill."},
+			{RequirementID: "return", Type: QuestRequirementTypeReturnToQuestGiver, TargetID: "giver", RequiredCount: 1, Text: "Return."},
+		},
+		AcceptanceItemIDs:  []string{"training_axe"},
+		RewardExperience:   25,
+		RewardLearnedSkill: SkillIDAxeFighting,
+	}
+	if _, err := NewQuestRegistry([]QuestDefinition{validWeaponLesson}); err != nil {
+		t.Fatalf("valid weapon lesson failed: %v", err)
+	}
+
+	tests := map[string]func(*QuestDefinition){
+		"unknown acceptance item": func(value *QuestDefinition) {
+			value.AcceptanceItemIDs = []string{"missing"}
+		},
+		"duplicate acceptance item": func(value *QuestDefinition) {
+			value.AcceptanceItemIDs = []string{"training_axe", "training_axe"}
+		},
+		"invalid learned skill": func(value *QuestDefinition) {
+			value.RewardLearnedSkill = "unknown"
+		},
+		"weapon without skill": func(value *QuestDefinition) {
+			value.Requirements[0].RequiredSkillID = ""
+		},
+		"weapon with non-weapon skill": func(value *QuestDefinition) {
+			value.Requirements[0].RequiredSkillID = SkillIDRunning
+		},
+		"weapon with target": func(value *QuestDefinition) {
+			value.Requirements[0].TargetID = "monster"
+		},
+		"talk with skill": func(value *QuestDefinition) {
+			value.Requirements[0] = QuestRequirementDefinition{RequirementID: "hits", Type: QuestRequirementTypeTalkToNPC, TargetID: "guide", RequiredSkillID: SkillIDAxeFighting, RequiredCount: 1, Text: "Talk."}
+		},
+		"distance with qualifier": func(value *QuestDefinition) {
+			value.Requirements[0] = QuestRequirementDefinition{RequirementID: "hits", Type: QuestRequirementTypeDistanceTraveled, TargetID: "somewhere", RequiredCount: 20, Text: "Travel."}
+		},
+		"learned skill without return": func(value *QuestDefinition) {
+			value.Requirements = value.Requirements[:2]
+		},
+		"learned skill with non-final return": func(value *QuestDefinition) {
+			value.Requirements[1], value.Requirements[2] = value.Requirements[2], value.Requirements[1]
+		},
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			definition := copyQuestDefinition(validWeaponLesson)
+			mutate(&definition)
+			if _, err := NewQuestRegistry([]QuestDefinition{definition}); err == nil {
+				t.Fatal("expected invalid lesson to fail")
+			}
+		})
+	}
+
+	for _, requirementType := range []QuestRequirementType{
+		QuestRequirementTypeDistanceTraveled,
+		QuestRequirementTypeIncomingHits,
+		QuestRequirementTypeSuccessfulBlocks,
+		QuestRequirementTypeSuccessfulDodges,
+	} {
+		definition := QuestDefinition{
+			QuestID: "lesson_" + string(requirementType), Title: "Lesson", Description: "Train.", QuestGiverID: "giver",
+			Requirements: []QuestRequirementDefinition{
+				{RequirementID: "action", Type: requirementType, RequiredCount: 1, Text: "Act."},
+				{RequirementID: "return", Type: QuestRequirementTypeReturnToQuestGiver, TargetID: "giver", RequiredCount: 1, Text: "Return."},
+			},
+			RewardLearnedSkill: SkillIDRunning,
+		}
+		if _, err := NewQuestRegistry([]QuestDefinition{definition}); err != nil {
+			t.Fatalf("valid %q lesson failed: %v", requirementType, err)
+		}
+	}
+}
+
 func TestQuestRegistryRejectsInvalidDefinitions(t *testing.T) {
 	tests := map[string]func(*QuestDefinition){
 		"empty quest ID":              func(value *QuestDefinition) { value.QuestID = "" },
@@ -141,7 +220,7 @@ func TestQuestRegistryRejectsInvalidDefinitions(t *testing.T) {
 		"empty requirement target":    func(value *QuestDefinition) { value.Requirements[0].TargetID = "" },
 		"non-positive required count": func(value *QuestDefinition) { value.Requirements[0].RequiredCount = 0 },
 		"empty requirement text":      func(value *QuestDefinition) { value.Requirements[0].Text = "" },
-		"negative XP":                 func(value *QuestDefinition) { value.Rewards.Experience = -1 },
+		"negative XP":                 func(value *QuestDefinition) { value.RewardExperience = -1 },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

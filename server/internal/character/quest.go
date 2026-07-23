@@ -17,6 +17,7 @@ type QuestRequirementProgress struct {
 	CurrentCount  int
 	RequiredCount int
 	SequenceIndex int
+	PartialCount  float64
 }
 type QuestProgress struct {
 	QuestID         string

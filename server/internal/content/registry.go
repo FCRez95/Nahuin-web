@@ -50,7 +50,7 @@ func NewDefaultRegistry() (*Registry, error) {
 			{RequirementID: QuestRequirementIDSpeakWithCrys, Type: QuestRequirementTypeTalkToNPC, TargetID: NPCIDRookGuardCrys, RequiredCount: 1, Text: "Speak with Crys and learn more about this zone."},
 			{RequirementID: QuestRequirementIDReturnToGatewayCrystal, Type: QuestRequirementTypeReturnToQuestGiver, TargetID: NPCIDRookGuardGatewayCrystal, RequiredCount: 1, Text: "Return to the RookGuard Gateway Crystal."},
 		},
-		Rewards: QuestRewardDefinition{Experience: 25},
+		RewardExperience: 25,
 	}
 	crystal := NPCDefinition{
 		NPCID:                NPCIDRookGuardGatewayCrystal,

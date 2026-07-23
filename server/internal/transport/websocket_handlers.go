@@ -258,7 +258,7 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 		if !valid || !found {
 			return fail("player_not_in_world")
 		}
-		return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.Rewards.Experience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
+		return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.RewardExperience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
 	}
 	if liveProgress.Status != character.QuestStatusReadyToTurnIn && !(liveProgress.Status == character.QuestStatusCompleted && s.isQuestPersistencePending(client, payload.QuestID)) {
 		return fail("quest_not_ready")
@@ -274,7 +274,7 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	if questflow.ValidateProgressSnapshot(definition, canonicalProgress) != nil || questflow.ValidateCompletionTransition(definition, liveProgress, canonicalProgress) != nil {
 		return fail("invalid_persistence_result")
 	}
-	persistenceSnapshot, _, err := s.State.ApplyPlayerQuestCompletion(playerID, canonicalProgress, definition.Rewards.Experience)
+	persistenceSnapshot, _, err := s.State.ApplyPlayerQuestCompletion(playerID, canonicalProgress, definition.RewardExperience)
 	if err != nil {
 		return fail("invalid_quest_progress")
 	}
@@ -294,7 +294,7 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	if !valid {
 		return fail("invalid_persistence_result")
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.Rewards.Experience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
+	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, definition.RewardExperience, protocol.PlayerToProgressionSnapshot(responsePlayer)))
 }
 
 func (s *Server) persistRuntimePlayerSnapshot(ctx context.Context, client *Client, persistenceSnapshot world.RuntimePlayer) error {

@@ -48,7 +48,7 @@ func BuildQuestSummary(registry *content.Registry, progress character.QuestProgr
 	for _, requirement := range definition.Requirements {
 		requirements = append(requirements, QuestRequirementSummary{requirement.RequirementID, requirement.Type, requirement.TargetID, requirement.RequiredCount, counts[requirement.RequirementID], requirement.Text})
 	}
-	return QuestSummary{definition.QuestID, definition.Title, definition.Description, definition.QuestGiverID, progress.Status, requirements, QuestRewardSummary{definition.Rewards.Experience}, progress.AcceptedAtUnix, progress.CompletedAtUnix}, true
+	return QuestSummary{definition.QuestID, definition.Title, definition.Description, definition.QuestGiverID, progress.Status, requirements, QuestRewardSummary{definition.RewardExperience}, progress.AcceptedAtUnix, progress.CompletedAtUnix}, true
 }
 func BuildQuestJournalSummary(registry *content.Registry, progress []character.QuestProgress) QuestJournalSummary {
 	journal := QuestJournalSummary{ActiveQuests: []QuestSummary{}, QuestHistory: []QuestSummary{}}
