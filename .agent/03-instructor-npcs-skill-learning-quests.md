@@ -1,440 +1,385 @@
-# Add instructor NPCs, skill-learning quests, and batched quest progress
+# Add instructor NPCs and save-and-leave skill quests
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.MD` from the repository root. A future implementer must be able to complete the work from only the working tree and this file; do not assume access to the design conversation that produced it.
 
 ## Purpose / Big Picture
 
-After this work, the second RookGuard trial contains four instructor NPCs. The Melee Weapons Instructor teaches Axe Fighting, Sword Fighting, and Club Fighting. The Ranged Weapons Instructor teaches Distance Fighting. The Essencial Skills Instructor teaches Running and Shield. The Effective Combat Instructor teaches Blocking and Dodging. Each lesson is an independently accepted quest, and each instructor permits at most one of their lessons to be active or ready for turn-in at a time. A player can still train with different instructors concurrently.
+After this work, the second RookGuard trial contains four instructor NPCs. The Melee Weapons Instructor teaches Axe Fighting, Sword Fighting, and Club Fighting. The Ranged Weapons Instructor teaches Distance Fighting. The Essencial Skills Instructor teaches Running and Shield. The Effective Combat Instructor teaches Blocking and Dodging. Each lesson is an ordinary quest, and an instructor permits at most one of that instructor's lessons (quests) to be active or ready for turn-in at a time. A player may still train with different instructors concurrently.
 
-Accepting a lesson gives the player the basic equipment needed for that lesson when equipment is required. Completing it gives 25 character experience and teaches its named skill at level 1 with zero skill experience. Quest acceptance, equipment grants, batched requirement checkpoints, completion, skill learning, and character experience are server-authoritative and retry-safe. Repeating an acceptance or completion request cannot duplicate equipment, experience, or a learned skill.
+Accepting a lesson gives the player the basic equipment needed for it when equipment is required. Completing it gives 25 character experience and teaches its named skill at level 1 with zero skill experience. Repeating an acceptance or completion action in one online session cannot duplicate equipment, experience, or learning. Fresh characters begin with no learned skills. Unarmed Combat is an innate, instructor-independent skill: the first unarmed attack that deals positive damage learns it at level 1 and awards the standard 5 skill experience, so it begins at 5/50. Other missing skills never appear merely because an untrained player performed a related action. Magic follows that no-automatic-learning rule but is deliberately absent from this tutorial's quests and dialogue.
 
-Skills no longer appear merely because an untrained player performed a related action. Unarmed Combat remains innate and is present on every new character. Every other existing skill, including Magic, gains experience only when its progress already exists. Magic is deliberately absent from this tutorial's dialogue and quests; its acquisition flow remains future work. Shield retains its existing name and passive behavior: it represents knowing how to angle a weapon, use armor, and present protected areas so connected attacks deal less damage. It is always active, does not require a physical shield, and is distinct from Blocking or Dodging, which prevent an attack from connecting.
+Quest state is authoritative in server memory while a character is online. Acceptance, action progress, returns, completion, equipment grants, learned skills, and Running experience perform no database write during gameplay. A confirmed successful save-and-leave writes the complete durable character projection—including all accepted and completed quests and all of their requirement progress—in one PostgreSQL transaction. Runtime-only combat targets, effects, timers, prepared actions, connection state, and first-login flags are not part of this durability contract. Consequently, every durable field in that projection becomes committed together. Local validation failure or a definite PostgreSQL error means nothing was saved; a timeout or connection loss after dispatch has an indeterminate outcome until the live snapshot is retried successfully. An unexpected network disconnect, browser termination, server crash, or process restart can lose every change since the previous confirmed successful save-and-leave, except that a prior indeterminate save attempt may in fact have committed. This limitation is intentional for this feature and must be visible in development documentation; online checkpoints and crash recovery belong to a future ExecPlan.
 
-The action requirements are authoritative gameplay observations rather than browser claims. Each weapon lesson requires 20 damaging hits and 5 killing blows with the matching equipped weapon type, followed by a return to the instructor. Running requires 200 accepted world units of movement and a return. Shield requires 30 connected enemy attacks, even if equipment reduces final damage to zero, and a return. Blocking and Dodging require five successful corresponding defenses and a return. Gameplay objectives within one quest progress concurrently; only the final return is gated on all earlier objectives being complete. A killing weapon attack can therefore advance both its hit and kill requirements.
+Each weapon lesson requires 20 damaging hits and 5 killing blows with the matching equipped weapon type, followed by a return to the instructor. Running requires 200 server-accepted world units and a return. Shield requires 30 enemy attacks that connect, including attacks whose final damage is reduced to zero, and a return. Blocking and Dodging each require five successful corresponding defenses and a return. Gameplay objectives within a quest progress concurrently. Only the final return is gated on all earlier objectives. One killing weapon attack therefore supplies both its hit and kill facts to one atomic runtime mutation.
 
-Frequent gameplay events update the online player's in-memory journal immediately and update the UI immediately, but they do not each issue a database request. The server coalesces changed requirements and persists absolute high-water marks in larger checkpoints: five discrete actions or 25 traveled units, immediate requirement completion, a maximum dirty age of 60 seconds, and forced flushes before return, completion, clean logout, or disconnect removal. Absolute counts make a retry idempotent. A process crash can lose only the bounded unflushed window; eliminating that window would require a durable event log and is explicitly outside this plan.
+Running is the live end-to-end teaching demonstration. After Running is learned, every 100 server-accepted world units award 5 Running experience, and excess distance remains toward the next award. The 200 units traveled before learning Running satisfy only the quest and are never banked as later skill experience. Save-and-leave preserves both quest distance fractions and the post-learning Running remainder.
 
-Running becomes the first live end-to-end skill-teaching demonstration. After Running is learned, every 100 server-accepted world units award 5 Running experience while preserving excess distance toward the next award. The 200 units traveled before learning Running satisfy only the quest and are never banked as post-learning skill experience. The Running distance remainder is durable across a normal save and reconnect.
+All eight quest definitions and all four instructors are created now, and every lesson is available for acceptance in production Stage 2. Because Stage 2 does not yet contain the combat prerequisites, Running is the only lesson that can be completed naturally in the current zone. An accepted combat lesson remains in the journal, including zero requirement counts, and occupies that instructor's one-current-lesson slot until later zone content makes its actions possible. This deliberate developer-stage limitation adds no availability flag, warning dialogue, abandonment flow, or temporary shortcut. Controlled tests construct deterministic monsters to prove the complete combat event, equipment, reward, and learning paths.
 
-All eight quests, their combat/movement event rules, persistence, equipment rewards, NPCs, dialogue, client presentation, and deterministic integration tests are in scope. Stage 2 monster spawns, monster respawning, death recovery, hunting-area expansion, and custom character art are not. Consequently, Running is the only lesson required to be manually completable in the current live map. Combat lessons remain visible and acceptable, provide their equipment when needed, and are proven with controlled tests that create the required monsters. Because there is no abandonment flow, accepting an unavailable combat lesson intentionally occupies that instructor's lesson slot until later zone content makes it completable.
+Shield retains its existing name and passive meaning. It represents knowing how to use armor, a weapon, angles, and protected areas so connected attacks deal less damage. It does not require a physical shield and remains distinct from Blocking and Dodging, which prevent an attack from connecting. Direct item statistics always work, but an equipment bonus to a named skill contributes only after that skill has been learned; equipping the Wooden Shield cannot bootstrap unlearned Shield knowledge.
 
-Crys's flat Skills paragraph becomes a shallow information hierarchy. The Skills root explains learning, and child topics explain the learning rule and the four current instructors. Existing information topics remain roots. The hierarchy uses optional parent IDs in the existing flat payload rather than recursive data, so it is a contained extension rather than a new dialogue engine.
+Crys's flat Skills paragraph becomes a shallow hierarchy. The Skills root explains learning, while child topics explain the learning rule and the four current instructors. Existing information topics remain roots. Optional parent IDs extend the existing flat payload without creating recursive server data or additional dialogue requests.
 
-The completed live behavior is visible on a fresh character by reaching Stage 2, speaking with the Essencial Skills Instructor, accepting Running, walking a cumulative 200 valid units, returning, completing the lesson, observing Running appear at level 1 alongside innate Unarmed Combat, and then walking another 100 units to receive 5 Running experience. Crys explains the same rules and lists all four instructors. Automated tests demonstrate the seven combat lessons, one-active-lesson restriction, equipment grants, batching thresholds, retries, atomic durable completion, and absence of automatic learning.
+The completed behavior is visible by entering Stage 2, speaking with the Essencial Skills Instructor, accepting Running, walking 200 valid units, returning, completing the lesson, observing Running appear at level 1, and then walking another 100 units to reach 5/50 Running experience. The current journal and skill progress are visible when the Character Menu requests a fresh live character summary; ordinary gameplay does not continuously project either to the browser. After save-and-leave and reconnect, the quest history, character XP, learned Running skill, and remainder are still present. A fresh character initially shows no skills; in an environment with a valid target, the first positive-damage unarmed hit makes Unarmed Combat appear at 5/50. Crys explains the instructor-learning rule, the action-discovered Unarmed exception, and all four instructors.
 
 ## Progress
 
 - [x] (2026-07-22 11:46Z) Read `.agent/PLANS.MD`, the three existing ExecPlans, and the current content, dialogue, interaction, quest-flow, skill, combat, movement, persistence, protocol, client controller/modal, map, migration, and documentation implementations.
 - [x] (2026-07-22 11:46Z) Verified the clean baseline: `go test ./...`, focused race tests, all 9 Vitest cases, TypeScript checking, production build, Stage 2 map byte comparison, and `git diff --check` pass. Vite retains only the existing 656.36 kB chunk-size warning.
-- [x] (2026-07-22 11:46Z) Recorded the settled feature rules, content boundary, batching/durability contract, equipment behavior, Shield semantics, Running progression, and current-zone limitation in this first implementation-ready ExecPlan. No application code was changed.
-- [x] (2026-07-22 12:12Z) Renamed the player-facing instructor for Running and Shield to Essencial Skills Instructor throughout the plan while retaining the existing support-skills internal identifiers and grouping.
-- [ ] Milestone 1: establish canonical skill IDs, explicit learning, concurrent requirement/event rules, and innate Unarmed Combat behavior.
-- [ ] Milestone 2: add quest-giver dialogue groups, the four instructors, eight quests, placements, procedural visuals, and hierarchical Crys content.
-- [ ] Milestone 3: add the additive Supabase migration and adapters for idempotent acceptance equipment, absolute batched checkpoints, Running remainder, and atomic completion plus reward persistence.
-- [ ] Milestone 4: connect movement and combat facts to immediate live progress, Running experience, the coalescing checkpoint coordinator, forced lifecycle flushes, and reward application.
-- [ ] Milestone 5: update protocol and client behavior for live progress, granted items, learned skills, multi-quest instructor choices, hierarchical information, and refresh behavior.
-- [ ] Milestone 6: run database/server/client verification, complete the Running walkthrough, verify the non-completable combat lesson boundary, update documentation, and record evidence.
+- [x] (2026-07-22 11:46Z) Recorded the initial instructor, quest, explicit-learning, Running, Shield, content, and current-zone definitions. No application code was changed.
+- [x] (2026-07-22 12:12Z) Renamed the player-facing instructor for Running and Shield to Essencial Skills Instructor while retaining support-skills internal identifiers.
+- [x] (2026-07-22 21:31Z) Replaced mid-session quest RPCs and checkpoints with one atomic save-and-leave durability boundary after reviewing the concurrency/recovery cost. Added the explicit save-and-leave crash-loss behavior, server-authoritative quest progression, initial movement baseline, atomic multi-requirement action facts, and unlearned equipment-bonus rule. No application code was changed.
+- [x] (2026-07-22 21:48Z) Completed the post-review consistency pass: prescribed the exact full-save signature and detached validation order, revoked dormant quest-write access, made milestone activation gates safe, completed the canonical quest/dialogue catalog, and tightened idempotency, movement, and rollback tests. No application code was changed.
+- [x] (2026-07-23 17:10Z) Reconciled the plan with the latest definitions: all lessons are acceptable, quest and ordinary skill progress stay server-side until the Character Menu loads live state, `skill_level_up` identifies the leveled skill, and Unarmed Combat is learned by its first positive-damage action with 5 XP. Clarified that atomic action facts update only runtime state and are unrelated to database batching. No application code was changed.
+- [ ] Milestone 1: centralize the existing skill IDs, add explicit learning helpers, and define atomic runtime quest-action facts without changing live production behavior.
+- [ ] Milestone 2: extend the full runtime save/load snapshot with every quest and requirement plus Running remainders, and move existing Quest 1 acceptance/progress/completion to in-memory mutations saved only on save-and-leave.
+- [ ] Milestone 3: add the four instructors, eight acceptable fixture-tested quests, grouped dialogue, hierarchical Crys content, completion reward payloads, and procedural visuals without placing the instructors in the live world yet.
+- [ ] Milestone 4: connect movement and combat facts, enforce instructor-only learning except the action-discovered Unarmed skill, activate all four instructors and all eight offers, and include skill identity in level-up messages.
+- [ ] Milestone 5: run database/server/client verification, complete the Running walkthrough and save/reconnect proof, verify every combat acceptance and the deterministic combat paths, update documentation, and record evidence.
 
 ## Surprises & Discoveries
 
-- Observation: An NPC of type `quest_dialogue` currently references exactly one `DialogueSetDefinition`, and that set references exactly one quest.
-  Evidence: `server/internal/content/npc.go::NPCDefinition.InteractionContentID`, `server/internal/content/dialogue.go::DialogueSetDefinition.QuestID`, and `server/internal/interaction/service.go::resolveQuestDialogue` all resolve one set and one quest. A multi-lesson instructor needs a first-class quest-dialogue group rather than a slice added only to the client.
+- Observation: A quest-dialogue NPC currently references one dialogue set, and that set references one quest.
+  Evidence: `server/internal/content/npc.go::NPCDefinition.InteractionContentID`, `server/internal/content/dialogue.go::DialogueSetDefinition.QuestID`, and `server/internal/interaction/service.go::resolveQuestDialogue` all resolve one set and one quest. Multi-lesson instructors need a first-class dialogue group.
 
-- Observation: Dialogue choices already support multiple buttons in the UI, so an instructor can offer several quests without a new modal or nested navigation protocol.
-  Evidence: `ConversationModal` renders every page choice, and `NPCController` dispatches a typed quest action for the selected choice. A group offer page can contain one direct `accept_quest` choice per still-unaccepted lesson, followed by one generic post-accept page.
+- Observation: Dialogue choices already support multiple buttons.
+  Evidence: `ConversationModal` renders every page choice and `NPCController` dispatches the selected semantic quest action. No new instructor-selection modal or browser-authored quest rule is necessary.
 
-- Observation: Current quest progression is strictly sequential in Go validation and SQL, which is incompatible with weapon hits and kills progressing together.
-  Evidence: `questflow.ValidateProgressSnapshot`, `ValidateAdvancementTransition`, and `advance_character_quest_requirement` reject progress in a later sequence while any earlier count is incomplete. This plan changes sequence indexes to stable display/snapshot order, allows concurrent non-return objectives, and gates only `return_to_quest_giver`.
+- Observation: Current quest progression is strictly sequential, which conflicts with hits and kills progressing from the same attack.
+  Evidence: `questflow.ValidateProgressSnapshot`, `ValidateAdvancementTransition`, and `advance_character_quest_requirement` reject later progress while an earlier row is incomplete. Sequence indexes must become stable display order while only the final return remains gated.
 
-- Observation: Every existing quest advancement is an interaction and writes one `+1` database mutation synchronously.
-  Evidence: `handleInteractNPC` calls `PlanNPCInteraction`, then `AdvanceCharacterQuestRequirement`, then replaces live progress. Movement updates arrive as often as every 150 ms on the client, so applying that pattern to distance or combat would create unnecessary HTTP/RPC and row-update volume.
+- Observation: Current acceptance, NPC progress, and completion each call a quest RPC, while the full save does not include quests.
+  Evidence: `handleAcceptQuest`, `handleInteractNPC`, and `handleCompleteQuest` call `CharacterQuestStore`; `save_runtime_character_state` replaces character/skills/equipment/inventory/magic but omits `character_quests` and `character_quest_requirements`. This revision removes gameplay calls to the quest store and adds the journal to the one save-and-leave snapshot.
 
-- Observation: Retrying additive deltas after a network timeout can double-count, whereas retrying an absolute high-water mark is naturally idempotent.
-  Evidence: the current adapter sends only a requirement ID and SQL increments the stored row. The replacement checkpoint contract sends the desired absolute count; SQL validates it and stores `greatest(stored, submitted)`.
+- Observation: A single complete replacement snapshot avoids the uncertain-outcome split introduced by separate acceptance and completion writes.
+  Evidence: when an in-memory accepted quest, granted item, completed status, learned skill, and XP are captured together, a save retry writes the same or a newer complete durable projection. There is no durable quest result for stale live memory to erase before save-and-leave.
+
+- Observation: The current full-save builders silently omit some malformed rows.
+  Evidence: `buildInventorySaveRows` skips blank item IDs and nonpositive quantities, and other builders use similar filtering. Because the full snapshot is the only durability boundary in this plan, payload construction must return an error rather than silently discard state.
 
 - Observation: Skill XP functions currently teach missing skills as a side effect.
-  Evidence: `server/internal/character/xp.go::ensureProgress` allocates level 1 progress for nil Axe, Sword, Club, Distance, Unarmed, Magic, Shield, Dodging, and Blocking pointers before awarding XP. Removing this helper from XP paths is the central learning-rule change.
+  Evidence: `server/internal/character/xp.go::ensureProgress` allocates level-1 progress before awarding XP. Removing that behavior is the central learning-rule change.
 
-- Observation: Production-loaded characters begin with exactly the skill rows stored in Supabase, while the browser's character creation inserts no skill row.
-  Evidence: `SupabaseCharacterStore.LoadRuntimePlayer` starts from `NewBasePlayerStats` and calls `applySkillRows`; `client/src/characters/characterRepository.ts::createCharacter` inserts only the character. A database trigger/backfill, not a client convention, must guarantee innate Unarmed Combat.
+- Observation: Character creation inserts no skill row, which already matches the revised fresh-character rule.
+  Evidence: `client/src/characters/characterRepository.ts::createCharacter` inserts only the character, while the full saver can persist an empty `character_skills` collection. Unarmed must therefore be learned by its qualifying action rather than injected by creation or persistence.
 
-- Observation: Running affects movement speed but has no experience-award path or durable distance accumulator.
-  Evidence: `character.CalculatePlayerFinalBattleStats` and `client/src/game-new/player/movement.ts` read Running level, but no `AwardRunningXP` exists. `RuntimePlayer` and `characters` have no running-distance remainder.
+- Observation: Running affects movement speed but has no XP-award path or durable distance accumulator.
+  Evidence: `CalculatePlayerFinalBattleStats` and `client/src/game-new/player/movement.ts` read Running level, but no `AwardRunningXP` exists and `RuntimePlayer` has no Running remainder.
 
-- Observation: Shield's existing final-stat effect already matches the clarified design better than its name initially suggests.
-  Evidence: `CalculatePlayerFinalBattleStats` applies `skills.Shield` as a general defense multiplier regardless of `HasShieldEquipped`; an actual shield changes the block/dodge tradeoff separately. The existing connected-attack branch calls `AwardShieldXP` regardless of actual shield equipment. This plan preserves that passive distinction while preventing unlearned Shield from being created.
+- Observation: The first loaded movement can bypass speed validation.
+  Evidence: loaded players have `LastPositionUnix == 0`, and `canPlayerMoveAtRequestedSpeed` returns true in that case. Authenticated world binding must establish the server timestamp before any displacement can count toward Running.
 
-- Observation: Quest acceptance currently cannot durably grant equipment, and completing a quest currently uses separate quest and character transactions.
-  Evidence: `AcceptCharacterQuest` snapshots only requirements. `handleCompleteQuest` first calls `CompleteCharacterQuest`, then mutates live XP, then calls `SaveRuntimePlayer`. The current architecture document explicitly records a process-crash window between those transactions. This plan makes acceptance plus its item insert one transaction and completion plus its full rewarded character snapshot one transaction.
+- Observation: Shield's current battle-stat effect already matches its clarified passive meaning.
+  Evidence: `CalculatePlayerFinalBattleStats` applies `skills.Shield` without checking for equipped shield. An actual shield separately changes block/dodge tradeoffs. Preserve that separation while stopping unlearned Shield XP and skill-bonus effects.
 
-- Observation: The item registry already contains every required basic training item.
-  Evidence: `server/internal/content/item_registry.go` defines `training_axe`, `training_sword`, `training_club`, `training_spear` with Distance Fighting, and `wooden_shield`. No new item definition or art asset is required.
+- Observation: The item registry already contains all basic training equipment.
+  Evidence: `training_axe`, `training_sword`, `training_club`, `training_spear`, and `wooden_shield` exist in `server/internal/content/item_registry.go`; no new item art or definition is required.
 
-- Observation: The current Character screen already hides absent skills and shows only non-nil positive progress.
-  Evidence: `CharacterModal.renderSkills` skips missing progress and renders “No learned skills” only when no rows exist. No locked-skill UI redesign is required; a narrow learned-skill completion payload is sufficient to update Running movement prediction immediately.
+- Observation: The Character summary HTTP endpoint authorizes against Supabase but renders the current live world player.
+  Evidence: `CharacterSummaryHandler` calls `State.PlayerCopy` before `BuildCharacterSummaryResponse`. Opening the Character Menu can therefore load authoritative unsaved quests and skills without continuous gameplay projections.
+
+- Observation: The existing `skill_level_up` message does not identify which skill leveled.
+  Evidence: the client needs Running's level for movement prediction, while every other current skill consumer can wait for the next Character Menu summary. Adding skill ID and authoritative new level to this existing message is sufficient; non-leveling XP awards remain server-only.
 
 - Observation: Crys information is flat from content through the DOM.
-  Evidence: `InformationDialogueTopicDefinition`, its protocol projection, the shared TypeScript type, and `InformationDialogueModal` all contain a single ordered topic array. An optional `ParentTopicID` plus root/child selection and Back navigation touches each layer but does not require recursive structs or server round trips.
+  Evidence: content, protocol, shared TypeScript, and `InformationDialogueModal` carry one ordered topic array. Optional parent IDs plus root/child presentation are a contained change.
 
-- Observation: Stage 2 has a simple walkable rectangle from x=4..14 and y=1..11, with the Crystal at `(9,6)` and Crys at `(4,11)`.
-  Evidence: both synchronized `rookguard_zone2.json` files describe that rectangle. Temporary placements `(5,3)`, `(13,3)`, `(5,8)`, and `(13,8)` are walkable, separated from existing bodies, and require no map edit.
+- Observation: Stage 2 has a walkable rectangle containing the Crystal at `(9,6)` and Crys at `(4,11)` but no monsters or respawn system.
+  Evidence: both synchronized map files contain the walkable cells; production initializes monsters only in `zone_1`. Instructor placements `(5,3)`, `(13,3)`, `(5,8)`, and `(13,8)` are walkable and non-overlapping, while combat lessons cannot currently be completed naturally.
 
-- Observation: Stage 2 currently has no monster spawns or respawn system, and the production server initializes monsters only in `zone_1`.
-  Evidence: `world.InitializeZone1Monsters` creates finite zone-1 monsters; no Stage 2 equivalent exists. Manual acceptance must therefore use Running first if the Essencial instructor is to remain usable, while controlled tests construct monsters for combat requirements.
-
-- Observation: Unexpected WebSocket disconnect currently unregisters and removes the live player without saving the character or flushing quest state.
-  Evidence: the deferred cleanup in `server/internal/transport/websocket.go::WebsocketHandler` calls `UnregisterClient` before `State.RemovePlayer` and performs no persistence. This plan adds a bounded best-effort quest-checkpoint flush before authorization/binding is cleared; general crash-safe character autosave remains outside scope.
+- Observation: Unexpected disconnect cleanup already has a player-ID ownership race and does not save runtime state.
+  Evidence: `WebsocketHandler` unregisters the client before removing the world player. This plan deliberately adds no disconnect save or asynchronous checkpoint coordinator, so it does not enlarge that race. Session epochs, quiescing, unexpected-disconnect saves, and stale-outcome rejection remain a dedicated future ExecPlan.
 
 ## Decision Log
 
-- Decision: Add four instructor NPCs and exactly eight skill-teaching quests grouped as Melee (Axe, Sword, Club), Ranged (Distance), Support (Running, Shield), and Effective Combat (Blocking, Dodging).
-  Rationale: This is the user-approved tutorial taxonomy and keeps related lessons discoverable through one NPC without conflating the actual learned skills.
+- Decision: Add four instructors and exactly eight skill-teaching quests grouped as Melee (Axe, Sword, Club), Ranged (Distance), Essencial (Running, Shield), and Effective Combat (Blocking, Dodging).
+  Rationale: This is the approved tutorial taxonomy and keeps related lessons discoverable through one NPC.
   Date/Author: 2026-07-22 / User.
 
-- Decision: An instructor permits at most one quest in `active` or `ready_to_turn_in` state, while completed lessons do not occupy the slot. Different instructors can each have one current lesson.
-  Rationale: The restriction keeps each instructor conversation unambiguous while allowing parallel exploration of different skill groups. A ready quest still represents unfinished business until its reward is claimed.
+- Decision: An instructor permits at most one quest in `active` or `ready_to_turn_in`; completed lessons do not occupy the slot, and different instructors may each have one current lesson.
+  Rationale: The rule keeps an instructor conversation unambiguous without preventing parallel exploration of different groups.
   Date/Author: 2026-07-22 / User and Codex.
 
-- Decision: Enforce the one-current-lesson rule in authenticated world-entry validation and server acceptance/interaction logic, not with a new database giver column or browser state.
-  Rationale: Giver membership is immutable Go content, service-role quest writes are reachable only through the one-process server, duplicate live character sessions are rejected, and one WebSocket reader serializes that player's accept commands. Snapshotting giver identity solely for a partial SQL uniqueness index would duplicate content and require a historical backfill without improving the current authority boundary.
+- Decision: All eight instructor quests are acceptable in production even though the seven combat lessons cannot yet progress naturally in Stage 2.
+  Rationale: The missing gameplay prerequisites will arrive through later zone-content work. This feature intentionally accepts the resulting one-instructor-lesson soft lock and adds no temporary availability state, warning copy, or abandonment behavior.
+  Date/Author: 2026-07-23 / User.
+
+- Decision: Instructor offer pages use existing semantic choices; no new quest-selection request or modal is added.
+  Rationale: The server can build choices from immutable group content while the existing client dispatches ordinary accept/complete actions.
   Date/Author: 2026-07-22 / Codex.
 
-- Decision: Instructor offer pages contain direct acceptance choices for every never-accepted remaining lesson; they do not add a new quest-selection request or modal.
-  Rationale: Existing semantic dialogue choices already provide the required interaction. A server-owned quest-dialogue group can filter completed choices and resolve the one active lesson without broad client navigation changes.
+- Decision: Weapon quests require 20 damaging hits and 5 matching killing blows, Running requires 200 valid units, Shield requires 30 connected attacks, and Blocking/Dodging require five successes. Every lesson ends with return to its giver.
+  Rationale: These are the approved action lessons and make the instructor deliver the reward consistently.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: Non-return objectives progress concurrently; return remains zero until all other objectives are complete.
+  Rationale: A killing attack belongs to the same action stream as a hit and must advance both.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: A weapon hit requires positive damage and matching equipped `WeaponSkillType`; a kill requires the matching weapon to deal the killing blow. A Shield hit is neither dodged nor blocked, even when final damage is zero.
+  Rationale: Hits exclude avoided or ineffective player attacks, while zero post-defense damage still demonstrates mitigation of a connected enemy attack.
   Date/Author: 2026-07-22 / Codex.
 
-- Decision: Weapon quests require 20 damaging hits plus 5 killing blows with the matching equipped weapon type, Running requires 200 valid world units, Shield requires 30 connected attacks, and Blocking/Dodging require five successes. Every lesson ends with return to its giver.
-  Rationale: These are the user-approved action lessons. Adding the return to all quests makes teaching and reward delivery consistent and provides a durable synchronization point before completion.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: Non-return requirements in one quest progress concurrently; the final return remains zero until all preceding gameplay objectives are complete.
-  Rationale: Hits and kills describe the same stream of attacks and must both count. Stable sequence indexes remain useful for display and accepted-definition validation without imposing an unrelated serial progression rule.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: A weapon hit requires positive damage and a matching main-hand `WeaponSkillType`; a weapon kill requires the matching weapon to deal the killing blow. A Shield hit is an enemy attack that was neither dodged nor blocked, even when final damage is zero.
-  Rationale: “Land a hit” should exclude dodges, blocks, and fully ineffective player attacks. Shield represents mitigating a connected impact, so zero post-defense damage is evidence of successful mitigation rather than grounds to discard the event.
-  Date/Author: 2026-07-22 / Codex, resolving the user-approved definitions.
-
-- Decision: Keep the name `Shield`; make it a passive general damage-mitigation skill that neither requires nor checks for an equipped shield. Keep Blocking and Dodging separate.
-  Rationale: Shield models using armor, weapons, body position, and protected areas to reduce connected-hit damage. The existing battle-stat formula already applies it passively, while actual shield equipment independently favors block chance and penalizes dodge chance.
+- Decision: Keep Shield passive and independent of physical shield equipment; keep Blocking and Dodging separate.
+  Rationale: Shield models mitigation after connection. Equipped shields independently affect defense, block, and dodge configuration.
   Date/Author: 2026-07-22 / User.
 
-- Decision: Unarmed Combat is innate. XP awards never allocate missing skill progress. Existing learned rows are preserved, while new and existing characters missing Unarmed receive level 1 Unarmed Combat through an additive migration and future-character trigger.
-  Rationale: A character needs a default combat ability, but performing unrelated actions must not silently teach instructor skills. Preserving existing rows avoids a destructive reset of development characters.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: Magic follows the same “no XP before learned” invariant but has no instructor, quest, Crys topic, or new acquisition path in this plan.
-  Rationale: The user explicitly deferred introducing Magic in this tutorial. Existing characters with a durable Magic skill continue progressing; new characters wait for a later feature.
-  Date/Author: 2026-07-22 / User.
-
-- Decision: Completing a teaching quest learns the skill at level 1, zero current XP, and `ExperienceToNextSkillLevel(1)`; learning an existing skill is an idempotent no-op. Every lesson also awards 25 character XP.
-  Rationale: This matches the existing quest's modest reward and gives all instructors one consistent acquisition contract without overwriting previously learned progress.
-  Date/Author: 2026-07-22 / Codex, resolving the requested experience-plus-skill reward.
-
-- Decision: Acceptance equipment is a permanent, quest-specific eligible grant: Axe → Training Axe, Sword → Training Sword, Club → Training Club, Distance → Training Spear, Blocking → Wooden Shield; Running, Shield, and Dodging need no item. Immediately before first persistence, the server grants only eligible items absent from both the live inventory and equipment. Replays never grant.
-  Rationale: Those are the existing basic items needed or pedagogically useful for the lesson. Checking authoritative live ownership honors “if required,” avoids an unnecessary duplicate when a player already owns/equips the item, and permanent items avoid loan cleanup. Blocking can occur without a shield, but its instructor supplies one when missing to teach the favorable configuration.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: Persist requirement progress as absolute high-water marks, coalesced at five discrete events or 25 travel units, immediate requirement completion, 60-second maximum dirty age, and forced lifecycle/turn-in boundaries.
-  Rationale: This substantially reduces frequent movement/hit writes and request overhead. Absolute counts make lost-response retries safe, and the time boundary limits ordinary disconnect loss without pretending to provide a durable event log.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: Live journal/UI progress changes immediately before its database checkpoint. A temporary checkpoint failure retains dirty state and retries; turn-in/completion waits for a successful forced flush.
-  Rationale: Persistence batching must not make gameplay feedback lag. Reward delivery must never proceed from progress that has not reached the durable journal.
+- Decision: Equipment skill bonuses contribute only when the named skill is learned; direct equipment statistics remain active.
+  Rationale: A Wooden Shield may provide defense and influence block/dodge without granting Shield knowledge before instruction.
   Date/Author: 2026-07-22 / Codex.
 
-- Decision: Running awards 5 XP for every 100 accepted world units after the skill is learned, preserves the sub-threshold remainder durably, and does not bank pre-learning movement.
-  Rationale: Movement messages are frequent, so a substantial threshold is required. One hundred units is easy to tune through named constants, while preserving the remainder makes behavior fair across movement segments and reconnects.
-  Date/Author: 2026-07-22 / User and Codex.
+- Decision: Fresh characters start with no skills. Unarmed Combat is innate in the sense that it needs no instructor: the first unarmed attack that deals positive damage learns it at level 1 and awards the normal 5 XP, producing 5/50. Missed, dodged, blocked, zero-damage, armed, and unknown weapon-skill actions do not learn it.
+  Rationale: This preserves action discovery for the default combat ability without allowing gameplay actions to bootstrap instructor-taught skills.
+  Date/Author: 2026-07-23 / User and Codex.
 
-- Decision: Add optional parent topic IDs to flat information topics and support only a shallow, validated hierarchy in this slice.
-  Rationale: Crys needs one Skills root with five focused children. Flat IDs preserve immutable copies and simple JSON while enabling root/child presentation without recursive content or a hard dialogue refactor.
-  Date/Author: 2026-07-22 / User and Codex.
-
-- Decision: Do not add monsters, respawns, recovery, hunting areas, quest abandonment, custom NPC art, or completion shortcuts. Running is the only required live completion; controlled tests prove every other event path.
-  Rationale: The user will introduce environmental prerequisites gradually while expanding the zone. This plan builds the complete quest/skill foundation without inventing temporary production gameplay that will be discarded.
+- Decision: Magic obeys the no-XP-before-learning invariant but has no instructor, quest, Crys topic, or acquisition path here.
+  Rationale: Magic introduction is explicitly deferred to later tutorial content.
   Date/Author: 2026-07-22 / User.
 
-- Decision: Use role names and procedural labeled circles for the first instructor version, with temporary placements Melee `(5,3)`, Ranged `(13,3)`, Support `(5,8)`, and Effective Combat `(13,8)`.
-  Rationale: No instructor character art or personal names were specified. Explicit functional labels and distinct colors are testable, accessible placeholders consistent with Crys's current procedural presentation, and positions remain world-owned rather than immutable content.
+- Decision: Completing a lesson learns its skill at level 1, zero current XP, and `ExperienceToNextSkillLevel(1)`, and awards 25 character XP. Learning an existing skill is an idempotent no-op.
+  Rationale: This gives every instructor a consistent modest reward without resetting existing progress.
   Date/Author: 2026-07-22 / Codex.
 
-- Decision: Replace the current two-transaction completion path for all quests with one service-role SQL transaction that validates/completes the quest and writes the rewarded full runtime snapshot. Plan the rewarded snapshot without mutating live state, then commit the reward to current live state after the database returns canonical completion.
-  Rationale: Teaching a skill introduces another durable reward and should not widen the known “completed quest but character save failed” window. PostgreSQL can call the existing full-state writer inside the completion transaction. Planning a detached snapshot keeps database I/O outside the world lock; applying the reward to current live state after success preserves intervening runtime mutations.
+- Decision: Acceptance equipment is permanent and granted only when absent from both live inventory and equipment: Axe → Training Axe, Sword → Training Sword, Club → Training Club, Distance → Training Spear, Blocking → Wooden Shield; Running, Shield, and Dodging grant none.
+  Rationale: Existing basic items satisfy the lessons without loan cleanup or duplicates.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: During an online session, quest state and its rewards exist only in memory. The only runtime character/quest persistence boundary in this feature is one full save-and-leave transaction containing the entire journal and complete durable character projection.
+  Rationale: This eliminates frequent writes and the acceptance/completion uncertain-outcome split without introducing session fencing, receipts, background checkpoints, or a durable event log into a content-focused feature.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: Unexpected disconnects and crashes do not save. All changes since the last confirmed successful save-and-leave may be lost.
+  Rationale: The user accepted this durability tradeoff so online persistence can be designed later as one coherent session/recovery feature rather than piecemeal here.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: Running awards 5 XP per 100 accepted units after learning, preserves excess distance, and does not bank pre-learning movement.
+  Rationale: A substantial threshold avoids awarding on every movement message while remaining visible and tunable through named constants.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: One validated gameplay action produces its complete fact set and applies it to the runtime player under one world lock.
+  Rationale: A killing hit must advance its hit and kill requirements atomically. This is a runtime consistency rule, not database batching or a persistence queue.
+  Date/Author: 2026-07-22 / Codex.
+
+- Decision: Quest progress and non-leveling skill XP remain server-side. The Character Menu requests a fresh live summary when it opens. The existing `skill_level_up` message gains `skillId` and authoritative `level` so only Running's prediction-critical level must stay current in the scene.
+  Rationale: Quests are not visible outside the Character Menu, and all non-Running gameplay is server-authoritative. This avoids redundant continuous projections and summary reloads.
+  Date/Author: 2026-07-23 / User and Codex.
+
+- Decision: Use optional parent IDs for a one-level Crys hierarchy.
+  Rationale: It provides one Skills root with focused children without recursive protocol structures or more network requests.
+  Date/Author: 2026-07-22 / User and Codex.
+
+- Decision: Use role names, procedural labeled circles, and temporary positions Melee `(5,3)`, Ranged `(13,3)`, Essencial `(5,8)`, Effective `(13,8)`.
+  Rationale: Personal lore and custom art were not specified; functional placeholders are explicit and testable without map edits.
   Date/Author: 2026-07-22 / Codex.
 
 ## Outcomes & Retrospective
 
-This section is intentionally empty at initial authoring. At the end of each milestone, record what became observable, test evidence, deviations from the interfaces below, remaining environmental limitations, and lessons that should shape later zone or persistence work. At final completion, compare the Running walkthrough and seven simulated combat lessons against the Purpose section and state plainly that current Stage 2 still has no live combat prerequisites.
+This section is intentionally empty at revision time. At each milestone, record the observable behavior, test evidence, deviations, and remaining limitations. At final completion, compare the Running walkthrough, all eight production acceptance paths, and seven deterministic combat paths against the Purpose section, and state plainly that online progress is durable only after save-and-leave and that only Running is naturally completable in current Stage 2.
 
 ## Context and Orientation
 
-Nahuin is a browser-based multiplayer RPG prototype. The TypeScript/Pixi client under `client/src/game-new` renders the world, gathers input, and presents HTML modals. The Go server under `server/internal` owns authoritative live state, combat, movement validation, content resolution, and quest rules. Supabase migrations under `supabase/migrations` persist characters, inventory, skills, and quests. The deployment model in `docs/architecture.md` is one Go process with one in-memory `world.State`; this plan does not add distributed coordination.
+Nahuin is a browser-based multiplayer RPG prototype. The TypeScript/Pixi client under `client/src/game-new` renders the world and presents HTML modals. The Go server under `server/internal` owns authoritative live state, movement, combat, content resolution, and quest rules. Supabase migrations under `supabase/migrations` persist characters, inventory, skills, magic, and quests. One Go process owns one in-memory `world.State`.
 
-The current Stage 2 content lives primarily in `server/internal/content/registry.go`. It defines the Gateway Crystal's “First Steps Beyond Stone” quest, the Crystal quest NPC/dialogues, Crys as an information NPC, and five flat Crys topics. `server/internal/content/quest.go` defines requirement and reward shapes. `server/internal/content/dialogue.go` defines one quest per dialogue set. `server/internal/content/npc.go` gives each NPC one interaction content ID. `server/internal/interaction/service.go` selects offer, active, ready, or completed dialogue for that one quest.
+In this plan, an RPC (remote procedure call) is a PostgreSQL function invoked through Supabase's HTTP API. The Supabase service role is the server-only credential allowed to call privileged write RPCs; the browser never receives it. A replacement snapshot is the complete durable character projection, replacing its prior stored scalar fields and collections in one transaction; it is not every ephemeral `RuntimePlayer` field. An idempotent operation can be repeated without applying its effect twice. A future session epoch is a unique token identifying one particular connection for a character; quiescing means stopping new mutations while that session is detached for persistence. Compare-and-swap (CAS) means rejecting a save unless it is based on the latest stored version; CAS is deferred here.
 
-Static NPC identity belongs in `content`; runtime zone/position/body belongs in `server/internal/world/state_npcs.go`. The current default placements are the Crystal `(9,6)` and Crys `(4,11)`. The server and client Stage 2 map files are byte-identical and need no change. `client/src/game-new/npcs/NPCSceneController.ts` has special visuals for the Crystal and Crys plus an obvious error fallback. This plan adds four procedural instructor visual IDs to that controller, not image files.
+An online character is a `world.RuntimePlayer` in `server/internal/world/state_players.go`. It contains stats, equipment, inventory, magic, and a quest journal. `SupabaseCharacterStore.LoadRuntimePlayer` reconstructs it from database rows. `handleSaveAndLeaveWorld` removes a detached snapshot from the world, calls `CharacterSaver.SaveRuntimePlayer`, reattaches it if saving fails, and releases the client binding only after success. This plan makes that existing flow the sole write boundary for quests.
 
-`server/internal/character/skills.go` represents whether a skill is learned with a pointer: nil means absent, non-nil means learned progress. `NewDefaultSkills` currently allocates all skills, while persisted character loading correctly starts from empty base stats and creates only stored skill rows. `server/internal/character/xp.go` defeats that absence model by calling `ensureProgress` before every skill award. `server/internal/character/battle_stats.go` treats a nil skill as level zero. The client `Skills` type already makes every property optional and `CharacterModal` already hides absent entries.
+Current quest mutations are split across three service-role RPCs. `server/internal/transport/websocket_handlers.go` calls `AcceptCharacterQuest`, `AdvanceCharacterQuestRequirement`, and `CompleteCharacterQuest`; completion then separately saves the character. `server/internal/persistence/supabase_quests.go` contains both quest loading and those write adapters. Remove the write-side adapter and `transport.CharacterQuestStore` usage, but retain and extend quest loading. Earlier SQL functions remain physically present in historical migrations, because applied migrations are immutable, but the new migration revokes their `service_role` execution so save-and-leave is the sole application/runtime quest-write path. Physical removal, online checkpoints, session ownership, and crash recovery belong to a future persistence ExecPlan.
 
-Items are immutable definitions in `server/internal/content/item_registry.go`; runtime inventory entries are `character.InventoryItem`. `character.AddItemDefinitionToInventory` and `AddInventoryItem` provide existing merge behavior. The full character saver serializes inventory without relying on instance IDs, and Supabase generates durable instance IDs on insert. Acceptance equipment must be inserted by the quest-acceptance SQL transaction and then mirrored into live inventory from the canonical response. A committed acceptance whose socket disappears before the live update is safe because reconnect reloads the database item and quest.
+The current full saver is `server/internal/persistence/supabase_characters.go::SaveRuntimePlayer` calling `public.save_runtime_character_state`. That SQL function deletes and rebuilds skills, equipment, inventory, and magic in one transaction but does not include quests or Running remainder. A new additive migration replaces the callable full-save signature during a stopped-server local/remote cutover and adds quest snapshot replacement to the same transaction. The browser cannot call this function; it remains service-role-only.
 
-`server/internal/character/quest.go` stores accepted progress with status, accepted/completed timestamps, and ordered requirement rows. `server/internal/questflow/service.go` currently validates strict sequence and plans only an NPC interaction increment. `server/internal/world/state_quests.go` replaces canonical quest progress and applies completion XP. This plan expands `questflow` into pure event matching and transition validation while keeping live journal mutation under `world.State` or an already-held world lock.
+Static quest/NPC/dialogue identity belongs in `server/internal/content`. Runtime NPC placement/body state belongs in `server/internal/world/state_npcs.go`. The current Stage 2 content defines the Gateway Crystal's “First Steps Beyond Stone” quest, the Crystal quest NPC/dialogues, Crys as an information NPC, and five flat topics. The default placements are Crystal `(9,6)` and Crys `(4,11)`. Both Stage 2 map copies are byte-identical and require no edit.
 
-A quest event is an authoritative fact produced by accepted server gameplay, such as “this player traveled 0.4 units,” “this matching weapon dealt positive damage,” or “this monster attack was dodged.” It is not a client message and it is not stored as an event row. The event matcher finds active requirements, increments/clamps their live counts, records fractional distance below one whole unit in runtime-only progress, and returns detached changed quest snapshots. It never accepts a quest, grants a reward, or calls Supabase.
+Skills in `server/internal/character/skills.go` are optional pointers: nil means unlearned. `server/internal/character/xp.go::ensureProgress` currently defeats that model by allocating missing progress. `NewDefaultSkills` also currently allocates every skill, although production loading starts from base stats and applies stored rows. Final production initialization uses an empty skill set. Only the explicit qualifying unarmed-hit path may create missing Unarmed; instructor completion is the only path here that creates any of the eight taught skills.
 
-The server's 100 ms game loop in `server/internal/transport/gameloop.go` invokes monster status effects, movement, monster attacks, and player auto-attacks. `combat.ProcessPlayerAutoAttacks` and `ProcessMonsterAttacks` already mutate players while holding the world lock and return outcomes to transport. Extend those outcome paths with changed quest snapshots produced inside the same lock, so an action cannot be counted for a quest accepted only after the action. `State.UpdatePlayerPosition` validates and applies movement under the same lock; extend its result with accepted distance, Running level-up, and changed quest snapshots by passing the immutable content registry into the authoritative update call.
+`character.CalculatePlayerFinalBattleStats` reads learned skill level plus equipment skill bonuses. Change the helper so nil progress yields effective level zero regardless of bonus. Flat `DefenseBonus`, `AttackPowerBonus`, attack range, and shield-specific block/dodge tradeoffs still apply.
 
-The browser sends position at most every 150 ms after a minimum displacement. Only the server's accepted old-to-new Euclidean distance counts. Rejected moves, correction responses, teleport/zone-transition placement, and dead-player attempts count zero. The Running quest has a runtime fractional remainder per requirement so many sub-unit movements eventually increment its integer `currentCount`; losing less than one quest unit on a process crash is acceptable. The separate `RuntimePlayer.RunningDistanceRemainder` is durable because it affects post-learning XP fairness.
+`server/internal/character/quest.go` stores quest status, timestamps, and ordered requirement progress. `server/internal/questflow/service.go` currently plans one sequential NPC increment. Expand it into pure matching over all facts produced by one action. A fact is a server-observed consequence such as “matching axe dealt positive damage,” “that attack killed the monster,” “0.4 units of movement were accepted,” or “enemy attack was dodged.” Facts are not browser messages, persistence events, or database rows.
 
-The current quest adapter in `server/internal/persistence/supabase_quests.go` calls service-role RPCs for acceptance, one-requirement `+1`, and completion. `supabase/migrations/20260722010000_crys_quest_progression_and_completion.sql` stores accepted IDs, required counts, sequence indexes, and parent row count. Never edit that applied migration. Create a new additive migration that preserves existing quest history, adds Running remainder and innate Unarmed initialization, replaces the acceptance signature, replaces additive advancement with absolute checkpoint batches, and adds atomic completion-plus-runtime-save. The new migration must work with existing Quest 1 rows and must not require empty quest tables.
+Movement is accepted in `world.State.UpdatePlayerPosition` under the world lock. Establish `LastPositionUnix` during authenticated world entry, then count only accepted old-to-new Euclidean distance. Rejected moves, corrections, zone-transition placement, dead-player attempts, and arbitrary initial jumps count zero. Preserve a per-requirement fractional count so small movements eventually become whole quest units. Preserve a separate post-learning Running remainder for XP.
 
-A checkpoint is a durable absolute count, not a gameplay event. A dirty requirement is one whose live count exceeds the coordinator's acknowledged database count. The coordinator lives at the server/transport orchestration boundary because it owns persistence timing and player notifications, not content matching. It keeps per-player/quest/requirement acknowledged counts, dirty timestamps, a flushing flag, and retry scheduling. The live journal remains the gameplay source while online; Supabase remains the reconnect source.
+The game loop in `server/internal/transport/gameloop.go` calls monster attacks and player auto-attacks. Combat already mutates state under the world lock and returns outcomes. Extend one authoritative action to collect all facts, apply them before releasing the lock, and return one final application per quest. A killing weapon hit therefore yields hit plus kill changes atomically.
 
-The checkpoint SQL function receives a character ID and a JSON array of quest/requirement absolute counts. It locks affected quest rows in deterministic quest/sequence order, validates accepted rows and bounds, stores `greatest(current_count, submitted_count)`, recalculates each affected parent status, and returns canonical progress for every affected quest. Submitted values above `required_count`, unknown IDs, malformed duplicates, or completed-quest mutation fail the whole transaction. Lower/equal values are harmless retry replays. The function does not trust the browser and remains service-role-only.
+Quest acceptance remains a browser intent `{requestId, questId, npcId}`. The handler validates request shape, player identity, range, and that the named NPC owns the quest, then calls a world mutation. Under the world lock, that mutation first returns canonical state for an existing quest; only a new acceptance evaluates the one-current-lesson rule before adding the quest and missing eligible equipment. Completion validates giver/range/ready status and calls a world mutation that marks completed, grants configured XP, and calls `LearnSkill` only when the definition has a nonempty learned-skill reward. Neither path calls Supabase. In-memory status checks make repeated commands no-ops with canonical responses.
 
-Immediate live progress uses a new unsolicited `quest_progress_updated` message containing a full authoritative quest summary and all requirement IDs changed by one event. It has no request ID because no browser request caused it. NPC interaction may still cause a forced durable update before `npc_interaction_started`; the same summary message keeps the client journal current. The old `quest_progressed` request-shaped message is retired after tests and clients migrate.
+The Character summary endpoint performs token-backed authorization and then reads the live world player, so it can show unsaved state. The Character Menu loads this summary when it opens; it does not maintain a continuously projected quest or skill-progress cache. Acceptance and completion responses still carry the direct result needed to finish dialogue and present grants/rewards, but ordinary progress emits no quest message and triggers no summary reload.
 
-Quest acceptance remains a browser intent `{requestId, questId, npcId}`. The handler validates the bound player, giver, range, current journal, and the one-current-lesson rule, then compares the quest's eligible items with the live inventory and equipment and derives the still-needed item IDs. The new acceptance RPC snapshots requirements and inserts only those server-derived equipment IDs when it inserts the parent quest. It returns canonical quest progress plus `granted_items`; a replay returns the existing quest and an empty grant list. The handler atomically mirrors both into the live player under the world lock, sends `quest_accepted`, and asks open character UI to refresh.
+The Stage 2 map has no monsters. Production content nevertheless offers all seven combat quests. Tests construct deterministic monsters through existing test controls. Do not add Stage 2 monster spawns, respawning, death recovery, temporary completion shortcuts, availability warnings, or abandonment.
 
-Quest completion remains a browser intent at the giver. Before completion, transport force-flushes the complete live quest and requires the returned durable counts/status to equal live ready progress. `world.State.PlanPlayerQuestCompletion` makes a fully detached copy, applies the immutable 25 XP and `LearnSkill` only to that copy, and supplies it to `CompleteCharacterQuestWithSnapshot`. SQL validates ready counts, calls the full runtime-state write inside the same transaction, marks the quest completed, and returns canonical progress. Only after that succeeds does `CommitPlayerQuestCompletion` apply the reward idempotently to current live state and install canonical quest progress. If the first call committed but its HTTP response was lost, retry sees database `completed`, returns it without rewriting the snapshot, and the live ready-to-completed transition applies the reward once.
-
-`save_runtime_character_state` currently deletes and rewrites skills/equipment/inventory/magic from a detached snapshot. Extract its SQL body into a private helper or call it from the new security-definer completion function so the two operations share one PostgreSQL transaction. Keep both externally callable wrappers service-role-only. Do not hold the world mutex over network I/O. The snapshot is explicitly a capture-point save; gameplay mutations after capture remain live and are saved by later normal persistence.
-
-`server/internal/transport/websocket.go` removes a player on unexpected disconnect without persistence. Before clearing `PersistenceAuthorized` or removing the player, call the checkpoint coordinator with a short bounded context (five seconds) to flush dirty quest counts. A failure is logged and the maximum dirty-age/threshold policy remains the normal durability guarantee; this plan does not claim to save every other runtime field on unexpected disconnect.
-
-On the client, `QuestController` owns the private journal and request correlation. Add immediate update handling and acceptance grants without giving it gameplay-rule authority. `GameClient` forwards the new messages, applies the narrow learned-skill completion projection to the local player without regressing newer progress, refreshes open character/magic summaries, and uses existing progression presentation. `NPCController` already handles multiple semantic choices. `InformationDialogueModal` gains root/child state and Back navigation while retaining one local payload and no follow-up network requests.
-
-The current Stage 2 map has no monsters. Do not add any. Server/unit/WebSocket tests may construct monsters in `rookguard_zone2` and drive deterministic outcomes directly. The manual acceptance criterion uses a fresh character and chooses Running before Shield so the Essencial instructor is not locked by an unavailable lesson. This limitation must be stated in `docs/development.md` until environmental content arrives.
-
-The working tree may gain unrelated user changes while this plan is implemented. Inspect and preserve them. Never reset, discard, or recreate unrelated files wholesale.
+The working tree may contain unrelated user changes during implementation. Inspect and preserve them. Never reset, discard, or recreate unrelated files wholesale.
 
 ## Plan of Work
 
-### Milestone 1: Make learning explicit and model concurrent gameplay requirements
+### Milestone 1: Establish explicit learning and atomic runtime action facts without activating the feature
 
-This milestone establishes domain rules without changing live content presentation or database behavior. At its end, nil means unlearned everywhere, Unarmed Combat is the only innate in-memory default, quest definitions can describe the new requirements/rewards, and pure tests prove every authoritative event match and gated return. Existing Quest 1 remains valid.
+This milestone adds the domain vocabulary and pure rules while leaving existing live quest persistence and instructor visibility unchanged. At its end, tests can model every lesson and reward, but production still follows its prior runtime behavior until the save boundary is ready.
 
-Add `server/internal/content/skill.go` with a canonical `SkillID` string type and constants for `running`, `dodging`, `blocking`, `unarmed_combat`, `axe_fighting`, `sword_fighting`, `club_fighting`, `distance_fighting`, `shield`, and `magic`. Provide `Valid`, a stable ordered `AllSkillIDs`, and mapping between the existing `WeaponSkillType` values and their skill IDs. Keep IDs equal to current database `skill_id` strings. `content` owns the identifiers because `character` already imports `content`; putting them in `character` would create a package cycle when quest rewards reference them.
+Add `server/internal/content/skill.go` to centralize the skill ID strings that already exist across the database, character model, items, and combat code. Define the general `SkillID` constants `running`, `dodging`, `blocking`, `unarmed_combat`, `axe_fighting`, `sword_fighting`, `club_fighting`, `distance_fighting`, `shield`, and `magic`; do not invent new persisted values. Provide `Valid`, stable ordered `AllSkillIDs`, and explicit mapping to/from existing `WeaponSkillType`. A general ID is still required because `WeaponSkillType` does not represent Running, Shield, Blocking, or Dodging and cannot type quest rewards or protocol payloads.
 
-Refactor `server/internal/character/skills.go` and `xp.go`. `NewDefaultSkills` must return only level-1 Unarmed Combat, or be renamed `NewInnateSkills` with all callers migrated and the old ambiguous constructor removed. Add `SkillProgress(skills, skillID)`, `HasLearnedSkill`, and `LearnSkill`. `LearnSkill` validates the ID, allocates level 1/0 XP/50-to-next only when nil, and reports whether learning occurred. It never resets existing progress. Remove `ensureProgress`. Every award function returns without mutation when its target pointer is nil. Preserve existing XP amounts and Magic specialization-point behavior for already learned Magic. Add tests for every skill ID, idempotent learning, invalid IDs, unlearned no-op awards, learned level-ups, existing row preservation, and Unarmed-only defaults.
+Add `SkillProgress`, `HasLearnedSkill`, and idempotent `LearnSkill` in `server/internal/character`. Do not add a default or innate-skill constructor: an empty `Skills` value is valid. At this stopping point, keep the old XP allocation path only as explicitly temporary behavior; final removal happens in Milestone 4 when every live producer is migrated. Test the new helpers independently, including invalid IDs, empty skills, and preservation of existing higher progress.
 
-Extend `server/internal/content/quest.go`. Add requirement types `weapon_hits`, `monster_kills`, `distance_traveled`, `incoming_hits`, `successful_blocks`, and `successful_dodges` alongside the two existing NPC types. Add `RequiredSkillID SkillID` to a requirement; require it only for weapon hit/kill and reject it elsewhere. Define completion rewards as character `Experience` plus one optional `LearnedSkillID`. Define acceptance rewards as ordered item IDs. Deep-copy every new slice and validate IDs, nonnegative XP, valid learned skills, valid item definitions, relevant weapon/skill compatibility, nonempty requirements, and exactly one final `return_to_quest_giver` for every instructor quest. Quest 1 retains no learned skill or acceptance item and its existing two requirements.
+Extend `server/internal/content/quest.go` with requirement types `weapon_hits`, `monster_kills`, `distance_traveled`, `incoming_hits`, `successful_blocks`, and `successful_dodges`; optional required skill ID where relevant; acceptance item IDs; and completion learned-skill ID. Quest 1 may have an empty learned-skill reward. Every instructor quest requires one valid nonempty learned-skill reward. Definitions must deep-copy new slices and reject invalid skills/items/counts, wrong qualifiers, and instructor quests without exactly one final return. Do not add an acceptance-availability field or prerequisite-warning model.
 
-Replace the strict-sequence logic in `server/internal/questflow/service.go` with pure event matching. Define a small `EventType` and `Event` carrying only fields needed for validation: event type, weapon skill ID, integer count or floating distance. Define an application result with changed requirement IDs and detached next progress. Gameplay events may update every matching incomplete non-return requirement in the one active quest. Clamp at required count. A return event matches only the giver's final return and only after all other requirements are complete. `ready_to_turn_in` occurs only when every count is complete. `ValidateProgressSnapshot` accepts concurrent earlier counts but rejects a nonzero return while another requirement is incomplete. Replace exact `+1` transition validation with monotonic multi-requirement validation that allows jumps and completion clamps while rejecting decreases, unrelated metadata changes, status regression, or reward-driven completion.
+Add the pure operation `questflow.ApplyActionFacts(registry, journal, facts)`. It accepts the complete fact set from one validated action, applies every matching incomplete non-return requirement, clamps counts, unions changed requirement IDs, and returns at most one final application per affected quest. NPC return matches only the giver's final return after every other requirement completes. Leave the existing Quest 1 operation untouched in this milestone; Milestone 2 migrates Quest 1 to the new operation and then removes the old path instead of building compatibility wrappers around both. `ValidateProgressSnapshot` accepts concurrent non-return counts but rejects an early return, status/count mismatch, or malformed timestamps; action validation, which has both old and new state, rejects decreases.
 
-Distance events accumulate fractional values without changing public integer counts until a full unit is reached. Add a runtime-only `PartialCount float64` (excluded from protocol/database serialization) to `QuestRequirementProgress`, or an equivalently scoped per-requirement accumulator owned alongside live progress. Require `0 <= PartialCount < 1`, clear it when the requirement completes, and omit it from accepted-definition equality. Copies must preserve it in memory but persistence adapters initialize it to zero.
-
-Add table-driven `questflow` tests covering each event, wrong weapon, zero-damage omission at the combat producer boundary, one killing attack advancing hit and kill, concurrent counts in either order, distance fractions, clamp/replay, return gating, two active quests from different givers, one active lesson per giver as a separate acceptance rule, completed quest no-ops, and unchanged Quest 1 NPC behavior.
+Add a runtime-only `PartialCount float64` to distance requirement progress. Require `0 <= PartialCount < 1`, preserve it through copies and the final save snapshot, and clear it when complete.
 
 Run from `server/`:
 
-    go test ./internal/character ./internal/content ./internal/questflow
+    go test ./...
 
-Acceptance: tests prove that an unlearned skill stays absent after its ordinary XP action, learning creates exactly level 1 once, weapon objectives progress concurrently, and return cannot progress early. No migration or client change is required yet.
+Acceptance: pure tests prove explicit learning, every requirement fact, one atomic hit-plus-kill action, distance fractions, concurrent objectives, early-return rejection, completed no-ops, and different-giver concurrency. Existing Quest 1 tests remain unchanged because it still uses its old operation at this stopping point. No instructor is reachable and no production behavior changes yet.
 
-### Milestone 2: Add instructor content, grouped quest dialogue, placements, visuals, and Crys hierarchy
+### Milestone 2: Make save-and-leave the sole quest durability boundary
 
-This milestone makes all four instructors and eight lesson definitions resolvable and visible from immutable content. It also makes multi-quest NPC interaction a generic server capability and adds the hierarchical information contract. At its end, server/content/world/interaction tests can open every instructor state, and the client renders all NPC bodies and Crys hierarchy using fixture payloads, even before durable acceptance changes land.
+This milestone establishes the complete snapshot before instructors become reachable. At its end, existing Quest 1 accepts, progresses, completes, rewards, saves, and reloads through in-memory mutations plus the one full save-and-leave transaction. No gameplay quest command calls a database write.
 
-Refactor dialogue grouping in `server/internal/content/dialogue.go`. A `QuestDialogueSetDefinition` should link one quest to its active and ready dialogue IDs. Add `QuestDialogueGroupDefinition` with group ID, quest giver ID, ordered set IDs, a group offer dialogue ID, and an all-completed dialogue ID. Every quest-dialogue NPC's `InteractionContentID` names one group. The group must contain exactly every quest for that giver once. The offer dialogue must contain exactly one `accept_quest` action for every grouped quest, on non-final pages; no other quest actions are allowed there. Each ready dialogue must contain exactly one completion action for its quest. Active dialogues contain no action. The group-completed dialogue contains no quest action.
+Create `supabase/migrations/20260722130000_save_and_leave_quest_journal.sql` and `supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql`. Never edit earlier migrations. The migration must preserve existing quest rows.
 
-Preserve the Gateway Crystal's external content/dialogue IDs and exact visible behavior by wrapping its one existing quest in a one-entry group. In `interaction.Service.resolveQuestDialogue`, reject malformed journals with more than one active/ready quest for the group. If one exists, resolve its active or ready set. If none exists and any grouped quest has never been accepted, resolve the group offer and defensively filter accept choices for already accepted/completed quests. If every group quest is completed, resolve the all-completed dialogue. Join all incomplete gameplay requirement texts for the active placeholder instead of selecting only the first; when only return remains, show it alone.
+Add `characters.running_distance_remainder double precision not null default 0` with finite/nonnegative validation. Add `character_quest_requirements.partial_count double precision not null default 0` with finite `0 <= value < 1` validation. Existing rows backfill to zero.
 
-In authenticated world-entry validation and the acceptance handler, find every journal quest whose immutable definition has the same giver and reject a malformed journal containing more than one `active`/`ready_to_turn_in` quest for that giver. After existing identity/giver/range checks and before persistence, reject a different current quest with reason `instructor_busy`. Retrying the same accepted quest remains idempotent; completed lessons do not block a different unaccepted lesson. The client maps `instructor_busy` to “Finish your current lesson with this instructor first.”
+Replace the old callable `save_runtime_character_state` signature with exactly these required, non-defaulted arguments in order: `p_character_id uuid`, `p_zone_id text`, `p_position_x double precision`, `p_position_y double precision`, `p_level integer`, `p_current_experience integer`, `p_current_hp integer`, `p_current_mana integer`, `p_magic_specialization_points integer`, `p_running_distance_remainder double precision`, `p_skills jsonb`, `p_equipment jsonb`, `p_inventory jsonb`, `p_elemental_marks jsonb`, `p_magic_paths jsonb`, `p_learned_magic_marks jsonb`, and `p_quests jsonb`. The Go payload always sends every collection, using `[]` rather than `null`, so no omitted/defaulted argument can erase stored state. Because changing arguments creates a PostgreSQL overload, explicitly revoke and drop the old 15-argument full-save signature in this new migration before creating/granting only the new 17-argument function. pgTAP queries `pg_proc` to prove the old signature is absent and exactly one new signature exists, then proves only `service_role` can execute it while `public`, `anon`, and `authenticated` cannot. Apply this migration only while the matching Go server is stopped; deployment is a maintenance cutover, not a rolling release.
 
-Create the four NPC definitions with body radius `0.35`, interaction distance `1.0`, functional Name and VisualID values, type `quest_dialogue`, and group IDs:
+The quest payload contains quest ID, status, accepted/completed timestamps, declared requirement count, and ordered requirements containing ID, current/required counts, sequence index, and partial count. Go encodes non-null timestamps as UTC RFC3339 strings; SQL parses them as `timestamptz`, requires `accepted_at`, permits `completed_at` only for completed status, and accepts JSON `null` otherwise. SQL rejects malformed arrays, duplicates, invalid bounds/order, timestamp/status mismatch, a nonzero final ordered return while any earlier row is incomplete, active quests with every row complete, ready/completed quests with incomplete rows, orphan rows, and any completed requirement whose `partial_count` is nonzero. It also validates durable scalar bounds and finite coordinates/remainders. Go's registry-aware layer proves the final row is actually the definition's return; SQL enforces the generic final-row gate. The function deletes and rebuilds this character's child and parent quest rows inside the same transaction as all other durable collections. The migration itself must not delete or rewrite existing quest rows when it is applied. A normal full-chain `supabase db reset` cannot prove an in-place upgrade because no fixtures predate the migration; verify preservation through source inspection showing no migration-time quest deletion plus post-migration fixtures compatible with existing Quest 1 rows, unless implementation deliberately adds a separate before/after migration harness.
 
-    rookguard_melee_weapons_instructor       / Melee Weapons Instructor
-    rookguard_ranged_weapons_instructor      / Ranged Weapons Instructor
-    rookguard_support_skills_instructor      / Essencial Skills Instructor
-    rookguard_effective_combat_instructor    / Effective Combat Instructor
+Add one central registry-aware `ValidateRuntimePlayerSnapshot(registry, player)` (exact package/name may follow local ownership) that rejects unknown quest, requirement, item, skill, and magic references and mismatches runtime quest metadata against immutable content. Call it on the detached snapshot before persistence. Refactor `buildSaveRuntimeCharacterStatePayload` to return `(payload, error)` and perform serialization/structural validation without silently filtering: reject blank IDs, duplicate inventory IDs, nonpositive quantities, incompatible equipment shape, invalid skill progress, negative or nonfinite character values/remainders, and malformed quest rows. An empty learned-skill collection is valid. The builder does not independently rediscover injected content registries. Preserve deterministic collection order and serialize an empty journal and every other empty collection as `[]`, never `null`. Load both remainder fields from Supabase. Test the registry-aware and structural layers separately. Rewrite `supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql` for the final schema: replace its old service-role grant expectation and functional calls to the three now-dormant quest RPCs with revocation assertions plus direct Quest 1-compatible row fixtures/full-save coverage, and update every full-save call/signature assertion to the new 17-argument contract. Test files are not applied migrations and must describe the final schema after the full migration chain; Go tests now own Quest 1 acceptance/progression/completion behavior.
 
-Add placements in `server/internal/world/state_npcs.go`:
+Move acceptance, NPC progression, and completion into world-owned in-memory mutations under the world lock. For a new quest, acceptance checks same-giver busy state and missing eligible items; it assigns server timestamps and returns canonical progress plus newly granted item summaries. For an existing quest, it returns canonical state and grants nothing. NPC interaction applies its action facts and returns canonical applications for dialogue resolution. Completion permits only ready-to-completed, awards the definition's character XP, and calls `LearnSkill` only for a configured nonempty learned-skill reward. Its result distinguishes canonical reward definition from effects applied by this invocation: first instructor completion reports `NewlyCompleted=true` and applied reward XP 25; replay reports `NewlyCompleted=false` and applied reward XP 0 while still returning canonical quest/player state. Repeated acceptance/completion therefore cannot display or apply another grant/reward. Inject or pass `time.Time` into timestamped mutations so idempotency and status-transition tests do not depend on wall-clock timing. Preserve Quest 1's existing XP reward with no skill-learning call, and add a regression proving that completion succeeds without a learned-skill reward.
 
-    Melee Weapons Instructor      rookguard_zone2 (5,3)
-    Ranged Weapons Instructor     rookguard_zone2 (13,3)
-    Essencial Skills Instructor   rookguard_zone2 (5,8)
-    Effective Combat Instructor   rookguard_zone2 (13,8)
+Refactor `handleAcceptQuest`, `handleInteractNPC`, and `handleCompleteQuest` to call those mutations and never call persistence. Migrate Quest 1 to `ApplyActionFacts`, remove its old transition path, and retire the existing `quest_progressed` outbound message and client handler. After applying an NPC return fact, `handleInteractNPC` resolves and sends the authoritative resulting dialogue; no separate quest-progress message is needed. Acceptance and completion keep their explicit correlated result messages. Remove `transport.CharacterQuestStore`, `Server.QuestStore`, pending quest-persistence markers, quest-store construction from `server/cmd/game-server/main.go`, and the write-side `SupabaseQuestStore` adapter/tests while retaining `loadQuestProgress`. In the new migration revoke `service_role` execution on `accept_character_quest`, `advance_character_quest_requirement`, and `complete_character_quest` in addition to their existing browser-role revocations; leave physical function removal to the future persistence cleanup plan.
 
-Retain the Crystal and Crys placements. Startup validation already checks walkability and overlap; expand its tests to six exact Stage 2 NPCs, deterministic ordering, reachability, and no map edit. Render instructors in `NPCSceneController` as labeled procedural circles with distinct stable palettes: bronze/red for Melee, green for Ranged, blue for Support, and violet for Effective Combat. Factor shared circle/label construction so Crys and instructors do not duplicate Pixi boilerplate. Unknown visuals keep the conspicuous fallback.
+In `handleSaveAndLeaveWorld`, first detach/remove the player under the world lock so no later gameplay mutation can change that snapshot. While retaining the client/session binding, run registry-aware and structural validation against that exact detached full snapshot, then save it. On any validation or RPC failure, reattach that same snapshot and retain the binding; on confirmed success, release the binding. A timeout after a committed replacement is safe because the reattached snapshot contains the same semantic state and a later retry writes the same or a newer complete snapshot. Test a gameplay mutation racing save initiation and prove the snapshot sent is exactly the detached state that passed validation, with the mutation either wholly before detachment and included or wholly after detachment and rejected.
 
-Add the eight quest definitions with exact IDs, giver, ordered requirements, acceptance items, and rewards listed in `Artifacts and Notes`. Use 25 XP for each completion. Generate repeated active/ready dialogue definitions through content construction helpers only if the resulting immutable definitions are still explicit, validated, and covered by exact-content tests. Offer dialogue must tell the player that only one lesson from that instructor may be active, show one choice per remaining lesson, and explain that required basic equipment is provided on acceptance. Its post-choice page tells the player to inspect/equip the granted item and review objectives in Menu → Quests. Active dialogue lists all unfinished objectives. Ready dialogue offers completion and names the learned skill plus 25 XP. Group-completed dialogue recognizes completion of every lesson.
-
-Extend `InformationDialogueTopicDefinition` with optional `ParentTopicID`. Registry validation requires a parent to exist in the same definition, forbids self-parenting/cycles, preserves deterministic declared order, and limits depth to one child level for this plan. Update defensive-copy tests. Rewrite Crys's Skills content to the exact hierarchy in `Artifacts and Notes`; do not introduce Magic. The other four root topics remain.
-
-Update protocol/shared information types with optional `parentTopicId`. Update `InformationDialogueModal` to show only root buttons initially. Selecting a root with children shows its text plus child buttons; selecting a child shows its text and a visible Back-to-Skills action. Closing/reopening resets to the first root. Preserve keyboard focus, ARIA labels, responsive two-column behavior, modal mutual exclusion, and no network call on navigation. Add focused pure helpers/tests for hierarchy validation/presentation if this avoids a DOM harness; manual layout remains Milestone 6.
+Tests must prove no persistence capability is invoked on accept, interaction, or completion; exactly one full saver call occurs on save-and-leave; the saver payload contains Quest 1 and the complete durable projection; an empty journal serializes as `[]` and a fresh character saves; failed save reattaches unchanged live state; retry is semantically idempotent; save/reload retains active, ready, and completed journals; accepted equipment and completion reward persist together with their quest; and unexpected disconnect calls no saver. pgTAP also proves the three dormant quest-write RPCs are not executable by `service_role`, the exact full-save signature/privileges above, and rejection of nonzero partial count on a completed requirement. Separate failure layers: malformed runtime state is rejected before any RPC call, while a direct pgTAP call with a late-invalid collection or quest row proves the SQL transaction rolls back already-attempted character, inventory, skill, and quest replacements. Grant-to-equip-before-save must work with the existing temporary in-memory item instance ID, and reconnect may replace it with the database-generated instance ID without losing the equipped item or creating a duplicate; compare semantic item/quantity/equipment state rather than database-generated inventory UUIDs.
 
 Run:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
-    go test ./internal/content ./internal/world ./internal/interaction ./internal/protocol
+    go test ./...
 
-    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
-    pnpm test
-    pnpm exec tsc --noEmit
-
-Acceptance: default content contains exactly nine total quests (Quest 1 plus eight lessons), six Stage 2 NPCs, four instructor groups, exact reward/equipment mappings, a one-entry Crystal group, and validated Crys parents. Interaction tests prove mixed completed/unaccepted choices, one active resolution, ready resolution, all-completed resolution, and busy rejection. The live map bytes remain unchanged.
-
-### Milestone 3: Add durable acceptance grants, absolute checkpoints, Running remainder, and atomic completion
-
-This milestone changes durable contracts. At its end, local PostgreSQL tests prove that item grants happen once with acceptance, frequent requirement progress can jump safely to absolute counts, Running remainder participates in full saves, and quest completion plus its rewarded character snapshot either both commit or both roll back. Do not apply a remote migration on the user's behalf.
-
-Create `supabase/migrations/20260722130000_instructor_skill_quests_and_batched_progress.sql` and a corresponding transactional pgTAP file `supabase/tests/20260722130000_instructor_skill_quests_and_batched_progress_test.sql`. Never edit earlier migrations. The migration is additive and must accept existing Quest 1 data.
-
-Add `characters.running_distance_remainder double precision not null default 0` with finite/nonnegative validation. Backfill every existing character missing `unarmed_combat` with level 1 and zero XP using `on conflict do nothing`. Add a `security definer`, fixed-`search_path` `after insert` trigger/function that inserts the same innate row for future characters even though the browser has no direct skill-table write privilege. Revoke direct function access as appropriate; ordinary character creation continues through the existing RLS-protected character insert.
-
-Replace `accept_character_quest(uuid,text,jsonb)` with a service-role-only signature that also receives ordered item IDs the server found missing from live inventory/equipment. Keep all current accepted-definition validation. Only when the parent quest is newly inserted, insert one inventory row of quantity 1 per supplied item and return those rows as `granted_items` beside canonical quest progress. A duplicate acceptance validates the stored requirement definition, returns the existing quest, and returns `[]` grants. Reject malformed, duplicate, or blank item IDs, but remember that trusted item catalog and eligibility validation belongs in Go because PostgreSQL does not own the Go registry.
-
-Replace the one-at-a-time `advance_character_quest_requirement` RPC with `checkpoint_character_quest_progress(p_character_id uuid, p_checkpoints jsonb)`. Each checkpoint contains `quest_id`, `requirement_id`, and absolute `current_count`. In one transaction, reject duplicate checkpoint keys, missing/blank IDs, negative or above-required counts, missing rows, parent/row-count corruption, and mutation of completed quests. Lock affected parents and requirements in stable lexical/sequence order. Set each count to `greatest(stored, submitted)`. Recalculate `active` versus `ready_to_turn_in` from all stored counts. Return a deterministic JSON array of canonical affected quest snapshots. Equal/lower replay is success without regression. Drop/revoke the old function only after the new adapter and tests are ready in the same application release.
-
-Refactor the SQL body of `save_runtime_character_state` into a private helper or otherwise make it safely callable inside another security-definer function. Add `p_running_distance_remainder` to the saved character projection and validate all snapshot inputs as the current saver does. Create service-role-only `complete_character_quest_with_snapshot`, taking quest ID plus the same complete runtime projection. It locks and validates the accepted quest and all requirement rows. If already completed, return canonical quest progress without rewriting character state. If ready, call the full-state writer and update `status='completed', completed_at=now()` in the same transaction, then return canonical progress. Any invalid skill row, inventory row, state snapshot, or quest transition rolls back both character and quest changes.
-
-Do not allow `authenticated`, `anon`, or `public` to execute any quest checkpoint, acceptance-grant, full runtime save, or combined completion function. Retain authenticated/RLS reads. Add privilege assertions to pgTAP.
-
-Refactor `server/internal/persistence/supabase_characters.go` to extract a reusable `buildSaveRuntimeCharacterStatePayload`, load/save `running_distance_remainder`, validate finite/nonnegative values, and pass the new argument. Refactor `supabase_quests.go` to decode granted items, call the new acceptance signature, call checkpoint batches, and call combined completion using the reusable full snapshot payload. Use deterministic request order. Update `transport.CharacterQuestStore` to the stable interfaces in `Interfaces and Dependencies` and remove the obsolete single-increment method after callers migrate.
-
-Database and adapter tests must prove: the migration contains no delete/update of existing quest rows and post-migration Quest 1-compatible fixtures still load/progress; existing/future characters receive Unarmed exactly once; first acceptance creates exact requirements and only the server-requested missing item rows; acceptance replay grants nothing; malformed acceptance rolls back; checkpoint `0→5→5→3→20` stores `5`, `5`, `5`, then `20`; one batch can change hit and kill; out-of-range/unknown/completed updates roll back; ready derives only when every count including return is complete; Running remainder round-trips; first combined completion persists XP and learned-skill row with completion; injected invalid snapshot rolls back completion; and completed replay does not rewrite or duplicate rewards. A normal full-chain pgTAP run cannot recreate a pre-migration database mid-run, so do not falsely claim it proves an in-place historical upgrade; use migration source inspection plus compatible post-migration fixtures unless a separate local before/after harness is deliberately added.
-
-Run locally from the repository root, using the database-only Supabase service documented by the previous plan:
-
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web
     supabase db start
     supabase db reset
     supabase test db supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql
-    supabase test db supabase/tests/20260722130000_instructor_skill_quests_and_batched_progress_test.sql
+    supabase test db supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql
     supabase stop
 
-Also run:
+Acceptance: Quest 1 remains behaviorally correct while online, creates no quest write request until save-and-leave, and survives reconnect only after that save. SQL proves journal, inventory, skills, XP, magic, and remainders commit or roll back together. A fresh character round-trips with zero learned skills, and a later learned Unarmed row round-trips without special persistence treatment.
 
-    cd server
-    go test ./internal/persistence ./internal/transport
+### Milestone 3: Build instructor content and live presentation without world activation
 
-Acceptance: the full migration chain and both SQL suites pass from a clean local database. A negative completion test demonstrates atomic rollback, not merely successful happy-path writes. No linked/remote project is changed by Codex; remote application remains an explicit user-owned checkpoint after review.
+This milestone creates all content, protocols, and client presentation while keeping instructors absent from runtime placement. At its end, fixture tests can render and interact with every instructor state, but no player can reach unfinished gameplay before Milestone 4.
 
-### Milestone 4: Connect authoritative gameplay events and the coalescing checkpoint coordinator
+Refactor dialogue content into a `QuestDialogueGroupDefinition` owned by one giver and ordered lesson dialogue sets. Preserve the Gateway Crystal's external IDs/behavior by wrapping its one quest in a one-entry group. Resolve one current active/ready lesson; otherwise show an acceptance choice for every unaccepted lesson, or all-completed dialogue when none remain. Reject malformed journals with multiple current quests for one group. Extend authenticated world-entry validation to reject a loaded journal with more than one active/ready quest from the same immutable giver before installing the player.
 
-This milestone makes movement/combat drive quests and makes batching observable. At its end, live counters update on every authoritative action, database calls occur only at defined boundaries, Running learns/earns XP correctly, and return/completion cannot outrun durable progress.
+Interaction-resolution matrix tests cover every unaccepted lesson becoming an `accept_quest` action, completed lessons disappearing from offers, active and ready lessons resolving their corresponding dialogue, completed Running exposing Shield as an ordinary offer, and all-completed text appearing only after every lesson in that group is completed.
 
-Add runtime support for applying quest events under the same lock as the authoritative action. Extend player-attack processing so a positive-damage attack records the equipped weapon skill ID, a killing blow also records the matching kill, and changed quest snapshots are returned in `PlayerAttackOutcome`. Extend monster attacks so a dodge records only a dodge event, a block only a block event, and a connected branch records a Shield incoming-hit event even when calculated damage is zero. Preserve existing skill-XP award locations, but the refactored award functions now no-op for unlearned skills. Controlled combat tests must inject deterministic defensive outcomes rather than depend on random rolls.
+Add all eight exact quest definitions and four NPC definitions from `Artifacts and Notes`. Use one generic active dialogue that lists all unfinished concurrent objectives, one ready dialogue per lesson, and role-specific group offer/all-completed copy. Add procedural labeled-circle instructor rendering branches to `NPCSceneController`: bronze/red for Melee, green for Ranged, blue for Essencial, and violet for Effective Combat. Reuse the existing dark outline/readable-label conventions, but do not add the four placements yet. Unknown visual IDs retain the conspicuous fallback.
 
-Extend `State.UpdatePlayerPosition` (and its result) with the immutable registry needed to apply distance events after all validation and before releasing the world lock. Compute distance from the stored accepted position to the accepted new position. Count zero for rejected moves, corrections, zone transitions, and dead players. Apply that distance to every matching active Running quest. If Running is learned, add it to `RunningDistanceRemainder`; for each complete 100-unit interval subtract 100 and award 5 Running XP, supporting multiple intervals in one accepted move. If Running is absent, keep its remainder at zero. Return whether Running leveled and all changed quest snapshots. Update both server and client constants/tests together if later tuning changes 100 or 5.
+Extend information topics with optional `ParentTopicID`, validate one-level parents/cycles/order, and construct the new Crys Skills hierarchy from `Artifacts and Notes` in fixture/alternate-registry tests. Keep the production default Crys Skills content unchanged in this milestone so it does not advertise unplaced instructors. Update protocol and shared TypeScript types. `InformationDialogueModal` shows roots, child buttons, and Back-to-Skills navigation from one local payload. Automate pure hierarchy/selection state; verify focus restoration, ARIA, modal replacement, reset, and responsive layout manually because the repository has no DOM harness and this plan adds no browser-test dependency. Server content tests assert the exact future root/child order and canonical text, the action-discovered Unarmed rule with 5 XP, absence of Magic, and “Once learned” Shield wording.
 
-Add a server-owned checkpoint coordinator, preferably `server/internal/transport/quest_checkpoints.go` plus focused tests. Initialize acknowledged high-water marks from a player's loaded/accepted journal. `Observe` receives detached changed progress, sends immediate `quest_progress_updated` to the bound player, marks counts dirty, and non-blockingly schedules a flush when a discrete count is at least 5 beyond acknowledgement, distance is at least 25 beyond acknowledgement, or a requirement just completed. A one-second worker tick flushes any dirty key whose oldest dirty time reaches 60 seconds. Only one batch per player may be in flight. New events during a flush remain dirty. On success, advance acknowledgement only to returned canonical counts and leave any newer live gap dirty. On failure, retain dirty state, log, and retry with bounded backoff.
+Add protocol fields for acceptance granted items and completion learned-skill projection. Those are server-authored response data; no browser payload may contain requirement counts, reward XP, learned skill IDs, or granted item IDs. Do not add `quest_progress_updated`, `skill_progress_updated`, a local journal overlay, or a repository-wide closed-message-union refactor. Existing general unknown-message handling remains outside this feature.
 
-The coordinator must know the requirement type from immutable content so persistence thresholds are not stored in quest definitions or database rows. NPC talk/return events are rare and always use synchronous forced flush. Batch every dirty requirement for one player into one RPC even if several quests/instructors changed. Deterministic ordering prevents flaky payloads and database lock order.
-
-Revise `handleInteractNPC`. Validate interaction, apply the NPC event to live journal, then force-flush every changed quest before resolving dialogue. A return event does nothing until earlier objectives are complete. On flush failure, return `npc_interaction_failed` with `persistence_failed`, keep dirty live progress, and allow retry. On success, send `quest_progress_updated`, refresh the player copy, and resolve the correct active/ready instructor dialogue. Quest 1's Crys and Crystal interactions retain their behavior through this generic path.
-
-Revise `handleAcceptQuest` to use the group busy rule, derive missing eligible items from a detached live inventory/equipment snapshot, call atomic acceptance with only those IDs, and apply canonical quest plus returned granted items to live state under one lock. Revalidate that every returned item was eligible, then add trusted item definitions/names to runtime inventory. Do not auto-equip. A committed response followed by lost acknowledgement remains safe; a retry returns canonical progress and no grant.
-
-Replace completion orchestration. First force-flush the quest and require persisted/live equality and ready status. Call `State.PlanPlayerQuestCompletion` to create a fully detached rewarded snapshot without changing live state. Call `CompleteCharacterQuestWithSnapshot`. Validate the returned transition. Then call `State.CommitPlayerQuestCompletion`, which on a live ready quest awards 25 XP, calls `LearnSkill`, installs canonical completion, and returns a fresh narrow character progression plus learned skill. A live completed replay returns current data without reapplying. If the database reports completed after an earlier unknown response while live remains ready, commit applies once. Remove the old quest-then-`CharacterSaver` completion sequence and obsolete pending-character-save marker.
-
-Wire changed quest snapshots from game-loop combat outcomes and movement handlers into the coordinator and send skill-level notifications as before. Add a distinct “Skill learned: Running” status/floating notification on completion rather than mislabeling it as a level-up.
-
-Force `FlushQuest` before completion, `FlushPlayer` before `save_and_leave_world` removes/saves the player, and a best-effort five-second `FlushPlayer` before unexpected disconnect clears persistence binding/removes the player. Stop/clear coordinator state after removal. The background worker exits with its context. Do not add a general character autosave or hold `Client.WriteMu`/world locks during Supabase I/O.
-
-Focused fake-store tests must prove exact call counts: 24 travel units produce no checkpoint, 25 produces one, 200 produces at most eight threshold batches plus the forced return boundary, four connected hits produce none, five produce one, 20 hits produce four, and one hit+kill flush can contain both requirements. Also prove 60-second age flush, in-flight coalescing, failed retry, lower high-water replay, newer-live-state preservation, forced-flush error blocking return/completion, clean logout flush ordering, disconnect flush before authorization removal, and no calls for unrelated gameplay.
+Keep `QuestController` responsible only for correlating acceptance/completion responses and dialogue-facing outcomes; it does not maintain a continuously updated journal. Make every Character Menu open request a fresh summary from `CharacterSummaryHandler`, which reads the live world player after authorization. Ordinary progress, acceptance, and completion do not automatically refresh an already-open Character Menu; closing and reopening retrieves the authoritative state. Completion still updates the scene's Running skill immediately when `LearnedSkillSummary` reports newly learned Running, because movement prediction needs level 1 before the next movement. Test that ordinary progress sends no quest/skill-progress message and causes zero summary-loader calls, that each menu open makes one load and sees the latest live state, and that acceptance/completion replays produce no duplicate item/reward/learning presentation.
 
 Run:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
-    go test ./internal/character ./internal/questflow ./internal/world ./internal/combat ./internal/transport
-    go test -race ./internal/world ./internal/combat ./internal/transport
-
-Acceptance: tests prove immediate live progress with fewer persistence calls, exact Running threshold/remainder behavior, all seven simulated combat quest paths, Shield connected-hit semantics, and atomic completion planning/commit under concurrent game-loop mutation.
-
-### Milestone 5: Project equipment, progress, and learned skills to the client
-
-This milestone completes the browser contract. At its end, instructor choices behave like ordinary quest actions, live journal progress appears immediately, accepted equipment becomes visible without reconnecting, a newly learned Running skill updates local movement prediction, and Crys hierarchy is usable on desktop/mobile.
-
-Extend `server/internal/protocol/quest_messages.go` and `client/src/shared/types.ts`. Quest summaries include acceptance item definitions/IDs and completion `learnedSkillId`. `quest_accepted` includes the items granted by this invocation. Add unsolicited `quest_progress_updated` with the full quest and changed requirement IDs. `quest_completed` includes the existing narrow character progression plus an optional `learnedSkill` containing canonical skill ID and progress. Retire `quest_progressed` after all senders/tests migrate. Empty arrays serialize as `[]`, not null.
-
-Update `QuestController` to apply unsolicited updates monotonically/idempotently, preserve request correlation for accept/complete, retain authoritative failure reasons long enough to invoke a presentation callback, and trigger journal refresh callbacks. Acceptance applies canonical quest even when no item was newly granted. `GameClient` responds to granted items and completion by refreshing an open Character panel and sending an explicit user status such as “Received Training Sword” or, only when the completion transition actually created the skill, “Learned Running.” Do not synthesize inventory client-side as gameplay authority; the open panel refetches the authenticated server summary, while runtime inventory is already authoritative on the Go server.
-
-Add a pure learned-skill merge helper. It maps the canonical `SkillID` to the existing optional camelCase property, inserts incoming level-1 progress only when absent, and never overwrites a client skill with higher level/XP. Apply it before the existing progression merge so Running's local movement calculation immediately uses level 1. Refresh Character/Magic panel summaries after completion, but never use an HTTP summary to replace scene/HUD state.
-
-`NPCController` needs no instructor-specific prose. It renders every filtered offer choice and dispatches existing `accept_quest`/`complete_quest` actions. Use the QuestController failure callback to map `instructor_busy` and persistence errors to focused messages while keeping the pure operation-state correlation contract. After a successful acceptance/completion, allow the current server-authored post-action page to finish; the next interaction resolves from the updated journal.
-
-Finish the `InformationDialogueModal` hierarchy begun in Milestone 2. Root selection, Skills child selection, Back, Close, focus restoration, modal replacement, and reopen reset must be deterministic. Child labels are local navigation, not dialogue actions. Add or extend CSS only as necessary for a compact child list and mobile stacking; do not redesign unrelated modals.
-
-Extend `NPCSceneController` procedural rendering tests or manual inspection fixtures to verify all four labels/colors and fallback visibility. Keep body/tap/interaction radii distinct.
-
-Add Vitest cases for immediate quest upsert, duplicate/lower update handling, learned-skill merge, Running movement speed after learning, acceptance/complete late responses, group choice dispatch, and pure information hierarchy selection. Run:
+    go test ./...
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
     pnpm test
     pnpm exec tsc --noEmit
-    pnpm run build
 
-Acceptance: the client compiles with exhaustive message types; a fixture completion adds Running once without regressing newer data; Crys root/child navigation works without requests; and instructor offers require no role-specific branching in `NPCController` or `GameClient`.
+Acceptance: default content contains Quest 1 plus eight acceptable lesson definitions, two existing runtime placements, four unplaced instructor definitions, exact rewards/equipment, and a one-entry Crystal group, while production Crys still exposes its pre-feature text. Alternate-registry/payload tests prove the exact future Crys hierarchy and fixture client tests show the four instructor visuals. Ordinary progress causes zero Character summary-loader calls and sends no progress message.
 
-### Milestone 6: Verify the full foundation and the live Running slice
+### Milestone 4: Connect gameplay facts and activate the instructors
 
-Run every command and manual scenario below. Update `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` with timestamps and concise evidence. Do not mark the plan complete merely because compilation passes. The live acceptance target is Running; combat lesson acceptance/equipment is live, while completion is test-only until monsters arrive.
+This milestone turns the fully supported content on. At its end, all eight lessons are acceptable in the live chamber, Running works end to end there, and deterministic tests prove all combat paths.
 
-Update `docs/architecture.md` to describe explicit skill learning, quest event versus checkpoint, absolute coalesced persistence, the atomic completion transaction, Running remainder, and the bounded process-crash loss window. Update `docs/development.md` with the new migration, service-role restrictions, local SQL tests, fresh-character Running walkthrough, the one-lesson rule, and the current no-monster limitation. Update `supabase/README.md` only if the local database test commands need clarification.
+Remove `ensureProgress` and the temporary XP compatibility behavior. Migrate every character-initialization caller from `NewDefaultSkills` to an empty `Skills` value (or a plainly named empty constructor only if one is structurally necessary), update tests that need learned skills to construct them explicitly, then remove `NewDefaultSkills`. Every ordinary award function no-ops when its target is nil and preserves existing behavior for learned skills, including Magic specialization points.
 
-Use `rg` source assertions to prove no browser command can submit requirement counts, distance, weapon IDs, learned skills, experience rewards, or granted item IDs; these are server-derived/content-derived only. Prove `ensureProgress` is gone, instructor prose exists only in server content/tests, and no Stage 2 monster/respawn implementation slipped into scope.
+Add one explicit Unarmed acquisition path to the authoritative player-attack outcome. If the player has no equipped weapon, the attack is classified explicitly as Unarmed Combat, and it deals positive damage, call an idempotent helper that learns missing Unarmed at level 1 and awards the standard 5 XP from that same action. This helper replaces the ordinary weapon-XP call for that action rather than running in addition to it, so the first qualifying hit produces exactly 5/50, not 10/50; subsequent qualifying hits use normal learned-skill XP behavior. Missed, dodged, blocked, zero-damage, and armed attacks do not learn Unarmed. Unknown or blank `WeaponSkillType` values return no mapping and must never fall through to Unarmed. Test those negative cases and prove that a previously learned higher Unarmed value is never reset.
 
-Acceptance is the complete `Validation and Acceptance` section below, including local SQL, all Go/client gates, a successful fresh Running flow, Crys hierarchy, equipment acceptance/retry, busy instructor behavior, save/reconnect persistence, and explicit observation that combat quests cannot currently complete naturally.
+At the same activation boundary, change `effectiveSkillLevel` so nil progress returns zero even when equipment supplies a named-skill bonus. Test that flat Wooden Shield defense remains but its `Shield +1` contributes only after Shield is learned, and apply the same rule to every equipment skill-bonus field.
+
+Set `LastPositionUnix` to the server binding time for both authenticated and legacy/dev world entry rather than leaving it zero. Server snapshot placement and zone transitions establish position and a fresh timestamp baseline but award zero distance. Extend `State.UpdatePlayerPosition` to compute accepted distance only after every validation passes, apply one distance action fact, and update learned Running remainder/XP under the same lock. Support multiple 100-unit awards in one valid movement. Pre-learning movement leaves the skill remainder zero. Return the final runtime applications and any skill-level change needed by the transport; do not emit quest or non-leveling skill-progress messages. Add an automated regression in which authenticated Stage 2 entry establishes a nonzero baseline and an immediate oversized first movement packet is rejected with correction while adding zero quest distance, Running remainder, and Running XP.
+
+Extend player attack processing so one positive matching hit yields a weapon-hit fact and, if it kills, a monster-kill fact in the same `ApplyActionFacts` call. Extend monster attacks so dodge yields only dodge, block yields only block, and a connected branch yields incoming-hit even at zero final damage. Use deterministic test controls rather than random probabilities. A world test for a killing matching attack must observe one final runtime application containing both hit and kill requirement IDs and their final counts, never a hit-only intermediate state.
+
+Extend the existing `skill_level_up` message to carry the canonical `skillId` and authoritative resulting `level`. Emit it only when an award actually raises a skill level; a 5/50 Running award sends nothing. The client uses the payload to update the scene's Running level for movement prediction and may retain the existing level-up presentation, while other skill progress remains server-side until the Character Menu next opens. Do not patch an already-open Character summary from this message. A movement operation that crosses several thresholds and levels emits one final message with the resulting Running level.
+
+Add the four runtime placements and activate the canonical Crys Skills hierarchy in the production registry in the same change, so its instructor text never precedes the instructors it describes. Update world tests to require exactly six Stage 2 NPCs at the approved positions, non-overlap, walkability, deterministic copies, and no map changes. Acceptance transport tests use production content to prove every lesson succeeds, each equipment mapping is exact, the same-giver busy rule and different-giver concurrency hold, repeated commands are idempotent, and state never leaks across players.
+
+Run:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    go test ./...
+    go test -race ./internal/questflow ./internal/world ./internal/combat ./internal/transport
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    pnpm test
+    pnpm exec tsc --noEmit
+
+Acceptance: the live server offers all eight lessons, keeps their progress in the runtime player, gates return, learns Running once, awards 5/50 at 100 post-learning units without a progress message, and performs no save until save-and-leave. A fresh Character Menu load shows current progress. Deterministic tests complete all seven combat lessons through real movement/combat/world paths.
+
+### Milestone 5: Validate the complete feature and document the durability boundary
+
+Run every command and manual scenario below. Update all living sections with timestamps and evidence. Do not call the work complete merely because compilation passes.
+
+Update `docs/architecture.md` to describe memory-authoritative online quests, one atomic full save-and-leave snapshot, Character Menu reads from live server state, and the absence of online checkpointing. Update `docs/development.md` with the Running walkthrough, the fact that current Stage 2 naturally completes only Running, the save requirement, and explicit unexpected-disconnect/crash loss. Name a future “Durable Online Quest Progress and Session Recovery” ExecPlan for checkpoints, session epochs/quiescing, acceptance/completion reconciliation, physical removal of the now-revoked legacy quest RPCs, unexpected-disconnect saves, autosave, version-checked CAS saves or a reward ledger, and multi-process ownership.
+
+Use source assertions to prove the browser cannot submit progress/reward fields, production contains no Stage 2 monster path, no gameplay handler calls the old quest store, and ordinary progress does not refresh the Character summary. Searches must exclude intended test fixtures and allow instructor visual IDs only in `NPCSceneController`/shared fixtures.
+
+Acceptance is the complete `Validation and Acceptance` section below, including local SQL, server/client gates, a successful fresh Running flow, save/reconnect persistence, deliberate unsaved-loss observation on a disposable character, Crys hierarchy, all eight production acceptance paths, and simulated combat quests.
 
 ### Work explicitly deferred to future ExecPlans
 
-Do not implement Stage 2 monsters, spawn catalogs, respawning, player death/recovery, hunting-area maps, quest abandonment, quest availability gates, temporary combat shortcuts, NPC sprite art, personal instructor lore/names, item trading, Magic acquisition, generalized autosave, a durable gameplay event log, multi-process checkpoint coordination, or distributed quest locks. Do not retune the approved counts/chances by adding hidden quest-only combat modifiers. Later zone work can add environmental prerequisites without changing these quest IDs or skill reward semantics.
+Do not implement mid-session quest database writes, checkpoint thresholds, background flush workers, unexpected-disconnect saves, session epochs, quiescing, mutation fences, acceptance receipts, completion reconciliation, snapshot CAS/versioning, reward ledgers, generalized autosave, durable gameplay event logs, multi-process coordination, distributed locks, quest abandonment/reset, generic environmental prerequisite graphs, Stage 2 monsters/spawns/respawning, player death/recovery, hunting-area expansion, custom NPC art, personal instructor lore, item trading, Magic acquisition, a repository-wide DOM/browser harness, or generated runtime protocol schemas.
+
+Do not add temporary combat shortcuts, hidden quest-only combat modifiers, prerequisite warnings, or availability gates. Later content work supplies the actions needed to progress the already acceptable combat quests; later lifecycle work can define abandonment and item disposition.
 
 ## Concrete Steps
 
-All commands start from the repository root unless a command explicitly changes directory.
-
-Before editing:
+All commands start from the repository root unless a command changes directory. Before editing:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
     git status --short
     git diff --check
-    gofmt -w only files intentionally edited after reviewing their diffs
 
-Do not create a new branch unless the user asks. Preserve unrelated working-tree changes. Implement milestone by milestone, run the focused commands embedded above, and update this document at every stopping point.
+Preserve unrelated changes. Implement milestone by milestone and update this document at every stopping point.
 
-After Milestones 1–2:
+After Milestone 1:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
-    go test ./internal/character ./internal/content ./internal/questflow ./internal/world ./internal/interaction ./internal/protocol
+    go test ./...
 
-    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
-    pnpm test
-    pnpm exec tsc --noEmit
-
-After authoring the migration, inspect it before any database command:
+After authoring the migration, inspect its complete contents and privileges:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
-    sed -n '1,420p' supabase/migrations/20260722130000_instructor_skill_quests_and_batched_progress.sql
-    sed -n '1,420p' supabase/tests/20260722130000_instructor_skill_quests_and_batched_progress_test.sql
-    rg -n "grant execute|revoke all|security definer|service_role|authenticated|anon" supabase/migrations/20260722130000_instructor_skill_quests_and_batched_progress.sql
+    sed -n '1,$p' supabase/migrations/20260722130000_save_and_leave_quest_journal.sql
+    sed -n '1,$p' supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql
+    rg -n "save_runtime_character_state|grant execute|revoke all|drop function|service_role|authenticated|anon" supabase/migrations/20260722130000_save_and_leave_quest_journal.sql
 
-Run the database-only local environment. `supabase db reset` is destructive only to the disposable local Supabase database; verify the CLI is not linked to a remote operation and never run a remote reset:
+Run the disposable local database only. Verify the CLI is not targeting a destructive remote reset:
 
     supabase db start
     supabase db reset
     supabase test db supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql
-    supabase test db supabase/tests/20260722130000_instructor_skill_quests_and_batched_progress_test.sql
+    supabase test db supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql
     supabase stop
 
-Expected evidence resembles:
-
-    Files=1, Tests=<new suite count>
-    Result: PASS
-
-If `supabase db start` is unavailable, record that exact limitation and continue non-database gates; do not pretend source inspection replaces the SQL acceptance gate. Do not apply the remote migration without the user's separate explicit action/approval.
+Every listed pgTAP file must finish with `Result: PASS`. If the local database service is unavailable, record the exact limitation; source inspection does not replace the SQL gate. Never apply a linked remote migration without the user's separate approval.
 
 Run complete Go validation:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
-    gofmt -w <only the changed Go files>
+    gofmt -l $(rg --files -g '*.go')
     go vet ./...
     go test ./...
     go test -race ./internal/questflow ./internal/world ./internal/combat ./internal/transport
 
-Expected package tests finish with `ok`; packages without tests may report `[no test files]`. Race tests must report no race.
+The `gofmt -l` inspection must print nothing. If it names an intentionally edited file, run `gofmt -w` with that explicit file path and rerun the inspection; never mechanically format unrelated Go files. Expected package tests finish with `ok`; race tests report no race.
 
 Run complete client validation:
 
@@ -443,21 +388,24 @@ Run complete client validation:
     pnpm exec tsc --noEmit
     pnpm run build
 
-The build may retain the pre-existing chunk-size warning, but must finish successfully.
+The build may retain the pre-existing chunk-size warning but must succeed.
 
-Verify maps and source boundaries:
+Verify source and map boundaries:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
     cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
     rg -n "ensureProgress" server client
-    rg -n "rookguard_.*_instructor|Axe Fighting Initiation|Running Initiation" client/src/game-new --glob '!**/*.test.ts'
-    rg -n "CreateMonsterInZone\(.*rookguard_zone2|Initialize.*RookGuard.*Monster|respawn" server/internal server/cmd
+    rg -n "AcceptCharacterQuest|AdvanceCharacterQuestRequirement|CompleteCharacterQuest|NewSupabaseQuestStore|QuestStore" server --glob '*.go' --glob '!**/*_test.go'
+    rg -n "quest_progressed" server client
+    rg -n "checkpoint_character_quest|QuestCheckpoint|FlushQuest|FlushPlayer" server supabase/migrations/20260722130000_save_and_leave_quest_journal.sql
+    rg -n "CreateMonsterInZone\(.*rookguard_zone2|Initialize.*RookGuard.*Monster|respawn" server/internal server/cmd --glob '!**/*_test.go'
+    rg -n "Melee Weapons Instructor|Ranged Weapons Instructor|Essencial Skills Instructor|Effective Combat Instructor" client/src/game-new --glob '!**/*.test.ts' --glob '!**/NPCSceneController.ts'
     git diff --check
     git status --short
 
-The `ensureProgress` and client instructor-prose searches should print nothing. Instructor IDs in shared protocol test fixtures are acceptable only when necessary; production client orchestration must remain content-neutral. The monster search should show no new Stage 2 production spawn/respawn path.
+All `rg` commands above are expected to print nothing except that the quest-store search may show only the retained read loader if its local type name contains the searched text; it must show no runtime write call, adapter, or field. Historical SQL migrations are outside the Go search. The retired `quest_progressed` search prints nothing. Instructor prose must remain server-authored; visual IDs are allowed in `NPCSceneController`. The production monster search excludes test fixtures.
 
-For the authenticated manual walkthrough, the user owns migration application and environment secrets. Start the server from `server/` and client from `client/` as documented in `docs/development.md`:
+For the authenticated walkthrough, the user owns migration application and environment secrets. Start server and client as documented:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
     go run ./cmd/game-server
@@ -465,260 +413,237 @@ For the authenticated manual walkthrough, the user owns migration application an
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
     pnpm run dev
 
-Use a fresh character or one whose Essencial instructor has no accepted lesson. Complete Stage 1 and Quest 1 to reach Stage 2 as normal. Walk to Essencial Skills Instructor at `(5,8)`. Confirm its offer lists Running and Shield. Accept Running first. Confirm no equipment grant is shown, Running remains absent from learned skills, and the journal shows Travel `0/200` plus Return `0/1`.
+Use a fresh character. Complete Stage 1 to enter Stage 2, then speak with the Crystal to see its Quest 1 offer. Quest 1 is not required to reach Stage 2 and does not gate the instructors. Confirm all six NPCs render without overlap or fallback visuals.
 
-Walk repeated valid paths within the chamber. Confirm progress updates immediately, rejected/corrected movement does not count, and database/network observation shows checkpoint writes in larger jumps rather than one write per position message. At 200, confirm Travel is complete but the quest remains active until returning. Speak with the instructor; confirm Return becomes `1/1` and ready dialogue appears. Complete it; confirm 25 character XP, Running level 1 at `0/50`, Quest History, and no duplicate reward on reinteraction/retry.
+Walk to the Essencial Skills Instructor at `(5,8)`. Confirm both Running and Shield have acceptance actions. Accept Running. Confirm Running remains unlearned. Open the Character Menu and confirm the journal shows Travel `0/200`, Return `0/1`; close it before continuing. Ordinary progress sends no browser update and performs no Character summary request.
 
-Then walk 99 accepted units and confirm Running stays `0/50`; cross 100 and confirm it becomes `5/50`; travel an additional 125 and confirm a second award with approximately 25 units retained. Use save-and-leave, reconnect, and finish the remainder to prove it survived. Exact manual path segments need not be integral; server distance is cumulative.
+Walk valid paths. Rejected/corrected movement and an arbitrary first-packet jump count zero. Stop once at a non-integral active-quest distance, use save-and-leave, reconnect, and finish the next whole unit to prove the quest requirement's fractional `PartialCount` survived. Reopen the Character Menu at chosen checkpoints to observe current live progress. Continue to 200; Travel is complete but Return remains zero. Interact with the instructor, confirm its resulting dialogue reflects Return `1/1`, then complete. Reopen the Character Menu and confirm 25 character XP, Running level 1 at `0/50`, completed history, and no duplicate reward on repeated interaction.
 
-Speak with Crys. Select Skills, open every child, use Back, close/reopen, and confirm the selection resets. Verify Unarmed is described as innate, practice-before-learning gives no XP, all four instructors and their skills are listed, Shield is described as passive connected-hit mitigation, and Magic is not introduced.
+Walk 99 accepted units, reopen the Character Menu, and confirm Running remains 0/50. Cross 100 accepted units; no skill progress message is expected. Reopen the menu and confirm Running is 5/50. Travel another 125 units, reopen again, and confirm a second award with about 25 units retained toward the next award. The automated fake-saver test, rather than an environment-dependent manual database query, proves these gameplay actions invoked no saver. Automated movement/client tests cross a Running level boundary and prove `skill_level_up` carries `skillId: "running"` plus the authoritative new level used by movement prediction.
 
-On a separate disposable/fresh character or after completing Running, accept one weapon lesson. Confirm the exact basic item is granted once and can be equipped. Retry/reinteract and confirm no duplicate. Confirm another quest from that same instructor is unavailable/busy, while a lesson from a different instructor can be accepted. Confirm the combat quest remains active because Stage 2 has no monsters; do not add or invoke a completion shortcut.
+Use save-and-leave, reconnect, and confirm Quest History, character XP, Running, and the post-learning Running remainder survived; finish that remainder after reconnect. The active quest fraction was proved by the earlier separate save because completion clears it before Running XP can accumulate. On a separate disposable character, make unsaved quest progress and terminate the connection without save-and-leave; reconnect and confirm state returns to the latest database-committed snapshot. Record this as expected behavior, not a failure.
 
-After manual checks, record exact commands, relevant counts, database suite totals, visible results, and any deviations in this plan. Stop local processes/services cleanly.
+Speak with Crys. Select Skills, open every child, use Back, close/reopen, and confirm reset. Verify Unarmed is described as an innate skill learned by using an unarmed attack, all four instructors and skills are listed, Shield is passive connected-hit mitigation, and Magic is not introduced.
+
+On disposable characters, confirm every combat lesson has a production acceptance action. Accept an Axe lesson, receive one Training Axe, and confirm Sword and Club are then withheld by the Melee instructor's one-current-lesson rule; use Melee rather than Ranged because Ranged has only one lesson. Accept representative lessons from the other instructors and confirm their exact equipment grants or absence of a grant. Save-and-leave, reconnect, and verify every accepted quest—including requirements still at zero—persists. Do not add monsters or invoke a shortcut. Deterministic automated tests prove combat progression and completion.
+
+After manual checks, record exact command outputs, database suite totals, visible results, and deviations in this plan. Stop local processes/services cleanly.
 
 ## Validation and Acceptance
 
-The implementation is accepted only when all of the following behaviors are demonstrated.
+The implementation is accepted only when all behaviors below are demonstrated.
 
-Content construction must fail for invalid skill IDs, wrong requirement qualifiers, missing item IDs, duplicate quests, mismatched giver groups, group offers missing or duplicating an accept action, invalid information parents/cycles/depth, or an instructor quest without a final return. Default construction must yield Quest 1 unchanged plus exactly eight lesson quests and exactly six Stage 2 NPCs at the positions above.
+Content construction must reject invalid skill IDs, wrong requirement qualifiers, missing items, duplicate quests, mismatched groups, invalid information parents/cycles/depth, or instructor quests without one final return. Default content yields Quest 1 plus eight acceptable lessons, four instructor definitions, and six Stage 2 runtime NPCs only after activation.
 
-Skill tests must prove only Unarmed is innate; absent Axe/Sword/Club/Distance/Running/Shield/Blocking/Dodging/Magic never appear from XP awards; `LearnSkill` creates each exactly once; existing higher progress is never reset; and already learned skills keep current XP behavior. Shield remains a passive defense multiplier without an equipment check.
+Skill tests prove fresh characters have no skills; the first positive-damage unarmed hit creates Unarmed exactly once at level 1 and awards 5 XP; a second qualifying hit reaches 10/50; missed, dodged, blocked, zero-damage, armed, and unknown-skill actions do not learn it. Absent Axe/Sword/Club/Distance/Running/Shield/Blocking/Dodging/Magic never appear from ordinary XP actions; `LearnSkill` creates instructor skills exactly once; existing higher progress is never reset; learned skills keep existing XP behavior; and equipment skill bonuses are zero while their skill is absent. Shield remains passive without requiring shield equipment.
 
-Quest-flow tests must prove all approved counts and qualifiers, simultaneous weapon hit/kill progress, wrong-weapon no-op, connected zero-damage Shield progress, exclusive dodge/block outcomes, fractional distance accumulation, early-return rejection, concurrent objectives, completed no-ops, and separate-giver concurrency.
+Quest-flow tests prove all counts/qualifiers, one atomic hit-plus-kill action, wrong-weapon no-op, connected zero-damage Shield progress, exclusive dodge/block outcomes, fractional distance accumulation, early-return rejection, concurrent objectives, idempotent completed no-ops, same-giver busy, and different-giver concurrency.
 
-Persistence tests must prove acceptance equipment exactly once, absolute checkpoint idempotence and monotonicity, multi-requirement batches, rollback on any malformed row, deterministic responses, status derivation, Running remainder round-trip, innate trigger/backfill, service-role-only privileges, and atomic completion plus full rewarded snapshot. The failure test must query both quest and character tables after an injected invalid completion input and show neither changed.
+Persistence tests prove the full snapshot round-trips active, ready, and completed quests; zero and partial requirement progress; partial quest distance; Running remainder; accepted equipment; character/skill XP; learned skills; inventory/equipment; and magic. Include Quest 1 plus at most one current lesson from each instructor and completed history. Empty journals/collections encode as `[]`, a fresh character with no skills saves, and action-learned Unarmed round-trips normally. Registry-invalid or structurally malformed runtime state makes no RPC call; a late SQL-invalid row rolls back every already-attempted replacement. Repeating an identical full save is semantically idempotent even if database-generated row UUIDs differ. Migration source inspection proves the migration itself performs no quest-data deletion, while post-migration Quest 1 fixtures prove schema compatibility. No gameplay handler performs a database write.
 
-Coordinator tests must assert persistence call counts rather than merely final counts. Fast movement and incoming hits must coalesce. A 60-second dirty-age flush and forced return/logout/disconnect flush must work. Failed/in-flight batches must not lose newer live counts, duplicate, or regress. No database request occurs for unrelated actions or completed quests.
+Transport/WebSocket tests prove authenticated binding, giver/range checks, all eight production acceptance actions, one-current-lesson behavior, exact item grants and completion reward projection, repeated accept/complete idempotency, no quest or non-leveling skill-progress message from gameplay, `skill_level_up` skill identity and resulting level, one save only on save-and-leave, save failure reattachment, no saver call on unexpected disconnect, and no cross-player journal/item leakage. Browser-supplied fake counts, skill IDs, XP, or item IDs are ignored/rejected because inbound protocol defines none.
 
-Transport/WebSocket tests must prove authenticated binding, giver/range checks, instructor busy behavior, granted-item projection, immediate unsolicited progress privacy, persistence-before-ready/completion, forced-flush failure, lost acceptance acknowledgement, lost completion response, replay idempotence, and no cross-player journal/item leakage. Browser-supplied fake count/skill/item fields are ignored or rejected because the inbound protocol does not define them.
+Combat/world tests use production quest definitions and deterministic outcomes to complete every combat lesson through real event producers. They prove positive-damage qualification, equipped skill matching, hit+kill aggregation, Shield connected hits, dodge/block exclusivity, Unarmed acquisition at 5/50, exact equipment/reward learning, and zero distance/remainder/XP for rejected initial synchronization or oversized movement. Production contains no Stage 2 monster creation even though every lesson is acceptable.
 
-Client tests must prove journal upserts for immediate events, accept/complete timeout/late-response behavior, learned-skill monotonic merge, Running speed update, granted-item refresh, instructor choice dispatch without hard-coded roles, hierarchical Crys navigation, modal focus/lifecycle, and exhaustive message handling.
+Client tests prove ordinary progress sends no message and causes zero summary-loader calls, every Character Menu open performs one live summary load, acceptance/completion responses do not automatically reload an open summary, `newlyAccepted=false` empty-grant replay and zero-reward/non-newly-learned completion replay show no duplicate presentation, granted-item presentation works, newly learned Running immediately updates scene movement level, `skill_level_up` identifies the skill and updates Running to the authoritative level, other skill levels remain server-authoritative until menu open, instructor choices remain content-driven, and Crys hierarchy state works. Focus/ARIA/mobile layout remain manual until a future DOM harness.
 
-The manual Running scenario must pass on desktop and a narrow/mobile viewport. The UI must visibly show six non-overlapping NPCs, readable labels/fallback-free visuals, one-current-lesson messaging, immediate `0..200` progress, return gating, Running learned at completion, post-learning 100-unit XP, retained remainder across save/reconnect, Crys's hierarchy, and no Magic tutorial text.
+The manual scenario passes on desktop and narrow/mobile viewports. It visibly demonstrates six NPCs, all eight offers, Running `0..200` through fresh menu loads, return gating, one learned skill/reward, 5/50 post-learning XP, successful save/reconnect durability for both progressed and zero-progress quests, expected unsaved loss, Crys hierarchy, and no Magic tutorial text.
 
-The seven combat lessons are accepted as technically implemented when deterministic Go, persistence, and WebSocket integration tests drive their real server event paths and pass. The current live map is expected not to complete them. Documentation must make this environmental boundary explicit rather than calling the entire zone content finished.
-
-All final commands in `Concrete Steps` must pass, the Stage 2 map copies must remain byte-identical, `git diff --check` must be clean, and the final diff must contain no unrelated changes.
+All final commands pass, Stage 2 map copies remain byte-identical, `git diff --check` is clean, and the final diff contains no unrelated changes.
 
 ## Idempotence and Recovery
 
-Content/Go/client changes are ordinary source edits and can be reapplied or reverted by file-scoped patches. Do not use destructive Git recovery. Inspect the current diff before touching a file that already has user changes.
+Source changes are ordinary file-scoped edits. Inspect current diffs and never use destructive Git recovery on unrelated work.
 
-The migration is additive and timestamped; never edit it after remote application. Locally, `supabase db reset` safely recreates only the disposable local schema. On a remote migration failure, keep the matching application deployment stopped, inspect the exact partial state, and write a reviewed forward corrective migration. Do not blindly rerun statements or delete character data. The migration deliberately preserves existing quests and learned skills.
+The new migration is additive with respect to stored character/quest data but replaces the callable full-save signature. Apply it only with the matching server stopped. Local `supabase db reset` is safe only for the disposable local stack. On remote failure, keep the application stopped, inspect exact state, and create a reviewed forward corrective migration; never delete character data or edit an applied migration.
 
-Acceptance is idempotent because the character/quest primary key determines whether the quest was newly inserted, and equipment rows are inserted only in that branch. An already accepted quest returns no grants. The server mirrors only returned grants. A committed-but-unacknowledged acceptance is recovered by reconnect or retry.
+In-memory acceptance is idempotent because an existing journal entry returns canonical state and grants no item. Completion is idempotent because only ready-to-completed applies XP/learning; completed replay returns current data. `LearnSkill` never resets progress. Single WebSocket command processing and the one-session reservation are the authority boundary for this feature.
 
-Checkpoints are idempotent because they submit absolute counts and SQL stores `greatest(stored, submitted)`. A timed-out request may be resent exactly. Never change this to unkeyed additive deltas. The coordinator clears only the portion proven canonical by the response; counts observed while a request is in flight remain dirty.
+The full save is a semantically idempotent replacement snapshot. If the database commits but the HTTP response is lost, the handler may reattach the same detached snapshot; retry writes the same or a newer complete durable projection, although delete/reinsert can generate different database row UUIDs. There is no earlier durable acceptance/completion result for a later live save to erase. Local validation failure makes no RPC call; a definite PostgreSQL error rolls back the transaction. Both reattach the unchanged detached player.
 
-Completion is idempotent at three layers: SQL does not rewrite a completed quest/snapshot, `CommitPlayerQuestCompletion` applies rewards only from live ready to canonical completed, and `LearnSkill` never resets existing progress. A committed-but-lost response can be retried; canonical completed state causes one live reward application if needed and no second database save.
+Unexpected disconnect and process crash do not invoke the saver. They may lose accepted quests, progress, equipment grants, completion history, XP, learned skills, and Running remainder accumulated since the last confirmed successful save-and-leave. Do not promise a bounded loss window. Reconnect loads the latest database-committed snapshot: normally the previous confirmed save, but possibly the state from an indeterminate timed-out/connection-lost save attempt. This is the explicit recovery behavior until a future online-persistence/session ExecPlan.
 
-A normal checkpoint failure keeps live progress and retries. A return/completion forced-flush failure blocks the durable transition and shows an error; the player can interact again. Clean logout fails rather than discard dirty progress if its forced flush fails. Unexpected disconnect gets a bounded best-effort flush but may lose the documented unflushed window. A process crash may also lose the running quest's sub-unit fraction and all dirty counts since the last checkpoint, but cannot duplicate persisted counts on restart.
+Quest partial distance and Running remainder survive successful save-and-leave. They need not survive unsaved termination. Zone transitions and ordinary gameplay do not persist them.
 
-Running skill remainder is part of the full runtime character snapshot. Normal save-and-leave and atomic quest completion preserve it. Unexpected disconnect character autosave remains outside scope; do not overstate that guarantee.
-
-If implementation stops after a milestone, leave the repository compiling/tests passing for that milestone, record partial work precisely in `Progress`, and describe any temporary compatibility adapter. Do not leave an application revision that calls an unapplied RPC without calling out the migration/application lockstep in `Outcomes & Retrospective` and deployment docs.
+If implementation stops after a milestone, leave tests passing and production behavior safe for that milestone. Milestone 1 retains the old XP compatibility path; Milestone 3 keeps instructors unplaced. Do not activate instructors or remove automatic learning until Milestone 4. Record any partial compatibility code in `Progress` and remove it at activation.
 
 ## Artifacts and Notes
 
-The canonical instructor/quest catalog is:
+The canonical instructor/quest catalog is as follows. Every quest is acceptable in production; only Running is naturally completable in current Stage 2.
 
 - Melee Weapons Instructor (`rookguard_melee_weapons_instructor`) at `(5,3)` owns group `rookguard_melee_weapons_instructor_dialogues`.
-  Axe quest `rookguard_axe_fighting_initiation` is titled “Axe Fighting Initiation.” Its description is “Land 20 damaging hits and defeat 5 monsters with an axe, then return to the Melee Weapons Instructor.” Requirements are `land_20_axe_hits` (`weapon_hits`, Axe Fighting, 20), `defeat_5_monsters_with_axe` (`monster_kills`, Axe Fighting, 5), and `return_to_melee_weapons_instructor` (return, 1). Acceptance provides `training_axe` if the player does not already own/equip it; completion grants 25 XP and Axe Fighting.
-  Sword quest `rookguard_sword_fighting_initiation` uses the same wording/counts with `land_20_sword_hits`, `defeat_5_monsters_with_sword`, `return_to_melee_weapons_instructor`, `training_sword` if missing, and Sword Fighting.
-  Club quest `rookguard_club_fighting_initiation` uses `land_20_club_hits`, `defeat_5_monsters_with_club`, `return_to_melee_weapons_instructor`, `training_club` if missing, and Club Fighting.
+  `rookguard_axe_fighting_initiation` is titled “Axe Fighting Initiation” and described as “Land 20 damaging hits and defeat 5 monsters with an axe, then return to the Melee Weapons Instructor.” Its ordered requirements are `land_20_axe_hits` (`weapon_hits`, required skill `axe_fighting`, count 20), `defeat_5_monsters_with_axe` (`monster_kills`, required skill `axe_fighting`, count 5), and `return_to_melee_weapons_instructor` (`return_to_quest_giver`, target `rookguard_melee_weapons_instructor`, count 1). Acceptance grants `training_axe` if absent; completion grants 25 XP and learns `axe_fighting`.
+  `rookguard_sword_fighting_initiation` is titled “Sword Fighting Initiation” and described as “Land 20 damaging hits and defeat 5 monsters with a sword, then return to the Melee Weapons Instructor.” Its ordered requirements are `land_20_sword_hits` (`weapon_hits`, required skill `sword_fighting`, count 20), `defeat_5_monsters_with_sword` (`monster_kills`, required skill `sword_fighting`, count 5), and `return_to_melee_weapons_instructor` (`return_to_quest_giver`, target `rookguard_melee_weapons_instructor`, count 1). Acceptance grants `training_sword` if absent; completion grants 25 XP and learns `sword_fighting`.
+  `rookguard_club_fighting_initiation` is titled “Club Fighting Initiation” and described as “Land 20 damaging hits and defeat 5 monsters with a club, then return to the Melee Weapons Instructor.” Its ordered requirements are `land_20_club_hits` (`weapon_hits`, required skill `club_fighting`, count 20), `defeat_5_monsters_with_club` (`monster_kills`, required skill `club_fighting`, count 5), and `return_to_melee_weapons_instructor` (`return_to_quest_giver`, target `rookguard_melee_weapons_instructor`, count 1). Acceptance grants `training_club` if absent; completion grants 25 XP and learns `club_fighting`.
 
 - Ranged Weapons Instructor (`rookguard_ranged_weapons_instructor`) at `(13,3)` owns group `rookguard_ranged_weapons_instructor_dialogues`.
-  Quest `rookguard_distance_fighting_initiation` is titled “Distance Fighting Initiation.” Its description is “Land 20 damaging hits and defeat 5 monsters with a distance weapon, then return to the Ranged Weapons Instructor.” Requirements are `land_20_distance_hits`, `defeat_5_monsters_with_distance_weapon`, and `return_to_ranged_weapons_instructor`. Acceptance provides `training_spear` if missing; completion grants 25 XP and Distance Fighting.
+  `rookguard_distance_fighting_initiation` is titled “Distance Fighting Initiation” and described as “Land 20 damaging hits and defeat 5 monsters with a distance weapon, then return to the Ranged Weapons Instructor.” Its ordered requirements are `land_20_distance_hits` (`weapon_hits`, required skill `distance_fighting`, count 20), `defeat_5_monsters_with_distance_weapon` (`monster_kills`, required skill `distance_fighting`, count 5), and `return_to_ranged_weapons_instructor` (`return_to_quest_giver`, target `rookguard_ranged_weapons_instructor`, count 1). Acceptance grants `training_spear` if absent; completion grants 25 XP and learns `distance_fighting`.
 
 - Essencial Skills Instructor (`rookguard_support_skills_instructor`) at `(5,8)` owns group `rookguard_support_skills_instructor_dialogues`.
-  Quest `rookguard_running_initiation` is titled “Running Initiation.” Its description is “Travel 200 world units through valid movement, then return to the Essencial Skills Instructor.” Requirements are `travel_200_world_units` (`distance_traveled`, 200) and `return_to_support_skills_instructor` (return, 1). It grants no acceptance item; completion grants 25 XP and Running.
-  Quest `rookguard_shield_initiation` is titled “Shield Initiation.” Its description is “Receive 30 connected enemy attacks, using your equipment and positioning to reduce their impact, then return to the Essencial Skills Instructor.” Requirements are `receive_30_connected_attacks` (`incoming_hits`, 30) and the same return ID scoped uniquely as `return_to_support_skills_instructor_after_shield`. It grants no acceptance item; completion grants 25 XP and Shield.
+  `rookguard_running_initiation` is titled “Running Initiation” and described as “Travel 200 world units through valid movement, then return to the Essencial Skills Instructor.” Its ordered requirements are `travel_200_world_units` (`distance_traveled`, no skill qualifier, count 200) and `return_to_support_skills_instructor` (`return_to_quest_giver`, target `rookguard_support_skills_instructor`, count 1). Acceptance grants no item; completion grants 25 XP and learns `running`.
+  `rookguard_shield_initiation` is titled “Shield Initiation” and described as “Receive 30 connected enemy attacks, using your equipment and positioning to reduce their impact, then return to the Essencial Skills Instructor.” Its ordered requirements are `receive_30_connected_attacks` (`incoming_hits`, no skill qualifier, count 30) and `return_to_support_skills_instructor_after_shield` (`return_to_quest_giver`, target `rookguard_support_skills_instructor`, count 1). Acceptance grants no item; completion grants 25 XP and learns `shield`.
 
 - Effective Combat Instructor (`rookguard_effective_combat_instructor`) at `(13,8)` owns group `rookguard_effective_combat_instructor_dialogues`.
-  Quest `rookguard_blocking_initiation` is titled “Blocking Initiation.” Its description is “Successfully block 5 enemy attacks, then return to the Effective Combat Instructor.” Requirements are `block_5_enemy_attacks` and `return_to_effective_combat_instructor_after_blocking`. Acceptance provides `wooden_shield` if missing; completion grants 25 XP and Blocking.
-  Quest `rookguard_dodging_initiation` is titled “Dodging Initiation.” Its description is “Successfully dodge 5 enemy attacks, then return to the Effective Combat Instructor.” Requirements are `dodge_5_enemy_attacks` and `return_to_effective_combat_instructor_after_dodging`. It grants no acceptance item; completion grants 25 XP and Dodging.
+  `rookguard_blocking_initiation` is titled “Blocking Initiation” and described as “Successfully block 5 enemy attacks, then return to the Effective Combat Instructor.” Its ordered requirements are `block_5_enemy_attacks` (`successful_blocks`, no skill qualifier, count 5) and `return_to_effective_combat_instructor_after_blocking` (`return_to_quest_giver`, target `rookguard_effective_combat_instructor`, count 1). Acceptance grants `wooden_shield` if absent; completion grants 25 XP and learns `blocking`.
+  `rookguard_dodging_initiation` is titled “Dodging Initiation” and described as “Successfully dodge 5 enemy attacks, then return to the Effective Combat Instructor.” Its ordered requirements are `dodge_5_enemy_attacks` (`successful_dodges`, no skill qualifier, count 5) and `return_to_effective_combat_instructor_after_dodging` (`return_to_quest_giver`, target `rookguard_effective_combat_instructor`, count 1). Acceptance grants no item; completion grants 25 XP and learns `dodging`.
 
-Requirement IDs need only be unique within a quest, but the explicit IDs above make logs/tests readable. Sequence order is the order written. All gameplay requirements before return are concurrent.
+Requirement IDs are unique within a quest. Sequence order is display/snapshot order. Every non-return requirement is concurrent, and return is final.
 
-Canonical group offer text is role-specific but follows one contract:
+Canonical requirement display text is:
 
-    I teach <listed disciplines>. Choose one lesson. You may have only one of my lessons underway at a time. I will provide the basic equipment required for the lesson you accept.
+    land_20_axe_hits: Land 20 damaging hits with an axe.
+    defeat_5_monsters_with_axe: Defeat 5 monsters with an axe.
+    land_20_sword_hits: Land 20 damaging hits with a sword.
+    defeat_5_monsters_with_sword: Defeat 5 monsters with a sword.
+    land_20_club_hits: Land 20 damaging hits with a club.
+    defeat_5_monsters_with_club: Defeat 5 monsters with a club.
+    return_to_melee_weapons_instructor: Return to the Melee Weapons Instructor.
+    land_20_distance_hits: Land 20 damaging hits with a distance weapon.
+    defeat_5_monsters_with_distance_weapon: Defeat 5 monsters with a distance weapon.
+    return_to_ranged_weapons_instructor: Return to the Ranged Weapons Instructor.
+    travel_200_world_units: Travel 200 world units through valid movement.
+    return_to_support_skills_instructor: Return to the Essencial Skills Instructor.
+    receive_30_connected_attacks: Receive 30 connected enemy attacks.
+    return_to_support_skills_instructor_after_shield: Return to the Essencial Skills Instructor.
+    block_5_enemy_attacks: Successfully block 5 enemy attacks.
+    return_to_effective_combat_instructor_after_blocking: Return to the Effective Combat Instructor.
+    dodge_5_enemy_attacks: Successfully dodge 5 enemy attacks.
+    return_to_effective_combat_instructor_after_dodging: Return to the Effective Combat Instructor.
 
-The offer choice labels are the skill names. The next page says:
+Canonical offer copy is role-specific:
 
-    Your lesson is recorded. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Practice until the objectives are complete, then return to me.
+    Melee: I teach Axe Fighting, Sword Fighting, and Club Fighting. You may have only one of my lessons underway at a time. I provide the matching basic weapon when you accept.
+    Ranged: I teach Distance Fighting. You may have only one of my lessons underway at a time. I provide a basic distance weapon when you accept.
+    Essencial: I teach Running and Shield. You may have only one of my lessons underway at a time. Choose the lesson you want to begin.
+    Effective: I teach Blocking and Dodging. You may have only one of my lessons underway at a time. I provide basic equipment when a lesson requires it.
 
-Active text is:
+Choice labels are the exact skill names. Every unaccepted lesson is an ordinary `accept_quest` choice unless another lesson from that instructor is active or ready. Post-acceptance text is:
 
-    Your unfinished objectives: {{currentObjectives}}
+    Your lesson is recorded for this session. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Use save-and-leave when you want to make your progress durable.
 
-Ready text names the quest and says completion teaches the skill and awards 25 experience. All-completed text says the player has completed every lesson offered by that instructor. Exact role/skill substitutions must be asserted in content tests so future copy edits are deliberate.
+Active text is `Your unfinished objectives: {{currentObjectives}}`. Ready text is `You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.` All-completed text is `You have completed every lesson I offer.` Exact substitutions are content-tested.
 
-Crys retains existing root topics The Gateway Crystal, People and services, Hunting areas, Skills, and Shops and equipment. Skills uses these canonical topics:
+Crys retains roots The Gateway Crystal, People and services, Hunting areas, Skills, and Shops and equipment. Skills contains:
 
     skills (root), label “Skills”
-    Skills must be learned before practice can improve them. The instructors in this trial teach physical skills through quests. Once a skill is learned, actions related to it grant skill experience and raise its level.
+    Skills must be learned before practice can improve them. Instructors teach physical skills through quests. Once learned, related actions grant skill experience. Quest progress is saved when you use save-and-leave.
 
     learning_skills (parent skills), label “Learning skills”
-    Unarmed Combat is innate, so every adventurer begins with it. Other physical skills remain unlearned until you complete the matching instructor quest. Performing an action for an unlearned skill grants no experience.
+    Some skills are innate and do not need an instructor. Unarmed Combat is learned the first time an unarmed attack deals damage, and that hit also grants its first 5 skill experience. The skills taught by the current instructors remain unlearned until you complete the matching lesson.
 
     melee_weapons_instructor (parent skills), label “Melee Weapons Instructor”
-    The Melee Weapons Instructor teaches Axe Fighting, Sword Fighting, and Club Fighting. You may undertake only one of those lessons at a time. Each lesson provides its basic training weapon when accepted.
+    Teaches Axe Fighting, Sword Fighting, and Club Fighting, one lesson at a time, and provides the matching basic weapon when a lesson is accepted.
 
     ranged_weapons_instructor (parent skills), label “Ranged Weapons Instructor”
-    The Ranged Weapons Instructor teaches Distance Fighting and provides a basic distance weapon when you accept the lesson.
+    Teaches Distance Fighting and provides a basic distance weapon when its lesson is accepted.
 
     support_skills_instructor (parent skills), label “Essencial Skills Instructor”
-    The Essencial Skills Instructor teaches Running and Shield. Running improves through distance traveled after it is learned. Shield is always active: it represents using armor, weapons, angles, and protected areas to reduce the damage of attacks that connect.
+    Teaches Running and Shield. Running improves through distance after learning. Once learned, Shield is passively active at all times to reduce connected-hit damage.
 
     effective_combat_instructor (parent skills), label “Effective Combat Instructor”
-    The Effective Combat Instructor teaches Blocking and Dodging. Blocking stops an attack with a successful block; Dodging avoids it completely. These are different from Shield, which reduces damage after an attack connects.
+    Teaches Blocking and Dodging. Blocking stops an attack; Dodging avoids it. Both differ from Shield, which reduces damage after connection.
 
-The expected batched flow for Running is:
+The expected Running flow is:
 
     accept Running
-      durable quest + requirements, no item
-      live Travel 0/200, Return 0/1
+      runtime journal Travel 0/200, Return 0/1
+      quest_accepted reports the correlated result
+      no database write
 
-    valid movement events
-      live UI updates on whole-unit progress
-      durable checkpoints around 25, 50, 75, 100, 125, 150, 175, 200
-      Running skill XP remains absent because Running is unlearned
+    valid movement
+      runtime player progresses; no quest progress message
+      a fresh Character Menu summary shows current progress
+      no database write
 
-    interact with Essencial instructor
-      return event allowed because Travel is complete
-      forced absolute flush stores Return 1/1 and ready status
+    return and complete
+      authoritative NPC dialogue reflects Return 1/1
+      quest_completed reports +25 XP and learned Running 1 at 0/50
+      client immediately uses Running level 1 for movement prediction
+      no database write
 
-    choose Complete
-      detached snapshot plans +25 XP and Running level 1
-      one SQL transaction saves full rewarded snapshot and completes quest
-      live commit applies +25 XP and Running once
-      response carries narrow progression plus learned Running
-
-    move after learning
+    post-learning movement
       99 units: Running 0/50
-      cross 100: Running 5/50, remainder preserved
+      cross 100: runtime Running becomes 5/50; no message
+      Character Menu reload shows 5/50
+      a later level crossing emits skill_level_up with Running and its new level
 
-Example server-originated progress JSON is semantic and contains no client-authored delta:
+    save-and-leave
+      one full snapshot transaction writes every quest/requirement plus XP, skills, items, and remainders
+      reconnect loads the completed result
 
-    {"type":"quest_progress_updated","payload":{"changedRequirementIds":["travel_200_world_units"],"quest":{"questId":"rookguard_running_initiation","status":"active"}}}
+The revised existing level-up message is a complete decoder-valid envelope:
 
-The actual quest summary includes the full fields defined by protocol. Example checkpoint input is internal server-to-Supabase data:
+    {"type":"skill_level_up","payload":{"skillId":"running","level":2}}
 
-    [{"quest_id":"rookguard_running_initiation","requirement_id":"travel_200_world_units","current_count":25}]
+Example quest save payload shape is internal server-to-Supabase data. This is a complete valid active Running entry; timestamps are UTC RFC3339 and `completed_at` is JSON null until completion:
+
+    [{"quest_id":"rookguard_running_initiation","status":"active","accepted_at":"2026-07-22T21:00:00Z","completed_at":null,"requirement_count":2,"requirements":[{"requirement_id":"travel_200_world_units","current_count":25,"required_count":200,"sequence_index":0,"partial_count":0.5},{"requirement_id":"return_to_support_skills_instructor","current_count":0,"required_count":1,"sequence_index":1,"partial_count":0}]}]
 
 ## Interfaces and Dependencies
 
-No new runtime library, service, map, image asset, state framework, or browser dependency is required. Use the Go standard library, existing `github.com/coder/websocket`, existing Supabase REST adapter conventions, existing Vitest, Pixi `Graphics`/`Text`, and DOM/CSS primitives. Database tests use the existing Supabase CLI/pgTAP workflow.
+No new runtime library, service, map, image asset, state framework, or browser dependency is required. Use the Go standard library, existing WebSocket/Supabase conventions, existing Vitest, Pixi `Graphics`/`Text`, and DOM/CSS primitives. Database tests use the existing Supabase CLI/pgTAP workflow.
 
-Stable skill/content interfaces at completion include:
+Stable skill/content interfaces include:
 
     package content
 
     type SkillID string
 
-    const (
-        SkillIDRunning          SkillID = "running"
-        SkillIDDodging          SkillID = "dodging"
-        SkillIDBlocking         SkillID = "blocking"
-        SkillIDUnarmedCombat    SkillID = "unarmed_combat"
-        SkillIDAxeFighting      SkillID = "axe_fighting"
-        SkillIDSwordFighting    SkillID = "sword_fighting"
-        SkillIDClubFighting     SkillID = "club_fighting"
-        SkillIDDistanceFighting SkillID = "distance_fighting"
-        SkillIDShield           SkillID = "shield"
-        SkillIDMagic            SkillID = "magic"
-    )
+    type QuestRequirementDefinition struct {
+        RequirementID   string
+        Type            QuestRequirementType
+        TargetID        string
+        RequiredSkillID SkillID
+        RequiredCount   int
+        Text            string
+    }
+
+    type QuestDefinition struct {
+        QuestID            string
+        Title              string
+        Description        string
+        QuestGiverID       string
+        Requirements       []QuestRequirementDefinition
+        AcceptanceItemIDs  []string
+        RewardExperience   int
+        RewardLearnedSkill SkillID
+    }
 
     func (id SkillID) Valid() bool
     func AllSkillIDs() []SkillID
     func SkillIDForWeaponSkill(WeaponSkillType) (SkillID, bool)
 
-    type QuestRequirementDefinition struct {
-        RequirementID  string
-        Type           QuestRequirementType
-        TargetID       string
-        RequiredSkillID SkillID
-        RequiredCount  int
-        Text           string
-    }
-
-    type QuestAcceptanceRewardDefinition struct {
-        ItemIDs []string
-    }
-
-    type QuestRewardDefinition struct {
-        Experience     int
-        LearnedSkillID SkillID
-    }
-
-    type QuestDefinition struct {
-        QuestID          string
-        Title            string
-        Description      string
-        QuestGiverID     string
-        Requirements     []QuestRequirementDefinition
-        AcceptanceRewards QuestAcceptanceRewardDefinition
-        Rewards          QuestRewardDefinition
-    }
-
 Stable character helpers include:
 
-    func NewInnateSkills() Skills
+    type SkillAwardResult struct {
+        Progress     Progress
+        NewlyLearned bool
+        LeveledUp    bool
+    }
+
     func SkillProgress(skills *Skills, skillID content.SkillID) *Progress
     func HasLearnedSkill(skills *Skills, skillID content.SkillID) bool
-    func LearnSkill(skills *Skills, skillID content.SkillID) (learned bool, err error)
+    func LearnSkill(skills *Skills, skillID content.SkillID) (bool, error)
+    func LearnAndAwardUnarmedHitXP(skills *Skills) (SkillAwardResult, error)
 
-`AwardWeaponSkillXP`, `AwardMagicSkillXP`, `AwardShieldXP`, `AwardDodgingXP`, and `AwardBlockingXP` retain their current public purpose but never allocate progress. Add named constants for Running's 100-unit threshold and 5 XP award in one server package; do not duplicate tunable values across domain packages. The client may mirror only the movement-speed formula, not XP authority.
+`LearnAndAwardUnarmedHitXP` is called only after the authoritative combat path has proved an explicitly unarmed, positive-damage hit. `AwardWeaponSkillXP`, `AwardMagicSkillXP`, `AwardShieldXP`, `AwardDodgingXP`, and `AwardBlockingXP` never allocate missing progress. Unknown weapon-skill values map to `(SkillID, false)` rather than defaulting to Unarmed. Add named constants for 100 Running units and 5 XP in one server package.
 
-Stable dialogue grouping includes:
+Stable atomic runtime action-fact interfaces include:
 
-    type QuestDialogueSetDefinition struct {
-        ID                string
-        QuestID           string
-        ActiveDialogueID  string
-        ReadyDialogueID   string
-    }
-
-    type QuestDialogueGroupDefinition struct {
-        ID                    string
-        QuestGiverID          string
-        QuestDialogueSetIDs   []string
-        OfferDialogueID       string
-        CompletedDialogueID   string
-    }
-
-    (*DialogueRegistry).Group(id)
-    (*DialogueRegistry).Groups()
-
-The exact method names may follow current naming style, but the ownership and behavior are fixed: NPC content IDs resolve groups, groups enumerate every giver quest, offer choices are filtered server-side, and only one active/ready set resolves.
-
-Stable information content adds:
-
-    type InformationDialogueTopicDefinition struct {
-        TopicID       string
-        ParentTopicID string
-        Label         string
-        Text          string
-    }
-
-Stable quest events include:
-
-    type EventType string
+    type ActionFactType string
 
     const (
-        EventWeaponHit     EventType = "weapon_hit"
-        EventMonsterKill   EventType = "monster_kill"
-        EventDistance      EventType = "distance"
-        EventIncomingHit   EventType = "incoming_hit"
-        EventBlock         EventType = "block"
-        EventDodge         EventType = "dodge"
-        EventNPCInteraction EventType = "npc_interaction"
+        ActionFactWeaponHit        ActionFactType = "weapon_hit"
+        ActionFactMonsterKill      ActionFactType = "monster_kill"
+        ActionFactDistanceTraveled ActionFactType = "distance_traveled"
+        ActionFactIncomingHit      ActionFactType = "incoming_hit"
+        ActionFactSuccessfulBlock  ActionFactType = "successful_block"
+        ActionFactSuccessfulDodge  ActionFactType = "successful_dodge"
+        ActionFactNPCInteraction   ActionFactType = "npc_interaction"
     )
 
-    type Event struct {
-        Type          EventType
+    type ActionFact struct {
+        Type          ActionFactType
         WeaponSkillID content.SkillID
         Distance      float64
         NPCID         string
@@ -729,119 +654,107 @@ Stable quest events include:
         ChangedRequirementIDs []string
     }
 
-    questflow.ApplyEvent(registry, journal, event) []EventApplication
+    func ApplyActionFacts(
+        registry *content.Registry,
+        journal []character.QuestProgress,
+        facts []ActionFact,
+    ) ([]EventApplication, error)
 
-The actual application function may mutate a live journal only while its caller owns the world lock, or return detached next states for the caller to install. It must not perform I/O.
+One producer action passes all of its facts at once. The function updates only the supplied runtime journal and performs no I/O.
 
-Stable persistence interfaces at the transport boundary include:
-
-    type QuestRequirementCheckpoint struct {
-        QuestID       string
-        RequirementID string
-        CurrentCount  int
-    }
+Stable world mutation behavior includes methods equivalent to:
 
     type QuestAcceptanceResult struct {
         Progress     character.QuestProgress
-        GrantedItems []QuestGrantedItem
+        GrantedItems []character.InventoryItem
+        NewlyAccepted bool
     }
 
-    type QuestGrantedItem struct {
-        ItemID   string
-        Quantity int
+    type QuestCompletionResult struct {
+        Progress       character.QuestProgress
+        Player         RuntimePlayer
+        LearnedSkill   *character.Progress
+        RewardExperience int
+        NewlyCompleted bool
+        NewlyLearned   bool
     }
 
-    type CharacterQuestStore interface {
-        AcceptCharacterQuest(
-            context.Context,
-            string,
-            content.QuestDefinition,
-            []string,
-        ) (QuestAcceptanceResult, error)
+    func (s *State) AcceptPlayerQuest(
+        playerID string,
+        registry *content.Registry,
+        definition content.QuestDefinition,
+        now time.Time,
+    ) (QuestAcceptanceResult, error)
 
-        CheckpointCharacterQuestProgress(
-            context.Context,
-            string,
-            []QuestRequirementCheckpoint,
-        ) ([]character.QuestProgress, error)
+    func (s *State) ApplyPlayerQuestActionFacts(
+        playerID string,
+        registry *content.Registry,
+        facts []questflow.ActionFact,
+    ) ([]questflow.EventApplication, error)
 
-        CompleteCharacterQuestWithSnapshot(
-            context.Context,
-            string,
-            content.QuestDefinition,
-            world.RuntimePlayer,
-        ) (character.QuestProgress, error)
-    }
-
-These DTOs may live in `persistence` and be referenced by the transport capability interface if that avoids duplication. Transport must not depend on concrete Supabase types.
-
-Stable world completion behavior includes:
-
-    func (s *State) PlanPlayerQuestCompletion(
+    func (s *State) CompletePlayerQuest(
         playerID string,
         definition content.QuestDefinition,
-    ) (rewardedSnapshot RuntimePlayer, err error)
+        now time.Time,
+    ) (QuestCompletionResult, error)
 
-    func (s *State) CommitPlayerQuestCompletion(
-        playerID string,
-        canonical character.QuestProgress,
-        definition content.QuestDefinition,
-    ) (responsePlayer RuntimePlayer, learnedSkill *character.Progress, applied bool, newlyLearned bool, err error)
-
-The planner deep-copies and mutates only the detached snapshot. The committer uses current live state and applies only ready-to-completed. Exact return types may use a named result struct, but they must expose whether the transition was newly applied and the canonical learned-skill progress.
+`AcceptPlayerQuest` receives the immutable registry exactly as shown because existing journal entries contain quest IDs rather than giver IDs, and the same-giver busy check must remain inside the atomic world mutation. Other local method names may follow repository style, but this registry ownership, atomicity, and no-I/O behavior are fixed.
 
 `RuntimePlayer` adds:
 
     RunningDistanceRemainder float64 `json:"-"`
 
-Quest requirement progress adds a runtime-only sub-unit distance remainder or equivalent private state. Every player-copy/persistence path must make the ownership clear.
+Quest requirement progress adds:
 
-Stable coordinator behavior includes methods equivalent to:
+    PartialCount float64 `json:"-"`
 
-    Observe(playerID string, applications []questflow.EventApplication)
-    FlushQuest(ctx context.Context, playerID, questID string) error
-    FlushPlayer(ctx context.Context, playerID string) error
-    ForgetPlayer(playerID string)
-    Run(ctx context.Context)
+Stable persistence behavior keeps one capability:
 
-The coordinator takes a small quest-store capability, content registry, live-state reader, and player-message callback rather than importing the concrete server cyclically. One player's flushes are serialized; different players may flush independently.
+    type CharacterSaver interface {
+        SaveRuntimePlayer(context.Context, *world.RuntimePlayer) error
+    }
+
+`buildSaveRuntimeCharacterStatePayload` returns `(saveRuntimeCharacterStatePayload, error)` and includes ordered `QuestSaveRow`/`QuestRequirementSaveRow` values plus Running remainder. There is no runtime `CharacterQuestStore`, checkpoint interface, or completion persistence interface.
 
 Stable protocol additions include:
 
-    type QuestProgressUpdatedPayload struct {
-        ChangedRequirementIDs []string     `json:"changedRequirementIds"`
-        Quest                 QuestSummary `json:"quest"`
-    }
-
     type LearnedSkillSummary struct {
-        SkillID      content.SkillID   `json:"skillId"`
+        SkillID      content.SkillID    `json:"skillId"`
         Progress     character.Progress `json:"progress"`
-        NewlyLearned bool              `json:"newlyLearned"`
+        NewlyLearned bool               `json:"newlyLearned"`
     }
 
-    type QuestGrantedItemSummary struct {
-        ItemID   string `json:"itemId"`
-        Quantity int    `json:"quantity"`
+    type SkillLevelUpPayload struct {
+        SkillID content.SkillID `json:"skillId"`
+        Level   int             `json:"level"`
     }
 
     type QuestAcceptedPayload struct {
-        RequestID    string                    `json:"requestId"`
-        Quest        QuestSummary              `json:"quest"`
-        GrantedItems []QuestGrantedItemSummary `json:"grantedItems"`
+        RequestID    string                 `json:"requestId"`
+        Quest        QuestSummary           `json:"quest"`
+        GrantedItems []InventoryItemSummary `json:"grantedItems"`
+        NewlyAccepted bool                  `json:"newlyAccepted"`
     }
 
     type QuestCompletedPayload struct {
         RequestID        string                    `json:"requestId"`
         Quest            QuestSummary              `json:"quest"`
         RewardExperience int                       `json:"rewardExperience"`
+        NewlyCompleted   bool                      `json:"newlyCompleted"`
         LearnedSkill     *LearnedSkillSummary      `json:"learnedSkill,omitempty"`
         Progression      PlayerProgressionSnapshot `json:"progression"`
     }
 
-On the TypeScript side, `SkillId` is the corresponding string union. A pure mapping converts snake-case IDs to existing optional `Skills` fields. No inbound browser payload contains checkpoint counts, rewards, or item grants.
+TypeScript extends its existing `skill_level_up` message shape with `skillId` and `level`. The game scene applies the new level only when `skillId === "running"`; other skills remain server-authoritative and appear through the next Character Menu summary. The completion payload's learned Running summary establishes level 1 immediately after that quest finishes.
 
-Keep immutable identities/text/reward definitions in `content`, learned progress in `character`, event matching in `questflow`, live mutation/copies in `world`, combat facts in `combat`, batching and security orchestration at the server/transport boundary, durable SQL/HTTP in `persistence`, semantic JSON in `protocol`, and presentation state in client controllers/modals. This separation is a primary acceptance criterion, not incidental organization.
+Keep immutable identities/text/rewards in `content`, learned progress in `character`, pure fact matching in `questflow`, atomic online mutations/copies in `world`, validated action facts in movement/combat, the one durable snapshot in `persistence`, semantic request/result JSON in `protocol`, and on-demand presentation state in client controllers/modals. That ownership separation is an acceptance criterion.
 
-Plan revision note (2026-07-22 11:46Z): Created the first research-only implementation plan after the user finalized four instructors, eight action quests, one current lesson per instructor, acceptance equipment, explicit learning, passive Shield semantics, Running distance/XP, absolute batched persistence, shallow Crys hierarchy, and the current no-monster boundary. Chose functional instructor names, temporary existing-map placements, procedural colors, 25 XP per lesson, 100 units/5 Running XP, and an atomic completion-plus-character snapshot transaction to resolve remaining implementation details. No application code was changed.
+Plan revision note (2026-07-22 11:46Z): Created the initial research-only plan for four instructors, eight action quests, explicit skill learning, passive Shield, Running progression, Crys hierarchy, and the no-monster boundary. No application code was changed.
 
-Plan revision note (2026-07-22 12:12Z): Changed the player-facing name of the Running and Shield instructor to Essencial Skills Instructor at the user's request. Kept `rookguard_support_skills_instructor`, related requirement IDs, dialogue IDs, and the Support Skills taxonomy unchanged because this revision changes content naming rather than internal identity or feature structure.
+Plan revision note (2026-07-22 12:12Z): Changed the player-facing Running/Shield instructor name to Essencial Skills Instructor while retaining support-skills internal IDs. No application code was changed.
+
+Plan revision note (2026-07-22 21:31Z): After evaluating an external review and discussing scope with the user, replaced all mid-session quest acceptance/progress/completion persistence and checkpoints with one complete save-and-leave snapshot. Explicitly accepted loss since the last save on unexpected disconnect/crash and moved online durability, session linearization, receipts, reconciliation, and physical legacy quest RPC removal to a future ExecPlan. Added full-snapshot validation, movement baseline, atomic action facts, and learned-only equipment skill bonuses. No application code was changed.
+
+Plan revision note (2026-07-22 21:48Z): Tightened the save-only design after structure, persistence, domain, and client audits. The plan now validates the exact detached snapshot, uses a prescribed no-default 17-argument saver, revokes dormant quest-write RPC access, separates known failure from indeterminate outcome, keeps Crys activation aligned with instructor placement, and adds regression coverage for replays, rollback, and initial movement. No application code was changed.
+
+Plan revision note (2026-07-23 17:10Z): Replaced production lesson availability gates with eight ordinary acceptance paths; generalized the save contract to every quest and requirement; removed continuous quest/skill progress messages, client overlays, and unrelated closed-union work; and made Character Menu opening the authoritative live read. Centralized existing skill IDs, renamed batching to atomic runtime action facts, and changed Unarmed from a creation/save invariant to an action-discovered skill whose first positive-damage hit awards 5 XP. The existing `skill_level_up` message now carries skill identity and resulting level so Running movement prediction stays current. No application code was changed.
