@@ -14,6 +14,7 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		dialogueSets:         []DialogueSetDefinition{{ID: "set_first"}},
 		dialogueGroups:       []QuestDialogueGroupDefinition{{ID: "group_first"}},
 		informationDialogues: []InformationDialogueDefinition{{ID: "information_first"}},
+		actionDialogues:      []ActionDialogueDefinition{{ID: "action_first"}},
 	}
 	second := contentDefinitions{
 		quests:               []QuestDefinition{{QuestID: "quest_second"}},
@@ -22,6 +23,7 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		dialogueSets:         []DialogueSetDefinition{{ID: "set_second"}},
 		dialogueGroups:       []QuestDialogueGroupDefinition{{ID: "group_second"}},
 		informationDialogues: []InformationDialogueDefinition{{ID: "information_second"}},
+		actionDialogues:      []ActionDialogueDefinition{{ID: "action_second"}},
 	}
 
 	merged := mergeContentDefinitions(first, second)
@@ -44,13 +46,17 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 	if got, want := informationDialogueIDs(merged.informationDialogues), []string{"information_first", "information_second"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("merged information dialogue order = %v, want %v", got, want)
 	}
+	if got, want := actionDialogueIDs(merged.actionDialogues), []string{"action_first", "action_second"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("merged action dialogue order = %v, want %v", got, want)
+	}
 
 	if len(first.quests) != 1 || first.quests[0].QuestID != "quest_first" ||
 		len(first.npcs) != 1 || first.npcs[0].NPCID != "npc_first" ||
 		len(first.dialogues) != 1 || first.dialogues[0].ID != "dialogue_first" ||
 		len(first.dialogueSets) != 1 || first.dialogueSets[0].ID != "set_first" ||
 		len(first.dialogueGroups) != 1 || first.dialogueGroups[0].ID != "group_first" ||
-		len(first.informationDialogues) != 1 || first.informationDialogues[0].ID != "information_first" {
+		len(first.informationDialogues) != 1 || first.informationDialogues[0].ID != "information_first" ||
+		len(first.actionDialogues) != 1 || first.actionDialogues[0].ID != "action_first" {
 		t.Fatal("merge changed the first source")
 	}
 	if len(second.quests) != 1 || second.quests[0].QuestID != "quest_second" ||
@@ -58,7 +64,8 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		len(second.dialogues) != 1 || second.dialogues[0].ID != "dialogue_second" ||
 		len(second.dialogueSets) != 1 || second.dialogueSets[0].ID != "set_second" ||
 		len(second.dialogueGroups) != 1 || second.dialogueGroups[0].ID != "group_second" ||
-		len(second.informationDialogues) != 1 || second.informationDialogues[0].ID != "information_second" {
+		len(second.informationDialogues) != 1 || second.informationDialogues[0].ID != "information_second" ||
+		len(second.actionDialogues) != 1 || second.actionDialogues[0].ID != "action_second" {
 		t.Fatal("merge changed the second source")
 	}
 }
@@ -67,33 +74,39 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	tests := []struct {
 		name        string
 		definitions contentDefinitions
-		counts      [6]int
+		counts      [7]int
 	}{
 		{
 			name:        "gateway crystal",
 			definitions: gatewayCrystalContent(),
-			counts:      [6]int{1, 1, 4, 1, 1, 0},
+			counts:      [7]int{1, 1, 4, 1, 1, 0, 0},
 		},
 		{
 			name:        "information",
 			definitions: informationContent(),
-			counts:      [6]int{0, 1, 0, 0, 0, 1},
+			counts:      [7]int{0, 1, 0, 0, 0, 1, 0},
 		},
 		{
 			name:        "instructors",
 			definitions: instructorContent(),
-			counts:      [6]int{8, 4, 31, 8, 4, 0},
+			counts:      [7]int{8, 4, 31, 8, 4, 0, 0},
+		},
+		{
+			name:        "actions",
+			definitions: actionContent(),
+			counts:      [7]int{0, 1, 0, 0, 0, 0, 1},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := [6]int{
+			got := [7]int{
 				len(test.definitions.quests),
 				len(test.definitions.npcs),
 				len(test.definitions.dialogues),
 				len(test.definitions.dialogueSets),
 				len(test.definitions.dialogueGroups),
 				len(test.definitions.informationDialogues),
+				len(test.definitions.actionDialogues),
 			}
 			if got != test.counts {
 				t.Fatalf("source counts = %v, want %v", got, test.counts)
@@ -134,7 +147,13 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		t.Fatalf("unexpected instructor membership: %+v", instructors)
 	}
 
-	definitions := mergeContentDefinitions(gateway, information, instructors)
+	actions := tests[3].definitions
+	if actions.npcs[0].NPCID != NPCIDRookGuardHealer ||
+		actions.actionDialogues[0].ID != ActionDialogueIDRookGuardHealer {
+		t.Fatalf("unexpected action membership: %+v", actions)
+	}
+
+	definitions := mergeContentDefinitions(gateway, information, instructors, actions)
 	registry, err := NewRegistry(
 		definitions.quests,
 		definitions.npcs,
@@ -142,21 +161,24 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		definitions.dialogueSets,
 		definitions.dialogueGroups,
 		definitions.informationDialogues,
+		definitions.actionDialogues,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 6 ||
+	if len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 7 ||
 		len(registry.Dialogues().All()) != 35 || len(registry.Dialogues().Sets()) != 9 ||
-		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 {
+		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 ||
+		len(registry.ActionDialogues().All()) != 1 {
 		t.Fatalf(
-			"unexpected composed catalog: quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d",
+			"unexpected composed catalog: quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d actions=%d",
 			len(registry.Quests().All()),
 			len(registry.NPCs().All()),
 			len(registry.Dialogues().All()),
 			len(registry.Dialogues().Sets()),
 			len(registry.Dialogues().Groups()),
 			len(registry.InformationDialogues().All()),
+			len(registry.ActionDialogues().All()),
 		)
 	}
 	crys, ok := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
@@ -205,6 +227,17 @@ func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
 	if informationSecond.informationDialogues[0].Topics[0].Text == "mutated" {
 		t.Fatal("information topics leaked between source calls")
 	}
+
+	actionFirst := actionContent()
+	actionFirst.actionDialogues[0].Pages[0].Choices[0].Action.ActionID = "mutated"
+	*actionFirst.actionDialogues[0].Pages[0].Choices[0].Action.SuccessPageIndex = 0
+	actionFirst.actionDialogues[0].Pages[0].Choices[1].ClosesConversation = false
+	actionSecond := actionContent()
+	if actionSecond.actionDialogues[0].Pages[0].Choices[0].Action.ActionID != NPCActionIDHeal ||
+		*actionSecond.actionDialogues[0].Pages[0].Choices[0].Action.SuccessPageIndex != 1 ||
+		!actionSecond.actionDialogues[0].Pages[0].Choices[1].ClosesConversation {
+		t.Fatal("action dialogue content leaked between source calls")
+	}
 }
 
 func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
@@ -212,8 +245,10 @@ func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
+		actionContent(),
 	))
 	reversed := mustRegistryFromDefinitions(t, mergeContentDefinitions(
+		actionContent(),
 		instructorContent(),
 		informationContent(),
 		gatewayCrystalContent(),
@@ -230,6 +265,7 @@ func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 		{name: "dialogue sets", got: reversed.Dialogues().Sets(), want: production.Dialogues().Sets()},
 		{name: "dialogue groups", got: reversed.Dialogues().Groups(), want: production.Dialogues().Groups()},
 		{name: "information dialogues", got: reversed.InformationDialogues().All(), want: production.InformationDialogues().All()},
+		{name: "action dialogues", got: reversed.ActionDialogues().All(), want: production.ActionDialogues().All()},
 	}
 	for _, comparison := range comparisons {
 		t.Run(comparison.name, func(t *testing.T) {
@@ -285,6 +321,15 @@ func TestContentCompositionRejectsMissingAndDuplicateSourceDefinitions(t *testin
 			},
 			wantError: "duplicate dialogue group ID",
 		},
+		{
+			name: "duplicate action dialogue",
+			definitions: func() contentDefinitions {
+				definitions := mergeContentDefinitions(gatewayCrystalContent(), informationContent(), instructorContent(), actionContent())
+				definitions.actionDialogues = append(definitions.actionDialogues, definitions.actionDialogues[0])
+				return definitions
+			},
+			wantError: "duplicate action dialogue ID",
+		},
 	}
 
 	for _, test := range tests {
@@ -297,6 +342,7 @@ func TestContentCompositionRejectsMissingAndDuplicateSourceDefinitions(t *testin
 				definitions.dialogueSets,
 				definitions.dialogueGroups,
 				definitions.informationDialogues,
+				definitions.actionDialogues,
 			)
 			if err == nil || !strings.Contains(err.Error(), test.wantError) {
 				t.Fatalf("NewRegistry error = %v, want substring %q", err, test.wantError)
@@ -314,6 +360,7 @@ func mustRegistryFromDefinitions(t *testing.T, definitions contentDefinitions) *
 		definitions.dialogueSets,
 		definitions.dialogueGroups,
 		definitions.informationDialogues,
+		definitions.actionDialogues,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -362,6 +409,14 @@ func dialogueGroupIDs(definitions []QuestDialogueGroupDefinition) []string {
 }
 
 func informationDialogueIDs(definitions []InformationDialogueDefinition) []string {
+	ids := make([]string, len(definitions))
+	for index, definition := range definitions {
+		ids[index] = definition.ID
+	}
+	return ids
+}
+
+func actionDialogueIDs(definitions []ActionDialogueDefinition) []string {
 	ids := make([]string, len(definitions))
 	for index, definition := range definitions {
 		ids[index] = definition.ID

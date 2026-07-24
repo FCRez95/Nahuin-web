@@ -10,6 +10,7 @@ type Registry struct {
 	npcs                 *NPCRegistry
 	dialogues            *DialogueRegistry
 	informationDialogues *InformationDialogueRegistry
+	actionDialogues      *ActionDialogueRegistry
 }
 
 type contentDefinitions struct {
@@ -19,6 +20,7 @@ type contentDefinitions struct {
 	dialogueSets         []DialogueSetDefinition
 	dialogueGroups       []QuestDialogueGroupDefinition
 	informationDialogues []InformationDialogueDefinition
+	actionDialogues      []ActionDialogueDefinition
 }
 
 func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
@@ -30,6 +32,7 @@ func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
 		merged.dialogueSets = append(merged.dialogueSets, source.dialogueSets...)
 		merged.dialogueGroups = append(merged.dialogueGroups, source.dialogueGroups...)
 		merged.informationDialogues = append(merged.informationDialogues, source.informationDialogues...)
+		merged.actionDialogues = append(merged.actionDialogues, source.actionDialogues...)
 	}
 	return merged
 }
@@ -41,6 +44,7 @@ func NewRegistry(
 	dialogueSetDefinitions []DialogueSetDefinition,
 	dialogueGroupDefinitions []QuestDialogueGroupDefinition,
 	informationDialogueDefinitions []InformationDialogueDefinition,
+	actionDialogueDefinitions []ActionDialogueDefinition,
 ) (*Registry, error) {
 	quests, err := NewQuestRegistry(questDefinitions)
 	if err != nil {
@@ -58,8 +62,15 @@ func NewRegistry(
 	if err != nil {
 		return nil, fmt.Errorf("information dialogue registry: %w", err)
 	}
+	actionDialogues, err := NewActionDialogueRegistry(actionDialogueDefinitions)
+	if err != nil {
+		return nil, fmt.Errorf("action dialogue registry: %w", err)
+	}
 
-	registry := &Registry{quests: quests, npcs: npcs, dialogues: dialogues, informationDialogues: informationDialogues}
+	registry := &Registry{
+		quests: quests, npcs: npcs, dialogues: dialogues,
+		informationDialogues: informationDialogues, actionDialogues: actionDialogues,
+	}
 	if err := registry.validateCrossReferences(); err != nil {
 		return nil, err
 	}
@@ -71,6 +82,7 @@ func NewDefaultRegistry() (*Registry, error) {
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
+		actionContent(),
 	)
 	return NewRegistry(
 		definitions.quests,
@@ -79,6 +91,7 @@ func NewDefaultRegistry() (*Registry, error) {
 		definitions.dialogueSets,
 		definitions.dialogueGroups,
 		definitions.informationDialogues,
+		definitions.actionDialogues,
 	)
 }
 
@@ -108,6 +121,35 @@ func (registry *Registry) InformationDialogues() *InformationDialogueRegistry {
 		return nil
 	}
 	return registry.informationDialogues
+}
+
+func (registry *Registry) ActionDialogues() *ActionDialogueRegistry {
+	if registry == nil {
+		return nil
+	}
+	return registry.actionDialogues
+}
+
+func (registry *Registry) NPCOffersAction(npcID string, actionID NPCActionID) bool {
+	if registry == nil || registry.npcs == nil || registry.actionDialogues == nil || !actionID.Valid() {
+		return false
+	}
+	npc, ok := registry.npcs.Get(npcID)
+	if !ok || npc.InteractionType != NPCInteractionTypeActionDialogue {
+		return false
+	}
+	dialogue, ok := registry.actionDialogues.Get(npc.InteractionContentID)
+	if !ok {
+		return false
+	}
+	for _, page := range dialogue.Pages {
+		for _, choice := range page.Choices {
+			if choice.Action != nil && choice.Action.ActionID == actionID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (registry *Registry) validateCrossReferences() error {
@@ -145,6 +187,25 @@ func (registry *Registry) validateCrossReferences() error {
 		case NPCInteractionTypeInformationDialogue:
 			if _, ok := registry.informationDialogues.Get(npc.InteractionContentID); !ok {
 				return fmt.Errorf("NPC %q references missing information dialogue %q", npc.NPCID, npc.InteractionContentID)
+			}
+		case NPCInteractionTypeActionDialogue:
+			dialogue, ok := registry.actionDialogues.Get(npc.InteractionContentID)
+			if !ok {
+				return fmt.Errorf("NPC %q references missing action dialogue %q", npc.NPCID, npc.InteractionContentID)
+			}
+			actionCount := 0
+			for _, page := range dialogue.Pages {
+				for _, choice := range page.Choices {
+					if choice.Action != nil {
+						actionCount++
+						if !choice.Action.ActionID.Valid() {
+							return fmt.Errorf("NPC %q action dialogue %q contains invalid action %q", npc.NPCID, dialogue.ID, choice.Action.ActionID)
+						}
+					}
+				}
+			}
+			if actionCount == 0 {
+				return fmt.Errorf("NPC %q action dialogue %q contains no actions", npc.NPCID, dialogue.ID)
 			}
 		default:
 			return fmt.Errorf("NPC %q has unsupported interaction type %q", npc.NPCID, npc.InteractionType)

@@ -440,6 +440,46 @@ export type ResolvedDialogue = {
   pages: ResolvedDialoguePage[];
 };
 
+export type NPCActionId = "heal";
+
+export type ActionDialogueChoiceAction = {
+  actionId: NPCActionId;
+};
+
+type ResolvedActionDialogueChoiceBase = {
+  choiceId: string;
+  label: string;
+};
+
+export type ResolvedActionDialogueChoice =
+  | (ResolvedActionDialogueChoiceBase & {
+      action: ActionDialogueChoiceAction;
+      nextPageIndex?: number;
+      closesConversation?: never;
+    })
+  | (ResolvedActionDialogueChoiceBase & {
+      action?: never;
+      nextPageIndex: number;
+      closesConversation?: never;
+    })
+  | (ResolvedActionDialogueChoiceBase & {
+      action?: never;
+      nextPageIndex?: never;
+      closesConversation: true;
+    });
+
+export type ResolvedActionDialoguePage = {
+  text: string;
+  allowBack?: boolean;
+  choices?: ResolvedActionDialogueChoice[];
+};
+
+export type ResolvedActionDialogue = {
+  actionDialogueId: string;
+  speakerName: string;
+  pages: ResolvedActionDialoguePage[];
+};
+
 export type InformationDialogueTopic = {
   topicId: string;
   parentTopicId?: string;
@@ -456,6 +496,7 @@ export type InformationDialogue = {
 
 export type NPCInteraction =
   | { type: "quest_dialogue"; dialogue: ResolvedDialogue }
+  | { type: "action_dialogue"; actionDialogue: ResolvedActionDialogue }
   | { type: "information_dialogue"; information: InformationDialogue };
 
 export type NPCInteractionStartedMessage = {

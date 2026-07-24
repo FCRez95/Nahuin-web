@@ -52,7 +52,9 @@ func (service Service) Validate(player world.RuntimePlayer, npc world.RuntimeNPC
 }
 
 func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDefinition, journal []character.QuestProgress) (Result, error) {
-	if service.Registry == nil || service.Registry.NPCs() == nil || service.Registry.Dialogues() == nil || service.Registry.InformationDialogues() == nil || service.Registry.Quests() == nil {
+	if service.Registry == nil || service.Registry.NPCs() == nil || service.Registry.Dialogues() == nil ||
+		service.Registry.ActionDialogues() == nil || service.Registry.InformationDialogues() == nil ||
+		service.Registry.Quests() == nil {
 		return Result{}, fmt.Errorf("content registry is unavailable")
 	}
 	npcSnapshot, err := protocol.NPCToSnapshot(service.Registry, npc)
@@ -73,6 +75,22 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 		}
 		information := protocol.InformationDialogueToPayload(definition)
 		return Result{NPC: npcSnapshot, Interaction: protocol.NPCInteractionPayload{Type: content.NPCInteractionTypeInformationDialogue, Information: &information}}, nil
+	case content.NPCInteractionTypeActionDialogue:
+		definition, ok := service.Registry.ActionDialogues().Get(npcDefinition.InteractionContentID)
+		if !ok {
+			return Result{}, fmt.Errorf("NPC %q references missing action dialogue %q", npc.NPCID, npcDefinition.InteractionContentID)
+		}
+		dialogue, err := protocol.ActionDialogueToPayload(definition)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{
+			NPC: npcSnapshot,
+			Interaction: protocol.NPCInteractionPayload{
+				Type:           content.NPCInteractionTypeActionDialogue,
+				ActionDialogue: &dialogue,
+			},
+		}, nil
 	default:
 		return Result{}, fmt.Errorf("NPC %q has unsupported interaction type %q", npc.NPCID, npcDefinition.InteractionType)
 	}

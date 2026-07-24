@@ -48,6 +48,30 @@ type ResolvedDialoguePayload struct {
 	Pages       []DialoguePagePayload `json:"pages"`
 }
 
+type ActionDialogueActionPayload struct {
+	ActionID content.NPCActionID `json:"actionId"`
+}
+
+type ActionDialogueChoicePayload struct {
+	ChoiceID           string                       `json:"choiceId"`
+	Label              string                       `json:"label"`
+	Action             *ActionDialogueActionPayload `json:"action,omitempty"`
+	NextPageIndex      *int                         `json:"nextPageIndex,omitempty"`
+	ClosesConversation bool                         `json:"closesConversation,omitempty"`
+}
+
+type ActionDialoguePagePayload struct {
+	Text      string                        `json:"text"`
+	AllowBack *bool                         `json:"allowBack,omitempty"`
+	Choices   []ActionDialogueChoicePayload `json:"choices,omitempty"`
+}
+
+type ResolvedActionDialoguePayload struct {
+	ActionDialogueID string                      `json:"actionDialogueId"`
+	SpeakerName      string                      `json:"speakerName"`
+	Pages            []ActionDialoguePagePayload `json:"pages"`
+}
+
 type InformationDialogueTopicPayload struct {
 	TopicID       string `json:"topicId"`
 	ParentTopicID string `json:"parentTopicId,omitempty"`
@@ -63,9 +87,10 @@ type InformationDialoguePayload struct {
 }
 
 type NPCInteractionPayload struct {
-	Type        content.NPCInteractionType  `json:"type"`
-	Dialogue    *ResolvedDialoguePayload    `json:"dialogue,omitempty"`
-	Information *InformationDialoguePayload `json:"information,omitempty"`
+	Type           content.NPCInteractionType     `json:"type"`
+	Dialogue       *ResolvedDialoguePayload       `json:"dialogue,omitempty"`
+	ActionDialogue *ResolvedActionDialoguePayload `json:"actionDialogue,omitempty"`
+	Information    *InformationDialoguePayload    `json:"information,omitempty"`
 }
 
 type InteractNPCPayload struct {
@@ -150,6 +175,51 @@ func DialogueToPayload(dialogue content.DialogueDefinition) (ResolvedDialoguePay
 	return payload, nil
 }
 
+func ActionDialogueToPayload(dialogue content.ActionDialogueDefinition) (ResolvedActionDialoguePayload, error) {
+	payload := ResolvedActionDialoguePayload{
+		ActionDialogueID: dialogue.ID,
+		SpeakerName:      dialogue.SpeakerName,
+		Pages:            make([]ActionDialoguePagePayload, 0, len(dialogue.Pages)),
+	}
+	for _, page := range dialogue.Pages {
+		pagePayload := ActionDialoguePagePayload{
+			Text:      page.Text,
+			AllowBack: copyBoolPointer(page.AllowBack),
+		}
+		for _, choice := range page.Choices {
+			choicePayload := ActionDialogueChoicePayload{
+				ChoiceID: choice.ChoiceID,
+				Label:    choice.Label,
+			}
+			switch {
+			case choice.Action != nil && choice.Navigation == nil && !choice.ClosesConversation:
+				if !choice.Action.ActionID.Valid() {
+					return ResolvedActionDialoguePayload{}, fmt.Errorf("action dialogue %q choice %q has invalid action", dialogue.ID, choice.ChoiceID)
+				}
+				if choice.Action.SuccessPageIndex != nil &&
+					(*choice.Action.SuccessPageIndex < 0 || *choice.Action.SuccessPageIndex >= len(dialogue.Pages)) {
+					return ResolvedActionDialoguePayload{}, fmt.Errorf("action dialogue %q choice %q has invalid success page", dialogue.ID, choice.ChoiceID)
+				}
+				choicePayload.Action = &ActionDialogueActionPayload{ActionID: choice.Action.ActionID}
+				choicePayload.NextPageIndex = copyIntPointer(choice.Action.SuccessPageIndex)
+			case choice.Action == nil && choice.Navigation != nil && !choice.ClosesConversation:
+				if choice.Navigation.NextPageIndex < 0 || choice.Navigation.NextPageIndex >= len(dialogue.Pages) {
+					return ResolvedActionDialoguePayload{}, fmt.Errorf("action dialogue %q choice %q has invalid navigation", dialogue.ID, choice.ChoiceID)
+				}
+				nextPageIndex := choice.Navigation.NextPageIndex
+				choicePayload.NextPageIndex = &nextPageIndex
+			case choice.Action == nil && choice.Navigation == nil && choice.ClosesConversation:
+				choicePayload.ClosesConversation = true
+			default:
+				return ResolvedActionDialoguePayload{}, fmt.Errorf("action dialogue %q choice %q has invalid semantics", dialogue.ID, choice.ChoiceID)
+			}
+			pagePayload.Choices = append(pagePayload.Choices, choicePayload)
+		}
+		payload.Pages = append(payload.Pages, pagePayload)
+	}
+	return payload, nil
+}
+
 func InformationDialogueToPayload(definition content.InformationDialogueDefinition) InformationDialoguePayload {
 	payload := InformationDialoguePayload{
 		InformationID: definition.ID,
@@ -185,11 +255,15 @@ func BuildNPCInteractionStartedMessage(requestID string, npc NPCSnapshot, intera
 func validateNPCInteractionPayload(interaction NPCInteractionPayload) error {
 	switch interaction.Type {
 	case content.NPCInteractionTypeQuestDialogue:
-		if interaction.Dialogue == nil || interaction.Information != nil {
+		if interaction.Dialogue == nil || interaction.ActionDialogue != nil || interaction.Information != nil {
 			return fmt.Errorf("quest dialogue interaction must contain only dialogue")
 		}
+	case content.NPCInteractionTypeActionDialogue:
+		if interaction.ActionDialogue == nil || interaction.Dialogue != nil || interaction.Information != nil {
+			return fmt.Errorf("action dialogue interaction must contain only action dialogue")
+		}
 	case content.NPCInteractionTypeInformationDialogue:
-		if interaction.Information == nil || interaction.Dialogue != nil {
+		if interaction.Information == nil || interaction.Dialogue != nil || interaction.ActionDialogue != nil {
 			return fmt.Errorf("information dialogue interaction must contain only information")
 		}
 	default:

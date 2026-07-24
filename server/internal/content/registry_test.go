@@ -29,8 +29,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	npcs := registry.NPCs().All()
-	if len(npcs) != 6 {
-		t.Fatalf("expected two existing and four instructor NPCs, got %d", len(npcs))
+	if len(npcs) != 7 {
+		t.Fatalf("expected Crystal, Crys, four instructors, and Healer, got %d", len(npcs))
 	}
 	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
 	if crystal.Name != "RookGuard Gateway Crystal" || crystal.BodyRadius != 0.35 || crystal.InteractionDistance != 6 || crystal.VisualID != NPCIDRookGuardGatewayCrystal || crystal.InteractionType != NPCInteractionTypeQuestDialogue || crystal.InteractionContentID != DialogueSetIDRookGuardGatewayCrystal {
@@ -43,6 +43,18 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	information, ok := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 10 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
 		t.Fatalf("unexpected Crys information: %+v", information)
+	}
+	healer, ok := registry.NPCs().Get(NPCIDRookGuardHealer)
+	if !ok || healer.Name != "Healer" || healer.BodyRadius != 0.35 || healer.InteractionDistance != 1 ||
+		healer.VisualID != NPCIDRookGuardHealer || healer.InteractionType != NPCInteractionTypeActionDialogue ||
+		healer.InteractionContentID != ActionDialogueIDRookGuardHealer {
+		t.Fatalf("unexpected Healer definition: %+v", healer)
+	}
+	actionDialogue, ok := registry.ActionDialogues().Get(ActionDialogueIDRookGuardHealer)
+	if !ok || actionDialogue.SpeakerName != "Healer" || len(actionDialogue.Pages) != 2 ||
+		len(actionDialogue.Pages[0].Choices) != 2 || actionDialogue.Pages[1].AllowBack == nil ||
+		*actionDialogue.Pages[1].AllowBack || !registry.NPCOffersAction(NPCIDRookGuardHealer, NPCActionIDHeal) {
+		t.Fatalf("unexpected Healer action dialogue: %+v", actionDialogue)
 	}
 
 	sets := registry.Dialogues().Sets()
@@ -598,7 +610,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			quests, npcs, dialogues, sets := defaultParts(t)
 			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
-			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
+			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil); err == nil {
 				t.Fatal("expected cross-reference validation to fail")
 			}
 		})
@@ -606,7 +618,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 
 	quests, npcs, dialogues, sets := defaultParts(t)
 	quests[0].Requirements[0].TargetID = "missing"
-	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
+	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil); err == nil {
 		t.Fatal("every talk-to-NPC target must name a registered NPC")
 	}
 }

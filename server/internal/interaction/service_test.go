@@ -202,6 +202,54 @@ func TestInteractResolvesCrysInformationWithoutJournalState(t *testing.T) {
 	}
 }
 
+func TestInteractResolvesHealerActionDialogueForLivingAndDeadPlayers(t *testing.T) {
+	service := testService(t)
+	npcDefinition, ok := service.Registry.NPCs().Get(content.NPCIDRookGuardHealer)
+	if !ok {
+		t.Fatal("missing Healer definition")
+	}
+	npc := world.RuntimeNPC{
+		NPCID: content.NPCIDRookGuardHealer, ZoneID: world.ZoneRookGuard2,
+		Position: world.Position{X: 10, Y: 10}, BodyRadius: 0.35,
+	}
+	for _, currentHP := range []int{50, 0} {
+		name := "dead"
+		if currentHP > 0 {
+			name = "living"
+		}
+		t.Run(name, func(t *testing.T) {
+			player := world.RuntimePlayer{
+				PlayerID: "player", ZoneID: world.ZoneRookGuard2,
+				Position: world.Position{X: 10, Y: 9}, CurrentHP: currentHP,
+			}
+			result, err := service.Interact(player, npc, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dialogue := result.Interaction.ActionDialogue
+			if result.Interaction.Type != content.NPCInteractionTypeActionDialogue ||
+				result.Interaction.Dialogue != nil || result.Interaction.Information != nil ||
+				dialogue == nil || dialogue.ActionDialogueID != content.ActionDialogueIDRookGuardHealer ||
+				len(dialogue.Pages) != 2 || dialogue.Pages[1].AllowBack == nil || *dialogue.Pages[1].AllowBack {
+				t.Fatalf("unexpected Healer interaction at HP %d: %+v", currentHP, result.Interaction)
+			}
+			choice := dialogue.Pages[0].Choices[0]
+			if choice.Action == nil || choice.Action.ActionID != content.NPCActionIDHeal ||
+				choice.NextPageIndex == nil || *choice.NextPageIndex != 1 {
+				t.Fatalf("unexpected Healer action: %+v", choice)
+			}
+			if closeChoice := dialogue.Pages[0].Choices[1]; !closeChoice.ClosesConversation {
+				t.Fatalf("decline choice does not close: %+v", closeChoice)
+			}
+		})
+	}
+
+	result, err := service.Resolve(npc, npcDefinition, nil)
+	if err != nil || result.Interaction.ActionDialogue == nil {
+		t.Fatalf("direct action dialogue resolution failed: result=%+v err=%v", result, err)
+	}
+}
+
 func TestInteractValidatesZoneIdentityAndSixUnitRange(t *testing.T) {
 	service := testService(t)
 	npc := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}

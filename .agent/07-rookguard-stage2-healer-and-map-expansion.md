@@ -29,7 +29,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 22:54Z) Prototyped a first two-gap revision by anchoring the north-west hut and moving only the north-east hut. The equal-inward-movement correction below supersedes those coordinates, counts, and affected blueprint rows.
 - [x] (2026-07-24 23:01Z) Corrected the northern pair symmetrically: moved the west hut three tiles east and the east hut three tiles west, placed their south doors at `(28,39)` and `(35,39)`, moved the Healer to `(28,41)`, and revalidated `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`.
 - [x] (2026-07-24 23:34Z) Resolved the final action-flow review: specified rendered inline failure behavior, removed initial dead-player rejection in favor of action-time validation only, exposed `NPCActionID.Valid()`, preserved normal NPC-interaction quest facts while excluding facts from `heal`, and made the confirmation page terminal with `AllowBack=false`.
-- [ ] Milestone 1: establish generic action-dialogue content and project the unplaced Healer dialogue without changing the live world.
+- [x] (2026-07-24 23:46Z) Milestone 1: added canonical action IDs, the separate validated/defensively copied action-dialogue registry and authored Healer source, seven-field composition and cross-reference ownership, the three-way protocol/interaction discriminant, living/dead initial Healer resolution, Crys's current-services prose, separate TypeScript action-dialogue types, and focused coverage. The Healer remains unplaced and no action command exists.
 - [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
 - [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
 - [ ] Milestone 4: run final automated gates, complete the authenticated player-visible walkthrough, update this living plan, and document the delivered action-NPC and map behavior.
@@ -192,7 +192,9 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 ## Outcomes & Retrospective
 
-Research and design are complete; implementation has not started. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
+Research, design, and the first implementation milestone are complete. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
+
+Milestone 1 is complete. The default immutable catalog now contains the unplaced Healer and its separate action dialogue, while the live world remains at six placed NPCs and has no `perform_npc_action` command. Focused content, interaction, protocol, questflow, and world tests pass; the client now has 10 passing files and 24 passing tests, and TypeScript checking passes. Authoritative healing, client action execution, production placement, map activation, and final documentation remain.
 
 The revised geometry prototype proves the proposed layout is feasible with a complete connected map, equal inward movement of the northern huts, the two requested northern gap columns, south-facing doors, and no canonical body overlap. Its current counts are `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
 
@@ -202,7 +204,7 @@ Nahuin is a browser-based multiplayer RPG prototype. The TypeScript/Pixi client 
 
 An action NPC is an NPC whose server-authored action dialogue contains a choice that requests an immediate gameplay mutation other than quest acceptance or completion. An action dialogue is an `ActionDialogueDefinition` referenced directly by that NPC and stored separately from quest dialogues. A canonical action ID is a stable server-known identifier such as `heal`; it selects fixed server behavior but carries no client-authored magnitude or target data. Correlation means matching one response to one pending browser request. It is not the same as durable replay protection or idempotency.
 
-Immutable content lives in `server/internal/content`. `server/internal/content/registry.go::NewDefaultRegistry` explicitly composes three current sources: Gateway Crystal, information, and instructors. `contentDefinitions` currently carries quests, NPCs, quest dialogues, dialogue sets, dialogue groups, and information dialogues. Add `actionDialogues []ActionDialogueDefinition` as its seventh field, merge it explicitly, and add `actionContent()` as a fourth source without a mutable global registration system, `init`, reflection, filesystem discovery, or plugin loading.
+Immutable content lives in `server/internal/content`. `server/internal/content/registry.go::NewDefaultRegistry` now explicitly composes four sources: Gateway Crystal, information, instructors, and actions. `contentDefinitions` carries quests, NPCs, quest dialogues, dialogue sets, dialogue groups, information dialogues, and action dialogues. `actionContent()` is the explicit fourth source; there is no mutable global registration system, `init`, reflection, filesystem discovery, or plugin loading.
 
 `server/internal/content/dialogue.go` owns the quest-only `DialogueDefinition`, pages, choices, quest actions, navigation, registry copying, and validation. Leave those types and `DialogueRegistry` unchanged. Add `server/internal/content/action_dialogue.go` for the parallel, deliberately smaller `ActionDialogueDefinition` family and `ActionDialogueRegistry`. The two content models may reuse private limits or validation helpers where that improves consistency, but neither embeds the other and action content does not enter `DialogueRegistry`.
 
@@ -887,6 +889,17 @@ The research baseline produced:
       Tests       23 passed (23)
       pnpm exec tsc --noEmit: exit 0
 
+The Milestone 1 checkpoint produced:
+
+    Server:
+      go test ./internal/content ./internal/interaction ./internal/protocol ./internal/questflow ./internal/world
+      all five packages passed
+
+    Client:
+      Test Files  10 passed (10)
+      Tests       24 passed (24)
+      pnpm exec tsc --noEmit: exit 0
+
 The exact target wolf slots are:
 
     rookguard_wolf_lair/wolf_west/wolf/1  (43,2)
@@ -998,3 +1011,5 @@ Plan revision note (2026-07-24 22:54Z): Reduced only the northern village-pair g
 Plan revision note (2026-07-24 23:01Z): Superseded the one-sided northern-hut move. Both northern huts now move inward by three tiles to `x=26..30` and `x=33..37`, preserving equal movement and the two-column `x=31..32` gap. Both remain centered at `y=41`, use south-facing doors `(28,39)` and `(35,39)` toward the plaza center at `y=31`, and share a southern access lane. The Healer moves to `(28,41)`; the empty hut center is `(35,41)`. Regenerated the six affected blueprint rows and updated counts to `stone=312`, `dirt=414`, and `grass=1774`. No application code or map data was changed.
 
 Plan revision note (2026-07-24 23:34Z): Resolved the action-flow review. `NPCActionID.Valid()` is now the shared canonical-ID API, while `NPCOffersAction` remains the per-NPC ownership check. Initial Healer interaction does not special-case dead players; `PerformNPCAction` remains the sole authoritative living-state gate, and the future death modal/revival system is deferred. Opening the dialogue preserves the ordinary NPC-interaction quest fact, while `heal` emits no quest or skill fact. A current failed `perform` result is converted into an exact thrown inline error, and confirmation page 1 has `AllowBack=false`. No application code was changed.
+
+Plan revision note (2026-07-24 23:46Z): Completed Milestone 1. Added the distinct action-dialogue content model, registry, canonical action ownership, generic action source, Healer definition/copy, direct protocol and interaction projection, current Crys services prose, TypeScript discriminant, and focused validation/defensive-copy/JSON/resolution tests. The action dialogue is in the default catalog but the Healer remains unplaced and no action command exists, preserving the intended safe checkpoint.
