@@ -72,8 +72,10 @@ type AcceptQuestPayload struct {
 	NPCID     string `json:"npcId"`
 }
 type QuestAcceptedPayload struct {
-	RequestID string       `json:"requestId"`
-	Quest     QuestSummary `json:"quest"`
+	RequestID     string                 `json:"requestId"`
+	Quest         QuestSummary           `json:"quest"`
+	GrantedItems  []InventoryItemSummary `json:"grantedItems"`
+	NewlyAccepted bool                   `json:"newlyAccepted"`
 }
 type QuestAcceptedMessage struct {
 	Type    string               `json:"type"`
@@ -99,7 +101,15 @@ type QuestCompletedPayload struct {
 	RequestID        string                    `json:"requestId"`
 	Quest            QuestSummary              `json:"quest"`
 	RewardExperience int                       `json:"rewardExperience"`
+	NewlyCompleted   bool                      `json:"newlyCompleted"`
+	LearnedSkill     *LearnedSkillSummary      `json:"learnedSkill,omitempty"`
 	Progression      PlayerProgressionSnapshot `json:"progression"`
+}
+
+type LearnedSkillSummary struct {
+	SkillID      content.SkillID    `json:"skillId"`
+	Progress     character.Progress `json:"progress"`
+	NewlyLearned bool               `json:"newlyLearned"`
 }
 
 type QuestCompletedMessage struct {
@@ -118,15 +128,40 @@ type QuestCompleteFailedMessage struct {
 	Payload QuestCompleteFailedPayload `json:"payload"`
 }
 
-func BuildQuestAcceptedMessage(requestID string, quest QuestSummary) QuestAcceptedMessage {
-	return QuestAcceptedMessage{"quest_accepted", QuestAcceptedPayload{requestID, quest}}
+func BuildQuestAcceptedMessage(
+	requestID string,
+	quest QuestSummary,
+	grantedItems []InventoryItemSummary,
+	newlyAccepted bool,
+) QuestAcceptedMessage {
+	return QuestAcceptedMessage{
+		Type: "quest_accepted",
+		Payload: QuestAcceptedPayload{
+			RequestID: requestID, Quest: quest,
+			GrantedItems:  append([]InventoryItemSummary{}, grantedItems...),
+			NewlyAccepted: newlyAccepted,
+		},
+	}
 }
 func BuildQuestAcceptFailedMessage(requestID, questID, reason string) QuestAcceptFailedMessage {
 	return QuestAcceptFailedMessage{"quest_accept_failed", QuestAcceptFailedPayload{requestID, questID, reason}}
 }
 
-func BuildQuestCompletedMessage(requestID string, quest QuestSummary, rewardExperience int, progression PlayerProgressionSnapshot) QuestCompletedMessage {
-	return QuestCompletedMessage{"quest_completed", QuestCompletedPayload{requestID, quest, rewardExperience, progression}}
+func BuildQuestCompletedMessage(
+	requestID string,
+	quest QuestSummary,
+	rewardExperience int,
+	newlyCompleted bool,
+	learnedSkill *LearnedSkillSummary,
+	progression PlayerProgressionSnapshot,
+) QuestCompletedMessage {
+	return QuestCompletedMessage{
+		Type: "quest_completed",
+		Payload: QuestCompletedPayload{
+			RequestID: requestID, Quest: quest, RewardExperience: rewardExperience,
+			NewlyCompleted: newlyCompleted, LearnedSkill: learnedSkill, Progression: progression,
+		},
+	}
 }
 
 func BuildQuestCompleteFailedMessage(requestID, questID, reason string) QuestCompleteFailedMessage {

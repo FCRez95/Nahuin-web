@@ -31,3 +31,51 @@ func TestNPCInteractionPayloadIsDiscriminated(t *testing.T) {
 		t.Fatal("mixed interaction payload must fail")
 	}
 }
+
+func TestDialogueAndInformationPayloadsPreserveServerAuthoredNavigation(t *testing.T) {
+	success := 2
+	dialogue, err := DialogueToPayload(content.DialogueDefinition{
+		ID: "lessons", SpeakerName: "Instructor",
+		Pages: []content.DialoguePageDefinition{
+			{
+				Text: "Choose.", Choices: []content.DialogueChoiceDefinition{{
+					ChoiceID: "view", Label: "View",
+					Navigation: &content.DialogueNavigationDefinition{QuestID: "quest", NextPageIndex: 1},
+				}},
+			},
+			{
+				Text: "Accept.", Choices: []content.DialogueChoiceDefinition{{
+					ChoiceID: "accept", Label: "Accept",
+					Action: &content.DialogueActionDefinition{
+						Type: content.DialogueActionTypeAcceptQuest, QuestID: "quest",
+						SuccessPageIndex: &success,
+					},
+				}},
+			},
+			{Text: "Recorded."},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	navigation := dialogue.Pages[0].Choices[0]
+	if navigation.Action != nil || navigation.NextPageIndex == nil || *navigation.NextPageIndex != 1 {
+		t.Fatalf("unexpected navigation payload: %+v", navigation)
+	}
+	action := dialogue.Pages[1].Choices[0]
+	if action.Action == nil || action.Action.QuestID != "quest" ||
+		action.NextPageIndex == nil || *action.NextPageIndex != 2 {
+		t.Fatalf("unexpected action payload: %+v", action)
+	}
+
+	information := InformationDialogueToPayload(content.InformationDialogueDefinition{
+		ID: "information", Title: "Title", Introduction: "Intro",
+		Topics: []content.InformationDialogueTopicDefinition{
+			{TopicID: "skills", Label: "Skills", Text: "Skills."},
+			{TopicID: "learning", ParentTopicID: "skills", Label: "Learning", Text: "Learn."},
+		},
+	})
+	if information.Topics[1].ParentTopicID != "skills" {
+		t.Fatalf("information parent was lost: %+v", information)
+	}
+}

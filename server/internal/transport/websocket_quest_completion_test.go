@@ -78,12 +78,14 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	readJSON(t, conn, &completed)
 	if completed.Payload.Quest.Status != character.QuestStatusCompleted ||
 		completed.Payload.RewardExperience != 25 ||
+		!completed.Payload.NewlyCompleted ||
+		completed.Payload.LearnedSkill != nil ||
 		completed.Payload.Progression.CharacterLevel.CurrentExperience != 25 {
 		t.Fatalf("unexpected completion: %+v", completed)
 	}
 	sendCompleteQuest(t, conn, "complete-replay")
 	readJSON(t, conn, &completed)
-	if completed.Payload.RewardExperience != 0 {
+	if completed.Payload.RewardExperience != 0 || completed.Payload.NewlyCompleted {
 		t.Fatalf("completion replay reported duplicate applied reward: %+v", completed)
 	}
 	saver.mu.Lock()
@@ -201,6 +203,62 @@ func TestUnexpectedDisconnectDoesNotSaveRuntimeState(t *testing.T) {
 	defer saver.mu.Unlock()
 	if len(saver.snapshots) != 0 {
 		t.Fatal("unexpected disconnect invoked saver")
+	}
+}
+
+func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) {
+	server := newTestServer(t)
+	server.State.NPCs[content.NPCIDRookGuardSupportSkillsInstructor] = &world.RuntimeNPC{
+		NPCID: content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: world.ZoneRookGuard2,
+		Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
+	}
+	player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 1, Y: 1})
+	player.Quests = []character.QuestProgress{{
+		QuestID: content.QuestIDRookGuardRunningInitiation, Status: character.QuestStatusReadyToTurnIn,
+		AcceptedAtUnix: 1_700_000_000_000,
+		Requirements: []character.QuestRequirementProgress{
+			{RequirementID: "travel_200_world_units", CurrentCount: 200, RequiredCount: 200, SequenceIndex: 0},
+			{RequirementID: "return_to_support_skills_instructor", CurrentCount: 1, RequiredCount: 1, SequenceIndex: 1},
+		},
+	}}
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	conn := dialAndEnter(t, httpServer.URL, "player")
+	defer conn.CloseNow()
+
+	sendInstructorCompletion(t, conn, "complete")
+	var completed protocol.QuestCompletedMessage
+	readJSON(t, conn, &completed)
+	if !completed.Payload.NewlyCompleted || completed.Payload.RewardExperience != 25 ||
+		completed.Payload.LearnedSkill == nil ||
+		completed.Payload.LearnedSkill.SkillID != content.SkillIDRunning ||
+		!completed.Payload.LearnedSkill.NewlyLearned ||
+		completed.Payload.LearnedSkill.Progress.Level != 1 {
+		t.Fatalf("unexpected instructor completion: %+v", completed.Payload)
+	}
+
+	sendInstructorCompletion(t, conn, "replay")
+	readJSON(t, conn, &completed)
+	if completed.Payload.NewlyCompleted || completed.Payload.RewardExperience != 0 ||
+		completed.Payload.LearnedSkill == nil ||
+		completed.Payload.LearnedSkill.NewlyLearned ||
+		completed.Payload.LearnedSkill.Progress.Level != 1 {
+		t.Fatalf("completion replay duplicated effects: %+v", completed.Payload)
+	}
+}
+
+func sendInstructorCompletion(t *testing.T, conn *websocket.Conn, requestID string) {
+	t.Helper()
+	if err := wsjson.Write(context.Background(), conn, protocol.Message{
+		Type: "complete_quest",
+		Payload: mustRaw(t, protocol.CompleteQuestPayload{
+			RequestID: requestID,
+			QuestID:   content.QuestIDRookGuardRunningInitiation,
+			NPCID:     content.NPCIDRookGuardSupportSkillsInstructor,
+		}),
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

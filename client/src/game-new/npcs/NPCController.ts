@@ -145,7 +145,8 @@ export class NPCController {
         taskStatus: page.taskStatus,
         choices: page.choices?.map((choice) => ({
           id: choice.choiceId,
-          label: choice.label
+          label: choice.label,
+          nextPageIndex: choice.nextPageIndex
         }))
       })),
       onChoice: async (choiceId, pageIndex) => {
@@ -158,6 +159,9 @@ export class NPCController {
         if (!choice) {
           throw new Error("That conversation choice is no longer available.");
         }
+        if (!choice.action) {
+          return true;
+        }
         const succeeded = choice.action.type === "accept_quest"
           ? await this.options.quests.accept(choice.action.questId, npc.npcId)
           : await this.options.quests.complete(choice.action.questId, npc.npcId);
@@ -167,7 +171,7 @@ export class NPCController {
         if (!succeeded) {
           throw new Error(
             choice.action.type === "complete_quest"
-              ? "The quest could not be completed or saved. Please try again."
+              ? "The quest could not be completed. Please try again."
               : "The quest could not be accepted. Please try again."
           );
         }

@@ -1,6 +1,9 @@
 package content
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type Registry struct {
 	quests               *QuestRegistry
@@ -14,6 +17,7 @@ func NewRegistry(
 	npcDefinitions []NPCDefinition,
 	dialogueDefinitions []DialogueDefinition,
 	dialogueSetDefinitions []DialogueSetDefinition,
+	dialogueGroupDefinitions []QuestDialogueGroupDefinition,
 	informationDialogueDefinitions []InformationDialogueDefinition,
 ) (*Registry, error) {
 	quests, err := NewQuestRegistry(questDefinitions)
@@ -24,7 +28,7 @@ func NewRegistry(
 	if err != nil {
 		return nil, fmt.Errorf("NPC registry: %w", err)
 	}
-	dialogues, err := NewDialogueRegistry(dialogueDefinitions, dialogueSetDefinitions)
+	dialogues, err := NewDialogueRegistry(dialogueDefinitions, dialogueSetDefinitions, dialogueGroupDefinitions)
 	if err != nil {
 		return nil, fmt.Errorf("dialogue registry: %w", err)
 	}
@@ -123,7 +127,23 @@ func NewDefaultRegistry() (*Registry, error) {
 			{TopicID: "shops_and_equipment", Label: "Shops and equipment", Text: "Future simulated merchants will teach you to compare, buy, and sell equipment. You can already inspect your inventory and equipped items in the Menu; the Crystal will introduce trading when that part of the trial is ready."},
 		},
 	}
-	return NewRegistry([]QuestDefinition{quest}, []NPCDefinition{crystal, crys}, dialogues, []DialogueSetDefinition{set}, []InformationDialogueDefinition{information})
+	quests := []QuestDefinition{quest}
+	npcs := []NPCDefinition{crystal, crys}
+	sets := []DialogueSetDefinition{set}
+	groups := []QuestDialogueGroupDefinition{{
+		ID:                     DialogueSetIDRookGuardGatewayCrystal,
+		QuestGiverID:           NPCIDRookGuardGatewayCrystal,
+		LessonSetIDs:           []string{DialogueSetIDRookGuardGatewayCrystal},
+		OfferDialogueID:        DialogueIDRookGuardGatewayOffer,
+		AllCompletedDialogueID: DialogueIDRookGuardGatewayCompleted,
+	}}
+	instructorQuests, instructorNPCs, instructorDialogues, instructorSets, instructorGroups := instructorContent()
+	quests = append(quests, instructorQuests...)
+	npcs = append(npcs, instructorNPCs...)
+	dialogues = append(dialogues, instructorDialogues...)
+	sets = append(sets, instructorSets...)
+	groups = append(groups, instructorGroups...)
+	return NewRegistry(quests, npcs, dialogues, sets, groups, []InformationDialogueDefinition{information})
 }
 
 func (registry *Registry) Quests() *QuestRegistry {
@@ -179,16 +199,12 @@ func (registry *Registry) validateCrossReferences() error {
 	for _, npc := range registry.npcs.All() {
 		switch npc.InteractionType {
 		case NPCInteractionTypeQuestDialogue:
-			set, ok := registry.dialogues.Set(npc.InteractionContentID)
+			group, ok := registry.dialogues.Group(npc.InteractionContentID)
 			if !ok {
-				return fmt.Errorf("NPC %q references missing dialogue set %q", npc.NPCID, npc.InteractionContentID)
+				return fmt.Errorf("NPC %q references missing dialogue group %q", npc.NPCID, npc.InteractionContentID)
 			}
-			quest, ok := registry.quests.Get(set.QuestID)
-			if !ok {
-				return fmt.Errorf("dialogue set %q references missing quest %q", set.ID, set.QuestID)
-			}
-			if quest.QuestGiverID != npc.NPCID {
-				return fmt.Errorf("NPC %q dialogue set %q belongs to quest giver %q", npc.NPCID, set.ID, quest.QuestGiverID)
+			if group.QuestGiverID != npc.NPCID {
+				return fmt.Errorf("NPC %q dialogue group %q belongs to quest giver %q", npc.NPCID, group.ID, group.QuestGiverID)
 			}
 		case NPCInteractionTypeInformationDialogue:
 			if _, ok := registry.informationDialogues.Get(npc.InteractionContentID); !ok {
@@ -215,7 +231,26 @@ func (registry *Registry) validateCrossReferences() error {
 			}
 			var replacements map[string]string
 			if variants[variantIndex] == DialogueVariantActive {
-				replacements = map[string]string{"currentObjective": "Continue your quest."}
+				dialogue, _ := registry.dialogues.Get(dialogueID)
+				if strings.Contains(dialogue.Pages[0].Text, currentObjectivesMarker) {
+					replacements = map[string]string{"currentObjectives": "Continue your quest."}
+				} else {
+					replacements = map[string]string{"currentObjective": "Continue your quest."}
+				}
+			}
+			if variants[variantIndex] == DialogueVariantReadyToTurnIn {
+				dialogue, _ := registry.dialogues.Get(dialogueID)
+				replacements = map[string]string{}
+				if strings.Contains(dialogue.Pages[0].Text, questTitleMarker) {
+					replacements["questTitle"] = quest.Title
+				}
+				if strings.Contains(dialogue.Pages[0].Text, skillNameMarker) {
+					skillName, ok := SkillDisplayName(quest.RewardLearnedSkill)
+					if !ok {
+						return fmt.Errorf("dialogue set %q cannot display reward skill %q", set.ID, quest.RewardLearnedSkill)
+					}
+					replacements["skillName"] = skillName
+				}
 			}
 			if _, err := registry.dialogues.Resolve(set.ID, variants[variantIndex], replacements); err != nil {
 				return fmt.Errorf("dialogue set %q cannot resolve %s variant: %w", set.ID, variants[variantIndex], err)
@@ -226,6 +261,9 @@ func (registry *Registry) validateCrossReferences() error {
 						continue
 					}
 					if choice.Action.QuestID != quest.QuestID {
+						if variantIndex == 0 && choice.Action.Type == DialogueActionTypeAcceptQuest {
+							continue
+						}
 						return fmt.Errorf("dialogue %q action references quest %q instead of %q", dialogue.ID, choice.Action.QuestID, quest.QuestID)
 					}
 					switch choice.Action.Type {
@@ -248,6 +286,29 @@ func (registry *Registry) validateCrossReferences() error {
 		}
 		if completionActions != 1 {
 			return fmt.Errorf("dialogue set %q ready variant must contain exactly one completion action, got %d", set.ID, completionActions)
+		}
+	}
+	for _, group := range registry.dialogues.Groups() {
+		giver, ok := registry.npcs.Get(group.QuestGiverID)
+		if !ok || giver.InteractionType != NPCInteractionTypeQuestDialogue || giver.InteractionContentID != group.ID {
+			return fmt.Errorf("dialogue group %q is not owned by its giver %q", group.ID, group.QuestGiverID)
+		}
+		offer, _ := registry.dialogues.Get(group.OfferDialogueID)
+		for lessonIndex, setID := range group.LessonSetIDs {
+			set, _ := registry.dialogues.Set(setID)
+			quest, ok := registry.quests.Get(set.QuestID)
+			if !ok {
+				return fmt.Errorf("dialogue group %q references missing quest %q", group.ID, set.QuestID)
+			}
+			if quest.QuestGiverID != group.QuestGiverID {
+				return fmt.Errorf("dialogue group %q lesson %q belongs to giver %q", group.ID, quest.QuestID, quest.QuestGiverID)
+			}
+			if len(group.LessonSetIDs) > 1 {
+				skillName, ok := SkillDisplayName(quest.RewardLearnedSkill)
+				if !ok || offer.Pages[0].Choices[lessonIndex].Label != skillName {
+					return fmt.Errorf("dialogue group %q lesson %q has invalid selection label", group.ID, quest.QuestID)
+				}
+			}
 		}
 	}
 	return nil

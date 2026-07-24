@@ -24,9 +24,10 @@ type DialogueActionPayload struct {
 }
 
 type DialogueChoicePayload struct {
-	ChoiceID string                `json:"choiceId"`
-	Label    string                `json:"label"`
-	Action   DialogueActionPayload `json:"action"`
+	ChoiceID      string                 `json:"choiceId"`
+	Label         string                 `json:"label"`
+	Action        *DialogueActionPayload `json:"action,omitempty"`
+	NextPageIndex *int                   `json:"nextPageIndex,omitempty"`
 }
 
 type DialogueTaskStatusPayload struct {
@@ -48,9 +49,10 @@ type ResolvedDialoguePayload struct {
 }
 
 type InformationDialogueTopicPayload struct {
-	TopicID string `json:"topicId"`
-	Label   string `json:"label"`
-	Text    string `json:"text"`
+	TopicID       string `json:"topicId"`
+	ParentTopicID string `json:"parentTopicId,omitempty"`
+	Label         string `json:"label"`
+	Text          string `json:"text"`
 }
 
 type InformationDialoguePayload struct {
@@ -127,17 +129,21 @@ func DialogueToPayload(dialogue content.DialogueDefinition) (ResolvedDialoguePay
 			pagePayload.TaskStatus = &DialogueTaskStatusPayload{Title: page.TaskStatus.Title, Description: page.TaskStatus.Description}
 		}
 		for _, choice := range page.Choices {
-			if choice.Action == nil {
-				return ResolvedDialoguePayload{}, fmt.Errorf("dialogue %q choice %q has no action", dialogue.ID, choice.ChoiceID)
-			}
-			pagePayload.Choices = append(pagePayload.Choices, DialogueChoicePayload{
-				ChoiceID: choice.ChoiceID,
-				Label:    choice.Label,
-				Action: DialogueActionPayload{
+			choicePayload := DialogueChoicePayload{ChoiceID: choice.ChoiceID, Label: choice.Label}
+			switch {
+			case choice.Action != nil && choice.Navigation == nil:
+				choicePayload.Action = &DialogueActionPayload{
 					Type:    choice.Action.Type,
 					QuestID: choice.Action.QuestID,
-				},
-			})
+				}
+				choicePayload.NextPageIndex = copyIntPointer(choice.Action.SuccessPageIndex)
+			case choice.Action == nil && choice.Navigation != nil:
+				nextPageIndex := choice.Navigation.NextPageIndex
+				choicePayload.NextPageIndex = &nextPageIndex
+			default:
+				return ResolvedDialoguePayload{}, fmt.Errorf("dialogue %q choice %q has invalid semantics", dialogue.ID, choice.ChoiceID)
+			}
+			pagePayload.Choices = append(pagePayload.Choices, choicePayload)
 		}
 		payload.Pages = append(payload.Pages, pagePayload)
 	}
@@ -153,9 +159,10 @@ func InformationDialogueToPayload(definition content.InformationDialogueDefiniti
 	}
 	for _, topic := range definition.Topics {
 		payload.Topics = append(payload.Topics, InformationDialogueTopicPayload{
-			TopicID: topic.TopicID,
-			Label:   topic.Label,
-			Text:    topic.Text,
+			TopicID:       topic.TopicID,
+			ParentTopicID: topic.ParentTopicID,
+			Label:         topic.Label,
+			Text:          topic.Text,
 		})
 	}
 	return payload
@@ -203,6 +210,14 @@ func BuildNPCInteractionFailedMessage(requestID, npcID, reason string) NPCIntera
 }
 
 func copyBoolPointer(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func copyIntPointer(value *int) *int {
 	if value == nil {
 		return nil
 	}

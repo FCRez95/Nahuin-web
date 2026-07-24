@@ -1,10 +1,16 @@
 import type { NPCController } from "../npcs/NPCController";
-import type { QuestController } from "../quests/QuestController";
+import type { QuestJournalSummary } from "../../shared/types";
 import type { GameScene } from "../scene/GameScene";
 
 export const ROOKGUARD_STAGE_TWO_ZONE_ID = "rookguard_zone2";
 export const ROOKGUARD_GATEWAY_CRYSTAL_NPC_ID = "rookguard_gateway_crystal";
 export const ROOKGUARD_FIRST_QUEST_ID = "rookguard_first_steps_beyond_stone";
+
+export function hasRookGuardFirstQuest(journal: QuestJournalSummary) {
+  return [...journal.activeQuests, ...journal.questHistory].some(
+    (quest) => quest.questId === ROOKGUARD_FIRST_QUEST_ID
+  );
+}
 
 type AutomaticInteractionState =
   | "not_attempted"
@@ -15,7 +21,6 @@ type AutomaticInteractionState =
 export type RookGuardStageTwoControllerOptions = {
   scene: GameScene;
   npcs: NPCController;
-  quests: QuestController;
 };
 
 export class RookGuardStageTwoController {
@@ -25,18 +30,20 @@ export class RookGuardStageTwoController {
   private retryTimer?: number;
   private generation = 0;
   private destroyed = false;
+  private hasFirstQuest = false;
 
   constructor(private readonly options: RookGuardStageTwoControllerOptions) {}
 
-  applyWorldSnapshot(zoneId: string) {
+  applyWorldSnapshot(zoneId: string, hasFirstQuest: boolean) {
     if (this.destroyed) {
       return;
     }
     this.currentZoneId = zoneId;
+    this.hasFirstQuest = hasFirstQuest;
     if (zoneId !== ROOKGUARD_STAGE_TWO_ZONE_ID) {
       return;
     }
-    if (this.options.quests.quest(ROOKGUARD_FIRST_QUEST_ID)) {
+    if (this.hasFirstQuest) {
       this.state = "shown";
       this.clearRetryTimer();
       return;
@@ -60,7 +67,7 @@ export class RookGuardStageTwoController {
     if (
       this.destroyed ||
       this.currentZoneId !== ROOKGUARD_STAGE_TWO_ZONE_ID ||
-      this.options.quests.quest(ROOKGUARD_FIRST_QUEST_ID) ||
+      this.hasFirstQuest ||
       this.state === "pending" ||
       this.state === "shown"
     ) {

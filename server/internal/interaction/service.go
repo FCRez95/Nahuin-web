@@ -3,6 +3,7 @@ package interaction
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
@@ -78,32 +79,79 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 }
 
 func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition, journal []character.QuestProgress) (protocol.NPCInteractionPayload, error) {
-	dialogueSet, ok := service.Registry.Dialogues().Set(npcDefinition.InteractionContentID)
+	group, ok := service.Registry.Dialogues().Group(npcDefinition.InteractionContentID)
 	if !ok {
-		return protocol.NPCInteractionPayload{}, fmt.Errorf("NPC %q references missing dialogue set %q", npcDefinition.NPCID, npcDefinition.InteractionContentID)
-	}
-	questDefinition, ok := service.Registry.Quests().Get(dialogueSet.QuestID)
-	if !ok {
-		return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue set %q references missing quest %q", dialogueSet.ID, dialogueSet.QuestID)
+		return protocol.NPCInteractionPayload{}, fmt.Errorf("NPC %q references missing dialogue group %q", npcDefinition.NPCID, npcDefinition.InteractionContentID)
 	}
 
-	variant := content.DialogueVariantOffer
-	var replacements map[string]string
-	if progress, found := findQuestProgress(journal, dialogueSet.QuestID); found {
+	var currentSet *content.DialogueSetDefinition
+	var currentProgress *character.QuestProgress
+	completedQuestIDs := map[string]struct{}{}
+	for _, setID := range group.LessonSetIDs {
+		set, exists := service.Registry.Dialogues().Set(setID)
+		if !exists {
+			return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue group %q references missing set %q", group.ID, setID)
+		}
+		progress, found := findQuestProgress(journal, set.QuestID)
+		if !found {
+			continue
+		}
 		switch progress.Status {
-		case character.QuestStatusActive:
-			variant = content.DialogueVariantActive
-			replacements = map[string]string{"currentObjective": currentObjective(questDefinition, progress)}
-		case character.QuestStatusReadyToTurnIn:
-			variant = content.DialogueVariantReadyToTurnIn
+		case character.QuestStatusActive, character.QuestStatusReadyToTurnIn:
+			if currentSet != nil {
+				return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue group %q has multiple current lessons", group.ID)
+			}
+			setCopy, progressCopy := set, progress
+			currentSet, currentProgress = &setCopy, &progressCopy
 		case character.QuestStatusCompleted:
-			variant = content.DialogueVariantCompleted
+			completedQuestIDs[set.QuestID] = struct{}{}
 		default:
 			return protocol.NPCInteractionPayload{}, fmt.Errorf("quest %q has invalid status %q", progress.QuestID, progress.Status)
 		}
 	}
 
-	dialogueDefinition, err := service.Registry.Dialogues().Resolve(dialogueSet.ID, variant, replacements)
+	var dialogueDefinition content.DialogueDefinition
+	var err error
+	if currentSet != nil && currentProgress != nil {
+		questDefinition, exists := service.Registry.Quests().Get(currentSet.QuestID)
+		if !exists {
+			return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue set %q references missing quest %q", currentSet.ID, currentSet.QuestID)
+		}
+		switch currentProgress.Status {
+		case character.QuestStatusActive:
+			replacements := map[string]string{}
+			if len(group.LessonSetIDs) == 1 && questDefinition.RewardLearnedSkill == "" {
+				replacements["currentObjective"] = currentObjective(questDefinition, *currentProgress)
+			} else {
+				replacements["currentObjectives"] = currentObjectives(questDefinition, *currentProgress)
+			}
+			dialogueDefinition, err = service.Registry.Dialogues().Resolve(currentSet.ID, content.DialogueVariantActive, replacements)
+		case character.QuestStatusReadyToTurnIn:
+			replacements := map[string]string{}
+			if questDefinition.RewardLearnedSkill != "" {
+				skillName, _ := content.SkillDisplayName(questDefinition.RewardLearnedSkill)
+				replacements["questTitle"] = questDefinition.Title
+				replacements["skillName"] = skillName
+			}
+			dialogueDefinition, err = service.Registry.Dialogues().Resolve(currentSet.ID, content.DialogueVariantReadyToTurnIn, replacements)
+		}
+	} else if len(completedQuestIDs) == len(group.LessonSetIDs) {
+		dialogueDefinition, err = service.Registry.Dialogues().ResolveDialogue(group.AllCompletedDialogueID, nil)
+	} else {
+		dialogueDefinition, err = service.Registry.Dialogues().ResolveDialogue(group.OfferDialogueID, nil)
+		if err == nil && len(group.LessonSetIDs) > 1 {
+			choices := dialogueDefinition.Pages[0].Choices[:0]
+			for _, choice := range dialogueDefinition.Pages[0].Choices {
+				if choice.Navigation == nil {
+					continue
+				}
+				if _, completed := completedQuestIDs[choice.Navigation.QuestID]; !completed {
+					choices = append(choices, choice)
+				}
+			}
+			dialogueDefinition.Pages[0].Choices = choices
+		}
+	}
 	if err != nil {
 		return protocol.NPCInteractionPayload{}, err
 	}
@@ -134,4 +182,35 @@ func currentObjective(definition content.QuestDefinition, progress character.Que
 		}
 	}
 	return "Continue your quest."
+}
+
+func currentObjectives(definition content.QuestDefinition, progress character.QuestProgress) string {
+	counts := make(map[string]int, len(progress.Requirements))
+	for _, requirement := range progress.Requirements {
+		counts[requirement.RequirementID] = requirement.CurrentCount
+	}
+	objectives := make([]string, 0, len(definition.Requirements))
+	for _, requirement := range definition.Requirements {
+		if requirement.Type == content.QuestRequirementTypeReturnToQuestGiver ||
+			counts[requirement.RequirementID] >= requirement.RequiredCount {
+			continue
+		}
+		objectives = append(objectives, formatCurrentObjective(requirement.Text, counts[requirement.RequirementID], requirement.RequiredCount))
+	}
+	if len(objectives) == 0 {
+		for _, requirement := range definition.Requirements {
+			if requirement.Type == content.QuestRequirementTypeReturnToQuestGiver &&
+				counts[requirement.RequirementID] < requirement.RequiredCount {
+				objectives = append(objectives, formatCurrentObjective(requirement.Text, counts[requirement.RequirementID], requirement.RequiredCount))
+			}
+		}
+	}
+	if len(objectives) == 0 {
+		return "Continue your quest."
+	}
+	return strings.Join(objectives, "; ") + "."
+}
+
+func formatCurrentObjective(text string, current, required int) string {
+	return fmt.Sprintf("%s (%d/%d)", strings.TrimSuffix(strings.TrimSpace(text), "."), current, required)
 }

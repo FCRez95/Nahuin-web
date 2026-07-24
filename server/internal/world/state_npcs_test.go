@@ -50,7 +50,7 @@ func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
 	if err := state.InitializeNPCs(nil); err == nil {
 		t.Fatal("nil registry must fail")
 	}
-	empty, err := content.NewRegistry(nil, nil, nil, nil, nil)
+	empty, err := content.NewRegistry(nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

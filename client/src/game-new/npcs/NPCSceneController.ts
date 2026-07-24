@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import type { GameplayMap, NPCSnapshot, Vec2 } from "../../shared/types";
 import { TILE_SIZE } from "../constants";
 import { distance, setDisplayPosition } from "../map/coordinates";
+import { instructorVisual } from "./instructorVisuals";
 
 const NPC_TAP_RADIUS = 0.65;
 const GATEWAY_CRYSTAL_SCALE = 3;
@@ -76,6 +77,25 @@ export class NPCSceneController {
           fontSize: 13,
           fontWeight: "800",
           stroke: { color: "#4a2c12", width: 3 }
+        }
+      });
+      label.anchor.set(0.5, 1);
+      label.y = -radius - 5;
+      container.addChild(body, label);
+    } else if (instructorVisual(snapshot.visualId)) {
+      const visual = instructorVisual(snapshot.visualId)!;
+      const radius = TILE_SIZE * snapshot.bodyRadius;
+      const body = new Graphics()
+        .circle(0, 0, radius)
+        .fill({ color: visual.fill })
+        .stroke({ color: visual.outline, width: 3 });
+      const label = new Text({
+        text: visual.label,
+        style: {
+          fill: visual.text,
+          fontSize: 12,
+          fontWeight: "800",
+          stroke: { color: visual.outline, width: 3 }
         }
       });
       label.anchor.set(0.5, 1);

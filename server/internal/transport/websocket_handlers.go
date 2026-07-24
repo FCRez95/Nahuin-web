@@ -71,7 +71,12 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if !valid {
 		return fail("invalid_quest_progress")
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(payload.RequestID, summary))
+	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(
+		payload.RequestID,
+		summary,
+		protocol.BuildInventorySummary(result.GrantedItems),
+		result.NewlyAccepted,
+	))
 }
 
 func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -191,7 +196,21 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	if !valid {
 		return fail("invalid_quest_progress")
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(payload.RequestID, summary, result.RewardExperience, protocol.PlayerToProgressionSnapshot(result.Player)))
+	var learnedSkill *protocol.LearnedSkillSummary
+	if result.LearnedSkill != nil {
+		learnedSkill = &protocol.LearnedSkillSummary{
+			SkillID: definition.RewardLearnedSkill, Progress: *result.LearnedSkill,
+			NewlyLearned: result.NewlyLearned,
+		}
+	}
+	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(
+		payload.RequestID,
+		summary,
+		result.RewardExperience,
+		result.NewlyCompleted,
+		learnedSkill,
+		protocol.PlayerToProgressionSnapshot(result.Player),
+	))
 }
 
 func (s *Server) persistRuntimePlayerSnapshot(ctx context.Context, client *Client, persistenceSnapshot world.RuntimePlayer) error {

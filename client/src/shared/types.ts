@@ -9,6 +9,18 @@ export type Progress = {
   experienceToNext: number;
 };
 
+export type SkillId =
+  | "running"
+  | "dodging"
+  | "blocking"
+  | "unarmed_combat"
+  | "axe_fighting"
+  | "sword_fighting"
+  | "club_fighting"
+  | "distance_fighting"
+  | "shield"
+  | "magic";
+
 export type Skills = {
   running?: Progress;
   dodging?: Progress;
@@ -376,16 +388,24 @@ export type CharacterSummaryResponse = {
 };
 
 export type QuestStatus = "active" | "ready_to_turn_in" | "completed";
-export type QuestRequirementType = "talk_to_npc" | "return_to_quest_giver";
+export type QuestRequirementType =
+  | "talk_to_npc"
+  | "return_to_quest_giver"
+  | "weapon_hits"
+  | "monster_kills"
+  | "distance_traveled"
+  | "incoming_hits"
+  | "successful_blocks"
+  | "successful_dodges";
 export type QuestRequirementSummary = { requirementId: string; type: QuestRequirementType; targetId: string; requiredCount: number; currentCount: number; text: string };
 export type QuestRewardSummary = { experience: number };
 export type QuestSummary = { questId: string; title: string; description: string; questGiverId: string; status: QuestStatus; requirements: QuestRequirementSummary[]; rewards: QuestRewardSummary; acceptedAtUnix: number; completedAtUnix?: number };
 export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: QuestSummary[] };
-export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary } };
+export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary; grantedItems: InventoryItemSummary[]; newlyAccepted: boolean } };
 export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
-export type QuestProgressedMessage = { type: "quest_progressed"; payload: { requestId: string; requirementId: string; quest: QuestSummary } };
 export type PlayerProgressionSnapshot = { characterLevel: Progress; maxHp: number; maxMana: number };
-export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; progression: PlayerProgressionSnapshot } };
+export type LearnedSkillSummary = { skillId: SkillId; progress: Progress; newlyLearned: boolean };
+export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; newlyCompleted: boolean; learnedSkill?: LearnedSkillSummary; progression: PlayerProgressionSnapshot } };
 export type QuestCompleteFailedMessage = { type: "quest_complete_failed"; payload: { requestId: string; questId: string; reason: string } };
 
 export type DialogueChoiceAction = {
@@ -393,11 +413,14 @@ export type DialogueChoiceAction = {
   questId: string;
 };
 
-export type ResolvedDialogueChoice = {
+type ResolvedDialogueChoiceBase = {
   choiceId: string;
   label: string;
-  action: DialogueChoiceAction;
 };
+
+export type ResolvedDialogueChoice =
+  | (ResolvedDialogueChoiceBase & { action: DialogueChoiceAction; nextPageIndex?: number })
+  | (ResolvedDialogueChoiceBase & { action?: never; nextPageIndex: number });
 
 export type ResolvedDialogueTaskStatus = {
   title: string;
@@ -419,6 +442,7 @@ export type ResolvedDialogue = {
 
 export type InformationDialogueTopic = {
   topicId: string;
+  parentTopicId?: string;
   label: string;
   text: string;
 };
@@ -543,7 +567,6 @@ export type ServerMessage =
   | RookGuardStageTransitionFailedMessage
   | QuestAcceptedMessage
   | QuestAcceptFailedMessage
-  | QuestProgressedMessage
   | QuestCompletedMessage
   | QuestCompleteFailedMessage
   | NPCInteractionStartedMessage

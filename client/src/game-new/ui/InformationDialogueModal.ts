@@ -1,9 +1,10 @@
 import type { InformationDialogue } from "../../shared/types";
+import { InformationDialogueState } from "./InformationDialogueState";
 
 export class InformationDialogueModal {
   private backdrop?: HTMLElement;
   private information?: InformationDialogue;
-  private selectedTopicId?: string;
+  private readonly selection = new InformationDialogueState();
   private open = false;
   private previouslyFocused?: HTMLElement;
 
@@ -47,8 +48,10 @@ export class InformationDialogueModal {
     if (!this.backdrop || information.topics.length === 0) {
       return;
     }
+    if (!this.selection.reset(information)) {
+      return;
+    }
     this.information = information;
-    this.selectedTopicId = information.topics[0].topicId;
     this.previouslyFocused = previouslyFocused ?? (
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     );
@@ -67,7 +70,7 @@ export class InformationDialogueModal {
     }
     const focusTarget = this.previouslyFocused;
     this.information = undefined;
-    this.selectedTopicId = undefined;
+    this.selection.clear();
     this.previouslyFocused = undefined;
     this.open = false;
     if (this.backdrop) {
@@ -94,16 +97,27 @@ export class InformationDialogueModal {
     const topicsEl = requireEl(this.backdrop, "[data-information-topics]");
     topicsEl.replaceChildren();
     let selectedButton: HTMLButtonElement | undefined;
-    for (const topic of this.information.topics) {
+    if (this.selection.activeParentTopicId()) {
+      const back = document.createElement("button");
+      back.type = "button";
+      back.className = "game-client-information-topic game-client-information-topic-back";
+      back.textContent = "Back to Skills";
+      back.addEventListener("click", () => {
+        this.selection.backToRoots();
+        this.render();
+      });
+      topicsEl.append(back);
+    }
+    for (const topic of this.selection.visibleTopics()) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "game-client-information-topic";
       button.textContent = topic.label;
-      const selected = topic.topicId === this.selectedTopicId;
+      const selected = topic.topicId === this.selection.selectedTopic()?.topicId;
       button.setAttribute("aria-pressed", String(selected));
       button.classList.toggle("is-active", selected);
       button.addEventListener("click", () => {
-        this.selectedTopicId = topic.topicId;
+        this.selection.select(topic.topicId);
         this.render();
       });
       topicsEl.append(button);
@@ -112,9 +126,7 @@ export class InformationDialogueModal {
       }
     }
 
-    const selectedTopic = this.information.topics.find(
-      (topic) => topic.topicId === this.selectedTopicId
-    ) ?? this.information.topics[0];
+    const selectedTopic = this.selection.selectedTopic() ?? this.information.topics[0];
     requireEl(this.backdrop, "[data-information-topic-title]").textContent = selectedTopic.label;
     requireEl(this.backdrop, "[data-information-topic-text]").textContent = selectedTopic.text;
     selectedButton?.focus();

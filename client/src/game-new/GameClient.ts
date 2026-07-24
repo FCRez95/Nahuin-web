@@ -18,7 +18,6 @@ import type {
   QuestAcceptFailedMessage,
   QuestCompletedMessage,
   QuestCompleteFailedMessage,
-  QuestProgressedMessage,
   SaveAndLeaveWorldFailedMessage,
   ServerMessage,
   SpellCreatedMessage,
@@ -45,7 +44,10 @@ import { QuestController } from "./quests/QuestController";
 import { GameScene } from "./scene/GameScene";
 import { TargetController } from "./targeting/TargetController";
 import { RookGuardStageOneController } from "./tutorials/RookGuardStageOneController";
-import { RookGuardStageTwoController } from "./tutorials/RookGuardStageTwoController";
+import {
+  hasRookGuardFirstQuest,
+  RookGuardStageTwoController
+} from "./tutorials/RookGuardStageTwoController";
 import { GameShell } from "./ui/GameShell";
 
 type SaveAndLeaveResult = {
@@ -145,7 +147,6 @@ export class GameClient {
       });
       this.questController = new QuestController({
         connection,
-        onJournalChanged: () => this.characterController?.refreshIfOpen(),
         onLateAuthoritativeChange: () => this.npcController?.recoverAfterLateQuestChange()
       });
       this.npcController = new NPCController({
@@ -164,8 +165,7 @@ export class GameClient {
       });
       this.rookGuardStageTwoController = new RookGuardStageTwoController({
         scene,
-        npcs: this.npcController,
-        quests: this.questController
+        npcs: this.npcController
       });
 
       shell.bindLootActions({
@@ -253,13 +253,10 @@ export class GameClient {
         void this.applyWorldSnapshot(message as WorldSnapshotMessage);
         return;
       case "quest_accepted":
-        this.questController?.applyAccepted(message as QuestAcceptedMessage);
+        this.applyQuestAccepted(message as QuestAcceptedMessage);
         return;
       case "quest_accept_failed":
         this.questController?.applyFailed(message as QuestAcceptFailedMessage);
-        return;
-      case "quest_progressed":
-        this.questController?.applyProgressed(message as QuestProgressedMessage);
         return;
       case "quest_completed":
         this.applyQuestCompleted(message as QuestCompletedMessage);
@@ -432,8 +429,30 @@ export class GameClient {
   }
 
   private applyQuestCompleted(message: QuestCompletedMessage) {
-    this.questController?.applyCompleted(message);
+    const disposition = this.questController?.applyCompleted(message);
     this.applyProgression(message.payload.progression);
+    if (disposition === "duplicate_or_unknown") return;
+    if (message.payload.newlyCompleted) {
+      const learned = message.payload.learnedSkill;
+      this.shell?.setStatus(
+        learned?.newlyLearned
+          ? `Lesson complete: learned ${formatSkillId(learned.skillId)} and received ${message.payload.rewardExperience} experience`
+          : `Quest complete: received ${message.payload.rewardExperience} experience`
+      );
+    }
+  }
+
+  private applyQuestAccepted(message: QuestAcceptedMessage) {
+    const disposition = this.questController?.applyAccepted(message);
+    if (
+      disposition === "duplicate_or_unknown" ||
+      !message.payload.newlyAccepted ||
+      message.payload.grantedItems.length === 0
+    ) {
+      return;
+    }
+    const names = message.payload.grantedItems.map((item) => item.definition.name).join(", ");
+    this.shell?.setStatus(`Lesson accepted. Received: ${names}`);
   }
 
   private applyProgression(incoming: QuestCompletedMessage["payload"]["progression"]) {
@@ -451,7 +470,6 @@ export class GameClient {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
-    this.questController?.replaceJournal(message.payload.quests);
     await this.scene?.applyWorldSnapshot(message.payload);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
@@ -464,7 +482,8 @@ export class GameClient {
       message.payload.zoneId,
       playerName
     );
-    this.rookGuardStageTwoController?.applyWorldSnapshot(message.payload.zoneId);
+    const hasFirstQuest = hasRookGuardFirstQuest(message.payload.quests);
+    this.rookGuardStageTwoController?.applyWorldSnapshot(message.payload.zoneId, hasFirstQuest);
     if (!stageOneConversationShown) {
       this.shell?.setStatus(`${playerName} entered ${formatZoneName(message.payload.zoneId)}`);
     }
@@ -505,4 +524,11 @@ function formatZoneName(zoneId: string) {
     default:
       return zoneId;
   }
+}
+
+function formatSkillId(skillId: string) {
+  return skillId
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }

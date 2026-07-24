@@ -76,6 +76,9 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 	if accepted.Type != "quest_accepted" || accepted.Payload.RequestID != "request-1" {
 		t.Fatalf("unexpected acknowledgement: %+v", accepted)
 	}
+	if !accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil || len(accepted.Payload.GrantedItems) != 0 {
+		t.Fatalf("new no-grant acceptance must contain an empty array: %+v", accepted.Payload)
+	}
 	player, ok := server.State.PlayerCopy("player-a")
 	if !ok || len(player.Quests) != 1 || player.Quests[0].Requirements[0].CurrentCount != 0 {
 		t.Fatalf("bound runtime player was not accepted canonically: %+v", player)
@@ -87,6 +90,9 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 		"npcId":     content.NPCIDRookGuardGatewayCrystal,
 	})
 	readJSON(t, conn, &accepted)
+	if accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil || len(accepted.Payload.GrantedItems) != 0 {
+		t.Fatalf("acceptance replay must contain an empty array and no new effect: %+v", accepted.Payload)
+	}
 	player, _ = server.State.PlayerCopy("player-a")
 	if len(player.Quests) != 1 {
 		t.Fatalf("acceptance replay duplicated quest: %+v", player.Quests)
@@ -215,6 +221,57 @@ func TestQuestAcceptanceStateDoesNotLeakAcrossPlayers(t *testing.T) {
 	playerB, _ := server.State.PlayerCopy("player-b")
 	if len(playerA.Quests) != 1 || len(playerB.Quests) != 0 {
 		t.Fatalf("quest state leaked: a=%+v b=%+v", playerA.Quests, playerB.Quests)
+	}
+}
+
+func TestEveryInstructorLessonCanBeAcceptedWithCanonicalGrantProjection(t *testing.T) {
+	tests := []struct {
+		questID string
+		npcID   string
+		itemID  string
+	}{
+		{content.QuestIDRookGuardAxeFightingInitiation, content.NPCIDRookGuardMeleeWeaponsInstructor, "training_axe"},
+		{content.QuestIDRookGuardSwordFightingInitiation, content.NPCIDRookGuardMeleeWeaponsInstructor, "training_sword"},
+		{content.QuestIDRookGuardClubFightingInitiation, content.NPCIDRookGuardMeleeWeaponsInstructor, "training_club"},
+		{content.QuestIDRookGuardDistanceFightingInitiation, content.NPCIDRookGuardRangedWeaponsInstructor, "training_spear"},
+		{content.QuestIDRookGuardRunningInitiation, content.NPCIDRookGuardSupportSkillsInstructor, ""},
+		{content.QuestIDRookGuardShieldInitiation, content.NPCIDRookGuardSupportSkillsInstructor, ""},
+		{content.QuestIDRookGuardBlockingInitiation, content.NPCIDRookGuardEffectiveCombatInstructor, "wooden_shield"},
+		{content.QuestIDRookGuardDodgingInitiation, content.NPCIDRookGuardEffectiveCombatInstructor, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.questID, func(t *testing.T) {
+			server := newTestServer(t)
+			server.State.NPCs[test.npcID] = &world.RuntimeNPC{
+				NPCID: test.npcID, ZoneID: world.ZoneRookGuard2,
+				Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
+			}
+			server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
+				"player": validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 1, Y: 1}),
+			}}
+			httpServer := httptest.NewServer(serverHandler(server))
+			defer httpServer.Close()
+			conn := dialAndEnter(t, httpServer.URL, "player")
+			defer conn.CloseNow()
+
+			sendQuestRequest(t, conn, map[string]any{
+				"requestId": "accept", "questId": test.questID, "npcId": test.npcID,
+			})
+			var accepted protocol.QuestAcceptedMessage
+			readJSON(t, conn, &accepted)
+			if accepted.Type != "quest_accepted" || !accepted.Payload.NewlyAccepted ||
+				accepted.Payload.GrantedItems == nil {
+				t.Fatalf("unexpected acceptance result: %+v", accepted)
+			}
+			if test.itemID == "" {
+				if len(accepted.Payload.GrantedItems) != 0 {
+					t.Fatalf("unexpected grant: %+v", accepted.Payload.GrantedItems)
+				}
+			} else if len(accepted.Payload.GrantedItems) != 1 ||
+				accepted.Payload.GrantedItems[0].Definition.ItemID != test.itemID {
+				t.Fatalf("missing canonical grant %q: %+v", test.itemID, accepted.Payload.GrantedItems)
+			}
+		})
 	}
 }
 

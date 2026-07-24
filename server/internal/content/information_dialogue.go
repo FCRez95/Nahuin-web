@@ -9,9 +9,10 @@ import (
 const maxInformationDialogueTopics = 16
 
 type InformationDialogueTopicDefinition struct {
-	TopicID string
-	Label   string
-	Text    string
+	TopicID       string
+	ParentTopicID string
+	Label         string
+	Text          string
 }
 
 type InformationDialogueDefinition struct {
@@ -85,7 +86,7 @@ func validateInformationDialogueDefinition(definition InformationDialogueDefinit
 	if len(definition.Topics) == 0 || len(definition.Topics) > maxInformationDialogueTopics {
 		return fmt.Errorf("information dialogue %q must contain between 1 and %d topics", definition.ID, maxInformationDialogueTopics)
 	}
-	topicIDs := make(map[string]struct{}, len(definition.Topics))
+	topicIDs := make(map[string]InformationDialogueTopicDefinition, len(definition.Topics))
 	for index, topic := range definition.Topics {
 		if err := validateIdentifier("information topic ID", topic.TopicID); err != nil {
 			return fmt.Errorf("information dialogue %q topic %d: %w", definition.ID, index, err)
@@ -93,7 +94,19 @@ func validateInformationDialogueDefinition(definition InformationDialogueDefinit
 		if _, exists := topicIDs[topic.TopicID]; exists {
 			return fmt.Errorf("information dialogue %q has duplicate topic ID %q", definition.ID, topic.TopicID)
 		}
-		topicIDs[topic.TopicID] = struct{}{}
+		if topic.ParentTopicID != "" {
+			if err := validateIdentifier("information parent topic ID", topic.ParentTopicID); err != nil {
+				return fmt.Errorf("information dialogue %q topic %q: %w", definition.ID, topic.TopicID, err)
+			}
+			parent, exists := topicIDs[topic.ParentTopicID]
+			if !exists {
+				return fmt.Errorf("information dialogue %q topic %q parent %q must be an earlier topic", definition.ID, topic.TopicID, topic.ParentTopicID)
+			}
+			if parent.ParentTopicID != "" {
+				return fmt.Errorf("information dialogue %q topic %q exceeds one hierarchy level", definition.ID, topic.TopicID)
+			}
+		}
+		topicIDs[topic.TopicID] = topic
 		if err := validateRequiredText("information topic label", topic.Label, maxShortContentBytes); err != nil {
 			return fmt.Errorf("information dialogue %q topic %q: %w", definition.ID, topic.TopicID, err)
 		}

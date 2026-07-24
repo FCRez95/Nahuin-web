@@ -11,10 +11,13 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	registry := mustDefaultRegistry(t)
 
 	quests := registry.Quests().All()
-	if len(quests) != 1 {
-		t.Fatalf("expected one quest, got %d", len(quests))
+	if len(quests) != 9 {
+		t.Fatalf("expected Quest 1 plus eight instructor quests, got %d", len(quests))
 	}
-	quest := quests[0]
+	quest, ok := registry.Quests().Get(QuestIDRookGuardFirstStepsBeyondStone)
+	if !ok {
+		t.Fatal("missing canonical Quest 1")
+	}
 	if quest.QuestID != QuestIDRookGuardFirstStepsBeyondStone || quest.Title != "First Steps Beyond Stone" || quest.QuestGiverID != NPCIDRookGuardGatewayCrystal || quest.RewardExperience != 25 {
 		t.Fatalf("unexpected quest definition: %+v", quest)
 	}
@@ -26,8 +29,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	npcs := registry.NPCs().All()
-	if len(npcs) != 2 {
-		t.Fatalf("expected two NPCs, got %d", len(npcs))
+	if len(npcs) != 6 {
+		t.Fatalf("expected two existing and four instructor NPCs, got %d", len(npcs))
 	}
 	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
 	if crystal.Name != "RookGuard Gateway Crystal" || crystal.BodyRadius != 0.35 || crystal.InteractionDistance != 6 || crystal.VisualID != NPCIDRookGuardGatewayCrystal || crystal.InteractionType != NPCInteractionTypeQuestDialogue || crystal.InteractionContentID != DialogueSetIDRookGuardGatewayCrystal {
@@ -43,8 +46,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	sets := registry.Dialogues().Sets()
-	if len(sets) != 1 || len(registry.Dialogues().All()) != 4 {
-		t.Fatalf("unexpected dialogue catalog: sets=%+v dialogues=%+v", sets, registry.Dialogues().All())
+	if len(sets) != 9 || len(registry.Dialogues().Groups()) != 5 || len(registry.Dialogues().All()) != 35 {
+		t.Fatalf("unexpected dialogue catalog: sets=%d groups=%d dialogues=%d", len(sets), len(registry.Dialogues().Groups()), len(registry.Dialogues().All()))
 	}
 	offer, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantOffer, nil)
 	if err != nil {
@@ -73,6 +76,142 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	if err != nil || completed.Pages[0].Text != "First Steps Beyond Stone is complete." {
 		t.Fatalf("unexpected completed dialogue: %+v err=%v", completed, err)
 	}
+}
+
+func TestDefaultRegistryContainsCanonicalInstructorLessonsAndGroups(t *testing.T) {
+	registry := mustDefaultRegistry(t)
+	tests := []struct {
+		questID, title, giverID, skillID, itemID string
+		requirementIDs                           []string
+		requirementTypes                         []QuestRequirementType
+		requiredCounts                           []int
+	}{
+		{QuestIDRookGuardAxeFightingInitiation, "Axe Fighting Initiation", NPCIDRookGuardMeleeWeaponsInstructor, string(SkillIDAxeFighting), "training_axe", []string{"land_20_axe_hits", "defeat_5_monsters_with_axe", "return_to_melee_weapons_instructor"}, []QuestRequirementType{QuestRequirementTypeWeaponHits, QuestRequirementTypeMonsterKills, QuestRequirementTypeReturnToQuestGiver}, []int{20, 5, 1}},
+		{QuestIDRookGuardSwordFightingInitiation, "Sword Fighting Initiation", NPCIDRookGuardMeleeWeaponsInstructor, string(SkillIDSwordFighting), "training_sword", []string{"land_20_sword_hits", "defeat_5_monsters_with_sword", "return_to_melee_weapons_instructor"}, []QuestRequirementType{QuestRequirementTypeWeaponHits, QuestRequirementTypeMonsterKills, QuestRequirementTypeReturnToQuestGiver}, []int{20, 5, 1}},
+		{QuestIDRookGuardClubFightingInitiation, "Club Fighting Initiation", NPCIDRookGuardMeleeWeaponsInstructor, string(SkillIDClubFighting), "training_club", []string{"land_20_club_hits", "defeat_5_monsters_with_club", "return_to_melee_weapons_instructor"}, []QuestRequirementType{QuestRequirementTypeWeaponHits, QuestRequirementTypeMonsterKills, QuestRequirementTypeReturnToQuestGiver}, []int{20, 5, 1}},
+		{QuestIDRookGuardDistanceFightingInitiation, "Distance Fighting Initiation", NPCIDRookGuardRangedWeaponsInstructor, string(SkillIDDistanceFighting), "training_spear", []string{"land_20_distance_hits", "defeat_5_monsters_with_distance_weapon", "return_to_ranged_weapons_instructor"}, []QuestRequirementType{QuestRequirementTypeWeaponHits, QuestRequirementTypeMonsterKills, QuestRequirementTypeReturnToQuestGiver}, []int{20, 5, 1}},
+		{QuestIDRookGuardRunningInitiation, "Running Initiation", NPCIDRookGuardSupportSkillsInstructor, string(SkillIDRunning), "", []string{"travel_200_world_units", "return_to_support_skills_instructor"}, []QuestRequirementType{QuestRequirementTypeDistanceTraveled, QuestRequirementTypeReturnToQuestGiver}, []int{200, 1}},
+		{QuestIDRookGuardShieldInitiation, "Shield Initiation", NPCIDRookGuardSupportSkillsInstructor, string(SkillIDShield), "", []string{"receive_30_connected_attacks", "return_to_support_skills_instructor_after_shield"}, []QuestRequirementType{QuestRequirementTypeIncomingHits, QuestRequirementTypeReturnToQuestGiver}, []int{30, 1}},
+		{QuestIDRookGuardBlockingInitiation, "Blocking Initiation", NPCIDRookGuardEffectiveCombatInstructor, string(SkillIDBlocking), "wooden_shield", []string{"block_5_enemy_attacks", "return_to_effective_combat_instructor_after_blocking"}, []QuestRequirementType{QuestRequirementTypeSuccessfulBlocks, QuestRequirementTypeReturnToQuestGiver}, []int{5, 1}},
+		{QuestIDRookGuardDodgingInitiation, "Dodging Initiation", NPCIDRookGuardEffectiveCombatInstructor, string(SkillIDDodging), "", []string{"dodge_5_enemy_attacks", "return_to_effective_combat_instructor_after_dodging"}, []QuestRequirementType{QuestRequirementTypeSuccessfulDodges, QuestRequirementTypeReturnToQuestGiver}, []int{5, 1}},
+	}
+	for _, test := range tests {
+		t.Run(test.questID, func(t *testing.T) {
+			quest, ok := registry.Quests().Get(test.questID)
+			if !ok {
+				t.Fatal("missing quest")
+			}
+			if quest.Title != test.title || quest.QuestGiverID != test.giverID ||
+				quest.RewardExperience != 25 || string(quest.RewardLearnedSkill) != test.skillID {
+				t.Fatalf("unexpected quest identity/reward: %+v", quest)
+			}
+			if len(quest.AcceptanceItemIDs) != boolInt(test.itemID != "") ||
+				(test.itemID != "" && quest.AcceptanceItemIDs[0] != test.itemID) {
+				t.Fatalf("unexpected acceptance items: %+v", quest.AcceptanceItemIDs)
+			}
+			if len(quest.Requirements) != len(test.requirementIDs) {
+				t.Fatalf("unexpected requirements: %+v", quest.Requirements)
+			}
+			for index, requirement := range quest.Requirements {
+				if requirement.RequirementID != test.requirementIDs[index] ||
+					requirement.Type != test.requirementTypes[index] ||
+					requirement.RequiredCount != test.requiredCounts[index] {
+					t.Fatalf("unexpected requirement %d: %+v", index, requirement)
+				}
+				if requirement.Type == QuestRequirementTypeWeaponHits || requirement.Type == QuestRequirementTypeMonsterKills {
+					if string(requirement.RequiredSkillID) != test.skillID {
+						t.Fatalf("unexpected weapon qualifier: %+v", requirement)
+					}
+				}
+			}
+		})
+	}
+
+	for _, npcID := range []string{
+		NPCIDRookGuardMeleeWeaponsInstructor,
+		NPCIDRookGuardRangedWeaponsInstructor,
+		NPCIDRookGuardSupportSkillsInstructor,
+		NPCIDRookGuardEffectiveCombatInstructor,
+	} {
+		npc, ok := registry.NPCs().Get(npcID)
+		if !ok || npc.BodyRadius != .35 || npc.InteractionDistance != 1 ||
+			npc.VisualID != npcID || npc.InteractionType != NPCInteractionTypeQuestDialogue {
+			t.Fatalf("unexpected instructor definition for %q: %+v", npcID, npc)
+		}
+	}
+
+	melee, _ := registry.Dialogues().Group(DialogueGroupIDRookGuardMeleeWeaponsInstructor)
+	if !reflect.DeepEqual(melee.LessonSetIDs, []string{
+		QuestIDRookGuardAxeFightingInitiation + "_dialogues",
+		QuestIDRookGuardSwordFightingInitiation + "_dialogues",
+		QuestIDRookGuardClubFightingInitiation + "_dialogues",
+	}) {
+		t.Fatalf("unexpected melee lesson order: %+v", melee)
+	}
+	offer, _ := registry.Dialogues().Get(melee.OfferDialogueID)
+	if len(offer.Pages) != 5 || len(offer.Pages[0].Choices) != 3 ||
+		offer.Pages[0].Choices[0].Navigation == nil ||
+		offer.Pages[0].Choices[0].Navigation.NextPageIndex != 1 ||
+		offer.Pages[1].Choices[0].Action == nil ||
+		offer.Pages[1].Choices[0].Action.SuccessPageIndex == nil ||
+		*offer.Pages[1].Choices[0].Action.SuccessPageIndex != 4 ||
+		offer.Pages[4].AllowBack == nil || *offer.Pages[4].AllowBack {
+		t.Fatalf("unexpected multi-lesson navigation: %+v", offer)
+	}
+	ranged, _ := registry.Dialogues().Group(DialogueGroupIDRookGuardRangedWeaponsInstructor)
+	rangedSet, _ := registry.Dialogues().Set(ranged.LessonSetIDs[0])
+	if ranged.OfferDialogueID != QuestIDRookGuardDistanceFightingInitiation+"_offer" ||
+		ranged.AllCompletedDialogueID != QuestIDRookGuardDistanceFightingInitiation+"_completed" ||
+		ranged.OfferDialogueID != rangedSet.OfferDialogueID ||
+		ranged.AllCompletedDialogueID != rangedSet.CompletedDialogueID {
+		t.Fatalf("one-lesson Ranged identities changed: group=%+v set=%+v", ranged, rangedSet)
+	}
+}
+
+func TestFutureCrysSkillsHierarchyIsExactAndProductionRemainsFlat(t *testing.T) {
+	registry := mustDefaultRegistry(t)
+	production, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	if len(production.Topics) != 5 || production.Topics[3].ParentTopicID != "" ||
+		strings.Contains(production.Topics[3].Text, "save-and-leave") {
+		t.Fatalf("production Crys content activated early: %+v", production.Topics)
+	}
+	future := crysInformationWithInstructorSkills(production)
+	validated, err := NewInformationDialogueRegistry([]InformationDialogueDefinition{future})
+	if err != nil {
+		t.Fatal(err)
+	}
+	future, _ = validated.Get(future.ID)
+	roots := []string{}
+	children := []string{}
+	for _, topic := range future.Topics {
+		if topic.ParentTopicID == "" {
+			roots = append(roots, topic.TopicID)
+		} else {
+			if topic.ParentTopicID != "skills" {
+				t.Fatalf("unexpected hierarchy parent: %+v", topic)
+			}
+			children = append(children, topic.TopicID)
+		}
+	}
+	if !reflect.DeepEqual(roots, []string{"rookguard_gateway_crystal", "people_and_services", "hunting_areas", "skills", "shops_and_equipment"}) ||
+		!reflect.DeepEqual(children, []string{"learning_skills", "melee_weapons_instructor", "ranged_weapons_instructor", "support_skills_instructor", "effective_combat_instructor"}) {
+		t.Fatalf("unexpected future hierarchy order: roots=%v children=%v", roots, children)
+	}
+	encoded := ""
+	for _, topic := range future.Topics {
+		encoded += topic.Text
+	}
+	if !strings.Contains(encoded, "Unarmed Combat") || !strings.Contains(encoded, "first 5 skill experience") ||
+		!strings.Contains(encoded, "Once learned, Shield") || strings.Contains(encoded, "Magic") {
+		t.Fatalf("future Skills copy violates canonical rules: %s", encoded)
+	}
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
@@ -115,6 +254,45 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 	againInformation, _ := registry.InformationDialogues().Get("rookguard_crys_information")
 	if againInformation.Topics[0].Text == "mutated information" {
 		t.Fatal("information dialogue lookup leaked nested registry state")
+	}
+	group, _ := registry.Dialogues().Group(DialogueGroupIDRookGuardMeleeWeaponsInstructor)
+	group.LessonSetIDs[0] = "mutated"
+	againGroup, _ := registry.Dialogues().Group(DialogueGroupIDRookGuardMeleeWeaponsInstructor)
+	if againGroup.LessonSetIDs[0] == "mutated" {
+		t.Fatal("dialogue group lookup leaked lesson slice state")
+	}
+	groupOffer, _ := registry.Dialogues().Get(againGroup.OfferDialogueID)
+	groupOffer.Pages[0].Choices[0].Navigation.NextPageIndex = 99
+	*groupOffer.Pages[1].Choices[0].Action.SuccessPageIndex = 99
+	againGroupOffer, _ := registry.Dialogues().Get(againGroup.OfferDialogueID)
+	if againGroupOffer.Pages[0].Choices[0].Navigation.NextPageIndex == 99 ||
+		*againGroupOffer.Pages[1].Choices[0].Action.SuccessPageIndex == 99 {
+		t.Fatal("dialogue navigation or success pointer leaked registry state")
+	}
+	dialogueInputs := registry.Dialogues().All()
+	setInputs := registry.Dialogues().Sets()
+	groupInputs := registry.Dialogues().Groups()
+	rebuilt, err := NewDialogueRegistry(dialogueInputs, setInputs, groupInputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range dialogueInputs {
+		if dialogueInputs[index].ID == againGroup.OfferDialogueID {
+			dialogueInputs[index].Pages[0].Choices[0].Navigation.NextPageIndex = 77
+			*dialogueInputs[index].Pages[1].Choices[0].Action.SuccessPageIndex = 77
+		}
+	}
+	for index := range groupInputs {
+		if groupInputs[index].ID == againGroup.ID {
+			groupInputs[index].LessonSetIDs[0] = "mutated_after_construction"
+		}
+	}
+	rebuiltOffer, _ := rebuilt.Get(againGroup.OfferDialogueID)
+	rebuiltGroup, _ := rebuilt.Group(againGroup.ID)
+	if rebuiltOffer.Pages[0].Choices[0].Navigation.NextPageIndex == 77 ||
+		*rebuiltOffer.Pages[1].Choices[0].Action.SuccessPageIndex == 77 ||
+		rebuiltGroup.LessonSetIDs[0] == "mutated_after_construction" {
+		t.Fatal("dialogue registry retained caller-owned nested pointers or slices")
 	}
 
 	resolved, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantActive, map[string]string{"currentObjective": "First"})
@@ -290,6 +468,22 @@ func TestInformationDialogueRegistryValidatesAndCopiesTopics(t *testing.T) {
 		"duplicate topic": func(value *InformationDialogueDefinition) { value.Topics = append(value.Topics, value.Topics[0]) },
 		"placeholder":     func(value *InformationDialogueDefinition) { value.Topics[0].Text = "{{unsupported}}" },
 		"untrimmed label": func(value *InformationDialogueDefinition) { value.Topics[0].Label = " One " },
+		"missing parent": func(value *InformationDialogueDefinition) {
+			value.Topics[0].ParentTopicID = "missing"
+		},
+		"parent after child": func(value *InformationDialogueDefinition) {
+			value.Topics = []InformationDialogueTopicDefinition{
+				{TopicID: "child", ParentTopicID: "parent", Label: "Child", Text: "Child."},
+				{TopicID: "parent", Label: "Parent", Text: "Parent."},
+			}
+		},
+		"nested child": func(value *InformationDialogueDefinition) {
+			value.Topics = []InformationDialogueTopicDefinition{
+				{TopicID: "parent", Label: "Parent", Text: "Parent."},
+				{TopicID: "child", ParentTopicID: "parent", Label: "Child", Text: "Child."},
+				{TopicID: "grandchild", ParentTopicID: "child", Label: "Grandchild", Text: "Grandchild."},
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := copyInformationDialogueDefinition(definition)
@@ -316,7 +510,7 @@ func TestDialogueRegistryRejectsInvalidDefinitionsAndResolution(t *testing.T) {
 		"empty page":     func(value *DialogueDefinition) { value.Pages[0].Text = "" },
 		"oversized page": func(value *DialogueDefinition) { value.Pages[0].Text = strings.Repeat("x", maxDialogueTextBytes+1) },
 		"unknown placeholder": func(value *DialogueDefinition) {
-			value.Pages[0].Text = "Unknown {{questTitle}}"
+			value.Pages[0].Text = "Unknown {{unsupported}}"
 		},
 		"malformed placeholder": func(value *DialogueDefinition) {
 			value.Pages[0].Text = "Malformed {{currentObjective"
@@ -348,16 +542,16 @@ func TestDialogueRegistryRejectsInvalidDefinitionsAndResolution(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			value := copyDialogueDefinition(dialogue)
 			mutate(&value)
-			if _, err := NewDialogueRegistry([]DialogueDefinition{value}, []DialogueSetDefinition{validSet("set", value.ID)}); err == nil {
+			if _, err := NewDialogueRegistry([]DialogueDefinition{value}, []DialogueSetDefinition{validSet("set", value.ID)}, nil); err == nil {
 				t.Fatal("expected construction to fail")
 			}
 		})
 	}
-	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue, dialogue}, nil); err == nil {
+	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue, dialogue}, nil, nil); err == nil {
 		t.Fatal("duplicate dialogue IDs must fail")
 	}
 	set := validSet("set", dialogue.ID)
-	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue}, []DialogueSetDefinition{set, set}); err == nil {
+	if _, err := NewDialogueRegistry([]DialogueDefinition{dialogue}, []DialogueSetDefinition{set, set}, nil); err == nil {
 		t.Fatal("duplicate dialogue-set IDs must fail")
 	}
 
@@ -414,7 +608,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			quests, npcs, dialogues, sets := defaultParts(t)
 			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
-			if _, err := NewRegistry(quests, npcs, dialogues, sets, mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
+			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
 				t.Fatal("expected cross-reference validation to fail")
 			}
 		})
@@ -422,7 +616,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 
 	quests, npcs, dialogues, sets := defaultParts(t)
 	quests[0].Requirements[0].TargetID = "missing"
-	if _, err := NewRegistry(quests, npcs, dialogues, sets, mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
+	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All()); err == nil {
 		t.Fatal("every talk-to-NPC target must name a registered NPC")
 	}
 }
@@ -452,7 +646,20 @@ func defaultParts(t *testing.T) ([]QuestDefinition, []NPCDefinition, []DialogueD
 		}
 		dialogues = append(dialogues, dialogue)
 	}
-	return registry.Quests().All(), registry.NPCs().All(), dialogues, registry.Dialogues().Sets()
+	quest, _ := registry.Quests().Get(QuestIDRookGuardFirstStepsBeyondStone)
+	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
+	crys, _ := registry.NPCs().Get(NPCIDRookGuardCrys)
+	set, _ := registry.Dialogues().Set(DialogueSetIDRookGuardGatewayCrystal)
+	return []QuestDefinition{quest}, []NPCDefinition{crystal, crys}, dialogues, []DialogueSetDefinition{set}
+}
+
+func defaultGatewayGroups(t *testing.T) []QuestDialogueGroupDefinition {
+	t.Helper()
+	group, ok := mustDefaultRegistry(t).Dialogues().Group(DialogueSetIDRookGuardGatewayCrystal)
+	if !ok {
+		t.Fatal("missing Gateway Crystal group")
+	}
+	return []QuestDialogueGroupDefinition{group}
 }
 
 func validQuest(questID, giverID string) QuestDefinition {

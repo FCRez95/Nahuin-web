@@ -71,6 +71,119 @@ func TestInteractProjectsSemanticOfferChoiceAndNPC(t *testing.T) {
 	}
 }
 
+func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion(t *testing.T) {
+	service := testService(t)
+	npcDefinition, _ := service.Registry.NPCs().Get(content.NPCIDRookGuardMeleeWeaponsInstructor)
+	npc := world.RuntimeNPC{
+		NPCID:  content.NPCIDRookGuardMeleeWeaponsInstructor,
+		ZoneID: world.ZoneRookGuard2, BodyRadius: .35,
+	}
+
+	offerResult, err := service.Resolve(npc, npcDefinition, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := offerResult.Interaction.Dialogue
+	if offer == nil || offer.DialogueID != "rookguard_melee_weapons_instructor_offer" ||
+		len(offer.Pages) != 5 || len(offer.Pages[0].Choices) != 3 {
+		t.Fatalf("unexpected instructor offer: %+v", offer)
+	}
+	firstChoice := offer.Pages[0].Choices[0]
+	if firstChoice.Action != nil || firstChoice.NextPageIndex == nil || *firstChoice.NextPageIndex != 1 {
+		t.Fatalf("lesson selection was not projected as navigation: %+v", firstChoice)
+	}
+	accept := offer.Pages[1].Choices[0]
+	if accept.Action == nil || accept.Action.QuestID != content.QuestIDRookGuardAxeFightingInitiation ||
+		accept.NextPageIndex == nil || *accept.NextPageIndex != 4 {
+		t.Fatalf("lesson acceptance did not route to confirmation: %+v", accept)
+	}
+	back := offer.Pages[1].Choices[1]
+	if back.Action != nil || back.NextPageIndex == nil || *back.NextPageIndex != 0 {
+		t.Fatalf("lesson Back was not local navigation: %+v", back)
+	}
+
+	activeResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+		QuestID: content.QuestIDRookGuardAxeFightingInitiation, Status: character.QuestStatusActive,
+		Requirements: []character.QuestRequirementProgress{
+			{RequirementID: "land_20_axe_hits", CurrentCount: 3, RequiredCount: 20},
+			{RequirementID: "defeat_5_monsters_with_axe", CurrentCount: 1, RequiredCount: 5},
+			{RequirementID: "return_to_melee_weapons_instructor", CurrentCount: 0, RequiredCount: 1},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := activeResult.Interaction.Dialogue
+	expected := "Your unfinished objectives: Land 20 damaging hits with an axe (3/20); Defeat 5 monsters with an axe (1/5)."
+	if active == nil || active.DialogueID != content.QuestIDRookGuardAxeFightingInitiation+"_active" ||
+		active.Pages[0].Text != expected {
+		t.Fatalf("unexpected active objectives: %+v", active)
+	}
+
+	readyResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+		QuestID: content.QuestIDRookGuardAxeFightingInitiation, Status: character.QuestStatusReadyToTurnIn,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := readyResult.Interaction.Dialogue
+	if ready == nil || ready.Pages[0].Text != "You completed Axe Fighting Initiation. Complete the lesson to learn Axe Fighting and receive 25 experience." {
+		t.Fatalf("unexpected ready copy: %+v", ready)
+	}
+
+	completed := []character.QuestProgress{
+		{QuestID: content.QuestIDRookGuardAxeFightingInitiation, Status: character.QuestStatusCompleted},
+		{QuestID: content.QuestIDRookGuardSwordFightingInitiation, Status: character.QuestStatusCompleted},
+		{QuestID: content.QuestIDRookGuardClubFightingInitiation, Status: character.QuestStatusCompleted},
+	}
+	completedResult, err := service.Resolve(npc, npcDefinition, completed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialogue := completedResult.Interaction.Dialogue; dialogue == nil ||
+		dialogue.DialogueID != "rookguard_melee_weapons_instructor_all_completed" ||
+		dialogue.Pages[0].Text != "You have completed every lesson I offer." {
+		t.Fatalf("unexpected all-completed dialogue: %+v", dialogue)
+	}
+
+	filteredResult, err := service.Resolve(npc, npcDefinition, completed[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered := filteredResult.Interaction.Dialogue
+	if filtered == nil || len(filtered.Pages[0].Choices) != 2 ||
+		filtered.Pages[0].Choices[0].NextPageIndex == nil ||
+		*filtered.Pages[0].Choices[0].NextPageIndex != 2 {
+		t.Fatalf("completed lesson was not filtered without remapping pages: %+v", filtered)
+	}
+}
+
+func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) {
+	service := testService(t)
+	npcDefinition, _ := service.Registry.NPCs().Get(content.NPCIDRookGuardRangedWeaponsInstructor)
+	npc := world.RuntimeNPC{NPCID: npcDefinition.NPCID, ZoneID: world.ZoneRookGuard2, BodyRadius: .35}
+	offerResult, err := service.Resolve(npc, npcDefinition, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialogue := offerResult.Interaction.Dialogue; dialogue == nil ||
+		dialogue.DialogueID != content.QuestIDRookGuardDistanceFightingInitiation+"_offer" ||
+		len(dialogue.Pages[0].Choices) != 1 || dialogue.Pages[0].Choices[0].Action == nil {
+		t.Fatalf("unexpected direct Ranged offer: %+v", dialogue)
+	}
+	completedResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+		QuestID: content.QuestIDRookGuardDistanceFightingInitiation,
+		Status:  character.QuestStatusCompleted,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialogue := completedResult.Interaction.Dialogue; dialogue == nil ||
+		dialogue.DialogueID != content.QuestIDRookGuardDistanceFightingInitiation+"_completed" {
+		t.Fatalf("unexpected direct Ranged completed dialogue: %+v", dialogue)
+	}
+}
+
 func TestInteractResolvesCrysInformationWithoutJournalState(t *testing.T) {
 	service := testService(t)
 	result, err := service.Interact(
