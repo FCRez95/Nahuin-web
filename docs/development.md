@@ -32,7 +32,7 @@ Notes:
 
 - `ADDR` defaults to `0.0.0.0:8080`.
 - Supabase persistence is disabled when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are missing.
-- Quest mutations and complete runtime-character saves are disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
+- Complete save-and-leave persistence is disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 
@@ -114,9 +114,24 @@ The Crys/Quest 1 migration at `supabase/migrations/20260722010000_crys_quest_pro
 5. Deploy or start the matching server and client revisions together.
 6. Smoke test acceptance, Crys progression, Crystal return/turn-in, the 25 XP reward, retry, and save-and-leave.
 
-Browser access tokens and RLS remain responsible for loading and authorizing a character. Quest mutation RPCs and `save_runtime_character_state` are service-role-only writes made by the Go server after an authenticated character binding. Never expose the service-role key to the browser or call those RPCs from client code.
+The later `supabase/migrations/20260722130000_save_and_leave_quest_journal.sql` migration folds the complete quest journal and Running remainder into `save_runtime_character_state`. Browser access tokens and RLS remain responsible for loading and authorizing a character. The full save RPC is a service-role-only write made by the Go server after an authenticated character binding; historical quest mutation RPCs are no longer used and have service-role execution revoked. Never expose the service-role key to the browser or call server persistence RPCs from client code.
 
 The current application flow expects Supabase configuration for login, signup, character creation, character selection, and entering the game from the UI. The server still has `/dev/player` support for development state creation, but the current browser router does not expose a polished no-auth demo route.
+
+## Running Instructor Walkthrough
+
+Stage 2 contains the Gateway Crystal, Crys, and four instructors. All eight instructor lessons are acceptable, but the current Stage 2 has no monsters, so Running is the only lesson that can naturally reach completion there. Combat lesson progression is covered by deterministic server tests until later zone content supplies those actions.
+
+1. Complete Stage 1 and enter Stage 2. The first movement packet is speed-validated from the server entry timestamp; rejected movement adds no quest distance or Running progress.
+2. Speak with the Essencial Skills Instructor at `(5,8)`, inspect Running, and use the explicit `Accept lesson` action. Running remains unlearned while the journal starts at Travel `0/200`, Return `0/1`.
+3. Follow valid paths for 200 accepted world units. Open the Character Menu at checkpoints to fetch the latest live summary. Ordinary movement sends no dedicated quest-progress message and does not trigger a summary request.
+4. Travel completes before Return. Interact with the instructor to reach Return `1/1`, then complete the lesson. Completion awards 25 character XP and learns Running at level 1 with `0/50` skill XP. Repeating the command does not duplicate the reward or learning.
+5. After learning, each 100 accepted units awards 5 Running XP and retains excess distance. At 99 units Running is still `0/50`; crossing 100 produces `5/50` without a dedicated non-leveling progress message. An actual level crossing emits `skill_level_up` with `skillId: "running"` and the authoritative level.
+6. Use save-and-leave to make the complete state durable, then reconnect and confirm Quest History, character XP, Running, partial quest distance, and Running remainder survive. Automated tests establish the exact saved-remainder continuation `25 + 74 = 99`, then `+1` awards 5 XP and resets the remainder to zero.
+
+Save is explicit. Unexpected disconnect or server/process crash does not save and may lose every quest, item grant, reward, skill change, and remainder since the last confirmed save-and-leave. A timed-out or connection-lost save is indeterminate: a later success cannot prove the older request will not commit afterward. Do not deliberately overlap retries when smoke testing.
+
+The planned **Durable Online Quest Progress and Session Recovery** ExecPlan will address checkpoints, save revisions and ordering, session epochs and quiescing, acceptance/completion reconciliation, physical removal of revoked legacy quest RPCs, unexpected-disconnect saves, autosave, version-checked compare-and-swap or a reward ledger, and multi-process ownership. A separate protocol/performance cleanup should narrow broad world/join/move/character-level player snapshots and remove the existing `skill_level_up` summary refreshes. Exact duplicate-response presentation ownership is also deferred; the quest command controller remains correlation/timeout state, not a journal.
 
 ## Useful Endpoints
 
@@ -133,8 +148,10 @@ Run Go tests:
 
 ```sh
 cd server
+gofmt -l $(rg --files -g '*.go')
+go vet ./...
 go test ./...
-go test -race ./internal/transport ./internal/world
+go test -race ./internal/questflow ./internal/world ./internal/combat ./internal/transport
 ```
 
 Run client tests, type checking, and the production build:
@@ -146,7 +163,7 @@ pnpm exec tsc --noEmit
 pnpm run build
 ```
 
-The committed frontend tests cover pure quest-operation correlation/timeouts, progression merging, and current-token summary loading. Browser layout and end-to-end persistence still require manual smoke testing.
+The committed frontend tests cover quest-operation correlation/timeouts, progression and Running-level merging, instructor information/navigation state, instructor visuals, requirement types, and current-token summary loading. Browser layout and authenticated end-to-end persistence still require manual smoke testing.
 
 ## Development Workflow Notes
 
