@@ -23,7 +23,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 - [x] (2026-07-24 16:46Z) Incorporated the approved design remarks and prototyped the revised exact geometry: 1,681 serialized cells, 240 blocked stone cells, 339 walkable dirt cells, 1,102 walkable grass cells, and all 1,441 walkable cells reachable from the shifted Stage 2 start.
 - [x] (2026-07-24 18:41Z) Incorporated the independent plan review and final user decisions: removed player relocation, made map delivery precede activation, accepted a temporarily monster-free legacy Zone 1, made timer units and broadcast-zone discovery exact, and narrowed the manual walkthrough to one client.
 - [x] (2026-07-24 18:52Z) Made invalid-character handling exclusively user-owned outside this ExecPlan and prohibited coding agents from inspecting or mutating character records.
-- [ ] Milestone 1: add and validate the generic runtime lair/slot controller with deterministic tests.
+- [x] (2026-07-24 19:00Z) Milestone 1: added and validated the generic runtime lair/slot controller with deterministic tests. `go test ./internal/world -run 'MonsterLair|MonsterZone' -count=1` passes.
 - [ ] Milestone 2: generate the synchronized `41×41` map, relocate the Stage 2 start/NPCs, author the default lairs, and prove the inactive definitions against the real map.
 - [ ] Milestone 3: activate the two Stage 2 lairs at startup, retire the legacy Zone 1 spawn list, and integrate population changes with the game loop and complete client roster reconciliation.
 - [ ] Milestone 4: pass all automated gates and complete the desktop and narrow-viewport gameplay walkthrough.
@@ -141,9 +141,13 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
   Rationale: Zone 1 will later be rebuilt as a public test zone. It is acceptable for legacy Zone 1 and `/dev/player` to be monster-free in the interim, and creating another lair or preserving a second production spawner would expand the current scope.
   Date/Author: 2026-07-24 / User and Codex
 
+- Decision: Give initial lair monsters, as well as respawned monsters, their first wander deadline at the current time plus the existing three-second wander interval.
+  Rationale: This uses the runtime's existing Unix-millisecond convention, keeps fresh monsters visibly at their authored crosses briefly, and avoids making process startup depend on the wall clock inside the movement pass. It does not change later random wandering or chase behavior.
+  Date/Author: 2026-07-24 / Codex
+
 ## Outcomes & Retrospective
 
-Planning is complete; implementation has not started. The plan resolves runtime ownership, timing, cap enforcement, collision-safe authored slots, server-side population reconciliation, startup and broadcast integration, client roster reconciliation, exact initial lair content, the accepted temporary removal of Zone 1 monsters, and exact open-square map geometry. No application behavior has changed yet.
+Milestone 1 is complete. The generic server runtime now owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The focused tests prove validation is atomic, caps are structural, dead and unexpectedly absent monsters follow the authored delay, occupied due points respawn immediately, stale selections clear, and empty lair zones remain discoverable for broadcasts. Production behavior has not changed yet because startup activation remains deferred until the target Stage 2 map and relocated NPCs are installed in Milestone 2.
 
 At implementation completion, update this section with the observed monster counts, respawn timing evidence, final map/render result, test commands, manual walkthrough, any deviations, and remaining gaps.
 
@@ -700,3 +704,5 @@ Plan revision note (2026-07-24 16:46Z): Replaced the original walled eastern-enc
 Plan revision note (2026-07-24 18:41Z): Reordered implementation so the target map, relocated NPCs, and real default definitions are proven before fatal startup activation. Removed all automatic saved-character recovery by user decision; invalid disposable characters are user-managed outside implementation. Accepted a temporarily monster-free legacy Zone 1, renamed the slot deadline to explicit Unix milliseconds, preserved dead standalone-monster zones in roster discovery, limited the manual walkthrough to one client with automated broadcast coverage, and prescribed the temporary map-generator path and command. No feature code or map data was implemented.
 
 Plan revision note (2026-07-24 18:52Z): Clarified that coding agents must not inspect, query, modify, relocate, delete, or recreate character records. Handling any character invalidated by the map shift belongs exclusively to the user outside this ExecPlan. No application code, map data, or character data was changed.
+
+Plan revision note (2026-07-24 19:00Z): Completed Milestone 1. The generic controller now validates and atomically installs stable slots, reconciles dead and missing monsters through independent deadlines, respawns at due occupied points, clears stale selections, exposes detached deterministic copies, and preserves lair zones for roster broadcasts. The focused world tests pass; production activation remains intentionally deferred until the target map is installed.

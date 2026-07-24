@@ -2,25 +2,30 @@ package world
 
 import (
 	"log"
+	"sort"
+
 	"nahuin/server/internal/content"
 )
 
 type MonsterStats = content.MonsterStats
 
 type RuntimeMonster struct {
-	MonsterID      string                `json:"monsterId"`
-	ZoneID         string                `json:"zoneId"`
-	MonsterType    string                `json:"monsterType"`
-	Position       Position              `json:"position"`
-	SpawnPosition  Position              `json:"spawnPosition"`
-	CurrentHP      int                   `json:"currentHp"`
-	State          string                `json:"state"`
-	Stats          MonsterStats          `json:"stats"`
-	BodyRadius     float64               `json:"bodyRadius"`
-	ActiveEffects  []MonsterStatusEffect `json:"activeEffects,omitempty"`
-	LastAttackUnix int64                 `json:"-"`
-	WanderTarget   *Position             `json:"-"`
-	NextWanderUnix int64                 `json:"-"`
+	MonsterID         string                `json:"monsterId"`
+	ZoneID            string                `json:"zoneId"`
+	MonsterType       string                `json:"monsterType"`
+	Position          Position              `json:"position"`
+	SpawnPosition     Position              `json:"spawnPosition"`
+	CurrentHP         int                   `json:"currentHp"`
+	State             string                `json:"state"`
+	Stats             MonsterStats          `json:"stats"`
+	BodyRadius        float64               `json:"bodyRadius"`
+	ActiveEffects     []MonsterStatusEffect `json:"activeEffects,omitempty"`
+	LastAttackUnix    int64                 `json:"-"`
+	WanderTarget      *Position             `json:"-"`
+	NextWanderUnix    int64                 `json:"-"`
+	LairID            string                `json:"-"`
+	RespawnLocationID string                `json:"-"`
+	RespawnSlotID     string                `json:"-"`
 }
 
 func CreateMonster(monsterID string, monsterType string, position Position) *RuntimeMonster {
@@ -100,11 +105,18 @@ func (s *State) MonsterZoneIDs() []string {
 		}
 		zoneIDsByID[monster.ZoneID] = true
 	}
+	for _, lair := range s.MonsterLairs {
+		if lair == nil || lair.ZoneID == "" {
+			continue
+		}
+		zoneIDsByID[lair.ZoneID] = true
+	}
 
 	zoneIDs := make([]string, 0, len(zoneIDsByID))
 	for zoneID := range zoneIDsByID {
 		zoneIDs = append(zoneIDs, zoneID)
 	}
+	sort.Strings(zoneIDs)
 
 	return zoneIDs
 }
