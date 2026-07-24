@@ -1,0 +1,94 @@
+package world
+
+import (
+	"errors"
+	"time"
+
+	"nahuin/server/internal/content"
+)
+
+var (
+	ErrNPCActionRegistryUnavailable = errors.New("NPC action registry is unavailable")
+	ErrNPCActionPlayerNotFound      = errors.New("NPC action player not found")
+	ErrNPCActionNPCNotFound         = errors.New("NPC action NPC not found")
+	ErrNPCActionUnavailable         = errors.New("NPC action is unavailable")
+	ErrNPCActionWrongZone           = errors.New("NPC action NPC is in another zone")
+	ErrNPCActionOutOfRange          = errors.New("NPC action NPC is out of range")
+	ErrNPCActionPlayerDead          = errors.New("dead player cannot perform NPC action")
+)
+
+type NPCActionHealingResult struct {
+	Amount    int
+	CurrentHP int
+	MaxHP     int
+}
+
+type NPCActionResult struct {
+	PlayerID string
+	ZoneID   string
+	NPCID    string
+	ActionID content.NPCActionID
+	Healing  *NPCActionHealingResult
+}
+
+func (s *State) PerformNPCAction(
+	playerID string,
+	npcID string,
+	actionID content.NPCActionID,
+	registry *content.Registry,
+	now time.Time,
+) (NPCActionResult, error) {
+	if s == nil {
+		return NPCActionResult{}, ErrNPCActionRegistryUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if registry == nil || registry.NPCs() == nil || registry.ActionDialogues() == nil {
+		return NPCActionResult{}, ErrNPCActionRegistryUnavailable
+	}
+	player, ok := s.Players[playerID]
+	if !ok || player == nil {
+		return NPCActionResult{}, ErrNPCActionPlayerNotFound
+	}
+	npc, ok := s.NPCs[npcID]
+	if !ok || npc == nil {
+		return NPCActionResult{}, ErrNPCActionNPCNotFound
+	}
+	npcDefinition, ok := registry.NPCs().Get(npcID)
+	if !ok || npcDefinition.InteractionType != content.NPCInteractionTypeActionDialogue ||
+		!actionID.Valid() || !registry.NPCOffersAction(npcID, actionID) {
+		return NPCActionResult{}, ErrNPCActionUnavailable
+	}
+	if player.ZoneID == "" || player.ZoneID != npc.ZoneID {
+		return NPCActionResult{}, ErrNPCActionWrongZone
+	}
+	if DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
+		return NPCActionResult{}, ErrNPCActionOutOfRange
+	}
+	if player.CurrentHP <= 0 {
+		return NPCActionResult{}, ErrNPCActionPlayerDead
+	}
+
+	result := NPCActionResult{
+		PlayerID: player.PlayerID,
+		ZoneID:   player.ZoneID,
+		NPCID:    npc.NPCID,
+		ActionID: actionID,
+	}
+	switch actionID {
+	case content.NPCActionIDHeal:
+		maxHP := PlayerFinalBattleStats(player, now.UnixMilli()).MaxHP
+		amount := maxHP - player.CurrentHP
+		if amount < 0 {
+			amount = 0
+		}
+		player.CurrentHP += amount
+		result.Healing = &NPCActionHealingResult{
+			Amount: amount, CurrentHP: player.CurrentHP, MaxHP: maxHP,
+		}
+		return result, nil
+	default:
+		return NPCActionResult{}, ErrNPCActionUnavailable
+	}
+}

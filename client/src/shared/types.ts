@@ -517,6 +517,33 @@ export type NPCInteractionFailedMessage = {
   };
 };
 
+export type NPCHealingResult = {
+  amount: number;
+  currentHp: number;
+  maxHp: number;
+};
+
+export type NPCActionSucceededMessage = {
+  type: "npc_action_succeeded";
+  payload: {
+    requestId: string;
+    playerId: string;
+    npcId: string;
+    actionId: NPCActionId;
+    healing: NPCHealingResult;
+  };
+};
+
+export type NPCActionFailedMessage = {
+  type: "npc_action_failed";
+  payload: {
+    requestId: string;
+    npcId: string;
+    actionId: NPCActionId;
+    reason: string;
+  };
+};
+
 export type LootContainerPayload = {
   containerId: string;
   zoneId: string;
@@ -616,6 +643,8 @@ export type ServerMessage =
   | QuestCompleteFailedMessage
   | NPCInteractionStartedMessage
   | NPCInteractionFailedMessage
+  | NPCActionSucceededMessage
+  | NPCActionFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

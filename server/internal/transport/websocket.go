@@ -75,6 +75,8 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			err = s.handleAcceptQuest(ctx, client, msg.Payload)
 		case "interact_npc":
 			err = s.handleInteractNPC(ctx, client, msg.Payload)
+		case "perform_npc_action":
+			err = s.handlePerformNPCAction(ctx, client, msg.Payload)
 		case "complete_quest":
 			err = s.handleCompleteQuest(ctx, client, msg.Payload)
 		case "player_position":

@@ -30,7 +30,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 23:01Z) Corrected the northern pair symmetrically: moved the west hut three tiles east and the east hut three tiles west, placed their south doors at `(28,39)` and `(35,39)`, moved the Healer to `(28,41)`, and revalidated `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`.
 - [x] (2026-07-24 23:34Z) Resolved the final action-flow review: specified rendered inline failure behavior, removed initial dead-player rejection in favor of action-time validation only, exposed `NPCActionID.Valid()`, preserved normal NPC-interaction quest facts while excluding facts from `heal`, and made the confirmation page terminal with `AllowBack=false`.
 - [x] (2026-07-24 23:46Z) Milestone 1: added canonical action IDs, the separate validated/defensively copied action-dialogue registry and authored Healer source, seven-field composition and cross-reference ownership, the three-way protocol/interaction discriminant, living/dead initial Healer resolution, Crys's current-services prose, separate TypeScript action-dialogue types, and focused coverage. The Healer remains unplaced and no action command exists.
-- [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
+- [x] (2026-07-24 23:55Z) Milestone 2: added locked action-time authorization and capped HP-only healing, validated success/failure wire messages, the focused WebSocket handler and zone broadcast, generic talk-fact preservation with no heal facts or persistence, the correlated client controller, action-dialogue modal adapter, local/remote vitals and positive-only floating text, and focused server/client coverage. The Healer remains unplaced.
 - [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
 - [ ] Milestone 4: run final automated gates, complete the authenticated player-visible walkthrough, update this living plan, and document the delivered action-NPC and map behavior.
 
@@ -194,7 +194,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 Research, design, and the first implementation milestone are complete. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
 
-Milestone 1 is complete. The default immutable catalog now contains the unplaced Healer and its separate action dialogue, while the live world remains at six placed NPCs and has no `perform_npc_action` command. Focused content, interaction, protocol, questflow, and world tests pass; the client now has 10 passing files and 24 passing tests, and TypeScript checking passes. Authoritative healing, client action execution, production placement, map activation, and final documentation remain.
+Milestones 1 and 2 are complete. The default immutable catalog contains the unplaced Healer and its separate action dialogue, and `perform_npc_action` now implements action-time authorization, capped authoritative healing, zone-visible vitals, and correlated browser progression. The live world remains at six placed NPCs, so production behavior is still unchanged. Focused world, interaction, protocol, and transport suites pass; the client now has 12 passing files and 30 passing tests, and TypeScript checking passes. Production placement, map activation, final documentation, full gates, and the authenticated walkthrough remain.
 
 The revised geometry prototype proves the proposed layout is feasible with a complete connected map, equal inward movement of the northern huts, the two requested northern gap columns, south-facing doors, and no canonical body overlap. Its current counts are `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
 
@@ -900,6 +900,25 @@ The Milestone 1 checkpoint produced:
       Tests       24 passed (24)
       pnpm exec tsc --noEmit: exit 0
 
+The Milestone 2 checkpoint produced:
+
+    Server:
+      go test ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
+      all four packages passed
+
+    Client:
+      Test Files  12 passed (12)
+      Tests       30 passed (30)
+      pnpm exec tsc --noEmit: exit 0
+
+    Action evidence:
+      an injured player reaches calculated maximum HP
+      same-zone requester and observer receive the same success
+      another zone receives no result
+      a repeated heal succeeds with amount=0
+      generic interact_npc advances an authored talk_to_npc fact
+      perform_npc_action does not change the journal or invoke CharacterSaver
+
 The exact target wolf slots are:
 
     rookguard_wolf_lair/wolf_west/wolf/1  (43,2)
@@ -1013,3 +1032,5 @@ Plan revision note (2026-07-24 23:01Z): Superseded the one-sided northern-hut mo
 Plan revision note (2026-07-24 23:34Z): Resolved the action-flow review. `NPCActionID.Valid()` is now the shared canonical-ID API, while `NPCOffersAction` remains the per-NPC ownership check. Initial Healer interaction does not special-case dead players; `PerformNPCAction` remains the sole authoritative living-state gate, and the future death modal/revival system is deferred. Opening the dialogue preserves the ordinary NPC-interaction quest fact, while `heal` emits no quest or skill fact. A current failed `perform` result is converted into an exact thrown inline error, and confirmation page 1 has `AllowBack=false`. No application code was changed.
 
 Plan revision note (2026-07-24 23:46Z): Completed Milestone 1. Added the distinct action-dialogue content model, registry, canonical action ownership, generic action source, Healer definition/copy, direct protocol and interaction projection, current Crys services prose, TypeScript discriminant, and focused validation/defensive-copy/JSON/resolution tests. The action dialogue is in the default catalog but the Healer remains unplaced and no action command exists, preserving the intended safe checkpoint.
+
+Plan revision note (2026-07-24 23:55Z): Completed Milestone 2. Added the single-lock world action operation, exact capped healing and sentinel failures, validated action messages, requester-only failures and zone-visible successes, and WebSocket coverage for malformed, forged, unbound, stale, dead, range, zone, repeat, talk-fact, no-heal-fact, and no-persistence behavior. Added client request/player/NPC/action correlation, timeout/send/invalidation/late handling, local and remote authoritative vitals, positive-only floating text, shared-modal action adaptation, terminal-page projection, and exact failure feedback coverage. The Healer remains unplaced until the target map is installed.

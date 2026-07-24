@@ -8,6 +8,7 @@ import type { GameConnection } from "../network/GameConnection";
 import type { QuestController } from "../quests/QuestController";
 import type { GameScene } from "../scene/GameScene";
 import type { GameShell } from "../ui/GameShell";
+import type { NPCActionController } from "./NPCActionController";
 
 type PendingInteraction = {
   requestId: string;
@@ -21,6 +22,7 @@ export type NPCControllerOptions = {
   connection: GameConnection;
   shell: GameShell;
   quests: QuestController;
+  actions: NPCActionController;
 };
 
 export class NPCController {
@@ -90,10 +92,14 @@ export class NPCController {
 
     const { interaction } = message.payload;
     this.options.quests.invalidateGeneration();
+    this.options.actions.invalidateGeneration();
     this.activeNPCId = message.payload.npc.npcId;
     switch (interaction.type) {
       case "quest_dialogue":
         this.showResolvedDialogue(message, interaction.dialogue, pending.generation);
+        break;
+      case "action_dialogue":
+        this.showActionDialogue(message, interaction.actionDialogue, pending.generation);
         break;
       case "information_dialogue":
         this.options.shell.showInformationDialogue(interaction.information);
@@ -174,6 +180,53 @@ export class NPCController {
               ? "The quest could not be completed. Please try again."
               : "The quest could not be accepted. Please try again."
           );
+        }
+        return true;
+      }
+    });
+  }
+
+  private showActionDialogue(
+    message: NPCInteractionStartedMessage,
+    dialogue: Extract<NPCInteractionStartedMessage["payload"]["interaction"], { type: "action_dialogue" }>["actionDialogue"],
+    generation: number
+  ) {
+    const { npc } = message.payload;
+    this.options.shell.showConversation({
+      speakerName: dialogue.speakerName,
+      closable: true,
+      pages: dialogue.pages.map((page) => ({
+        text: page.text,
+        allowBack: page.allowBack,
+        choices: page.choices?.map((choice) => ({
+          id: choice.choiceId,
+          label: choice.label,
+          nextPageIndex: choice.nextPageIndex,
+          closesConversation: choice.closesConversation
+        }))
+      })),
+      onChoice: async (choiceId, pageIndex) => {
+        if (this.destroyed || generation !== this.generation) {
+          return false;
+        }
+        const choice = dialogue.pages[pageIndex]?.choices?.find(
+          (candidate) => candidate.choiceId === choiceId
+        );
+        if (!choice) {
+          throw new Error("That conversation choice is no longer available.");
+        }
+        if (!choice.action) {
+          return true;
+        }
+        const succeeded = await this.options.actions.perform(
+          npc.npcId,
+          choice.action.actionId
+        );
+        if (this.destroyed || generation !== this.generation) {
+          return false;
+        }
+        if (!succeeded) {
+          throw new Error("The action could not be completed. Please try again.");
         }
         return true;
       }

@@ -8,6 +8,8 @@ import type {
   MagicSpecializationPointSpendFailedMessage,
   MonsterAttackResultMessage,
   MonsterStateMessage,
+  NPCActionFailedMessage,
+  NPCActionSucceededMessage,
   NPCInteractionFailedMessage,
   NPCInteractionStartedMessage,
   PlayerCorrectionMessage,
@@ -38,6 +40,7 @@ import {
 } from "./mobile/MobileGameMode";
 import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
 import { NPCController } from "./npcs/NPCController";
+import { NPCActionController } from "./npcs/NPCActionController";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
 import { mergePlayerProgression } from "./progression/playerProgression";
@@ -82,6 +85,7 @@ export class GameClient {
   private magicController?: MagicController;
   private questController?: QuestController;
   private npcController?: NPCController;
+  private npcActionController?: NPCActionController;
   private rookGuardStageOneController?: RookGuardStageOneController;
   private rookGuardStageTwoController?: RookGuardStageTwoController;
   private mobileGameMode?: MobileGameModeController;
@@ -151,11 +155,13 @@ export class GameClient {
         connection,
         onLateAuthoritativeChange: () => this.npcController?.recoverAfterLateQuestChange()
       });
+      this.npcActionController = new NPCActionController({ scene, connection, shell });
       this.npcController = new NPCController({
         scene,
         connection,
         shell,
-        quests: this.questController
+        quests: this.questController,
+        actions: this.npcActionController
       });
       this.rookGuardStageOneController = new RookGuardStageOneController({
         scene,
@@ -199,6 +205,8 @@ export class GameClient {
     this.rookGuardStageOneController = undefined;
     this.npcController?.destroy();
     this.npcController = undefined;
+    this.npcActionController?.destroy();
+    this.npcActionController = undefined;
     this.questController?.destroy();
     this.questController = undefined;
 
@@ -271,6 +279,12 @@ export class GameClient {
         return;
       case "npc_interaction_failed":
         this.npcController?.applyFailed(message as NPCInteractionFailedMessage);
+        return;
+      case "npc_action_succeeded":
+        this.npcActionController?.applySucceeded(message as NPCActionSucceededMessage);
+        return;
+      case "npc_action_failed":
+        this.npcActionController?.applyFailed(message as NPCActionFailedMessage);
         return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);

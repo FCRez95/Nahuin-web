@@ -1,5 +1,5 @@
 import type { ServerMessage } from "../../shared/types";
-import type { EquipmentSlot, SpellPath, Vec2 } from "../../shared/types";
+import type { EquipmentSlot, NPCActionId, SpellPath, Vec2 } from "../../shared/types";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
 
@@ -110,6 +110,13 @@ export class GameConnection {
 
   sendInteractNPC(npcId: string, requestId: string) {
     return this.send({ type: "interact_npc", payload: { requestId, npcId } });
+  }
+
+  sendPerformNPCAction(npcId: string, actionId: NPCActionId, requestId: string) {
+    return this.send({
+      type: "perform_npc_action",
+      payload: { requestId, npcId, actionId }
+    });
   }
 
   sendPickupLoot(
