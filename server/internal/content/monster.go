@@ -20,7 +20,7 @@ type MonsterStats struct {
 
 var MonsterTypes = map[string]MonsterStats{
 	"slime": {
-		MaxHP:            4000,
+		MaxHP:            30,
 		ExperienceReward: 25,
 		AttackPower:      4,
 		AttackInterval:   3.5,
