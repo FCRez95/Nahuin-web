@@ -12,6 +12,28 @@ type Registry struct {
 	informationDialogues *InformationDialogueRegistry
 }
 
+type contentDefinitions struct {
+	quests               []QuestDefinition
+	npcs                 []NPCDefinition
+	dialogues            []DialogueDefinition
+	dialogueSets         []DialogueSetDefinition
+	dialogueGroups       []QuestDialogueGroupDefinition
+	informationDialogues []InformationDialogueDefinition
+}
+
+func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
+	var merged contentDefinitions
+	for _, source := range sources {
+		merged.quests = append(merged.quests, source.quests...)
+		merged.npcs = append(merged.npcs, source.npcs...)
+		merged.dialogues = append(merged.dialogues, source.dialogues...)
+		merged.dialogueSets = append(merged.dialogueSets, source.dialogueSets...)
+		merged.dialogueGroups = append(merged.dialogueGroups, source.dialogueGroups...)
+		merged.informationDialogues = append(merged.informationDialogues, source.informationDialogues...)
+	}
+	return merged
+}
+
 func NewRegistry(
 	questDefinitions []QuestDefinition,
 	npcDefinitions []NPCDefinition,
@@ -127,24 +149,34 @@ func NewDefaultRegistry() (*Registry, error) {
 			{TopicID: "shops_and_equipment", Label: "Shops and equipment", Text: "Future simulated merchants will teach you to compare, buy, and sell equipment. You can already inspect your inventory and equipped items in the Menu; the Crystal will introduce trading when that part of the trial is ready."},
 		},
 	}
-	quests := []QuestDefinition{quest}
-	npcs := []NPCDefinition{crystal, crys}
-	sets := []DialogueSetDefinition{set}
-	groups := []QuestDialogueGroupDefinition{{
-		ID:                     DialogueSetIDRookGuardGatewayCrystal,
-		QuestGiverID:           NPCIDRookGuardGatewayCrystal,
-		LessonSetIDs:           []string{DialogueSetIDRookGuardGatewayCrystal},
-		OfferDialogueID:        DialogueIDRookGuardGatewayOffer,
-		AllCompletedDialogueID: DialogueIDRookGuardGatewayCompleted,
-	}}
-	instructorQuests, instructorNPCs, instructorDialogues, instructorSets, instructorGroups := instructorContent()
-	quests = append(quests, instructorQuests...)
-	npcs = append(npcs, instructorNPCs...)
-	dialogues = append(dialogues, instructorDialogues...)
-	sets = append(sets, instructorSets...)
-	groups = append(groups, instructorGroups...)
 	information = crysInformationWithInstructorSkills(information)
-	return NewRegistry(quests, npcs, dialogues, sets, groups, []InformationDialogueDefinition{information})
+	definitions := mergeContentDefinitions(
+		contentDefinitions{
+			quests:    []QuestDefinition{quest},
+			npcs:      []NPCDefinition{crystal, crys},
+			dialogues: dialogues,
+			dialogueSets: []DialogueSetDefinition{
+				set,
+			},
+			dialogueGroups: []QuestDialogueGroupDefinition{{
+				ID:                     DialogueSetIDRookGuardGatewayCrystal,
+				QuestGiverID:           NPCIDRookGuardGatewayCrystal,
+				LessonSetIDs:           []string{DialogueSetIDRookGuardGatewayCrystal},
+				OfferDialogueID:        DialogueIDRookGuardGatewayOffer,
+				AllCompletedDialogueID: DialogueIDRookGuardGatewayCompleted,
+			}},
+			informationDialogues: []InformationDialogueDefinition{information},
+		},
+		instructorContent(),
+	)
+	return NewRegistry(
+		definitions.quests,
+		definitions.npcs,
+		definitions.dialogues,
+		definitions.dialogueSets,
+		definitions.dialogueGroups,
+		definitions.informationDialogues,
+	)
 }
 
 func (registry *Registry) Quests() *QuestRegistry {

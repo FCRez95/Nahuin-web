@@ -31,13 +31,7 @@ type instructorGroupContent struct {
 	quests    []QuestDefinition
 }
 
-func instructorContent() (
-	[]QuestDefinition,
-	[]NPCDefinition,
-	[]DialogueDefinition,
-	[]DialogueSetDefinition,
-	[]QuestDialogueGroupDefinition,
-) {
+func instructorContent() contentDefinitions {
 	groups := []instructorGroupContent{
 		{
 			groupID: DialogueGroupIDRookGuardMeleeWeaponsInstructor, giverID: NPCIDRookGuardMeleeWeaponsInstructor,
@@ -150,7 +144,13 @@ func instructorContent() (
 			InteractionContentID: group.groupID,
 		})
 	}
-	return quests, npcs, dialogues, sets, dialogueGroups
+	return contentDefinitions{
+		quests:         quests,
+		npcs:           npcs,
+		dialogues:      dialogues,
+		dialogueSets:   sets,
+		dialogueGroups: dialogueGroups,
+	}
 }
 
 func weaponInstructorQuest(
