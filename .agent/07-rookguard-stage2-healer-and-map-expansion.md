@@ -12,20 +12,22 @@ The Healer is free, unlimited, and has no cooldown or combat-state restriction. 
 
 The action-NPC content is deliberately organized through a generic `actionContent()` source rather than a healer-specific source. The source owns only the Healer in this plan, but it is the authored home for future NPCs whose primary interaction is a direct action dialogue. The runtime command remains server-authoritative: the browser sends only a request ID, NPC ID, and authored action ID, never an HP amount or target value.
 
-RookGuard Stage 2 also expands from a complete `41×41` square to a complete `50×50` square while keeping origin `(0,0)`, the southwest Crystal chamber, Stage 2 start, Crys, the west instructor huts, and every slime spawn position unchanged. The east instructor huts move three tiles east so exactly eight walkable columns separate west and east hut walls. A third pair of village huts is added to the north; the Healer occupies the new northwest village hut and the new northeast hut remains empty. A seventh, empty `5×5` hut sits in the extreme northwest with its west and north walls merged into the map boundary, mirroring the Crystal chamber's use of the southwest boundary at instructor-hut scale. The unchanged slime lair lies between the inhabited world and this isolated hut.
+RookGuard Stage 2 also expands from a complete `41×41` square to a complete `50×50` square while keeping origin `(0,0)`, the southwest Crystal chamber, Stage 2 start, Crys, the west instructor huts, and every slime spawn position unchanged. The east instructor huts move three tiles east so exactly eight walkable columns separate west and east hut walls in the two instructor rows. A third pair of village huts is added to the north with only two complete walkable columns between their walls. Both northern huts move inward by the same three-tile amount from the instructor-row columns, remain centered at `y=41`, and use south-facing doors toward the village plaza centered at `y=31`. The Healer occupies the north-west hut and the north-east hut remains empty. A seventh, empty `5×5` hut sits in the extreme northwest with its west and north walls merged into the map boundary, mirroring the Crystal chamber's use of the southwest boundary at instructor-hut scale. The unchanged slime lair lies between the inhabited world and this isolated hut.
 
 The wolf lair moves as far southeast as its existing five-slot cross geometry allows while remaining one full walkable tile inside the outer walls. Its three centers become `(43,2)`, `(47,2)`, and `(45,7)`. The Stage 2 population, lair controller, monster types, stable slot IDs, respawn delays, and open chase behavior remain unchanged.
 
-A player can observe the finished behavior by entering Stage 2, walking through the expanded village with three rows of paired huts, speaking with the Healer at `(25,41)`, taking damage from a monster, choosing `Yes, please!`, seeing current HP become maximum, reading the confirmation line, and closing the dialogue with Continue. The player can decline without any server action, can save-and-leave to persist the healed HP, can visit both empty new huts, can cross the unchanged slime ground to the isolated northwest hut, and can follow the relocated one-tile branch to the southeast wolf ground.
+A player can observe the finished behavior by entering Stage 2, walking through the expanded village with three rows of paired huts, speaking with the Healer at `(28,41)`, taking damage from a monster, choosing `Yes, please!`, seeing current HP become maximum, reading the confirmation line, and closing the dialogue with Continue. The player can decline without any server action, can save-and-leave to persist the healed HP, can visit both empty new huts, can cross the unchanged slime ground to the isolated northwest hut, and can follow the relocated one-tile branch to the southeast wolf ground.
 
 ## Progress
 
 - [x] (2026-07-24 21:47Z) Read `.agent/PLANS.MD`, ExecPlans 03 through 06, the current content composition, NPC/dialogue/interaction/protocol/transport/client-controller paths, runtime HP and spell-healing code, NPC visuals, Stage 2 map tests, runtime placements, lair definitions, and active architecture/development documentation.
-- [x] (2026-07-24 21:47Z) Reconciled the user-approved behavior: generic `actionContent()`, full HP-only healing, free/unlimited/no cooldown, no revival, a client-closed decline, a server-confirmed success page, eight complete columns between hut walls, unchanged west huts and slimes, southeast wolves, an empty border-sharing northwest hut, user-managed invalid saved positions, and the simple `Healer` presentation.
-- [x] (2026-07-24 21:47Z) Prototyped the exact target geometry in memory. It produces 2,500 unique serialized cells, 312 blocked stone cells, 428 walkable dirt cells, 1,760 walkable grass cells, and all 2,188 walkable cells reachable from the unchanged Stage 2 start. Every canonical NPC and monster slot is walkable and pairwise non-overlapping.
+- [x] (2026-07-24 21:47Z) Reconciled the initial approved behavior: generic `actionContent()`, full HP-only healing, free/unlimited/no cooldown, no revival, a client-closed decline, a server-confirmed success page, eight complete columns between the instructor-row hut walls, unchanged west huts and slimes, southeast wolves, an empty border-sharing northwest hut, user-managed invalid saved positions, and the simple `Healer` presentation.
+- [x] (2026-07-24 21:47Z) Prototyped the initial target geometry in memory. It produced 2,500 unique serialized cells, 312 blocked stone cells, 428 walkable dirt cells, 1,760 walkable grass cells, and all 2,188 walkable cells reachable from the unchanged Stage 2 start. The northern-pair revision below supersedes only its dirt/grass counts and five affected blueprint rows.
 - [x] (2026-07-24 21:47Z) Verified the current baseline. All non-combat Go packages pass; all 23 client tests and TypeScript checking pass. The full Go sweep retains the four pre-existing weapon-lesson failures described in `Surprises & Discoveries`. The working tree was clean before this plan file was created.
 - [x] (2026-07-24 21:47Z) Created this implementation-ready ExecPlan. No application code, map data, tests, active product/development documentation, database files, or character records were changed.
 - [x] (2026-07-24 22:35Z) Revised the design after review so action dialogues have their own authored definitions, registry, protocol payloads, and client discriminant. Existing quest-dialogue definitions and registry remain quest-only; the two systems share only the resolved `ConversationModal` presentation.
+- [x] (2026-07-24 22:54Z) Prototyped a first two-gap revision by anchoring the north-west hut and moving only the north-east hut. The equal-inward-movement correction below supersedes those coordinates, counts, and affected blueprint rows.
+- [x] (2026-07-24 23:01Z) Corrected the northern pair symmetrically: moved the west hut three tiles east and the east hut three tiles west, placed their south doors at `(28,39)` and `(35,39)`, moved the Healer to `(28,41)`, and revalidated `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`.
 - [ ] Milestone 1: establish generic action-dialogue content and project the unplaced Healer dialogue without changing the live world.
 - [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
 - [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
@@ -71,6 +73,9 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 - Observation: Expanding a complete `41×41` map to `50×50` turns the old `x=40` and `y=40` boundaries into interior terrain.
   Evidence: every coordinate is explicitly serialized. The target generator must rebuild all 2,500 cells from rules rather than append rows/columns to the old JSON or preserve the old boundary as an accidental internal wall.
+
+- Observation: Equal inward movement and south-facing doors change terrain classifications even though hut size, stone count, and total walkability stay fixed.
+  Evidence: the northern huts occupy `x=26..30,y=39..43` and `x=33..37,y=39..43`, their doors are `(28,39)` and `(35,39)`, and the access lane lies immediately south at `y=38..39`. Replaying the ordered rules yields `stone=312`, `dirt=414`, `grass=1774`, exactly two walkable gap columns `x=31..32`, and all 2,188 walkable cells reachable.
 
 - Observation: Moving and adding hut walls can invalidate an arbitrary Stage 2 coordinate that was previously walkable.
   Evidence: the east hut walls move onto former grass/road cells, and the new northern huts occupy former open terrain. Current development characters are disposable, and prior map work established that coding agents do not inspect, query, relocate, delete, or recreate character records. This plan retains that policy.
@@ -132,12 +137,16 @@ A player can observe the finished behavior by entering Stage 2, walking through 
   Rationale: New space is added north and east while established southwest and western village anchors stay stable.
   Date/Author: 2026-07-24 / User and Codex.
 
-- Decision: Keep west hut bounds `x=23..27` and move east hut bounds to `x=36..40`.
-  Rationale: The intervening columns `x=28..35` are exactly eight complete walkable columns. West instructor coordinates remain unchanged; east instructors move only three tiles.
+- Decision: Keep the two west instructor-hut bounds `x=23..27` and move their paired east hut bounds to `x=36..40`.
+  Rationale: In the two instructor rows, the intervening columns `x=28..35` are exactly eight complete walkable columns. West instructor coordinates remain unchanged; east instructors move only three tiles.
   Date/Author: 2026-07-24 / User and Codex.
 
-- Decision: Add the third village row at `y=39..43`, place the Healer at `(25,41)`, and leave the northeast hut empty.
-  Rationale: The new row continues the existing village rhythm. Either new village hut was acceptable; the west hut keeps the service closer to the unchanged central trunk and slime side.
+- Decision: Add the third village row at `y=39..43` with the north-west hut at `x=26..30` and the north-east hut at `x=33..37`, place the Healer at `(28,41)`, and leave `(35,41)` empty.
+  Rationale: Starting from the instructor-row columns `x=23..27` and `x=36..40`, both northern huts move exactly three tiles toward one another. Their centers remain equally placed around the pair's original horizontal midpoint, columns `x=31..32` form the requested two-tile gap, and both hut centers share `y=41`, ten tiles north of the plaza center at `y=31`.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Put both northern entrances in their south walls at `(28,39)` and `(35,39)`.
+  Rationale: North is increasing `y`, so the minimum-`y` wall faces south toward the village center. A shared access lane at `x=28..35,y=38..39` connects both doors to the existing central trunk without side-facing entrances.
   Date/Author: 2026-07-24 / User and Codex.
 
 - Decision: Add an empty isolated hut at `x=0..4,y=45..49` with south door `(2,45)` and no dirt road to it.
@@ -156,7 +165,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 Research and design are complete; implementation has not started. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
 
-The geometry prototype proves the proposed layout is feasible with a complete connected map and no canonical body overlap. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
+The revised geometry prototype proves the proposed layout is feasible with a complete connected map, equal inward movement of the northern huts, the two requested northern gap columns, south-facing doors, and no canonical body overlap. Its current counts are `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
 
 ## Context and Orientation
 
@@ -196,7 +205,7 @@ Runtime NPC placement is in `server/internal/world/state_npcs.go`. At the beginn
     Essencial Skills Instructor        (25,34)
     Effective Combat Instructor        (35,34)
 
-At completion the west side, Crys, Crystal, and start remain unchanged; Ranged and Effective move to `x=38`; the Healer appears at `(25,41)`.
+At completion the west side, Crys, Crystal, and start remain unchanged; Ranged and Effective move to `x=38`; the Healer appears at `(28,41)`.
 
 `server/internal/world/monster_lairs.go::DefaultRookGuardMonsterLairs` returns two process-owned lairs. Each lair has three locations, each location owns five stable slots in a cross, and each slot respawns after ten seconds. Keep every slime definition unchanged. Change only the three wolf centers. The action-NPC work must not alter monster stats, AI, death, loot, quest facts, or population lifecycle.
 
@@ -474,8 +483,8 @@ The final Stage 2 map metadata and counts are:
     originY=0
     serialized cells=2500
     stone=312, all blocked
-    dirt=428, all walkable
-    grass=1760, all walkable
+    dirt=414, all walkable
+    grass=1774, all walkable
     walkable=2188
     reachable from (6,4)=2188
 
@@ -489,15 +498,15 @@ Build the map deterministically in this order:
 4. Preserve the one-tile slime branch exactly at `x=6,y=14..38`. Do not extend a dirt road to the isolated northwest hut.
 5. Replace the old wolf branch with `x=30..45,y=13` plus `x=45,y=2..13`. This connects the existing village trunk to the southeast wolf formation.
 6. Preserve the current plaza `x=28..32,y=29..33`.
-7. Extend the two existing hut-access lanes and add the third: make `x=27..36,y=27..28`, `x=27..36,y=34..35`, and `x=27..36,y=41..42` dirt.
+7. Extend the two existing instructor-row access lanes to `x=27..36,y=27..28` and `x=27..36,y=34..35`. Add the northern-row access lane at `x=28..35,y=38..39`, immediately south of the two huts. It reaches both south-facing doors and joins the central trunk at `x=29..30`.
 8. Overlay the six village huts. Each is a `5×5` footprint with stone perimeter except one plaza-facing side door and a dirt `3×3` interior:
 
        southwest: x=23..27,y=25..29, east door (27,27)
        southeast: x=36..40,y=25..29, west door (36,27)
        northwest: x=23..27,y=32..36, east door (27,34)
        northeast: x=36..40,y=32..36, west door (36,34)
-       new north-west: x=23..27,y=39..43, east door (27,41)
-       new north-east: x=36..40,y=39..43, west door (36,41)
+       new north-west: x=26..30,y=39..43, south door (28,39)
+       new north-east: x=33..37,y=39..43, south door (35,39)
 
 9. Overlay the isolated northwest hut at `x=0..4,y=45..49`. Its west wall `x=0` and north wall `y=49` coincide with the outer boundary. Its east wall `x=4` and south wall `y=45` are stone except the south-facing dirt door `(2,45)`. Its interior `x=1..3,y=46..48` is dirt. It has no occupant, road, sign, roof, or special interaction.
 10. Apply all hut walls after roads so non-door walls win.
@@ -511,9 +520,9 @@ The final runtime NPC positions are:
     Ranged Weapons Instructor          (38,27), moved east by 3
     Essencial Skills Instructor        (25,34), unchanged
     Effective Combat Instructor        (38,34), moved east by 3
-    Healer                             (25,41), new
+    Healer                             (28,41), new
 
-The new northeast village hut centered at `(38,41)` and the isolated northwest hut remain empty. Do not invent placeholder runtime NPCs or placement records for empty huts.
+The new north-east village hut centered at `(35,41)` and the isolated northwest hut remain empty. Do not invent placeholder runtime NPCs or placement records for empty huts.
 
 The final lair centers are:
 
@@ -549,12 +558,12 @@ The terrain-only blueprint below is normative. North/high `y` is first. `#` is b
     46 #...#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
     45 ##.##,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
     44 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
-    43 #,,,,,,,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
-    42 #,,,,,,,,,,,,,,,,,,,,,,#...#........#...#,,,,,,,,#
-    41 #,,,,,,,,,,,,,,,,,,,,,,#................#,,,,,,,,#
-    40 #,,,,,,,,,,,,,,,,,,,,,,#...#,..,,,,,#...#,,,,,,,,#
-    39 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
-    38 #,,,,...,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    43 #,,,,,,,,,,,,,,,,,,,,,,,,,#####,,#####,,,,,,,,,,,#
+    42 #,,,,,,,,,,,,,,,,,,,,,,,,,#...#,,#...#,,,,,,,,,,,#
+    41 #,,,,,,,,,,,,,,,,,,,,,,,,,#...#,,#...#,,,,,,,,,,,#
+    40 #,,,,,,,,,,,,,,,,,,,,,,,,,#...#,,#...#,,,,,,,,,,,#
+    39 #,,,,,.,,,,,,,,,,,,,,,,,,,##.##..##.##,,,,,,,,,,,#
+    38 #,,,,...,,,,,,,,,,,,,,,,,,,,........,,,,,,,,,,,,,#
     37 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
     36 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
     35 #,,.,,.,,,.,,,,,,,,,,,,#...#........#...#,,,,,,,,#
@@ -638,7 +647,7 @@ At this checkpoint the complete action system works in automated tests, but the 
 
 Create a deterministic temporary generator at `/tmp/generate_rookguard_stage2_50_map.mjs`. Use a coordinate-keyed `Map`, apply the exact ordered rules in `Target Map, Lair, and Placement Contract`, assert the exact counts before writing, sort by `y` then `x`, and write two-space JSON plus one trailing newline to `server/data/maps/rookguard_zone2.json`. Copy the validated server file byte-for-byte to `client/public/maps/rookguard_zone2.json`. Leave the helper outside the repository.
 
-Update `server/internal/world/map_test.go` from `41×41` to the complete target contract. The expected-tile helper must encode the same independent geometry rules rather than trusting the JSON. Assert metadata, all 2,500 coordinates, order, uniqueness, exact terrain counts, legal walkability, the new perimeter, unchanged chamber/entrance, roads, plaza, all seven huts/doors/interiors, exactly eight columns between village hut walls, both empty huts, unchanged slime crosses, target wolf crosses, and the absence of any other stone.
+Update `server/internal/world/map_test.go` from `41×41` to the complete target contract. The expected-tile helper must encode the same independent geometry rules rather than trusting the JSON. Assert metadata, all 2,500 coordinates, order, uniqueness, exact terrain counts, legal walkability, the new perimeter, unchanged chamber/entrance, roads, plaza, all seven huts/doors/interiors, exactly eight gap columns in each instructor row, equal three-tile inward movement and exactly two gap columns in the northern row, both northern doors in the south wall, both empty huts, unchanged slime crosses, target wolf crosses, and the absence of any other stone.
 
 Flood-fill from `(6,4)` and require all 2,188 walkable cells. Require every reachable center to fit radius `0.35`. Check every final NPC and monster placement for walkability, dirt under occupied bodies, and pairwise non-overlap. The empty huts need walkable interiors/doors but no body-placement assertion.
 
@@ -656,7 +665,7 @@ Run every command in `Concrete Steps`. Preserve the known four-test combat basel
 
 Start the server and client with the existing authenticated configuration. Use one real character in Stage 2 on desktop and a narrow viewport.
 
-Confirm the `50×50` camera and movement behavior, unchanged chamber/start/Crystal, unchanged west huts/instructors, three-tile-shifted east huts/instructors, eight-column gaps, third village row, two empty huts, unchanged slime ground, isolated northwest hut, and southeast wolf ground. Confirm all walls agree between predicted and authoritative movement.
+Confirm the `50×50` camera and movement behavior, unchanged chamber/start/Crystal, unchanged west huts/instructors, three-tile-shifted east huts/instructors, eight-column gaps in the two instructor rows, equal inward placement, the two-column gap, and both south-facing entrances in the third village row, both empty huts, unchanged slime ground, isolated northwest hut, and southeast wolf ground. Confirm all walls agree between predicted and authoritative movement.
 
 Take positive damage while remaining alive, approach the Healer from an adjacent interior tile, and open the action dialogue. Select `No, thanks` once and prove it closes without HP change or an action response. Reopen, select `Yes, please!`, and prove the health bar reaches authoritative maximum before page 1 appears. Read `There, you are fully healed.`, press Continue, and confirm client-side closure. Repeat at full HP and confirm harmless success. Automated tests, not a destructive manual scenario, prove zero-HP rejection.
 
@@ -723,7 +732,7 @@ After generating the Milestone 3 map:
     jq '[.tiles[] | "\(.x),\(.y)"] | length == (unique | length)' server/data/maps/rookguard_zone2.json
     cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
 
-Expected metadata is `rookguard_zone2`, `50×50`, origin zero, 2,500 tiles, `dirt=428`, `grass=1760`, and `stone=312`. Uniqueness prints `true`; comparison exits zero.
+Expected metadata is `rookguard_zone2`, `50×50`, origin zero, 2,500 tiles, `dirt=414`, `grass=1774`, and `stone=312`. Uniqueness prints `true`; comparison exits zero.
 
 After final placement/lair edits:
 
@@ -736,7 +745,7 @@ Expected: all five packages pass. The real-map tests report no unreachable cells
 Audit stale active coordinates and dimensions, excluding completed historical plans:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
-    rg -n '41×41|width.?41|height.?41|\\(35,27\\)|\\(35,34\\)|X: 35, Y: 27|X: 35, Y: 34|\\(34,4\\)|\\(38,4\\)|\\(36,9\\)' server client/src docs README.md
+    rg -n '41×41|width.?41|height.?41|\\(35,27\\)|\\(35,34\\)|X: 35, Y: 27|X: 35, Y: 34|\\(25,41\\)|\\(32,41\\)|\\(38,41\\)|x=23\\.\\.27,y=39\\.\\.43|x=30\\.\\.34,y=39\\.\\.43|x=36\\.\\.40,y=39\\.\\.43|\\(34,4\\)|\\(38,4\\)|\\(36,9\\)' server client/src docs README.md
 
 Every result must be either updated target documentation or an unrelated fixture whose surrounding context does not claim canonical Stage 2 geometry.
 
@@ -785,7 +794,7 @@ The implementation is accepted only when the following observable behavior holds
 
 The default content registry contains exactly one action source, one action NPC, and one separately registered action dialogue. Construction fails for unknown action IDs, duplicate or missing direct action dialogues, malformed close semantics, invalid page indexes, or action NPCs referencing quest groups instead of action-dialogue IDs. Existing quest dialogue definitions, registry behavior, payloads, and information dialogue behavior remain byte/semantically equivalent except for the intentional Crys people/services prose update.
 
-Speaking with the live Healer at `(25,41)` opens a two-page `action_dialogue`. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
+Speaking with the live Healer at `(28,41)` opens a two-page `action_dialogue`. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
 
 At action time the server validates the bound living player, runtime Healer, immutable offered action, zone, and range in the same locked operation that changes HP. A forged, stale, out-of-range, wrong-zone, dead, unknown, or unoffered request fails without mutation. An injured living player reaches calculated maximum HP. A player at/above maximum loses no HP and succeeds with zero applied healing. Mana, effects, targets, prepared spells, cooldowns, quests, inventory, skills, XP, and lairs remain unchanged.
 
@@ -795,7 +804,7 @@ Healing makes no direct database call. Save-and-leave persists the resulting `Cu
 
 The server/client maps are byte-identical complete `50×50` squares with the exact 2,500 cells, terrain counts, geometry, and 2,188-cell reachability contract. There is no retained internal wall at the former `x=40` or `y=40` boundary.
 
-The chamber, start, Crystal, Crys, west huts/instructors, slime centers/slots, and village plaza remain at their stated coordinates. East hut walls begin at `x=36`, leaving exactly columns `28..35` between west/east hut walls. Ranged and Effective are centered at `(38,27)` and `(38,34)`. The northern village huts are usable at `y=39..43`; the Healer occupies `(25,41)`, and the eastern one is empty.
+The chamber, start, Crystal, Crys, west huts/instructors, slime centers/slots, and village plaza remain at their stated coordinates. In the two instructor rows, east hut walls begin at `x=36`, leaving exactly columns `28..35` between west/east hut walls; Ranged and Effective are centered at `(38,27)` and `(38,34)`. In the northern row, the hut bounds are `x=26..30` and `x=33..37`, so each moved three tiles inward from its corresponding instructor-row column and the walkable columns `31..32` form the exact gap. Both hut centers have `y=41`, equally distant from the plaza center's `y=31`; doors `(28,39)` and `(35,39)` face south toward it. The Healer occupies `(28,41)`, and `(35,41)` is empty.
 
 The isolated northwest hut shares the west/north outer wall, has only south door `(2,45)`, contains no NPC, and is reachable across open terrain through the unchanged slime side. No new wall encloses the slime ground, wolf ground, or village.
 
@@ -824,7 +833,7 @@ Preserve unrelated working-tree changes. Do not use destructive Git recovery. Th
 The research geometry prototype produced:
 
     width=50 height=50 serialized=2500
-    stone=312 dirt=428 grass=1760
+    stone=312 dirt=414 grass=1774
     walkable=2188 reachable_from_6_4=2188
     canonical_placements_walkable=true
     canonical_body_overlap=false
@@ -943,3 +952,7 @@ Keep existing quest dialogue, information, spell, persistence, lair, map JSON, a
 Plan revision note (2026-07-24 21:47Z): Created the initial implementation-ready ExecPlan for generic action-dialogue content, the first authoritative Healer action, correlated client confirmation/closure, a deterministic complete `50×50` Stage 2 map, eight-column village spacing, two new village huts, one isolated northwest hut, unchanged slimes, and southeast wolves. Recorded the exact pre-existing four-test combat baseline. No application code, map data, active documentation, database data, or character record was changed.
 
 Plan revision note (2026-07-24 22:35Z): Replaced the proposed quest/action choice generalization with a separate `ActionDialogueDefinition` family, `ActionDialogueRegistry`, resolved protocol branch, and client adapter. Existing quest dialogue types remain unchanged; only `ConversationModal` is shared. Updated content composition, counts, tests, milestones, and acceptance language accordingly. No application code was changed.
+
+Plan revision note (2026-07-24 22:54Z): Reduced only the northern village-pair gap to two complete walkable columns. Kept the north-west hut and Healer at `x=23..27` and `(25,41)`, moved the empty north-east hut to `x=30..34` with center `(32,41)`, shortened its access lane, regenerated the five affected blueprint rows, and updated the proven terrain counts to `stone=312`, `dirt=413`, and `grass=1775`. The two instructor rows retain their eight-column spacing. No application code or map data was changed.
+
+Plan revision note (2026-07-24 23:01Z): Superseded the one-sided northern-hut move. Both northern huts now move inward by three tiles to `x=26..30` and `x=33..37`, preserving equal movement and the two-column `x=31..32` gap. Both remain centered at `y=41`, use south-facing doors `(28,39)` and `(35,39)` toward the plaza center at `y=31`, and share a southern access lane. The Healer moves to `(28,41)`; the empty hut center is `(35,41)`. Regenerated the six affected blueprint rows and updated counts to `stone=312`, `dirt=414`, and `grass=1774`. No application code or map data was changed.
