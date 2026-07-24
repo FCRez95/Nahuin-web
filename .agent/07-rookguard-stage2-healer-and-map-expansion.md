@@ -8,7 +8,7 @@ This work follows the completed `.agent/03-instructor-npcs-skill-learning-quests
 
 After this work, RookGuard Stage 2 contains its first action NPC: the Healer. An action NPC presents server-authored dialogue whose choices can request an immediate authoritative gameplay action without accepting or completing a quest. Speaking with the Healer introduces her service and asks whether the player wants to be healed. Choosing `Yes, please!` asks the server to restore the living player's HP to the authoritative calculated maximum, then advances to one short confirmation line. Choosing `No, thanks` closes the conversation entirely in the browser and performs no server mutation.
 
-The Healer is free, unlimited, and has no cooldown or combat-state restriction. She restores HP only. She does not restore mana, remove status effects, revive a player whose HP is zero, grant quest or skill progress, or write directly to persistence. The existing save-and-leave snapshot already includes current HP, so healing becomes durable only through the same explicit save-and-leave boundary as other runtime character changes.
+The Healer is free, unlimited, and has no cooldown or combat-state restriction. She restores HP only. The `heal` action does not restore mana, remove status effects, revive a player whose HP is zero, emit quest or skill action facts, directly mutate quest or skill progress, or write directly to persistence. Opening the Healer dialogue remains an ordinary NPC interaction and may satisfy a future explicitly authored `talk_to_npc` requirement targeting her. The existing save-and-leave snapshot already includes current HP, so healing becomes durable only through the same explicit save-and-leave boundary as other runtime character changes.
 
 The action-NPC content is deliberately organized through a generic `actionContent()` source rather than a healer-specific source. The source owns only the Healer in this plan, but it is the authored home for future NPCs whose primary interaction is a direct action dialogue. The runtime command remains server-authoritative: the browser sends only a request ID, NPC ID, and authored action ID, never an HP amount or target value.
 
@@ -28,6 +28,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 22:35Z) Revised the design after review so action dialogues have their own authored definitions, registry, protocol payloads, and client discriminant. Existing quest-dialogue definitions and registry remain quest-only; the two systems share only the resolved `ConversationModal` presentation.
 - [x] (2026-07-24 22:54Z) Prototyped a first two-gap revision by anchoring the north-west hut and moving only the north-east hut. The equal-inward-movement correction below supersedes those coordinates, counts, and affected blueprint rows.
 - [x] (2026-07-24 23:01Z) Corrected the northern pair symmetrically: moved the west hut three tiles east and the east hut three tiles west, placed their south doors at `(28,39)` and `(35,39)`, moved the Healer to `(28,41)`, and revalidated `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`.
+- [x] (2026-07-24 23:34Z) Resolved the final action-flow review: specified rendered inline failure behavior, removed initial dead-player rejection in favor of action-time validation only, exposed `NPCActionID.Valid()`, preserved normal NPC-interaction quest facts while excluding facts from `heal`, and made the confirmation page terminal with `AllowBack=false`.
 - [ ] Milestone 1: establish generic action-dialogue content and project the unplaced Healer dialogue without changing the live world.
 - [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
 - [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
@@ -49,6 +50,18 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 - Observation: Opening a dialogue and performing its action are two distinct authority boundaries.
   Evidence: `interact_npc` validates and resolves a point-in-time conversation, then the client can keep that modal open. A monster can damage or kill the player after opening, and a modified client can send an action without opening any modal. The action command must therefore re-read the player and NPC and revalidate binding, action ownership, zone, range, and living state in the same world-locked operation that changes HP.
+
+- Observation: Returning `false` from a modal choice does not display an inline error.
+  Evidence: `ConversationModal.choose` catches thrown errors and renders their messages, but `shouldAdvance === false` only redraws the same page. Existing quest dialogue already converts a current failed quest command into a thrown user-facing error. The action-dialogue adapter must do the same after `NPCActionController.perform` returns `false`; stale or destroyed conversations may return `false` silently because they are no longer eligible to render feedback.
+
+- Observation: Initial dead-player rejection is unnecessary for authority and conflicts with the planned future death-screen flow.
+  Evidence: `PerformNPCAction` must validate `CurrentHP > 0` under the same lock as healing whether the player was already dead when the dialogue opened or died while it remained open. Allowing initial dialogue resolution does not permit revival; selecting `Yes, please!` still receives `player_dead`. A future blocking death modal will prevent ordinary interaction in the client and is deliberately deferred.
+
+- Observation: Every currently validated `interact_npc` request emits the generic NPC-interaction quest fact before dialogue resolution.
+  Evidence: `handleInteractNPC` calls `ApplyPlayerQuestActionFacts` with `ActionFactNPCInteraction`, and `talk_to_npc` requirements match the target NPC ID regardless of interaction type. Action dialogues should preserve that generic meaning. Only the later `perform_npc_action` command emits no quest or skill fact.
+
+- Observation: An unspecified `AllowBack` permits returning from the confirmation page.
+  Evidence: `ConversationModal` creates Back on every page after page zero unless `allowBack === false`. The Healer confirmation is terminal, so its authored page must explicitly set `AllowBack=false`.
 
 - Observation: The existing spell-heal path already defines the safe cap behavior.
   Evidence: `server/internal/combat/spell_combat.go::processPreparedHealSpellCastLocked` calculates authoritative maximum HP, clamps healing to missing HP, applies zero healing when HP is already at or above maximum, and never reduces above-maximum HP. The Healer should preserve this behavior without pretending to cast a spell, consume mana, start a cooldown, or award magic progress.
@@ -109,6 +122,14 @@ A player can observe the finished behavior by entering Stage 2, walking through 
   Rationale: The player may have moved, changed zone, died, disconnected, or submitted a forged action after the initial conversation. One locked operation prevents a check/mutation race and proves that the named action belongs to the named action NPC.
   Date/Author: 2026-07-24 / Codex.
 
+- Decision: Do not reject dead players during initial Healer dialogue resolution; reject them only when `heal` is performed.
+  Rationale: Action-time validation already covers both a player who was dead before opening and one who died while the modal was open. The future client death screen and revival behavior are separate work, and this plan should not add a redundant interaction error path for them.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Expose `NPCActionID.Valid()` and keep canonical validity separate from NPC ownership.
+  Rationale: Transport and content need a shared answer to whether `heal` is a recognized action ID, while `NPCOffersAction` must separately prove that the named action NPC actually authored that action. This matches the existing `SkillID.Valid()` convention without weakening world-level revalidation.
+  Date/Author: 2026-07-24 / User and Codex.
+
 - Decision: Treat the action request ID as client correlation only.
   Rationale: Healing is naturally repeatable and capped. Building a durable generic replay ledger for future purchases or transfers would be a separate persistence/concurrency feature; future non-idempotent actions must not assume this request ID provides it.
   Date/Author: 2026-07-24 / Codex.
@@ -126,7 +147,15 @@ A player can observe the finished behavior by entering Stage 2, walking through 
   Date/Author: 2026-07-24 / User and Codex.
 
 - Decision: Keep both completion paths client-owned after server-authored semantics arrive.
-  Rationale: `No, thanks` carries `closesConversation=true` and performs no command. A successful heal routes to page 1, whose ordinary Continue button closes the modal. The server never emits a “close modal” instruction.
+  Rationale: `No, thanks` carries `closesConversation=true` and performs no command. A successful heal routes to terminal page 1 with `AllowBack=false`, whose ordinary Continue button closes the modal. The server never emits a “close modal” instruction.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Preserve the ordinary NPC-interaction quest fact when the Healer dialogue opens, but emit no quest or skill fact from `heal`.
+  Rationale: A future authored `talk_to_npc` requirement targeting the Healer should behave like the same requirement for any other NPC. Healing itself remains outside quest and skill progression.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Convert a current failed `perform` result into a thrown user-facing error in `showActionDialogue`.
+  Rationale: `ConversationModal` renders thrown errors inline but treats `false` only as a silent instruction not to advance. Stale or destroyed conversations may still return `false` silently because no current modal should be changed.
   Date/Author: 2026-07-24 / User and Codex.
 
 - Decision: Use the simple player-facing name and label `Healer` with the existing procedural token presentation style.
@@ -179,7 +208,7 @@ Immutable content lives in `server/internal/content`. `server/internal/content/r
 
 `server/internal/content/npc.go::NPCDefinition` carries body radius, interaction distance, visual ID, interaction type, and interaction content ID. Add `NPCInteractionTypeActionDialogue`. Its `InteractionContentID` points directly to one action-dialogue ID in `ActionDialogueRegistry`, unlike a quest NPC whose content ID points to a quest-dialogue group in `DialogueRegistry`.
 
-`server/internal/interaction/service.go` validates initial NPC identity, zone, and range and resolves the appropriate payload. Add action-dialogue resolution by looking up the direct definition through `Registry.ActionDialogues()` with no quest-state variant, then convert it with a dedicated protocol adapter. Initial Healer interaction should reject a player already at zero HP with `player_dead`; quest and information NPC behavior remains unchanged. The later action command repeats living/range/ownership validation because initial resolution cannot authorize a future mutation.
+`server/internal/interaction/service.go` validates initial NPC identity, zone, and range and resolves the appropriate payload. Add action-dialogue resolution by looking up the direct definition through `Registry.ActionDialogues()` with no quest-state variant, then convert it with a dedicated protocol adapter. Do not add an initial dead-player rejection: a dead player may resolve the dialogue, but `PerformNPCAction` rejects `heal` at action time. The later death-screen modal, revival penalties, and revival actions are outside this plan. Quest and information NPC behavior remains unchanged.
 
 `server/internal/world/state_npcs.go` owns runtime NPC placement and provides player/NPC copies. Add the Healer's final placement only after the `50×50` map exists. Add the world-locked action mutation in a separate `server/internal/world/state_npc_actions.go` so dialogue presentation and authoritative state mutation remain distinct.
 
@@ -219,7 +248,11 @@ In `server/internal/content/npc_action.go`, define:
 
     const NPCActionIDHeal NPCActionID = "heal"
 
-Provide an unexported validity check that accepts only currently implemented action IDs. Adding another action in the future requires an explicit code/content addition; unknown strings fail content construction and runtime requests.
+Expose:
+
+    func (id NPCActionID) Valid() bool
+
+It accepts only currently implemented canonical action IDs. Adding another action in the future requires an explicit code/content addition; unknown strings fail content construction and runtime requests. This exported method mirrors `SkillID.Valid()` and lets content, protocol, and transport share one canonical-ID check. It does not prove that a particular NPC offers the action; `Registry.NPCOffersAction` owns that separate authorization check.
 
 Leave `server/internal/content/dialogue.go`, `DialogueDefinition`, `DialoguePageDefinition`, `DialogueChoiceDefinition`, `DialogueActionDefinition`, `DialogueNavigationDefinition`, and `DialogueRegistry` quest-only. Do not add `heal`, `npc_action`, or `ClosesConversation` to them.
 
@@ -353,6 +386,8 @@ The inbound action command is:
 
 The client sends it under message type `perform_npc_action`. As with existing commands, the player identity comes only from the bound connection; there is no client-authored `playerId`.
 
+For this command, an empty or oversized request/NPC/action field is `invalid_payload`. A nonempty, bounded but noncanonical action ID for which `NPCActionID.Valid()` returns false is `action_unavailable`. A canonical ID that the named NPC does not offer is also `action_unavailable`. The handler may reject these cases early, but `PerformNPCAction` must still repeat canonical validity, NPC type, dialogue membership, and player-state checks under the world lock.
+
 Successful healing uses:
 
     type NPCHealingResultPayload struct {
@@ -382,6 +417,8 @@ Failure uses `npc_action_failed` with request ID, NPC ID, action ID, and one rea
     player_dead
 
 Failures go only to the requester and never alter dialogue page state automatically.
+
+Keep the existing `interact_npc` quest-fact stage unchanged for action dialogues: after ordinary identity/zone/range validation, opening the Healer dialogue emits `ActionFactNPCInteraction` just like opening any other NPC interaction. Because no current quest targets the Healer, this changes no current quest. A future explicitly authored `talk_to_npc` requirement may match it. The separate `perform_npc_action` path emits no quest or skill fact and does not call `ApplyPlayerQuestActionFacts`.
 
 Add one world-locked operation:
 
@@ -447,7 +484,7 @@ Page 1 text:
 
     There, you are fully healed.
 
-Page 1 has no choice and uses the modal's ordinary final Continue button. The action success advances to it; the server does not close the modal.
+Page 1 has `AllowBack=false`, no choice, and only the modal's ordinary final Continue button. The action success advances to it; the server does not close the modal.
 
 Update Crys's `people_and_services` topic in `server/internal/content/information_content.go` so it truthfully identifies instructors and the Healer as current village services while retaining quartermasters, scouts, and other roles as future simulations. Do not broaden the Healer prose or add a dedicated information topic in this plan.
 
@@ -609,9 +646,9 @@ The terrain-only blueprint below is normative. North/high `y` is first. `#` is b
 
 Add the generic action ID, action-dialogue interaction type, separate `ActionDialogueDefinition` family and `ActionDialogueRegistry`, direct action-dialogue cross-reference validation, `actionContent()`, Healer definition/action dialogue, and Crys text described above. Add the seventh content field and fourth source to `NewDefaultRegistry`, but do not add the Healer to `defaultNPCPlacements`. Keep every existing quest-dialogue type and validation path unchanged.
 
-Add the separate action-dialogue protocol payloads and converter so `actionId`, success page index, navigation, and `closesConversation` survive the server boundary without widening quest payloads. Add interaction resolution for `action_dialogue`; retrieve the direct definition from `Registry.ActionDialogues()` with no quest-state variant. Add the action-NPC-only dead-player initial validation without changing quest or information interaction behavior.
+Add the separate action-dialogue protocol payloads and converter so `actionId`, success page index, navigation, and `closesConversation` survive the server boundary without widening quest payloads. Add interaction resolution for `action_dialogue`; retrieve the direct definition from `Registry.ActionDialogues()` with no quest-state variant. Preserve the existing initial interaction checks and generic NPC-interaction quest fact without adding a dead-player special case.
 
-Update content, interaction, and protocol tests. Prove exact seven-field source membership and totals, two fresh source calls, action-registry defensive copies, duplicate action-dialogue ID rejection, unknown action rejection, exactly-one action-choice semantics, out-of-range success/navigation indexes, missing direct action-dialogue rejection, direct Healer resolution, dead initial interaction rejection, and exact three-branch JSON discrimination. Existing quest-dialogue fixtures must compile without action fields and retain their current JSON.
+Update content, interaction, and protocol tests. Prove exact seven-field source membership and totals, two fresh source calls, action-registry defensive copies, duplicate action-dialogue ID rejection, `NPCActionID.Valid()` acceptance/rejection, unknown action rejection, exactly-one action-choice semantics, out-of-range success/navigation indexes, missing direct action-dialogue rejection, direct Healer resolution for both living and dead players, terminal confirmation `AllowBack=false`, and exact three-branch JSON discrimination. Existing quest-dialogue fixtures must compile without action fields and retain their current JSON.
 
 Update TypeScript shared types with the separate `ResolvedActionDialogue` family and map that branch's close field into `ConversationModal`, but do not add command execution yet. Add focused type-level or controller fixtures proving the Healer action dialogue is representable while the existing quest action narrowing remains unchanged.
 
@@ -621,11 +658,11 @@ At this checkpoint the default content catalog contains the Healer, but producti
 
 Add `world.State.PerformNPCAction`, its result/errors, and exhaustive focused tests. Use synthetic maps/players/NPCs or inject an unplaced runtime Healer in tests; do not activate the canonical placement. Prove action-time revalidation and mutation occur under one state lock. Cover missing player/NPC/registry, wrong interaction type, unsupported/unoffered action, wrong zone, just-outside/exact range, dead player, injured player, full-health repeat, above-maximum no-reduction, active status effects preserved, mana/quests/targets/prepared spell unchanged, and every failure leaving the complete player unchanged.
 
-Add protocol command/result builders and the WebSocket `perform_npc_action` handler. Parse and trim request/NPC/action IDs, enforce the existing 128-byte request/NPC bounds and canonical action validity, derive player identity only from the client binding, call the locked state method, map failures, broadcast success to the current zone, and send failure only to the requester. Do not call a store or saver.
+Add protocol command/result builders and the WebSocket `perform_npc_action` handler. Parse and trim request/NPC/action IDs; require all three fields to be nonempty and no more than 128 bytes; use `NPCActionID.Valid()` for canonical action validity; map empty/oversized fields to `invalid_payload` and unknown or unoffered action IDs to `action_unavailable`; derive player identity only from the client binding; call the locked state method; map failures; broadcast success to the current zone; and send failure only to the requester. Do not call a store or saver.
 
-Add transport integration tests with a manually installed runtime Healer. Prove a forged player ID is impossible because none exists in the payload; a request without a bound player fails; an unoffered action fails; moving out of range or dying after initial dialogue causes action-time failure; healing changes only authoritative HP; the requester and another player in the same zone receive the success/vitals; another zone receives nothing; duplicate heal commands cap at maximum; and no persistence adapter is invoked.
+Add transport integration tests with a manually installed runtime Healer. Prove a forged player ID is impossible because none exists in the payload; a request without a bound player fails; empty/oversized fields fail as `invalid_payload`; unknown and valid-but-unoffered actions fail as `action_unavailable`; a dead player can receive the initial action dialogue but receives `player_dead` on `perform_npc_action`; moving out of range or dying after initial dialogue also causes action-time failure; opening the action dialogue retains ordinary NPC-interaction fact behavior; healing changes only authoritative HP and emits no quest/skill action fact; the requester and another player in the same zone receive the success/vitals; another zone receives nothing; duplicate heal commands cap at maximum; and no persistence adapter is invoked.
 
-Add `NPCActionController`, connection send method, GameClient message routing, and NPCController delegation. The controller allows one pending action, generates `npc-action-N` request IDs, uses a ten-second timeout, and records the local player ID with the request. It resolves only when request ID, healed player ID, NPC ID, and action ID all match; this prevents two players whose per-session sequences both produced `npc-action-1` from resolving each other's zone-broadcast result. It still applies authoritative vitals from success messages received without a matching pending request. A late success updates vitals but does not reopen or advance a stale conversation. A failure resolves false so the modal retains page 0 and shows an error. Destroy/invalidation clears pending timers safely.
+Add `NPCActionController`, connection send method, GameClient message routing, and NPCController delegation. The controller allows one pending action, generates `npc-action-N` request IDs, uses a ten-second timeout, and records the local player ID with the request. It resolves only when request ID, healed player ID, NPC ID, and action ID all match; this prevents two players whose per-session sequences both produced `npc-action-1` from resolving each other's zone-broadcast result. It still applies authoritative vitals from success messages received without a matching pending request. A late success updates vitals but does not reopen or advance a stale conversation. `perform` resolves `false` for a correlated server failure, timeout, send failure, or invalidation; it does not itself render modal feedback. Destroy/invalidation clears pending timers safely.
 
 On every success, update the local player and shell when `playerId` is local, otherwise update the remote player view. Show a green `+amount` floating value only when `amount > 0`; full-health zero-amount success still updates/correlates without a misleading `+0`.
 
@@ -634,12 +671,13 @@ Add `NPCController.showActionDialogue` alongside the unchanged quest-only `showR
 - `applyStarted` dispatches the `action_dialogue` branch's `actionDialogue` payload to this adapter;
 - an action-dialogue choice with `action.actionId` calls `NPCActionController.perform(npcId,actionId)`;
 - success returns true and lets the modal follow the authored `nextPageIndex`;
-- failure returns false/throws the existing inline-error path;
+- after a current, non-stale `perform` returns false, throw `new Error("The action could not be completed. Please try again.")` so `ConversationModal` keeps page 0 open and renders the message inline;
+- a destroyed or generation-stale conversation returns false silently because it must not update a replaced modal;
 - close-only choices reach the existing modal with `closesConversation=true` and send no message.
 
 Both adapters produce `ConversationPage[]` for the same `ConversationModal`; do not fork or duplicate the modal.
 
-Add focused client tests for pending correlation, timeout, send failure, exact success, failure, duplicate/unknown response, late success, local/remote vitals, zero-amount display, and destruction. Keep the existing quest-operation tests green.
+Add focused client tests for pending correlation, timeout, send failure, exact success, failure, duplicate/unknown response, late success, local/remote vitals, zero-amount display, and destruction. Add a rendered modal test proving a current action failure leaves page 0 open with the exact inline message, while stale/destroyed completion cannot affect another conversation. Prove page 1 renders Continue without Back. Keep the existing quest-operation tests green.
 
 At this checkpoint the complete action system works in automated tests, but the Healer remains unplaced in production.
 
@@ -667,7 +705,7 @@ Start the server and client with the existing authenticated configuration. Use o
 
 Confirm the `50×50` camera and movement behavior, unchanged chamber/start/Crystal, unchanged west huts/instructors, three-tile-shifted east huts/instructors, eight-column gaps in the two instructor rows, equal inward placement, the two-column gap, and both south-facing entrances in the third village row, both empty huts, unchanged slime ground, isolated northwest hut, and southeast wolf ground. Confirm all walls agree between predicted and authoritative movement.
 
-Take positive damage while remaining alive, approach the Healer from an adjacent interior tile, and open the action dialogue. Select `No, thanks` once and prove it closes without HP change or an action response. Reopen, select `Yes, please!`, and prove the health bar reaches authoritative maximum before page 1 appears. Read `There, you are fully healed.`, press Continue, and confirm client-side closure. Repeat at full HP and confirm harmless success. Automated tests, not a destructive manual scenario, prove zero-HP rejection.
+Take positive damage while remaining alive, approach the Healer from an adjacent interior tile, and open the action dialogue. Select `No, thanks` once and prove it closes without HP change or an action response. Reopen, select `Yes, please!`, and prove the health bar reaches authoritative maximum before page 1 appears. Read `There, you are fully healed.`, confirm that page 1 offers Continue but no Back, press Continue, and confirm client-side closure. Repeat at full HP and confirm harmless success. Automated tests, not a destructive manual scenario, prove a dead player may resolve the dialogue but receives `player_dead` if it submits `heal`.
 
 Confirm a nearby client is not required for manual acceptance because transport tests prove zone visibility. Confirm an ordinary monster can remain in combat with the player while healing; there is no combat-state gate. Confirm mana and effects are unchanged. Save-and-leave, reconnect, and verify the healed current HP persists.
 
@@ -792,13 +830,13 @@ Open `http://localhost:5173`, use the existing authenticated character flow, and
 
 The implementation is accepted only when the following observable behavior holds.
 
-The default content registry contains exactly one action source, one action NPC, and one separately registered action dialogue. Construction fails for unknown action IDs, duplicate or missing direct action dialogues, malformed close semantics, invalid page indexes, or action NPCs referencing quest groups instead of action-dialogue IDs. Existing quest dialogue definitions, registry behavior, payloads, and information dialogue behavior remain byte/semantically equivalent except for the intentional Crys people/services prose update.
+The default content registry contains exactly one action source, one action NPC, and one separately registered action dialogue. `NPCActionID.Valid()` accepts `heal` and rejects unknown IDs. Construction fails for unknown action IDs, duplicate or missing direct action dialogues, malformed close semantics, invalid page indexes, or action NPCs referencing quest groups instead of action-dialogue IDs. Existing quest dialogue definitions, registry behavior, payloads, and information dialogue behavior remain byte/semantically equivalent except for the intentional Crys people/services prose update.
 
-Speaking with the live Healer at `(28,41)` opens a two-page `action_dialogue`. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
+Speaking with the live Healer at `(28,41)` opens a two-page `action_dialogue`, including when the bound player is dead. Opening it retains the ordinary `ActionFactNPCInteraction` behavior and may satisfy a future explicitly authored `talk_to_npc` requirement; no current quest targets the Healer. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
 
-At action time the server validates the bound living player, runtime Healer, immutable offered action, zone, and range in the same locked operation that changes HP. A forged, stale, out-of-range, wrong-zone, dead, unknown, or unoffered request fails without mutation. An injured living player reaches calculated maximum HP. A player at/above maximum loses no HP and succeeds with zero applied healing. Mana, effects, targets, prepared spells, cooldowns, quests, inventory, skills, XP, and lairs remain unchanged.
+At action time the server validates the bound living player, canonical action ID, runtime Healer, immutable offered action, zone, and range in the same locked operation that changes HP. Empty or oversized command fields fail as `invalid_payload`; unknown or valid-but-unoffered actions fail as `action_unavailable`. A forged, stale, out-of-range, wrong-zone, dead, unknown, or unoffered request fails without mutation. An injured living player reaches calculated maximum HP. A player at/above maximum loses no HP and succeeds with zero applied healing. The `heal` action emits no quest or skill fact; mana, effects, targets, prepared spells, cooldowns, quests, inventory, skills, XP, and lairs remain unchanged.
 
-The successful action result is visible to the zone. Every client updates the healed player's vitals; only the requester whose pending request ID, local player ID, NPC ID, and action ID all match advances to `There, you are fully healed.` Continue closes the modal locally. A late success still updates authoritative vitals but cannot reopen or advance a stale conversation. A failure leaves the offer page open with an inline error.
+The successful action result is visible to the zone. Every client updates the healed player's vitals; only the requester whose pending request ID, local player ID, NPC ID, and action ID all match advances to `There, you are fully healed.` That terminal page has Continue and no Back; Continue closes the modal locally. A late success still updates authoritative vitals but cannot reopen or advance a stale conversation. After a current `perform` failure, `showActionDialogue` throws `The action could not be completed. Please try again.` so the modal leaves the offer page open and renders that exact inline error. Stale or destroyed completion does not alter a replacement conversation.
 
 Healing makes no direct database call. Save-and-leave persists the resulting `CurrentHP`; unexpected disconnect retains the existing crash-loss semantics. No migration or RPC signature changes.
 
@@ -881,6 +919,8 @@ The final content interfaces include:
 
     const NPCActionIDHeal NPCActionID = "heal"
 
+    func (id NPCActionID) Valid() bool
+
     const NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
 
     type ActionDialogueActionDefinition struct {
@@ -956,3 +996,5 @@ Plan revision note (2026-07-24 22:35Z): Replaced the proposed quest/action choic
 Plan revision note (2026-07-24 22:54Z): Reduced only the northern village-pair gap to two complete walkable columns. Kept the north-west hut and Healer at `x=23..27` and `(25,41)`, moved the empty north-east hut to `x=30..34` with center `(32,41)`, shortened its access lane, regenerated the five affected blueprint rows, and updated the proven terrain counts to `stone=312`, `dirt=413`, and `grass=1775`. The two instructor rows retain their eight-column spacing. No application code or map data was changed.
 
 Plan revision note (2026-07-24 23:01Z): Superseded the one-sided northern-hut move. Both northern huts now move inward by three tiles to `x=26..30` and `x=33..37`, preserving equal movement and the two-column `x=31..32` gap. Both remain centered at `y=41`, use south-facing doors `(28,39)` and `(35,39)` toward the plaza center at `y=31`, and share a southern access lane. The Healer moves to `(28,41)`; the empty hut center is `(35,41)`. Regenerated the six affected blueprint rows and updated counts to `stone=312`, `dirt=414`, and `grass=1774`. No application code or map data was changed.
+
+Plan revision note (2026-07-24 23:34Z): Resolved the action-flow review. `NPCActionID.Valid()` is now the shared canonical-ID API, while `NPCOffersAction` remains the per-NPC ownership check. Initial Healer interaction does not special-case dead players; `PerformNPCAction` remains the sole authoritative living-state gate, and the future death modal/revival system is deferred. Opening the dialogue preserves the ordinary NPC-interaction quest fact, while `heal` emits no quest or skill fact. A current failed `perform` result is converted into an exact thrown inline error, and confirmation page 1 has `AllowBack=false`. No application code was changed.
