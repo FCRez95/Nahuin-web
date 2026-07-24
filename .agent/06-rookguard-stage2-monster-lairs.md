@@ -22,6 +22,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 - [x] (2026-07-24 04:15Z) Created this implementation-ready ExecPlan. No application code, tests, map data, product documentation, dependencies, or database files were changed.
 - [x] (2026-07-24 16:46Z) Incorporated the approved design remarks and prototyped the revised exact geometry: 1,681 serialized cells, 240 blocked stone cells, 339 walkable dirt cells, 1,102 walkable grass cells, and all 1,441 walkable cells reachable from the shifted Stage 2 start.
 - [x] (2026-07-24 18:41Z) Incorporated the independent plan review and final user decisions: removed player relocation, made map delivery precede activation, accepted a temporarily monster-free legacy Zone 1, made timer units and broadcast-zone discovery exact, and narrowed the manual walkthrough to one client.
+- [x] (2026-07-24 18:52Z) Made invalid-character handling exclusively user-owned outside this ExecPlan and prohibited coding agents from inspecting or mutating character records.
 - [ ] Milestone 1: add and validate the generic runtime lair/slot controller with deterministic tests.
 - [ ] Milestone 2: generate the synchronized `41×41` map, relocate the Stage 2 start/NPCs, author the default lairs, and prove the inactive definitions against the real map.
 - [ ] Milestone 3: activate the two Stage 2 lairs at startup, retire the legacy Zone 1 spawn list, and integrate population changes with the game loop and complete client roster reconciliation.
@@ -60,7 +61,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
   Evidence: server walkability indexes serialized coordinates; client terrain, entities, pointer conversion, and camera bounds all use `GameplayMap.width`, `height`, and tile coordinates. A full `41×41` file needs data and tests, not a new rendering layer.
 
 - Observation: Shifting the chamber west necessarily changes some formerly valid Stage 2 terrain into the chamber's new right/north walls.
-  Evidence: the current chamber spans `x=3..15,y=0..12`; the revised chamber spans `x=0..12,y=0..12`. Formerly walkable cells along `x=12,y=1..11` and the old north entrance can become blocked. Existing characters are disposable at this stage, so this plan deliberately leaves their saved coordinates untouched; an invalid character may be corrected directly in the database or deleted and recreated.
+  Evidence: the current chamber spans `x=3..15,y=0..12`; the revised chamber spans `x=0..12,y=0..12`. Formerly walkable cells along `x=12,y=1..11` and the old north entrance can become blocked. Existing characters are disposable at this stage, so this plan deliberately leaves every saved character record untouched. Only the user may handle an invalid character outside this ExecPlan.
 
 - Observation: The existing collision model explicitly lets already-overlapping bodies move apart.
   Evidence: player/monster, monster/monster, and monster/NPC collision helpers compare current and next distance and accept a step that does not worsen an existing overlap. A due respawn therefore does not need to wait for an unoccupied slot; a temporary overlap can recover through the same rule.
@@ -129,7 +130,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
   Date/Author: 2026-07-24 / User and Codex
 
 - Decision: Do not inspect or relocate loaded characters when the Stage 2 map changes.
-  Rationale: Current characters are disposable. Adding entry-time recovery, persistence writes, or coordinate migration would expand this feature for temporary data. A saved character may therefore load on newly blocked terrain; the developer may correct its database coordinates or delete and recreate it.
+  Rationale: Current characters are disposable. Adding entry-time recovery, persistence writes, or coordinate migration would expand this feature for temporary data. A saved character may therefore load on newly blocked terrain. Coding agents must not inspect, query, modify, relocate, delete, or recreate character records; the user alone handles any invalid character manually outside this work.
   Date/Author: 2026-07-24 / User and Codex
 
 - Decision: Deliver and validate the revised map, relocated NPCs, and default lair definitions before production startup activates those lairs.
@@ -188,7 +189,7 @@ After the approved westward chamber shift and northeast village relocation, the 
 
 `server/internal/world/zones.go::RookGuardStageTwoStartPosition` and the position variables in `server/internal/world/state_npcs.go` own these runtime coordinates. Immutable content identities, quest targets, dialogue, visual IDs, interaction ranges, and NPC body radii do not change.
 
-Because the new chamber right/north walls cover some formerly walkable cells, an existing saved Stage 2 coordinate can become invalid. Do not add entry-time validation, relocation, persistence writes, or a data migration. Loading preserves the stored coordinate exactly. During development, the User repair an affected character directly in the database or delete and recreate it. A character newly advancing from Stage 1 still enters at the revised `RookGuardStageTwoStartPosition` `(6,4)`.
+Because the new chamber right/north walls cover some formerly walkable cells, an existing saved Stage 2 coordinate can become invalid. Do not add entry-time validation, relocation, persistence writes, or a data migration. Loading preserves the stored coordinate exactly. Coding agents must not inspect or query live character records and must not modify, relocate, delete, or recreate any character. If an existing character becomes invalid, the user alone will handle it manually outside this ExecPlan. A character newly advancing from Stage 1 still enters at the revised `RookGuardStageTwoStartPosition` `(6,4)`.
 
 ## Target Lair Contract
 
@@ -434,7 +435,7 @@ Use a four-direction flood fill from `(6,4)` and require all 1,441 walkable cell
 
 Move the runtime coordinates in `server/internal/world/zones.go` and `server/internal/world/state_npcs.go` to the exact target values from `Context and Orientation`. Update exact-coordinate assertions in `server/internal/world/state_npcs_test.go`, `server/internal/protocol/snapshots_test.go`, and coordinate-sensitive transport tests. Retain initialization walkability, NPC non-overlap, hut approach, and Crys side-passage coverage at the new locations.
 
-Do not add entry-time position validation or relocation. Existing saved Stage 2 coordinates pass through unchanged, even if the new map blocks them. Tests should prove only that a new Stage 1-to-Stage 2 transition uses `(6,4)` and that the relocated start/NPC bodies are valid on the target map; do not add a saved-position fallback test.
+Do not add entry-time position validation or relocation. Existing saved Stage 2 coordinates pass through unchanged, even if the new map blocks them. Do not inspect or query character records to identify affected characters. Tests should prove only that a new Stage 1-to-Stage 2 transition uses `(6,4)` and that the relocated start/NPC bodies are valid on the target map; do not add a saved-position fallback test.
 
 Add `DefaultRookGuardMonsterLairs` with the exact two-lair/six-location/thirty-slot contract. Tests must assert fresh definitions, exact IDs/order/zone/type/delay/positions, fifteen slots per lair, five per location, valid monster types, no overlap, and stable generated identities.
 
@@ -597,7 +598,7 @@ Every lair roster mutation causes a full `monster_state` broadcast to the lair z
 
 The server and client Stage 2 map files are byte-identical complete `41×41` squares with exactly 1,681 cells and the documented terrain counts. Automated geometry rejects a missing/duplicate/unsorted coordinate, wrong outer/chamber/hut wall, added lair/village wall, altered two-tile road/plaza/door/spawn cross, unreachable walkable cell, invalid authored body placement, or client/server divergence.
 
-The shifted start `(6,4)`, centered Crystal `(6,6)`, relocated Crys `(30,31)`, and four relocated instructors remain usable. A newly transitioned Stage 2 character starts at `(6,4)`. A loaded character keeps its stored coordinate without map validation or relocation; if that coordinate is invalid after the map shift, manually repair the disposable character's database row or delete and recreate it. The player can walk from the chamber to both open lairs and the northeast village, see the expected populations, lure a monster beyond its authored area, fight and loot normally, and return to every NPC. No new asset, map layer, protocol field, persistence table, or database migration is required.
+The shifted start `(6,4)`, centered Crystal `(6,6)`, relocated Crys `(30,31)`, and four relocated instructors remain usable. A newly transitioned Stage 2 character starts at `(6,4)`. A loaded character keeps its stored coordinate without map validation or relocation. Validity of pre-existing character records after the map shift is outside implementation and acceptance; coding agents take no action on those records, and only the user may handle an invalid character separately. The player can walk from the chamber to both open lairs and the northeast village, see the expected populations, lure a monster beyond its authored area, fight and loot normally, and return to every NPC. No new asset, map layer, protocol field, persistence table, or database migration is required.
 
 All final Go formatting/vet/test/race gates, client test/type/build gates, map comparison, and `git diff --check` pass. Automated server integration proves affected-zone selection and complete roster content; the one-client desktop and narrow-viewport walkthrough confirms the open square map, camera, permitted wall set, roads, relocated village, populations, luring, death, immediate-due respawn, and instructor combat progress.
 
@@ -611,7 +612,7 @@ Lair updates are naturally repeatable. Stable slots and IDs make extra ticks har
 
 Milestone 1 is a safe stop because no production spawn path changes. Milestone 2 is also a safe stop: it installs the real map and proves default definitions against that map without activating them. During Milestone 3, remove the old Zone 1 entry calls only in the same checkpoint that installs startup lairs. If startup activation fails, fix the lair definitions or real map; do not restore both production authorities.
 
-Milestone 2 deliberately relocates the chamber and village, so it does not promise that every former Stage 2 coordinate remains valid. Do not add entry recovery, an entry-time database write, or a coordinate migration. Saved coordinates remain untouched, and correction or deletion of a disposable invalid character is a manual development action outside this implementation.
+Milestone 2 deliberately relocates the chamber and village, so it does not promise that every former Stage 2 coordinate remains valid. Do not add entry recovery, an entry-time database write, or a coordinate migration. Saved coordinates remain untouched. Coding agents must not inspect, query, correct, delete, or recreate character records; only the user may handle an invalid disposable character outside this ExecPlan.
 
 No destructive database command belongs in this work. Do not run `supabase db reset`. Lairs, slots, monsters, and timers are intentionally lost on process restart and reconstructed at full population.
 
@@ -696,4 +697,6 @@ Plan revision note (2026-07-24 04:19Z): Made the slot/monster ID equality prescr
 
 Plan revision note (2026-07-24 16:46Z): Replaced the original walled eastern-enclosure map with the approved open `41×41` disposition: the proportional chamber and centered Crystal shift west, slimes live north, wolves east, and the relocated village northeast along a two-tile road network. Removed occupied-slot respawn delays, explicitly allowed monsters to be lured beyond lair areas, clarified stable-ID population reconciliation as a cheap server-only lookup pass, and added narrow entry recovery for saved positions invalidated by the relocation. No feature code or map data was implemented.
 
-Plan revision note (2026-07-24 18:41Z): Reordered implementation so the target map, relocated NPCs, and real default definitions are proven before fatal startup activation. Removed all automatic saved-character recovery by user decision; invalid disposable characters are repaired or recreated manually. Accepted a temporarily monster-free legacy Zone 1, renamed the slot deadline to explicit Unix milliseconds, preserved dead standalone-monster zones in roster discovery, limited the manual walkthrough to one client with automated broadcast coverage, and prescribed the temporary map-generator path and command. No feature code or map data was implemented.
+Plan revision note (2026-07-24 18:41Z): Reordered implementation so the target map, relocated NPCs, and real default definitions are proven before fatal startup activation. Removed all automatic saved-character recovery by user decision; invalid disposable characters are user-managed outside implementation. Accepted a temporarily monster-free legacy Zone 1, renamed the slot deadline to explicit Unix milliseconds, preserved dead standalone-monster zones in roster discovery, limited the manual walkthrough to one client with automated broadcast coverage, and prescribed the temporary map-generator path and command. No feature code or map data was implemented.
+
+Plan revision note (2026-07-24 18:52Z): Clarified that coding agents must not inspect, query, modify, relocate, delete, or recreate character records. Handling any character invalidated by the map shift belongs exclusively to the user outside this ExecPlan. No application code, map data, or character data was changed.
