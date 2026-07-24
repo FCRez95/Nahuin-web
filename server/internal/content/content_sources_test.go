@@ -62,6 +62,150 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 	}
 }
 
+func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
+	tests := []struct {
+		name        string
+		definitions contentDefinitions
+		counts      [6]int
+	}{
+		{
+			name:        "gateway crystal",
+			definitions: gatewayCrystalContent(),
+			counts:      [6]int{1, 1, 4, 1, 1, 0},
+		},
+		{
+			name:        "information",
+			definitions: informationContent(),
+			counts:      [6]int{0, 1, 0, 0, 0, 1},
+		},
+		{
+			name:        "instructors",
+			definitions: instructorContent(),
+			counts:      [6]int{8, 4, 31, 8, 4, 0},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := [6]int{
+				len(test.definitions.quests),
+				len(test.definitions.npcs),
+				len(test.definitions.dialogues),
+				len(test.definitions.dialogueSets),
+				len(test.definitions.dialogueGroups),
+				len(test.definitions.informationDialogues),
+			}
+			if got != test.counts {
+				t.Fatalf("source counts = %v, want %v", got, test.counts)
+			}
+		})
+	}
+
+	gateway := tests[0].definitions
+	if gateway.quests[0].QuestID != QuestIDRookGuardFirstStepsBeyondStone ||
+		gateway.npcs[0].NPCID != NPCIDRookGuardGatewayCrystal ||
+		gateway.dialogueSets[0].ID != DialogueSetIDRookGuardGatewayCrystal ||
+		gateway.dialogueGroups[0].ID != DialogueSetIDRookGuardGatewayCrystal {
+		t.Fatalf("unexpected Gateway Crystal membership: %+v", gateway)
+	}
+	for _, npc := range gateway.npcs {
+		if npc.NPCID == NPCIDRookGuardCrys {
+			t.Fatal("Gateway Crystal content must not own Crys")
+		}
+	}
+	if len(gateway.informationDialogues) != 0 {
+		t.Fatal("Gateway Crystal content must not own information dialogues")
+	}
+
+	information := tests[1].definitions
+	if information.npcs[0].NPCID != NPCIDRookGuardCrys ||
+		information.informationDialogues[0].ID != InformationDialogueIDRookGuardCrys {
+		t.Fatalf("unexpected information membership: %+v", information)
+	}
+	if len(information.quests) != 0 || len(information.dialogues) != 0 ||
+		len(information.dialogueSets) != 0 || len(information.dialogueGroups) != 0 {
+		t.Fatal("information content must not own quest dialogue content")
+	}
+
+	instructors := tests[2].definitions
+	if instructors.quests[0].QuestID != QuestIDRookGuardAxeFightingInitiation ||
+		instructors.npcs[0].NPCID != NPCIDRookGuardMeleeWeaponsInstructor ||
+		instructors.dialogueGroups[0].ID != DialogueGroupIDRookGuardMeleeWeaponsInstructor {
+		t.Fatalf("unexpected instructor membership: %+v", instructors)
+	}
+
+	definitions := mergeContentDefinitions(gateway, information, instructors)
+	registry, err := NewRegistry(
+		definitions.quests,
+		definitions.npcs,
+		definitions.dialogues,
+		definitions.dialogueSets,
+		definitions.dialogueGroups,
+		definitions.informationDialogues,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 6 ||
+		len(registry.Dialogues().All()) != 35 || len(registry.Dialogues().Sets()) != 9 ||
+		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 {
+		t.Fatalf(
+			"unexpected composed catalog: quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d",
+			len(registry.Quests().All()),
+			len(registry.NPCs().All()),
+			len(registry.Dialogues().All()),
+			len(registry.Dialogues().Sets()),
+			len(registry.Dialogues().Groups()),
+			len(registry.InformationDialogues().All()),
+		)
+	}
+	crys, ok := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
+	if !ok {
+		t.Fatal("composed registry is missing Crys information")
+	}
+	wantTopicIDs := []string{
+		"rookguard_gateway_crystal",
+		"people_and_services",
+		"hunting_areas",
+		"skills",
+		"shops_and_equipment",
+		"learning_skills",
+		"melee_weapons_instructor",
+		"ranged_weapons_instructor",
+		"support_skills_instructor",
+		"effective_combat_instructor",
+	}
+	if got := informationTopicIDs(crys.Topics); !reflect.DeepEqual(got, wantTopicIDs) {
+		t.Fatalf("Crys topic order = %v, want %v", got, wantTopicIDs)
+	}
+}
+
+func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
+	gatewayFirst := gatewayCrystalContent()
+	gatewayFirst.quests[0].Requirements[0].TargetID = "mutated"
+	gatewayFirst.dialogues[0].Pages[3].Choices[0].Action.QuestID = "mutated"
+	gatewaySecond := gatewayCrystalContent()
+	if gatewaySecond.quests[0].Requirements[0].TargetID != NPCIDRookGuardCrys {
+		t.Fatal("Gateway quest requirements leaked between source calls")
+	}
+	if gatewaySecond.dialogues[0].Pages[3].Choices[0].Action.QuestID != QuestIDRookGuardFirstStepsBeyondStone {
+		t.Fatal("Gateway dialogue actions leaked between source calls")
+	}
+
+	instructorFirst := instructorContent()
+	instructorFirst.dialogueGroups[0].LessonSetIDs[0] = "mutated"
+	instructorSecond := instructorContent()
+	if instructorSecond.dialogueGroups[0].LessonSetIDs[0] != QuestIDRookGuardAxeFightingInitiation+"_dialogues" {
+		t.Fatal("instructor dialogue groups leaked between source calls")
+	}
+
+	informationFirst := informationContent()
+	informationFirst.informationDialogues[0].Topics[0].Text = "mutated"
+	informationSecond := informationContent()
+	if informationSecond.informationDialogues[0].Topics[0].Text == "mutated" {
+		t.Fatal("information topics leaked between source calls")
+	}
+}
+
 func questIDs(definitions []QuestDefinition) []string {
 	ids := make([]string, len(definitions))
 	for index, definition := range definitions {
@@ -106,6 +250,14 @@ func informationDialogueIDs(definitions []InformationDialogueDefinition) []strin
 	ids := make([]string, len(definitions))
 	for index, definition := range definitions {
 		ids[index] = definition.ID
+	}
+	return ids
+}
+
+func informationTopicIDs(definitions []InformationDialogueTopicDefinition) []string {
+	ids := make([]string, len(definitions))
+	for index, definition := range definitions {
+		ids[index] = definition.TopicID
 	}
 	return ids
 }

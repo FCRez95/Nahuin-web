@@ -15,7 +15,7 @@ This is an internal organization change, not a gameplay change. A player enterin
 - [x] (2026-07-24 03:10Z) Verified the clean baseline: the focused content/interaction/questflow/world/protocol/transport tests and `go test ./...` pass from `server`.
 - [x] (2026-07-24 03:10Z) Created this implementation-ready ExecPlan. No application code, tests, product documentation, maps, protocol definitions, or database files were changed.
 - [x] (2026-07-24 03:32Z) Milestone 1: introduced the common content bundle, converted instructor assembly without relocating authored content, added six-field merge coverage, and passed the focused content and consumer suites.
-- [ ] Milestone 2: extract Gateway Crystal and information-NPC content, remove patch-style Crys construction, and reduce `registry.go` to explicit composition.
+- [x] (2026-07-24 03:35Z) Milestone 2: extracted Gateway Crystal and Crys/information content, flattened the canonical ten-topic hierarchy, deleted the patch function, reduced `NewDefaultRegistry` to explicit composition, and passed source-membership, freshness, audit, and focused consumer checks.
 - [ ] Milestone 3: complete source-boundary, ordering, failure, behavioral, startup, and repository-hygiene validation.
 
 ## Surprises & Discoveries
@@ -94,7 +94,7 @@ This is an internal organization change, not a gameplay change. A player enterin
 
 ## Outcomes & Retrospective
 
-Research and planning are complete, and Milestone 1 has established the common `contentDefinitions` assembly contract without moving authored definitions. The current design can be reorganized entirely within `server/internal/content` while retaining every importing package path and runtime contract. Existing aggregate validation is already sufficient for the important cross-source relationship: Gateway Crystal Quest 1 may refer to the Crys NPC supplied by information content, and construction fails if either side is absent.
+Research and planning are complete. Milestone 1 established the common `contentDefinitions` assembly contract, and Milestone 2 completed the source split: Gateway Crystal content now owns Quest 1 and its dialogue family, information content owns Crys and the final ten-topic hierarchy, and instructor content returns the same common bundle. `NewDefaultRegistry` is now only the explicit three-source composition root plus `NewRegistry` construction. All focused content and consumer tests pass, and the generic-file audit finds only the expected `gatewayCrystalContent()` composition call in `registry.go`.
 
 At completion, update this section with the final file ownership, exact test and smoke results, any deviations from the prescribed bundle interface, and confirmation that the generic files contain no authored RookGuard identifiers or prose. If a source split exposes a previously hidden content mismatch, record it in `Surprises & Discoveries`; do not silently “fix” prose or gameplay as part of this organization-only plan.
 
@@ -442,3 +442,5 @@ Do not add methods to `Registry` for source registration. Do not expose `content
 Plan revision note (2026-07-24 03:10Z): Created the initial research-only ExecPlan for extracting Gateway Crystal, Crys/information, and instructor definitions into uniform explicit sources backed by one internal content bundle. The plan preserves all existing gameplay and exported identities, retains aggregate validation, rejects hidden dynamic registration, and requires exact catalog/source-boundary regressions. No application code, tests, product documentation, maps, protocols, or database files were changed.
 
 Plan revision note (2026-07-24 03:32Z): Completed Milestone 1. Added the six-field `contentDefinitions` bundle and ordered merge helper, adapted instructor assembly to return the bundle, retained all authored content in place, and added merge/source-preservation coverage. The focused suite passed after rerunning transport tests with the loopback permission required by `httptest`.
+
+Plan revision note (2026-07-24 03:35Z): Completed Milestone 2. Moved the unchanged Gateway Crystal identities and authored catalog into `gateway_crystal_content.go`, moved Crys and the complete canonical information hierarchy into `information_content.go`, removed `crys_skills_information.go`, named the durable Crys information ID, and reduced the default registry to three explicit sources. Exact source counts, catalog totals, topic order, and fresh nested construction now have focused coverage; all prescribed consumer packages pass.

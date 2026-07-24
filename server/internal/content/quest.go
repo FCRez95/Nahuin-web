@@ -6,15 +6,6 @@ import (
 	"strings"
 )
 
-const (
-	QuestIDRookGuardFirstStepsBeyondStone    = "rookguard_first_steps_beyond_stone"
-	NPCIDRookGuardGatewayCrystal             = "rookguard_gateway_crystal"
-	NPCIDRookGuardCrys                       = "rookguard_crys"
-	QuestTargetIDRookGuardCrys               = NPCIDRookGuardCrys
-	QuestRequirementIDSpeakWithCrys          = "speak_with_crys"
-	QuestRequirementIDReturnToGatewayCrystal = "return_to_gateway_crystal"
-)
-
 type QuestRequirementType string
 
 const (

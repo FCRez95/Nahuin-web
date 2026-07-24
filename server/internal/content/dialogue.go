@@ -7,12 +7,6 @@ import (
 )
 
 const (
-	DialogueSetIDRookGuardGatewayCrystal = "rookguard_gateway_crystal_dialogues"
-	DialogueIDRookGuardGatewayOffer      = "rookguard_gateway_crystal_offer"
-	DialogueIDRookGuardGatewayActive     = "rookguard_gateway_crystal_active"
-	DialogueIDRookGuardGatewayReady      = "rookguard_gateway_crystal_ready_to_turn_in"
-	DialogueIDRookGuardGatewayCompleted  = "rookguard_gateway_crystal_completed"
-
 	DialogueActionTypeAcceptQuest   = "accept_quest"
 	DialogueActionTypeCompleteQuest = "complete_quest"
 

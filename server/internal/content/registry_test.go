@@ -37,10 +37,10 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		t.Fatalf("unexpected Crystal definition: %+v", crystal)
 	}
 	crys, _ := registry.NPCs().Get(NPCIDRookGuardCrys)
-	if crys.Name != "Crys" || crys.BodyRadius != 0.35 || crys.InteractionDistance != 1 || crys.VisualID != NPCIDRookGuardCrys || crys.InteractionType != NPCInteractionTypeInformationDialogue || crys.InteractionContentID != "rookguard_crys_information" {
+	if crys.Name != "Crys" || crys.BodyRadius != 0.35 || crys.InteractionDistance != 1 || crys.VisualID != NPCIDRookGuardCrys || crys.InteractionType != NPCInteractionTypeInformationDialogue || crys.InteractionContentID != InformationDialogueIDRookGuardCrys {
 		t.Fatalf("unexpected Crys definition: %+v", crys)
 	}
-	information, ok := registry.InformationDialogues().Get("rookguard_crys_information")
+	information, ok := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 10 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
 		t.Fatalf("unexpected Crys information: %+v", information)
 	}
@@ -170,7 +170,7 @@ func TestDefaultRegistryContainsCanonicalInstructorLessonsAndGroups(t *testing.T
 
 func TestProductionCrysSkillsHierarchyIsExact(t *testing.T) {
 	registry := mustDefaultRegistry(t)
-	future, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	future, _ := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	roots := []string{}
 	children := []string{}
 	for _, topic := range future.Topics {
@@ -239,9 +239,9 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 	if againDialogue.Pages[0].Text == "mutated page" || againDialogue.Pages[3].AllowBack == nil || *againDialogue.Pages[3].AllowBack || againDialogue.Pages[3].TaskStatus.Title == "mutated task" || againDialogue.Pages[3].Choices[0].ChoiceID == "mutated choice" || againDialogue.Pages[3].Choices[0].Action.QuestID == "mutated quest" {
 		t.Fatal("dialogue lookup leaked nested registry state")
 	}
-	information, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	information, _ := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	information.Topics[0].Text = "mutated information"
-	againInformation, _ := registry.InformationDialogues().Get("rookguard_crys_information")
+	againInformation, _ := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	if againInformation.Topics[0].Text == "mutated information" {
 		t.Fatal("information dialogue lookup leaked nested registry state")
 	}
