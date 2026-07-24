@@ -92,7 +92,7 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		tiles[expectedCell] = tile
 		counts[tile.TileID]++
 	}
-	if len(tiles) != 1681 || len(counts) != 3 || counts["stone"] != 240 || counts["dirt"] != 339 || counts["grass"] != 1102 {
+	if len(tiles) != 1681 || len(counts) != 3 || counts["stone"] != 240 || counts["dirt"] != 355 || counts["grass"] != 1086 {
 		t.Fatalf("unexpected square/counts: cells=%d counts=%v", len(tiles), counts)
 	}
 
@@ -172,10 +172,12 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		}
 	}
 	for _, openGrass := range []Position{
-		{X: 1, Y: 17},
-		{X: 13, Y: 17},
-		{X: 15, Y: 4},
-		{X: 28, Y: 9},
+		{X: 1, Y: 34},
+		{X: 13, Y: 34},
+		{X: 5, Y: 31},
+		{X: 32, Y: 4},
+		{X: 39, Y: 7},
+		{X: 33, Y: 9},
 		{X: 22, Y: 31},
 		{X: 38, Y: 31},
 	} {
@@ -205,8 +207,9 @@ func expectedRookGuardStageTwoTileID(x, y int) string {
 	if inRectangle(x, y, 6, 7, 12, 14) ||
 		inRectangle(x, y, 6, 30, 13, 14) ||
 		inRectangle(x, y, 29, 30, 13, 39) ||
-		inRectangle(x, y, 6, 7, 14, 20) ||
-		inRectangle(x, y, 20, 21, 10, 14) ||
+		inRectangle(x, y, 6, 6, 14, 38) ||
+		inRectangle(x, y, 30, 36, 13, 13) ||
+		inRectangle(x, y, 36, 36, 4, 13) ||
 		inRectangle(x, y, 28, 32, 29, 33) ||
 		inRectangle(x, y, 27, 33, 27, 28) ||
 		inRectangle(x, y, 27, 33, 34, 35) {

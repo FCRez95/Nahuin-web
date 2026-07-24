@@ -294,12 +294,12 @@ func TestInitializeMonsterLairsRejectsRepeatedInitialization(t *testing.T) {
 		t.Fatal(err)
 	}
 	beforeLairs := state.MonsterLairCopies()
-	beforeMonsters := state.MonsterCopies()
+	beforeMonsters := cloneRuntimeMonsterMap(state.Monsters)
 	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, time.UnixMilli(2)); err == nil {
 		t.Fatal("repeated initialization must fail")
 	}
 	if !reflect.DeepEqual(state.MonsterLairCopies(), beforeLairs) ||
-		!reflect.DeepEqual(state.MonsterCopies(), beforeMonsters) {
+		!reflect.DeepEqual(state.Monsters, beforeMonsters) {
 		t.Fatal("repeated initialization changed runtime state")
 	}
 }
@@ -569,18 +569,18 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 			lairID:      "rookguard_slime_lair",
 			monsterType: "slime",
 			locations: []monsterLairLocationCenter{
-				{locationID: "slime_west", position: Position{X: 3, Y: 17}},
-				{locationID: "slime_east", position: Position{X: 10, Y: 17}},
-				{locationID: "slime_north", position: Position{X: 6, Y: 24}},
+				{locationID: "slime_west", position: Position{X: 3, Y: 34}},
+				{locationID: "slime_east", position: Position{X: 10, Y: 34}},
+				{locationID: "slime_north", position: Position{X: 6, Y: 38}},
 			},
 		},
 		{
 			lairID:      "rookguard_wolf_lair",
 			monsterType: "wolf",
 			locations: []monsterLairLocationCenter{
-				{locationID: "wolf_west", position: Position{X: 17, Y: 4}},
-				{locationID: "wolf_east", position: Position{X: 25, Y: 4}},
-				{locationID: "wolf_north", position: Position{X: 24, Y: 9}},
+				{locationID: "wolf_west", position: Position{X: 34, Y: 4}},
+				{locationID: "wolf_east", position: Position{X: 38, Y: 4}},
+				{locationID: "wolf_north", position: Position{X: 36, Y: 9}},
 			},
 		},
 	}
@@ -615,7 +615,7 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 
 	definitions[0].Locations[0].Populations[0].SpawnPositions[0] = Position{X: 999, Y: 999}
 	fresh := DefaultRookGuardMonsterLairs()
-	if fresh[0].Locations[0].Populations[0].SpawnPositions[0] != (Position{X: 3, Y: 17}) {
+	if fresh[0].Locations[0].Populations[0].SpawnPositions[0] != (Position{X: 3, Y: 34}) {
 		t.Fatal("default lair definitions share nested slices between calls")
 	}
 }

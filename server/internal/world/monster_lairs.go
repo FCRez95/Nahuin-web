@@ -56,18 +56,18 @@ func DefaultRookGuardMonsterLairs() []MonsterLairDefinition {
 			"rookguard_slime_lair",
 			"slime",
 			[]monsterLairLocationCenter{
-				{locationID: "slime_west", position: Position{X: 3, Y: 17}},
-				{locationID: "slime_east", position: Position{X: 10, Y: 17}},
-				{locationID: "slime_north", position: Position{X: 6, Y: 24}},
+				{locationID: "slime_west", position: Position{X: 3, Y: 34}},
+				{locationID: "slime_east", position: Position{X: 10, Y: 34}},
+				{locationID: "slime_north", position: Position{X: 6, Y: 38}},
 			},
 		),
 		monsterLairDefinition(
 			"rookguard_wolf_lair",
 			"wolf",
 			[]monsterLairLocationCenter{
-				{locationID: "wolf_west", position: Position{X: 17, Y: 4}},
-				{locationID: "wolf_east", position: Position{X: 25, Y: 4}},
-				{locationID: "wolf_north", position: Position{X: 24, Y: 9}},
+				{locationID: "wolf_west", position: Position{X: 34, Y: 4}},
+				{locationID: "wolf_east", position: Position{X: 38, Y: 4}},
+				{locationID: "wolf_north", position: Position{X: 36, Y: 9}},
 			},
 		),
 	}

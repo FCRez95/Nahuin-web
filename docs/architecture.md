@@ -256,7 +256,7 @@ The server loads multiple gameplay maps:
 
 `rookguard_zone1` is treated as a private tutorial zone. It hides other players and ignores other-player collision. Other zones are online zones where visible player lists and movement broadcasts include other players.
 
-`rookguard_zone2` is a complete open `41×41` online map. Its southwest Crystal chamber connects by two-tile roads to the northern slime ground, eastern wolf ground, and northeast instructor village. Only the outer boundary, Crystal chamber, and four instructor huts are blocked stone. This gives the first-login tutorial a controlled onboarding flow without introducing a separate tutorial server.
+`rookguard_zone2` is a complete open `41×41` online map. Its southwest Crystal chamber connects through an unchanged two-tile trunk to the northeast instructor village. One-tile branches continue almost to the northern boundary for the slime ground and almost to the eastern boundary for the wolf ground. Only the outer boundary, Crystal chamber, and four instructor huts are blocked stone. This gives the first-login tutorial a controlled onboarding flow without introducing a separate tutorial server.
 
 ## Performance And Scaling Assumptions
 
