@@ -89,17 +89,6 @@ type QuestAcceptFailedMessage struct {
 	Payload QuestAcceptFailedPayload `json:"payload"`
 }
 
-type QuestProgressedPayload struct {
-	RequestID     string       `json:"requestId"`
-	RequirementID string       `json:"requirementId"`
-	Quest         QuestSummary `json:"quest"`
-}
-
-type QuestProgressedMessage struct {
-	Type    string                 `json:"type"`
-	Payload QuestProgressedPayload `json:"payload"`
-}
-
 type CompleteQuestPayload struct {
 	RequestID string `json:"requestId"`
 	QuestID   string `json:"questId"`
@@ -134,10 +123,6 @@ func BuildQuestAcceptedMessage(requestID string, quest QuestSummary) QuestAccept
 }
 func BuildQuestAcceptFailedMessage(requestID, questID, reason string) QuestAcceptFailedMessage {
 	return QuestAcceptFailedMessage{"quest_accept_failed", QuestAcceptFailedPayload{requestID, questID, reason}}
-}
-
-func BuildQuestProgressedMessage(requestID, requirementID string, quest QuestSummary) QuestProgressedMessage {
-	return QuestProgressedMessage{"quest_progressed", QuestProgressedPayload{requestID, requirementID, quest}}
 }
 
 func BuildQuestCompletedMessage(requestID string, quest QuestSummary, rewardExperience int, progression PlayerProgressionSnapshot) QuestCompletedMessage {

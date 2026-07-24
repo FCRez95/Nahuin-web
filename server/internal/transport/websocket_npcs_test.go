@@ -74,13 +74,11 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 	}
 }
 
-func TestCrysInformationBeforeQuestAcceptanceDoesNotPersist(t *testing.T) {
-	store := &questFlowTestStore{}
+func TestCrysInformationBeforeQuestAcceptanceDoesNotMutateQuestState(t *testing.T) {
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {
 		PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 4, Y: 10},
 	}}}
-	server.QuestStore = store
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
@@ -92,11 +90,9 @@ func TestCrysInformationBeforeQuestAcceptanceDoesNotPersist(t *testing.T) {
 	if started.Payload.Interaction.Type != content.NPCInteractionTypeInformationDialogue || started.Payload.Interaction.Information == nil {
 		t.Fatalf("unexpected Crys information response: %+v", started)
 	}
-	store.mu.Lock()
-	acceptCalls, advanceCalls, completeCalls := store.acceptCalls, len(store.advanceCalls), store.completeCalls
-	store.mu.Unlock()
-	if acceptCalls != 0 || advanceCalls != 0 || completeCalls != 0 {
-		t.Fatalf("read-only Crys interaction reached quest persistence: accept=%d advance=%d complete=%d", acceptCalls, advanceCalls, completeCalls)
+	player, _ := server.State.PlayerCopy("player")
+	if len(player.Quests) != 0 {
+		t.Fatalf("read-only Crys interaction mutated quest state: %+v", player.Quests)
 	}
 }
 

@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
-	store, closeServer := newTestCharacterStore(t, nil, nil)
+	store, closeServer := newTestCharacterStore(t, nil, nil, 0)
 	defer closeServer()
 
 	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
@@ -55,7 +56,7 @@ func TestLoadRuntimePlayerInitializesOnlyLoadedSkillRows(t *testing.T) {
 		SkillID:           "axe_fighting",
 		Level:             3,
 		CurrentExperience: 25,
-	}}, nil)
+	}}, nil, 0)
 	defer closeServer()
 
 	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
@@ -80,12 +81,32 @@ func TestLoadRuntimePlayerInitializesOnlyLoadedSkillRows(t *testing.T) {
 	)
 }
 
+func TestLoadRuntimePlayerRetainsRunningDistanceRemainder(t *testing.T) {
+	store, closeServer := newTestCharacterStore(t, []characterSkillRow{{
+		SkillID:           string(content.SkillIDRunning),
+		Level:             1,
+		CurrentExperience: 0,
+	}}, nil, 25)
+	defer closeServer()
+
+	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
+	if err != nil {
+		t.Fatalf("LoadRuntimePlayer returned error: %v", err)
+	}
+	if player.RunningDistanceRemainder != 25 {
+		t.Fatalf("expected Running remainder 25, got %v", player.RunningDistanceRemainder)
+	}
+	if player.Stats.Skills.Running == nil {
+		t.Fatal("expected learned Running progress")
+	}
+}
+
 func TestLoadRuntimePlayerLoadsRegisteredInventoryItems(t *testing.T) {
 	store, closeServer := newTestCharacterStore(t, nil, []characterInventoryRow{{
 		ID:       "inventory-item-1",
 		ItemID:   "battle_axe",
 		Quantity: 1,
-	}})
+	}}, 0)
 	defer closeServer()
 
 	player, err := store.LoadRuntimePlayer(context.Background(), "character-1", "test-token")
@@ -140,6 +161,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	stats.Skills.AxeFighting.CurrentExperience = 25
 	stats.Skills.Magic = character.NewProgressPointer(2, character.ExperienceToNextSkillLevel(2))
 	stats.Skills.Magic.CurrentExperience = 15
+	stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
 
 	store := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret")
 	err := store.SaveRuntimePlayer(context.Background(), &world.RuntimePlayer{
@@ -150,7 +172,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 		CurrentHP:      82,
 		CurrentMana:    44,
 		Stats:          stats,
-		CharacterLevel: character.Progress{Level: 4, CurrentExperience: 75},
+		CharacterLevel: character.Progress{Level: 4, CurrentExperience: 75, ExperienceToNext: character.ExperienceToNextCharacterLevel(4)},
 		Equipment: content.PlayerEquipment{
 			MainHand: "battle_axe",
 			OffHand:  "wooden_shield",
@@ -180,6 +202,14 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 			}},
 		},
 		MagicSpecializationPoints: 1,
+		RunningDistanceRemainder:  25,
+		Quests: []character.QuestProgress{{
+			QuestID: content.QuestIDRookGuardFirstStepsBeyondStone, Status: character.QuestStatusActive, AcceptedAtUnix: 1_700_000_000_000,
+			Requirements: []character.QuestRequirementProgress{
+				{RequirementID: content.QuestRequirementIDSpeakWithCrys, CurrentCount: 0, RequiredCount: 1, SequenceIndex: 0},
+				{RequirementID: content.QuestRequirementIDReturnToGatewayCrystal, CurrentCount: 0, RequiredCount: 1, SequenceIndex: 1},
+			},
+		}},
 	})
 	if err != nil {
 		t.Fatalf("SaveRuntimePlayer returned error: %v", err)
@@ -200,8 +230,11 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	if payload.MagicSpecializationPoints != 1 {
 		t.Fatalf("expected 1 magic specialization point, got %d", payload.MagicSpecializationPoints)
 	}
-	if len(payload.Skills) != 2 {
-		t.Fatalf("expected 2 saved skills, got %d", len(payload.Skills))
+	if payload.RunningDistanceRemainder != 25 {
+		t.Fatalf("expected Running remainder 25, got %v", payload.RunningDistanceRemainder)
+	}
+	if len(payload.Skills) != 3 {
+		t.Fatalf("expected 3 saved skills, got %d", len(payload.Skills))
 	}
 	if !hasSkillSaveRow(payload.Skills, "axe_fighting", 3, 25) {
 		t.Fatalf("expected saved axe skill row, got %+v", payload.Skills)
@@ -232,12 +265,99 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 		!payload.LearnedMagicMarks[0].Unlocked {
 		t.Fatalf("expected saved learned projectile mark, got %+v", payload.LearnedMagicMarks)
 	}
+	if len(payload.Quests) != 1 ||
+		payload.Quests[0].QuestID != content.QuestIDRookGuardFirstStepsBeyondStone ||
+		payload.Quests[0].Requirements[0].PartialCount != 0 ||
+		payload.Quests[0].CompletedAt != nil {
+		t.Fatalf("expected complete active quest snapshot, got %+v", payload.Quests)
+	}
+}
+
+func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFiltering(t *testing.T) {
+	valid := &world.RuntimePlayer{
+		PlayerID:       "character-1",
+		ZoneID:         "zone_1",
+		Position:       world.Position{X: 1, Y: 2},
+		CurrentHP:      100,
+		CurrentMana:    100,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+	}
+	payload, err := buildSaveRuntimeCharacterStatePayload(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{
+		`"p_skills":[]`,
+		`"p_equipment":[]`,
+		`"p_inventory":[]`,
+		`"p_elemental_marks":[]`,
+		`"p_magic_paths":[]`,
+		`"p_learned_magic_marks":[]`,
+		`"p_quests":[]`,
+	} {
+		if !strings.Contains(string(encoded), required) {
+			t.Fatalf("empty collection was not encoded as []: %s", encoded)
+		}
+	}
+
+	tests := map[string]func(*world.RuntimePlayer){
+		"NaN coordinate": func(player *world.RuntimePlayer) { player.Position.X = math.NaN() },
+		"invalid skill": func(player *world.RuntimePlayer) {
+			player.Stats.Skills.Running = &character.Progress{Level: 1, ExperienceToNext: 50, CurrentExperience: 50}
+		},
+		"unlearned remainder": func(player *world.RuntimePlayer) { player.RunningDistanceRemainder = 1 },
+		"remainder bound":     func(player *world.RuntimePlayer) { player.RunningDistanceRemainder = 100 },
+		"blank inventory": func(player *world.RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "", Quantity: 1}}
+		},
+		"nonpositive inventory": func(player *world.RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 0}}
+		},
+		"duplicate inventory": func(player *world.RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}, {ItemID: "cloth_boots", Quantity: 1}}
+		},
+		"incompatible equipment": func(player *world.RuntimePlayer) {
+			player.Equipment.Head = "training_axe"
+		},
+		"invalid quest fraction": func(player *world.RuntimePlayer) {
+			player.Quests = []character.QuestProgress{{
+				QuestID: "quest", Status: character.QuestStatusActive, AcceptedAtUnix: 1,
+				Requirements: []character.QuestRequirementProgress{{RequirementID: "one", RequiredCount: 1, PartialCount: 1}},
+			}}
+		},
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			copy := copyPersistenceTestPlayer(valid)
+			mutate(&copy)
+			if _, err := buildSaveRuntimeCharacterStatePayload(&copy); err == nil {
+				t.Fatal("expected malformed state to fail")
+			}
+		})
+	}
+}
+
+func copyPersistenceTestPlayer(player *world.RuntimePlayer) world.RuntimePlayer {
+	copy := *player
+	copy.Inventory = append([]character.InventoryItem(nil), player.Inventory...)
+	copy.Quests = make([]character.QuestProgress, len(player.Quests))
+	for index, quest := range player.Quests {
+		copy.Quests[index] = quest
+		copy.Quests[index].Requirements = append([]character.QuestRequirementProgress(nil), quest.Requirements...)
+	}
+	return copy
 }
 
 func newTestCharacterStore(
 	t *testing.T,
 	skillRows []characterSkillRow,
 	inventoryRows []characterInventoryRow,
+	runningDistanceRemainder float64,
 ) (*SupabaseCharacterStore, func()) {
 	t.Helper()
 
@@ -260,6 +380,7 @@ func newTestCharacterStore(
 				CurrentHP:                 100,
 				CurrentMana:               100,
 				MagicSpecializationPoints: 2,
+				RunningDistanceRemainder:  runningDistanceRemainder,
 				IsFirstLogin:              true,
 			}})
 		case "/rest/v1/character_skills":

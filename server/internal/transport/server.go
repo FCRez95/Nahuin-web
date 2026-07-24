@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 
@@ -24,23 +23,16 @@ type CharacterSaver interface {
 	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer) error
 }
 
-type CharacterQuestStore interface {
-	AcceptCharacterQuest(context.Context, string, content.QuestDefinition) (character.QuestProgress, error)
-	AdvanceCharacterQuestRequirement(context.Context, string, string, string) (character.QuestProgress, error)
-	CompleteCharacterQuest(context.Context, string, string) (character.QuestProgress, error)
-}
-
 type CharacterAuthorizer interface {
 	AuthorizeCharacter(context.Context, string, string) error
 }
 
 type Client struct {
-	Conn                    *websocket.Conn
-	WriteMu                 sync.Mutex
-	PlayerID                string
-	AccessToken             string
-	PersistenceAuthorized   bool
-	pendingQuestPersistence map[string]struct{}
+	Conn                  *websocket.Conn
+	WriteMu               sync.Mutex
+	PlayerID              string
+	AccessToken           string
+	PersistenceAuthorized bool
 }
 
 type Server struct {
@@ -49,7 +41,6 @@ type Server struct {
 	CharacterLoader             CharacterLoader
 	CharacterSaver              CharacterSaver
 	CharacterAuthorizer         CharacterAuthorizer
-	QuestStore                  CharacterQuestStore
 	ValidatePlayerMovementSpeed bool
 	clientsMu                   sync.RWMutex
 	clients                     map[*Client]struct{}
@@ -186,7 +177,6 @@ func clearClientPersistenceBinding(client *Client) {
 	client.PlayerID = ""
 	client.AccessToken = ""
 	client.PersistenceAuthorized = false
-	client.pendingQuestPersistence = nil
 }
 
 func (s *Server) authorizeClientPersistence(client *Client, playerID, accessToken string) bool {
@@ -197,7 +187,6 @@ func (s *Server) authorizeClientPersistence(client *Client, playerID, accessToke
 	}
 	client.AccessToken = accessToken
 	client.PersistenceAuthorized = true
-	client.pendingQuestPersistence = map[string]struct{}{}
 	return true
 }
 
@@ -217,37 +206,6 @@ func (s *Server) persistenceBinding(client *Client) (string, bool) {
 		return "", false
 	}
 	return client.PlayerID, client.PersistenceAuthorized
-}
-
-func (s *Server) markQuestPersistencePending(client *Client, questID string) error {
-	s.clientsMu.Lock()
-	defer s.clientsMu.Unlock()
-	if client == nil || !client.PersistenceAuthorized || client.PlayerID == "" {
-		return fmt.Errorf("persistence is not authorized")
-	}
-	if client.pendingQuestPersistence == nil {
-		client.pendingQuestPersistence = map[string]struct{}{}
-	}
-	client.pendingQuestPersistence[questID] = struct{}{}
-	return nil
-}
-
-func (s *Server) isQuestPersistencePending(client *Client, questID string) bool {
-	s.clientsMu.RLock()
-	defer s.clientsMu.RUnlock()
-	if client == nil {
-		return false
-	}
-	_, ok := client.pendingQuestPersistence[questID]
-	return ok
-}
-
-func (s *Server) clearQuestPersistencePending(client *Client, questID string) {
-	s.clientsMu.Lock()
-	defer s.clientsMu.Unlock()
-	if client != nil {
-		delete(client.pendingQuestPersistence, questID)
-	}
 }
 
 func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message any) {

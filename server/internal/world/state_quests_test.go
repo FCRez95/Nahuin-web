@@ -1,103 +1,209 @@
 package world
 
 import (
-	"nahuin/server/internal/character"
-	"nahuin/server/internal/content"
+	"reflect"
 	"sync"
 	"testing"
+	"time"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/questflow"
 )
 
-func TestPlayerQuestProgressDeepCopiesAndUpsertsOnce(t *testing.T) {
+func TestQuestOneMutatesOnlyRuntimeStateAndCompletesIdempotently(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, _ := registry.Quests().Get(content.QuestIDRookGuardFirstStepsBeyondStone)
 	state := NewState()
-	state.AddOrUpdatePlayer(&RuntimePlayer{PlayerID: "player-1"})
-	first := character.QuestProgress{QuestID: "quest-1", Status: character.QuestStatusActive, Requirements: []character.QuestRequirementProgress{{RequirementID: "one", CurrentCount: 0}}}
-	if !state.UpsertPlayerQuestProgress("player-1", first) {
-		t.Fatal("first upsert failed")
+	state.AddOrUpdatePlayer(&RuntimePlayer{
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+	})
+	acceptedAt := time.UnixMilli(1_700_000_000_000)
+	accepted, err := state.AcceptPlayerQuest("player", registry, definition, acceptedAt)
+	if err != nil || !accepted.NewlyAccepted || accepted.Progress.AcceptedAtUnix != acceptedAt.UnixMilli() || accepted.GrantedItems == nil || len(accepted.GrantedItems) != 0 {
+		t.Fatalf("unexpected acceptance: %+v err=%v", accepted, err)
 	}
-	loaded, ok := state.PlayerQuestProgress("player-1", "quest-1")
-	if !ok {
-		t.Fatal("quest missing")
+	replay, err := state.AcceptPlayerQuest("player", registry, definition, acceptedAt.Add(time.Hour))
+	if err != nil || replay.NewlyAccepted || replay.GrantedItems == nil || !reflect.DeepEqual(replay.Progress, accepted.Progress) {
+		t.Fatalf("unexpected acceptance replay: %+v err=%v", replay, err)
 	}
-	loaded.Requirements[0].CurrentCount = 99
-	again, _ := state.PlayerQuestProgress("player-1", "quest-1")
-	if again.Requirements[0].CurrentCount != 0 {
-		t.Fatal("getter leaked nested state")
+
+	applications, err := state.ApplyPlayerQuestActionFacts("player", registry, []questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: content.NPCIDRookGuardGatewayCrystal}})
+	if err != nil || len(applications) != 0 {
+		t.Fatalf("early return changed progress: %+v err=%v", applications, err)
 	}
-	first.Requirements[0].CurrentCount = 7
-	again, _ = state.PlayerQuestProgress("player-1", "quest-1")
-	if again.Requirements[0].CurrentCount != 0 {
-		t.Fatal("upsert retained caller slice")
+	applications, err = state.ApplyPlayerQuestActionFacts("player", registry, []questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: content.NPCIDRookGuardCrys}})
+	if err != nil || len(applications) != 1 || applications[0].Quest.Requirements[0].CurrentCount != 1 {
+		t.Fatalf("Crys interaction failed: %+v err=%v", applications, err)
 	}
-	replacement := again
-	replacement.Requirements[0].CurrentCount = 1
-	state.UpsertPlayerQuestProgress("player-1", replacement)
-	player, _ := state.PlayerCopy("player-1")
-	if len(player.Quests) != 1 || player.Quests[0].Requirements[0].CurrentCount != 1 {
-		t.Fatalf("replacement duplicated or failed: %+v", player.Quests)
+	applications[0].Quest.Requirements[0].CurrentCount = 0
+	applications[0].ChangedRequirementIDs[0] = "mutated"
+	live, _ := state.PlayerQuestProgress("player", definition.QuestID)
+	if live.Requirements[0].CurrentCount != 1 {
+		t.Fatal("action result aliased live state")
 	}
-	if state.UpsertPlayerQuestProgress("missing", first) {
-		t.Fatal("missing player upsert should fail")
+	_, err = state.ApplyPlayerQuestActionFacts("player", registry, []questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: content.NPCIDRookGuardGatewayCrystal}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, _ := state.PlayerQuestProgress("player", definition.QuestID)
+	if ready.Status != character.QuestStatusReadyToTurnIn {
+		t.Fatalf("quest did not become ready: %+v", ready)
+	}
+
+	completedAt := acceptedAt.Add(time.Hour)
+	completed, err := state.CompletePlayerQuest("player", definition, completedAt)
+	if err != nil || !completed.NewlyCompleted || completed.RewardExperience != 25 || completed.NewlyLearned || completed.LearnedSkill != nil {
+		t.Fatalf("unexpected completion: %+v err=%v", completed, err)
+	}
+	if completed.Player.CharacterLevel.CurrentExperience != 25 || completed.Progress.CompletedAtUnix != completedAt.UnixMilli() {
+		t.Fatalf("completion did not apply canonical reward: %+v", completed)
+	}
+	replayedCompletion, err := state.CompletePlayerQuest("player", definition, completedAt.Add(time.Hour))
+	if err != nil || replayedCompletion.NewlyCompleted || replayedCompletion.RewardExperience != 0 || replayedCompletion.Progress.CompletedAtUnix != completedAt.UnixMilli() {
+		t.Fatalf("completion replay changed state: %+v err=%v", replayedCompletion, err)
 	}
 }
 
-func TestApplyPlayerQuestCompletionAwardsOnceAndDetachesSnapshot(t *testing.T) {
+func TestInstructorQuestAcceptanceAndCompletionAreAtomicAndDetached(t *testing.T) {
+	registry := worldQuestTestRegistry(t)
+	axe, _ := registry.Quests().Get("axe_lesson")
+	sword, _ := registry.Quests().Get("sword_lesson")
+	running, _ := registry.Quests().Get("running_lesson")
 	state := NewState()
-	stats := character.NewBasePlayerStats()
-	stats.Skills.AxeFighting = character.NewProgressPointer(2, character.ExperienceToNextSkillLevel(2))
-	ready := character.QuestProgress{
-		QuestID: content.QuestIDRookGuardFirstStepsBeyondStone, Status: character.QuestStatusReadyToTurnIn, AcceptedAtUnix: 123,
-		Requirements: []character.QuestRequirementProgress{
-			{RequirementID: content.QuestRequirementIDSpeakWithCrys, CurrentCount: 1, RequiredCount: 1, SequenceIndex: 0},
-			{RequirementID: content.QuestRequirementIDReturnToGatewayCrystal, CurrentCount: 1, RequiredCount: 1, SequenceIndex: 1},
-		},
-	}
 	state.AddOrUpdatePlayer(&RuntimePlayer{
-		PlayerID: "player", CharacterLevel: character.Progress{Level: 1, CurrentExperience: 75, ExperienceToNext: 100},
-		Stats: stats, Quests: []character.QuestProgress{ready}, Inventory: []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}},
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, CurrentExperience: 75, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
 	})
-	completed := copyQuestProgress(ready)
-	completed.Status = character.QuestStatusCompleted
-	completed.CompletedAtUnix = 456
+	now := time.UnixMilli(1_700_000_000_000)
+	accepted, err := state.AcceptPlayerQuest("player", registry, axe, now)
+	if err != nil || len(accepted.GrantedItems) != 1 || accepted.GrantedItems[0].ItemID != "training_axe" {
+		t.Fatalf("axe acceptance failed: %+v err=%v", accepted, err)
+	}
+	if _, err := state.AcceptPlayerQuest("player", registry, sword, now); err == nil {
+		t.Fatal("same giver must allow only one current lesson")
+	}
+	if _, err := state.AcceptPlayerQuest("player", registry, running, now); err != nil {
+		t.Fatalf("different giver lesson failed: %v", err)
+	}
+	replay, err := state.AcceptPlayerQuest("player", registry, axe, now.Add(time.Hour))
+	if err != nil || replay.NewlyAccepted || len(replay.GrantedItems) != 0 {
+		t.Fatalf("acceptance replay duplicated grant: %+v err=%v", replay, err)
+	}
+	player, _ := state.PlayerCopy("player")
+	if len(player.Inventory) != 1 || player.Inventory[0].ItemID != "training_axe" {
+		t.Fatalf("grant duplicated or missing: %+v", player.Inventory)
+	}
+
+	state.mu.Lock()
+	for questIndex := range state.Players["player"].Quests {
+		if state.Players["player"].Quests[questIndex].QuestID != axe.QuestID {
+			continue
+		}
+		for requirementIndex := range state.Players["player"].Quests[questIndex].Requirements {
+			state.Players["player"].Quests[questIndex].Requirements[requirementIndex].CurrentCount =
+				state.Players["player"].Quests[questIndex].Requirements[requirementIndex].RequiredCount
+		}
+		state.Players["player"].Quests[questIndex].Status = character.QuestStatusReadyToTurnIn
+	}
+	state.mu.Unlock()
 
 	const attempts = 12
 	var wait sync.WaitGroup
 	wait.Add(attempts)
-	rewards := make(chan int, attempts)
-	snapshots := make(chan RuntimePlayer, attempts)
+	results := make(chan QuestCompletionResult, attempts)
 	for range attempts {
 		go func() {
 			defer wait.Done()
-			snapshot, reward, err := state.ApplyPlayerQuestCompletion("player", completed, 25)
+			result, err := state.CompletePlayerQuest("player", axe, now.Add(time.Hour))
 			if err != nil {
 				t.Errorf("completion failed: %v", err)
 				return
 			}
-			rewards <- reward
-			snapshots <- snapshot
+			results <- result
 		}()
 	}
 	wait.Wait()
-	close(rewards)
-	close(snapshots)
+	close(results)
 	totalReward := 0
-	for reward := range rewards {
-		totalReward += reward
+	newlyCompleted := 0
+	newlyLearned := 0
+	var detached QuestCompletionResult
+	for result := range results {
+		totalReward += result.RewardExperience
+		if result.NewlyCompleted {
+			newlyCompleted++
+		}
+		if result.NewlyLearned {
+			newlyLearned++
+		}
+		detached = result
 	}
-	if totalReward != 25 {
-		t.Fatalf("concurrent completions applied %d XP", totalReward)
+	if totalReward != 25 || newlyCompleted != 1 || newlyLearned != 1 {
+		t.Fatalf("completion was not idempotent: xp=%d completed=%d learned=%d", totalReward, newlyCompleted, newlyLearned)
 	}
-	player, _ := state.GetPlayer("player")
-	if player.CharacterLevel.Level != 2 || player.CharacterLevel.CurrentExperience != 0 {
-		t.Fatalf("unexpected level-boundary reward: %+v", player.CharacterLevel)
+	livePlayer, _ := state.PlayerCopy("player")
+	if livePlayer.CharacterLevel.Level != 2 || livePlayer.CharacterLevel.CurrentExperience != 0 {
+		t.Fatalf("unexpected character reward: %+v", livePlayer.CharacterLevel)
 	}
-	var snapshot RuntimePlayer
-	for candidate := range snapshots {
-		snapshot = candidate
+	if progress := livePlayer.Stats.Skills.AxeFighting; progress == nil || progress.Level != 1 || progress.CurrentExperience != 0 {
+		t.Fatalf("skill was not learned: %+v", progress)
 	}
-	player.Stats.Skills.AxeFighting.CurrentExperience = 99
-	player.Inventory[0].Quantity = 9
-	player.Quests[0].Requirements[0].CurrentCount = 0
-	if snapshot.Stats.Skills.AxeFighting.CurrentExperience == 99 || snapshot.Inventory[0].Quantity == 9 || snapshot.Quests[0].Requirements[0].CurrentCount == 0 {
-		t.Fatal("completion persistence snapshot was not deeply detached")
+
+	detached.Progress.Requirements[0].CurrentCount = 0
+	detached.Player.Inventory[0].Quantity = 99
+	detached.Player.Stats.Skills.AxeFighting.Level = 9
+	detached.LearnedSkill.Level = 8
+	again, _ := state.PlayerCopy("player")
+	if again.Quests[0].Requirements[0].CurrentCount == 0 ||
+		again.Inventory[0].Quantity == 99 ||
+		again.Stats.Skills.AxeFighting.Level == 9 {
+		t.Fatal("completion result aliased live state")
+	}
+}
+
+func worldQuestTestRegistry(t *testing.T) *content.Registry {
+	t.Helper()
+	quests := []content.QuestDefinition{
+		worldWeaponLesson("axe_lesson", content.SkillIDAxeFighting, "training_axe"),
+		worldWeaponLesson("sword_lesson", content.SkillIDSwordFighting, "training_sword"),
+		{
+			QuestID: "running_lesson", Title: "Running", Description: "Travel.", QuestGiverID: "running_giver",
+			Requirements: []content.QuestRequirementDefinition{
+				{RequirementID: "distance", Type: content.QuestRequirementTypeDistanceTraveled, RequiredCount: 1, Text: "Travel."},
+				{RequirementID: "return", Type: content.QuestRequirementTypeReturnToQuestGiver, TargetID: "running_giver", RequiredCount: 1, Text: "Return."},
+			},
+			RewardExperience: 25, RewardLearnedSkill: content.SkillIDRunning,
+		},
+	}
+	npcs := []content.NPCDefinition{
+		{NPCID: "weapon_giver", Name: "Weapon", BodyRadius: .35, InteractionDistance: 1, VisualID: "weapon", InteractionType: content.NPCInteractionTypeInformationDialogue, InteractionContentID: "test_info"},
+		{NPCID: "running_giver", Name: "Running", BodyRadius: .35, InteractionDistance: 1, VisualID: "running", InteractionType: content.NPCInteractionTypeInformationDialogue, InteractionContentID: "test_info"},
+	}
+	information := content.InformationDialogueDefinition{
+		ID: "test_info", Title: "Test", Introduction: "Test.",
+		Topics: []content.InformationDialogueTopicDefinition{{TopicID: "test", Label: "Test", Text: "Test."}},
+	}
+	registry, err := content.NewRegistry(quests, npcs, nil, nil, []content.InformationDialogueDefinition{information})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
+}
+
+func worldWeaponLesson(questID string, skillID content.SkillID, itemID string) content.QuestDefinition {
+	return content.QuestDefinition{
+		QuestID: questID, Title: questID, Description: "Train.", QuestGiverID: "weapon_giver",
+		Requirements: []content.QuestRequirementDefinition{
+			{RequirementID: "hits", Type: content.QuestRequirementTypeWeaponHits, RequiredSkillID: skillID, RequiredCount: 1, Text: "Hit."},
+			{RequirementID: "return", Type: content.QuestRequirementTypeReturnToQuestGiver, TargetID: "weapon_giver", RequiredCount: 1, Text: "Return."},
+		},
+		AcceptanceItemIDs: []string{itemID}, RewardExperience: 25, RewardLearnedSkill: skillID,
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -41,6 +43,7 @@ type characterRow struct {
 	CurrentHP                 int     `json:"current_hp"`
 	CurrentMana               int     `json:"current_mana"`
 	MagicSpecializationPoints int     `json:"magic_specialization_points"`
+	RunningDistanceRemainder  float64 `json:"running_distance_remainder"`
 	IsFirstLogin              bool    `json:"is_first_login"`
 }
 
@@ -91,12 +94,14 @@ type saveRuntimeCharacterStatePayload struct {
 	CurrentHP                 int                                `json:"p_current_hp"`
 	CurrentMana               int                                `json:"p_current_mana"`
 	MagicSpecializationPoints int                                `json:"p_magic_specialization_points"`
+	RunningDistanceRemainder  float64                            `json:"p_running_distance_remainder"`
 	Skills                    []characterSkillSaveRow            `json:"p_skills"`
 	Equipment                 []characterEquipmentSaveRow        `json:"p_equipment"`
 	Inventory                 []characterInventorySaveRow        `json:"p_inventory"`
 	ElementalMarks            []characterElementalMarkSaveRow    `json:"p_elemental_marks"`
 	MagicPaths                []characterMagicPathSaveRow        `json:"p_magic_paths"`
 	LearnedMagicMarks         []characterLearnedMagicMarkSaveRow `json:"p_learned_magic_marks"`
+	Quests                    []characterQuestSaveRow            `json:"p_quests"`
 }
 
 type characterSkillSaveRow struct {
@@ -133,6 +138,23 @@ type characterLearnedMagicMarkSaveRow struct {
 	Level           int    `json:"level"`
 	CurrentProgress int    `json:"current_progress"`
 	ProgressToNext  int    `json:"progress_to_next"`
+}
+
+type characterQuestSaveRow struct {
+	QuestID          string                             `json:"quest_id"`
+	Status           character.QuestStatus              `json:"status"`
+	AcceptedAt       string                             `json:"accepted_at"`
+	CompletedAt      *string                            `json:"completed_at"`
+	RequirementCount int                                `json:"requirement_count"`
+	Requirements     []characterQuestRequirementSaveRow `json:"requirements"`
+}
+
+type characterQuestRequirementSaveRow struct {
+	RequirementID string  `json:"requirement_id"`
+	CurrentCount  int     `json:"current_count"`
+	RequiredCount int     `json:"required_count"`
+	SequenceIndex int     `json:"sequence_index"`
+	PartialCount  float64 `json:"partial_count"`
 }
 
 func NewSupabaseCharacterStoreFromEnv() (*SupabaseCharacterStore, bool) {
@@ -216,7 +238,9 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 	}
 
 	stats := character.NewBasePlayerStats()
-	applySkillRows(&stats.Skills, skills)
+	if err := applySkillRows(&stats.Skills, skills); err != nil {
+		return nil, err
+	}
 
 	characterLevel := character.Progress{
 		Level:             characterRecord.Level,
@@ -261,6 +285,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		Inventory:                 inventory,
 		Magic:                     characterMagic,
 		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
+		RunningDistanceRemainder:  characterRecord.RunningDistanceRemainder,
 		IsFirstLogin:              characterRecord.IsFirstLogin,
 		Quests:                    quests,
 	}, nil
@@ -293,22 +318,9 @@ func (store *SupabaseRuntimeCharacterSaver) SaveRuntimePlayer(
 		return errors.New("missing service role key")
 	}
 
-	payload := saveRuntimeCharacterStatePayload{
-		CharacterID:               player.PlayerID,
-		ZoneID:                    player.ZoneID,
-		PositionX:                 player.Position.X,
-		PositionY:                 player.Position.Y,
-		Level:                     player.CharacterLevel.Level,
-		CurrentExperience:         player.CharacterLevel.CurrentExperience,
-		CurrentHP:                 player.CurrentHP,
-		CurrentMana:               player.CurrentMana,
-		MagicSpecializationPoints: player.MagicSpecializationPoints,
-		Skills:                    buildSkillSaveRows(player.Stats.Skills),
-		Equipment:                 buildEquipmentSaveRows(player.Equipment),
-		Inventory:                 buildInventorySaveRows(player.Inventory),
-		ElementalMarks:            buildElementalMarkSaveRows(player.Magic.OwnedElements),
-		MagicPaths:                buildMagicPathSaveRows(player.Magic.Paths),
-		LearnedMagicMarks:         buildLearnedMagicMarkSaveRows(player.Magic.LearnedMarks),
+	payload, err := buildSaveRuntimeCharacterStatePayload(player)
+	if err != nil {
+		return err
 	}
 
 	if err := store.rpc(ctx, "save_runtime_character_state", payload); err != nil {
@@ -331,7 +343,7 @@ func (store *SupabaseCharacterStore) loadCharacter(
 		"characters",
 		url.Values{
 			"id":     []string{"eq." + characterID},
-			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points,is_first_login"},
+			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points,running_distance_remainder,is_first_login"},
 			"limit":  []string{"1"},
 		},
 		accessToken,
@@ -585,48 +597,40 @@ func (store *SupabaseRuntimeCharacterSaver) rpc(
 	return nil
 }
 
-func applySkillRows(skills *character.Skills, rows []characterSkillRow) {
+func applySkillRows(skills *character.Skills, rows []characterSkillRow) error {
+	if skills == nil {
+		return errors.New("skills are unavailable")
+	}
+	seen := make(map[content.SkillID]struct{}, len(rows))
 	for _, row := range rows {
+		skillID := content.SkillID(strings.TrimSpace(row.SkillID))
+		if row.SkillID != string(skillID) || !skillID.Valid() {
+			return fmt.Errorf("invalid stored skill ID %q", row.SkillID)
+		}
+		if _, duplicate := seen[skillID]; duplicate {
+			return fmt.Errorf("duplicate stored skill ID %q", skillID)
+		}
+		seen[skillID] = struct{}{}
+		if row.Level < 1 || row.CurrentExperience < 0 || row.CurrentExperience >= character.ExperienceToNextSkillLevel(row.Level) {
+			return fmt.Errorf("invalid stored skill progress %q", skillID)
+		}
 		progress := character.NewProgressPointer(row.Level, character.ExperienceToNextSkillLevel(row.Level))
 		progress.CurrentExperience = row.CurrentExperience
 
-		switch row.SkillID {
-		case "running":
-			skills.Running = progress
-		case "dodging":
-			skills.Dodging = progress
-		case "blocking":
-			skills.Blocking = progress
-		case "unarmed_combat":
-			skills.UnarmedCombat = progress
-		case "axe_fighting":
-			skills.AxeFighting = progress
-		case "sword_fighting":
-			skills.SwordFighting = progress
-		case "club_fighting":
-			skills.ClubFighting = progress
-		case "distance_fighting":
-			skills.DistanceFighting = progress
-		case "shield":
-			skills.Shield = progress
-		case "magic":
-			skills.Magic = progress
+		learned, err := character.LearnSkill(skills, skillID)
+		if err != nil || !learned {
+			return fmt.Errorf("load skill %q: %w", skillID, err)
 		}
+		*character.SkillProgress(skills, skillID) = *progress
 	}
+	return nil
 }
 
 func buildSkillSaveRows(skills character.Skills) []characterSkillSaveRow {
 	rows := []characterSkillSaveRow{}
-	rows = appendSkillSaveRow(rows, "running", skills.Running)
-	rows = appendSkillSaveRow(rows, "dodging", skills.Dodging)
-	rows = appendSkillSaveRow(rows, "blocking", skills.Blocking)
-	rows = appendSkillSaveRow(rows, "unarmed_combat", skills.UnarmedCombat)
-	rows = appendSkillSaveRow(rows, "axe_fighting", skills.AxeFighting)
-	rows = appendSkillSaveRow(rows, "sword_fighting", skills.SwordFighting)
-	rows = appendSkillSaveRow(rows, "club_fighting", skills.ClubFighting)
-	rows = appendSkillSaveRow(rows, "distance_fighting", skills.DistanceFighting)
-	rows = appendSkillSaveRow(rows, "shield", skills.Shield)
-	rows = appendSkillSaveRow(rows, "magic", skills.Magic)
+	for _, skillID := range content.AllSkillIDs() {
+		rows = appendSkillSaveRow(rows, string(skillID), character.SkillProgress(&skills, skillID))
+	}
 	return rows
 }
 
@@ -681,16 +685,12 @@ func buildEquipmentSaveRows(equipment content.PlayerEquipment) []characterEquipm
 func buildInventorySaveRows(inventory []character.InventoryItem) []characterInventorySaveRow {
 	rows := make([]characterInventorySaveRow, 0, len(inventory))
 	for _, item := range inventory {
-		itemID := strings.TrimSpace(item.ItemID)
-		if itemID == "" || item.Quantity <= 0 {
-			continue
-		}
-
 		rows = append(rows, characterInventorySaveRow{
-			ItemID:   itemID,
+			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
 		})
 	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ItemID < rows[j].ItemID })
 	return rows
 }
 
@@ -699,37 +699,33 @@ func buildElementalMarkSaveRows(
 ) []characterElementalMarkSaveRow {
 	rows := make([]characterElementalMarkSaveRow, 0, len(marks))
 	for _, mark := range marks {
-		markID := strings.TrimSpace(string(mark.ElementMarkID))
-		if markID == "" {
-			continue
-		}
-
 		row := characterElementalMarkSaveRow{
-			ElementMarkID: markID,
+			ElementMarkID: string(mark.ElementMarkID),
 		}
 		if mark.AcquiredAtUnix > 0 {
 			row.AcquiredAt = time.UnixMilli(mark.AcquiredAtUnix).UTC().Format(time.RFC3339Nano)
 		}
 		rows = append(rows, row)
 	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ElementMarkID < rows[j].ElementMarkID })
 	return rows
 }
 
 func buildMagicPathSaveRows(paths []magic.CharacterMagicPath) []characterMagicPathSaveRow {
 	rows := make([]characterMagicPathSaveRow, 0, len(paths))
 	for _, path := range paths {
-		elementMarkID := strings.TrimSpace(string(path.ElementMarkID))
-		specializationMarkID := strings.TrimSpace(string(path.SpecializationMarkID))
-		if elementMarkID == "" || specializationMarkID == "" || path.Depth <= 0 {
-			continue
-		}
-
 		rows = append(rows, characterMagicPathSaveRow{
-			ElementMarkID:        elementMarkID,
-			SpecializationMarkID: specializationMarkID,
+			ElementMarkID:        string(path.ElementMarkID),
+			SpecializationMarkID: string(path.SpecializationMarkID),
 			Depth:                path.Depth,
 		})
 	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].ElementMarkID != rows[j].ElementMarkID {
+			return rows[i].ElementMarkID < rows[j].ElementMarkID
+		}
+		return rows[i].SpecializationMarkID < rows[j].SpecializationMarkID
+	})
 	return rows
 }
 
@@ -738,22 +734,256 @@ func buildLearnedMagicMarkSaveRows(
 ) []characterLearnedMagicMarkSaveRow {
 	rows := make([]characterLearnedMagicMarkSaveRow, 0, len(marks))
 	for _, mark := range marks {
-		markCategory := strings.TrimSpace(string(mark.MarkCategory))
-		markID := strings.TrimSpace(string(mark.MarkID))
-		if markCategory == "" || markID == "" {
-			continue
-		}
-
 		rows = append(rows, characterLearnedMagicMarkSaveRow{
-			MarkCategory:    markCategory,
-			MarkID:          markID,
+			MarkCategory:    string(mark.MarkCategory),
+			MarkID:          string(mark.MarkID),
 			Unlocked:        mark.Unlocked,
 			Level:           mark.Level,
 			CurrentProgress: mark.CurrentProgress,
 			ProgressToNext:  mark.ProgressToNext,
 		})
 	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].MarkCategory != rows[j].MarkCategory {
+			return rows[i].MarkCategory < rows[j].MarkCategory
+		}
+		return rows[i].MarkID < rows[j].MarkID
+	})
 	return rows
+}
+
+func buildSaveRuntimeCharacterStatePayload(player *world.RuntimePlayer) (saveRuntimeCharacterStatePayload, error) {
+	if player == nil {
+		return saveRuntimeCharacterStatePayload{}, errors.New("missing player")
+	}
+	if strings.TrimSpace(player.PlayerID) == "" || player.PlayerID != strings.TrimSpace(player.PlayerID) {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid character id")
+	}
+	if strings.TrimSpace(player.ZoneID) == "" || player.ZoneID != strings.TrimSpace(player.ZoneID) {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid zone id")
+	}
+	if !finiteNumber(player.Position.X) || !finiteNumber(player.Position.Y) {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid character position")
+	}
+	if err := validateSaveProgress(player.CharacterLevel, character.ExperienceToNextCharacterLevel); err != nil {
+		return saveRuntimeCharacterStatePayload{}, fmt.Errorf("invalid character progress: %w", err)
+	}
+	if player.CurrentHP < 0 || player.CurrentMana < 0 || player.MagicSpecializationPoints < 0 {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid negative durable scalar")
+	}
+	for _, skillID := range content.AllSkillIDs() {
+		if progress := character.SkillProgress(&player.Stats.Skills, skillID); progress != nil {
+			if err := validateSaveProgress(*progress, character.ExperienceToNextSkillLevel); err != nil {
+				return saveRuntimeCharacterStatePayload{}, fmt.Errorf("invalid skill %q: %w", skillID, err)
+			}
+		}
+	}
+	if !finiteNumber(player.RunningDistanceRemainder) || player.RunningDistanceRemainder < 0 || player.RunningDistanceRemainder >= 100 {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid running distance remainder")
+	}
+	if player.Stats.Skills.Running == nil && player.RunningDistanceRemainder != 0 {
+		return saveRuntimeCharacterStatePayload{}, errors.New("unlearned Running cannot retain distance")
+	}
+	if err := validateSaveItems(player); err != nil {
+		return saveRuntimeCharacterStatePayload{}, err
+	}
+	if err := validateSaveMagic(player.Magic); err != nil {
+		return saveRuntimeCharacterStatePayload{}, err
+	}
+	quests, err := buildQuestSaveRows(player.Quests)
+	if err != nil {
+		return saveRuntimeCharacterStatePayload{}, err
+	}
+
+	return saveRuntimeCharacterStatePayload{
+		CharacterID:               player.PlayerID,
+		ZoneID:                    player.ZoneID,
+		PositionX:                 player.Position.X,
+		PositionY:                 player.Position.Y,
+		Level:                     player.CharacterLevel.Level,
+		CurrentExperience:         player.CharacterLevel.CurrentExperience,
+		CurrentHP:                 player.CurrentHP,
+		CurrentMana:               player.CurrentMana,
+		MagicSpecializationPoints: player.MagicSpecializationPoints,
+		RunningDistanceRemainder:  player.RunningDistanceRemainder,
+		Skills:                    buildSkillSaveRows(player.Stats.Skills),
+		Equipment:                 buildEquipmentSaveRows(player.Equipment),
+		Inventory:                 buildInventorySaveRows(player.Inventory),
+		ElementalMarks:            buildElementalMarkSaveRows(player.Magic.OwnedElements),
+		MagicPaths:                buildMagicPathSaveRows(player.Magic.Paths),
+		LearnedMagicMarks:         buildLearnedMagicMarkSaveRows(player.Magic.LearnedMarks),
+		Quests:                    quests,
+	}, nil
+}
+
+func validateSaveProgress(progress character.Progress, threshold func(int) int) error {
+	if progress.Level < 1 ||
+		progress.ExperienceToNext != threshold(progress.Level) ||
+		progress.CurrentExperience < 0 ||
+		progress.CurrentExperience >= progress.ExperienceToNext {
+		return errors.New("progress is outside its canonical bounds")
+	}
+	return nil
+}
+
+func finiteNumber(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func validateSaveItems(player *world.RuntimePlayer) error {
+	seenItems := make(map[string]struct{}, len(player.Inventory))
+	for _, item := range player.Inventory {
+		if strings.TrimSpace(item.ItemID) == "" || item.ItemID != strings.TrimSpace(item.ItemID) || item.Quantity <= 0 {
+			return errors.New("invalid inventory row")
+		}
+		if _, ok := content.GetItemDefinition(item.ItemID); !ok {
+			return fmt.Errorf("unknown inventory item %q", item.ItemID)
+		}
+		if _, duplicate := seenItems[item.ItemID]; duplicate {
+			return fmt.Errorf("duplicate inventory item %q", item.ItemID)
+		}
+		seenItems[item.ItemID] = struct{}{}
+	}
+	for _, slot := range []content.EquipmentSlot{
+		content.EquipmentSlotHead,
+		content.EquipmentSlotChest,
+		content.EquipmentSlotLegs,
+		content.EquipmentSlotFeet,
+		content.EquipmentSlotMainHand,
+		content.EquipmentSlotOffHand,
+	} {
+		itemID := player.Equipment.ItemIDForSlot(slot)
+		if itemID == "" {
+			continue
+		}
+		definition, ok := content.GetItemDefinition(itemID)
+		if !ok || !definition.CanEquipIn(slot) {
+			return fmt.Errorf("invalid equipment row for slot %q", slot)
+		}
+	}
+	return nil
+}
+
+func validateSaveMagic(state magic.CharacterMagicState) error {
+	owned := make(map[magic.MarkID]struct{}, len(state.OwnedElements))
+	for _, mark := range state.OwnedElements {
+		if !magic.IsElementalCrystalMark(mark.ElementMarkID) || mark.AcquiredAtUnix < 0 {
+			return errors.New("invalid elemental mark row")
+		}
+		if _, duplicate := owned[mark.ElementMarkID]; duplicate {
+			return errors.New("duplicate elemental mark row")
+		}
+		owned[mark.ElementMarkID] = struct{}{}
+	}
+	paths := make(map[string]struct{}, len(state.Paths))
+	for _, path := range state.Paths {
+		key := string(path.ElementMarkID) + "\x00" + string(path.SpecializationMarkID)
+		if !magic.IsElementalCrystalMark(path.ElementMarkID) ||
+			!magic.IsSpecializationMark(path.SpecializationMarkID) ||
+			path.Depth < magic.TierSpecialization ||
+			path.Depth > magic.TierExtraEffect {
+			return errors.New("invalid magic path row")
+		}
+		if _, ok := owned[path.ElementMarkID]; !ok {
+			return errors.New("magic path references unowned element")
+		}
+		if _, duplicate := paths[key]; duplicate {
+			return errors.New("duplicate magic path row")
+		}
+		paths[key] = struct{}{}
+	}
+	learned := make(map[string]struct{}, len(state.LearnedMarks))
+	for _, mark := range state.LearnedMarks {
+		definition, ok := magic.GetMarkDefinition(mark.MarkID)
+		key := string(mark.MarkCategory) + "\x00" + string(mark.MarkID)
+		if !ok || definition.Category != mark.MarkCategory ||
+			mark.Level < 1 ||
+			mark.CurrentProgress < 0 ||
+			mark.ProgressToNext <= 0 ||
+			mark.CurrentProgress >= mark.ProgressToNext {
+			return errors.New("invalid learned magic mark row")
+		}
+		if _, duplicate := learned[key]; duplicate {
+			return errors.New("duplicate learned magic mark row")
+		}
+		learned[key] = struct{}{}
+	}
+	return nil
+}
+
+func buildQuestSaveRows(journal []character.QuestProgress) ([]characterQuestSaveRow, error) {
+	rows := make([]characterQuestSaveRow, 0, len(journal))
+	seenQuests := make(map[string]struct{}, len(journal))
+	for _, progress := range journal {
+		if strings.TrimSpace(progress.QuestID) == "" || progress.QuestID != strings.TrimSpace(progress.QuestID) || !progress.Status.Valid() || progress.AcceptedAtUnix <= 0 || len(progress.Requirements) == 0 {
+			return nil, errors.New("invalid quest save row")
+		}
+		if _, duplicate := seenQuests[progress.QuestID]; duplicate {
+			return nil, fmt.Errorf("duplicate quest save row %q", progress.QuestID)
+		}
+		seenQuests[progress.QuestID] = struct{}{}
+		if (progress.Status == character.QuestStatusCompleted) != (progress.CompletedAtUnix > 0) ||
+			(progress.CompletedAtUnix > 0 && progress.CompletedAtUnix < progress.AcceptedAtUnix) {
+			return nil, errors.New("invalid quest save timestamp")
+		}
+		requirements := make([]characterQuestRequirementSaveRow, len(progress.Requirements))
+		seenRequirements := make(map[string]struct{}, len(progress.Requirements))
+		allComplete := true
+		for index, requirement := range progress.Requirements {
+			if strings.TrimSpace(requirement.RequirementID) == "" ||
+				requirement.RequirementID != strings.TrimSpace(requirement.RequirementID) ||
+				requirement.SequenceIndex != index ||
+				requirement.RequiredCount <= 0 ||
+				requirement.CurrentCount < 0 ||
+				requirement.CurrentCount > requirement.RequiredCount ||
+				!finiteNumber(requirement.PartialCount) ||
+				requirement.PartialCount < 0 ||
+				requirement.PartialCount >= 1 ||
+				(requirement.CurrentCount == requirement.RequiredCount && requirement.PartialCount != 0) {
+				return nil, errors.New("invalid quest requirement save row")
+			}
+			if _, duplicate := seenRequirements[requirement.RequirementID]; duplicate {
+				return nil, errors.New("duplicate quest requirement save row")
+			}
+			seenRequirements[requirement.RequirementID] = struct{}{}
+			if requirement.CurrentCount != requirement.RequiredCount {
+				allComplete = false
+			}
+			requirements[index] = characterQuestRequirementSaveRow{
+				RequirementID: requirement.RequirementID,
+				CurrentCount:  requirement.CurrentCount,
+				RequiredCount: requirement.RequiredCount,
+				SequenceIndex: requirement.SequenceIndex,
+				PartialCount:  requirement.PartialCount,
+			}
+		}
+		last := progress.Requirements[len(progress.Requirements)-1]
+		if last.CurrentCount > 0 {
+			for _, earlier := range progress.Requirements[:len(progress.Requirements)-1] {
+				if earlier.CurrentCount != earlier.RequiredCount {
+					return nil, errors.New("quest return progressed before earlier requirements")
+				}
+			}
+		}
+		if (progress.Status == character.QuestStatusActive && allComplete) ||
+			(progress.Status != character.QuestStatusActive && !allComplete) {
+			return nil, errors.New("quest status does not match requirement counts")
+		}
+		row := characterQuestSaveRow{
+			QuestID:          progress.QuestID,
+			Status:           progress.Status,
+			AcceptedAt:       time.UnixMilli(progress.AcceptedAtUnix).UTC().Format(time.RFC3339Nano),
+			RequirementCount: len(requirements),
+			Requirements:     requirements,
+		}
+		if progress.CompletedAtUnix > 0 {
+			completedAt := time.UnixMilli(progress.CompletedAtUnix).UTC().Format(time.RFC3339Nano)
+			row.CompletedAt = &completedAt
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].QuestID < rows[j].QuestID })
+	return rows, nil
 }
 
 func parseTimestampMillis(value string) int64 {

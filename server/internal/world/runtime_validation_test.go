@@ -1,0 +1,63 @@
+package world
+
+import (
+	"math"
+	"testing"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+)
+
+func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := &RuntimePlayer{
+		PlayerID:       "player",
+		ZoneID:         "zone_1",
+		Position:       Position{X: 1, Y: 2},
+		CurrentHP:      100,
+		CurrentMana:    100,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+	}
+	if err := ValidateRuntimePlayerSnapshot(registry, valid); err != nil {
+		t.Fatalf("valid fresh player failed: %v", err)
+	}
+	running := *valid
+	running.Stats = valid.Stats
+	running.Stats.Skills.Running = character.NewProgressPointer(1, 50)
+	running.RunningDistanceRemainder = 25
+	if err := ValidateRuntimePlayerSnapshot(registry, &running); err != nil {
+		t.Fatalf("valid Running remainder failed: %v", err)
+	}
+
+	tests := map[string]func(*RuntimePlayer){
+		"NaN position": func(player *RuntimePlayer) { player.Position.X = math.NaN() },
+		"negative HP":  func(player *RuntimePlayer) { player.CurrentHP = -1 },
+		"bad level":    func(player *RuntimePlayer) { player.CharacterLevel.ExperienceToNext = 99 },
+		"unknown item": func(player *RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "missing", Quantity: 1}}
+		},
+		"duplicate item": func(player *RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}, {ItemID: "cloth_boots", Quantity: 1}}
+		},
+		"unknown quest": func(player *RuntimePlayer) {
+			player.Quests = []character.QuestProgress{{QuestID: "missing"}}
+		},
+		"remainder at bound": func(player *RuntimePlayer) { player.RunningDistanceRemainder = 100 },
+		"unlearned remainder": func(player *RuntimePlayer) {
+			player.RunningDistanceRemainder = 1
+		},
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			copy := copyRuntimePlayer(valid)
+			mutate(&copy)
+			if err := ValidateRuntimePlayerSnapshot(registry, &copy); err == nil {
+				t.Fatal("expected validation failure")
+			}
+		})
+	}
+}

@@ -86,6 +86,7 @@ type RuntimePlayer struct {
 	SelectedTargetID          string                    `json:"-"`
 	Magic                     magic.CharacterMagicState `json:"-"`
 	MagicSpecializationPoints int                       `json:"-"`
+	RunningDistanceRemainder  float64                   `json:"-"`
 	IsFirstLogin              bool                      `json:"-"`
 	PreparedSpell             *magic.PreparedSpell      `json:"-"`
 	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
