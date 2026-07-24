@@ -25,6 +25,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 21:47Z) Prototyped the exact target geometry in memory. It produces 2,500 unique serialized cells, 312 blocked stone cells, 428 walkable dirt cells, 1,760 walkable grass cells, and all 2,188 walkable cells reachable from the unchanged Stage 2 start. Every canonical NPC and monster slot is walkable and pairwise non-overlapping.
 - [x] (2026-07-24 21:47Z) Verified the current baseline. All non-combat Go packages pass; all 23 client tests and TypeScript checking pass. The full Go sweep retains the four pre-existing weapon-lesson failures described in `Surprises & Discoveries`. The working tree was clean before this plan file was created.
 - [x] (2026-07-24 21:47Z) Created this implementation-ready ExecPlan. No application code, map data, tests, active product/development documentation, database files, or character records were changed.
+- [x] (2026-07-24 22:35Z) Revised the design after review so action dialogues have their own authored definitions, registry, protocol payloads, and client discriminant. Existing quest-dialogue definitions and registry remain quest-only; the two systems share only the resolved `ConversationModal` presentation.
 - [ ] Milestone 1: establish generic action-dialogue content and project the unplaced Healer dialogue without changing the live world.
 - [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
 - [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
@@ -35,11 +36,11 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - Observation: The current NPC model has only quest-dialogue and information-dialogue interaction types.
   Evidence: `server/internal/content/npc.go::NPCInteractionType` accepts only `quest_dialogue` and `information_dialogue`; `server/internal/interaction/service.go::Resolve`, `server/internal/protocol/npc_messages.go::validateNPCInteractionPayload`, and `client/src/game-new/npcs/NPCController.ts::applyStarted` have the same two-way discrimination. The Healer is therefore a small interaction-system extension, not only another authored NPC.
 
-- Observation: The reusable dialogue page model exists, but its actions and local navigation are quest-specific.
-  Evidence: `DialogueActionDefinition` requires a quest action and quest ID, `DialogueNavigationDefinition` requires a quest ID, and validation accepts only `accept_quest` or `complete_quest`. A standalone action dialogue can reuse pages, choices, success-page routing, copying, and protocol projection after action semantics are generalized narrowly.
+- Observation: The current dialogue page pattern is useful, but its authored actions and local navigation are quest-specific.
+  Evidence: `DialogueActionDefinition` requires a quest action and quest ID, `DialogueNavigationDefinition` requires a quest ID, and validation accepts only `accept_quest` or `complete_quest`. These are domain constraints, not incidental fields. The action system should therefore use separate authored and wire types while adapting both resolved dialogue families into the existing modal presentation.
 
 - Observation: The conversation modal already supports a choice that closes the conversation entirely in the client.
-  Evidence: `client/src/game-new/ui/ConversationModal.ts::ConversationChoice` contains `closesConversation`, and `choose` calls `complete` when it is true. The server-authored dialogue payload currently does not expose that field, so the decline path needs content/protocol projection but no new modal behavior.
+  Evidence: `client/src/game-new/ui/ConversationModal.ts::ConversationChoice` contains `closesConversation`, and `choose` calls `complete` when it is true. The new action-dialogue payload can expose that field without widening the current quest payload, so the decline path needs a new adapter but no new modal behavior.
 
 - Observation: A success page can remain wholly client-navigated after an authoritative action response.
   Evidence: quest choices already carry a server-authored `SuccessPageIndex`, and `NPCController` advances only when the correlated quest command succeeds. The Healer can use the same contract: `Yes, please!` has success page index `1`; the action result resolves the choice; page 1 contains the one-line confirmation; its ordinary Continue button closes locally.
@@ -80,15 +81,19 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 ## Decision Log
 
 - Decision: Add `actionContent()` as the fourth explicit production content source.
-  Rationale: The Healer is the first direct-action NPC, but future direct services need a shared authored home. Organizing by interaction family matches `informationContent()` and `instructorContent()` without making `registry.go` author feature prose.
+  Rationale: The Healer is the first direct-action NPC, but future action NPCs need a shared authored home. Organizing by interaction family matches `informationContent()` and `instructorContent()` without making `registry.go` author feature prose.
   Date/Author: 2026-07-24 / User and Codex.
 
-- Decision: Add `action_dialogue` as a first-class NPC interaction type and reuse the existing dialogue page registry for its presentation.
-  Rationale: Action NPCs need ordinary pages, choices, success routing, copying, and rendering, not quest variants or an information topic hierarchy. A direct dialogue ID plus typed NPC action choices is the smallest clean extension.
-  Date/Author: 2026-07-24 / Codex.
+- Decision: Add `action_dialogue` as a first-class NPC interaction type backed by a separate `ActionDialogueRegistry`.
+  Rationale: Quest dialogue actions and navigation encode quest invariants. Action NPCs need a smaller domain model with direct action IDs, local navigation, and local close choices. Keeping their authored definitions, validation, and wire payloads separate prevents either interaction family from acquiring invalid states.
+  Date/Author: 2026-07-24 / User and Codex.
 
-- Decision: Represent direct gameplay choices with dialogue action type `npc_action` plus canonical action ID `heal`.
-  Rationale: `npc_action` distinguishes command transport from quest acceptance/completion, while `heal` tells the authoritative server which fixed behavior the NPC offers. The browser does not send an amount, maximum, player ID, spell ID, or arbitrary mutation.
+- Decision: Keep the existing `DialogueDefinition`, `DialogueActionDefinition`, `DialogueNavigationDefinition`, and `DialogueRegistry` quest-only and unchanged.
+  Rationale: The useful reuse boundary is the resolved browser presentation, not the server content model. Action dialogues will have parallel page and choice types and will be adapted into the existing `ConversationModal`, avoiding duplicated UI without coupling unrelated domain semantics.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Represent a direct gameplay choice with an `ActionDialogueActionDefinition` containing canonical action ID `heal`, without a nested action-type discriminator.
+  Rationale: Membership in an action dialogue already establishes the semantic family, so a second `npc_action` tag would be redundant. The browser still sends only the canonical action ID; it never sends an amount, maximum, player ID, spell ID, or arbitrary mutation.
   Date/Author: 2026-07-24 / User and Codex.
 
 - Decision: Send a second `perform_npc_action` command when `Yes, please!` is selected.
@@ -157,25 +162,25 @@ The geometry prototype proves the proposed layout is feasible with a complete co
 
 Nahuin is a browser-based multiplayer RPG prototype. The TypeScript/Pixi client under `client/src/game-new` renders maps and entities, presents HTML dialogue, and sends player intents. The Go server under `server/internal` owns immutable content, authoritative runtime state, NPC interaction resolution, combat, movement, and persistence boundaries. Supabase stores durable character projections, but this plan adds no database work.
 
-An action NPC is an NPC whose server-authored dialogue contains a choice that requests an immediate gameplay mutation other than quest acceptance or completion. An action dialogue is a standalone `DialogueDefinition` referenced directly by that NPC. A canonical action ID is a stable server-known identifier such as `heal`; it selects fixed server behavior but carries no client-authored magnitude or target data. Correlation means matching one response to one pending browser request. It is not the same as durable replay protection or idempotency.
+An action NPC is an NPC whose server-authored action dialogue contains a choice that requests an immediate gameplay mutation other than quest acceptance or completion. An action dialogue is an `ActionDialogueDefinition` referenced directly by that NPC and stored separately from quest dialogues. A canonical action ID is a stable server-known identifier such as `heal`; it selects fixed server behavior but carries no client-authored magnitude or target data. Correlation means matching one response to one pending browser request. It is not the same as durable replay protection or idempotency.
 
-Immutable content lives in `server/internal/content`. `server/internal/content/registry.go::NewDefaultRegistry` explicitly composes three current sources: Gateway Crystal, information, and instructors. `contentDefinitions` carries quests, NPCs, dialogues, dialogue sets, dialogue groups, and information dialogues. Add `actionContent()` to this same composition without a mutable global registration system, `init`, reflection, filesystem discovery, or plugin loading.
+Immutable content lives in `server/internal/content`. `server/internal/content/registry.go::NewDefaultRegistry` explicitly composes three current sources: Gateway Crystal, information, and instructors. `contentDefinitions` currently carries quests, NPCs, quest dialogues, dialogue sets, dialogue groups, and information dialogues. Add `actionDialogues []ActionDialogueDefinition` as its seventh field, merge it explicitly, and add `actionContent()` as a fourth source without a mutable global registration system, `init`, reflection, filesystem discovery, or plugin loading.
 
-`server/internal/content/dialogue.go` owns `DialogueDefinition`, pages, choices, quest actions, navigation, registry copying, and validation. Top-level dialogue definitions are already allowed to exist outside quest sets/groups. Extend the choice semantics narrowly for standalone NPC actions and client-local close. Do not build a second page/modal schema.
+`server/internal/content/dialogue.go` owns the quest-only `DialogueDefinition`, pages, choices, quest actions, navigation, registry copying, and validation. Leave those types and `DialogueRegistry` unchanged. Add `server/internal/content/action_dialogue.go` for the parallel, deliberately smaller `ActionDialogueDefinition` family and `ActionDialogueRegistry`. The two content models may reuse private limits or validation helpers where that improves consistency, but neither embeds the other and action content does not enter `DialogueRegistry`.
 
-`server/internal/content/npc.go::NPCDefinition` carries body radius, interaction distance, visual ID, interaction type, and interaction content ID. Add `NPCInteractionTypeActionDialogue`. Its `InteractionContentID` points directly to one dialogue ID, unlike a quest NPC whose content ID points to a quest-dialogue group.
+`server/internal/content/npc.go::NPCDefinition` carries body radius, interaction distance, visual ID, interaction type, and interaction content ID. Add `NPCInteractionTypeActionDialogue`. Its `InteractionContentID` points directly to one action-dialogue ID in `ActionDialogueRegistry`, unlike a quest NPC whose content ID points to a quest-dialogue group in `DialogueRegistry`.
 
-`server/internal/interaction/service.go` validates initial NPC identity, zone, and range and resolves the appropriate payload. Add action-dialogue resolution by looking up and resolving the direct dialogue with no quest-state variant. Initial Healer interaction should reject a player already at zero HP with `player_dead`; quest and information NPC behavior remains unchanged. The later action command repeats living/range/ownership validation because initial resolution cannot authorize a future mutation.
+`server/internal/interaction/service.go` validates initial NPC identity, zone, and range and resolves the appropriate payload. Add action-dialogue resolution by looking up the direct definition through `Registry.ActionDialogues()` with no quest-state variant, then convert it with a dedicated protocol adapter. Initial Healer interaction should reject a player already at zero HP with `player_dead`; quest and information NPC behavior remains unchanged. The later action command repeats living/range/ownership validation because initial resolution cannot authorize a future mutation.
 
 `server/internal/world/state_npcs.go` owns runtime NPC placement and provides player/NPC copies. Add the Healer's final placement only after the `50×50` map exists. Add the world-locked action mutation in a separate `server/internal/world/state_npc_actions.go` so dialogue presentation and authoritative state mutation remain distinct.
 
 `server/internal/transport/websocket.go` dispatches inbound message types. `websocket_handlers.go` currently implements interaction, quest acceptance/completion, movement, equipment, magic, and persistence commands. Add the focused NPC action handler in `server/internal/transport/websocket_npc_actions.go` rather than further enlarging the already broad handler file.
 
-`server/internal/protocol/npc_messages.go` contains interaction and dialogue payloads. Add action-dialogue discrimination and the action/close choice fields there. Put perform/success/failure command messages in `server/internal/protocol/npc_action_messages.go` so generic NPC action results do not become quest or spell messages.
+`server/internal/protocol/npc_messages.go` contains interaction and quest-dialogue payloads. Add separate resolved action-dialogue payload types and an `ActionDialogueToPayload` converter there; do not add action fields or close semantics to the existing quest payload types. Put perform/success/failure command messages in `server/internal/protocol/npc_action_messages.go` so generic NPC action results do not become quest or spell messages.
 
-`client/src/game-new/npcs/NPCController.ts` starts conversations and maps resolved dialogue into `ConversationModal`. `QuestController` separately owns quest command correlation. Add `client/src/game-new/npcs/NPCActionController.ts` to own direct action request IDs, one pending action, timeout behavior, late authoritative success handling, and local/remote vitals application. `NPCController` delegates `npc_action` choices to it just as it delegates quest choices to `QuestController`.
+`client/src/game-new/npcs/NPCController.ts` starts conversations and maps resolved quest dialogue into `ConversationModal`. `QuestController` separately owns quest command correlation. Add `client/src/game-new/npcs/NPCActionController.ts` to own direct action request IDs, one pending action, timeout behavior, late authoritative success handling, and local/remote vitals application. Add a separate `showActionDialogue` adapter in `NPCController`; it maps `ResolvedActionDialogue` choices into the existing modal and delegates choices with `action.actionId` to `NPCActionController`. Existing quest mapping remains quest-only.
 
-`ConversationModal` already honors `closesConversation`. Project the content field through Go protocol and TypeScript types into the existing `ConversationChoice`; do not add imperative close messages from the server.
+`ConversationModal` already honors `closesConversation`. Project that field only through the new action-dialogue Go protocol and TypeScript types into the existing `ConversationChoice`; do not modify quest payloads or add imperative close messages from the server.
 
 The current Healer-like presentation should match instructor tokens. `client/src/game-new/npcs/NPCSceneController.ts` uses `instructorVisuals.ts` for circular tokens and labels. Add a small action-NPC visual lookup with the same shape rather than treating the Healer as an instructor or rendering the unsupported magenta fallback.
 
@@ -207,43 +212,76 @@ In `server/internal/content/npc_action.go`, define:
 
 Provide an unexported validity check that accepts only currently implemented action IDs. Adding another action in the future requires an explicit code/content addition; unknown strings fail content construction and runtime requests.
 
-In `server/internal/content/dialogue.go`, add:
+Leave `server/internal/content/dialogue.go`, `DialogueDefinition`, `DialoguePageDefinition`, `DialogueChoiceDefinition`, `DialogueActionDefinition`, `DialogueNavigationDefinition`, and `DialogueRegistry` quest-only. Do not add `heal`, `npc_action`, or `ClosesConversation` to them.
 
-    DialogueActionTypeNPCAction = "npc_action"
+Create `server/internal/content/action_dialogue.go` with a separate authored model:
 
-Extend the existing action and choice values:
-
-    type DialogueActionDefinition struct {
-        Type             string
-        QuestID          string
+    type ActionDialogueActionDefinition struct {
         ActionID         NPCActionID
         SuccessPageIndex *int
     }
 
-    type DialogueChoiceDefinition struct {
-        ChoiceID          string
-        Label             string
-        Action            *DialogueActionDefinition
-        Navigation        *DialogueNavigationDefinition
+    type ActionDialogueNavigationDefinition struct {
+        NextPageIndex int
+    }
+
+    type ActionDialogueChoiceDefinition struct {
+        ChoiceID           string
+        Label              string
+        Action             *ActionDialogueActionDefinition
+        Navigation         *ActionDialogueNavigationDefinition
         ClosesConversation bool
     }
 
-The field alignment is incidental; run `gofmt`. Validation requires exactly one semantic choice kind: action, navigation, or local close. A quest action requires a valid nonempty `QuestID` and empty `ActionID`. An NPC action requires a valid nonempty `ActionID` and empty `QuestID`. A local close requires `ClosesConversation=true` with no action or navigation. Copying must preserve `ActionID`, success-page pointers, and close flags.
+    type ActionDialoguePageDefinition struct {
+        Text      string
+        AllowBack *bool
+        Choices   []ActionDialogueChoiceDefinition
+    }
 
-Keep `DialogueNavigationDefinition` unchanged because current navigation remains quest-lesson-specific and the Healer needs no navigation choice. Do not broaden it speculatively.
+    type ActionDialogueDefinition struct {
+        ID          string
+        SpeakerName string
+        Pages       []ActionDialoguePageDefinition
+    }
 
-Add:
+    type ActionDialogueRegistry struct {
+        actionDialogues   map[string]ActionDialogueDefinition
+        actionDialogueIDs []string
+    }
+
+Provide `NewActionDialogueRegistry`, `Get`, and `All`. Constructor and accessors make defensive copies of pages, choices, `AllowBack`, and `SuccessPageIndex`; `All` is stable by sorted action-dialogue ID. Use the existing dialogue byte/count limits through shared unexported helpers or constants where appropriate, but keep the exported content types independent. An action dialogue has no quest ID, action-type discriminator, task-status block, quest set, quest group, variant, or placeholder replacement.
+
+Validate nonempty bounded IDs, speaker names, page text, choice IDs, and labels; one through sixteen pages; no more than eight choices per page; unique choice IDs within a page; valid page indexes; and valid canonical action IDs. Each choice has exactly one semantic kind: `Action`, `Navigation`, or `ClosesConversation=true`. An action carries no navigation and may carry one in-range success page. Navigation carries one in-range next page. A close choice has neither action nor navigation.
+
+In `server/internal/content/npc.go`, add:
 
     NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
 
+Extend `contentDefinitions` with `actionDialogues []ActionDialogueDefinition`, merge that seventh field in `mergeContentDefinitions`, and add it as the final argument to `NewRegistry` after information dialogues:
+
+    func NewRegistry(
+        questDefinitions []QuestDefinition,
+        npcDefinitions []NPCDefinition,
+        dialogueDefinitions []DialogueDefinition,
+        dialogueSetDefinitions []DialogueSetDefinition,
+        dialogueGroupDefinitions []QuestDialogueGroupDefinition,
+        informationDialogueDefinitions []InformationDialogueDefinition,
+        actionDialogueDefinitions []ActionDialogueDefinition,
+    ) (*Registry, error)
+
+Update every direct constructor call with an explicit final `nil` where it has no action dialogues. `Registry` gains `actionDialogues *ActionDialogueRegistry`, construction through `NewActionDialogueRegistry`, and:
+
+    func (registry *Registry) ActionDialogues() *ActionDialogueRegistry
+
 Update aggregate cross-reference validation so:
 
-- an action NPC's content ID resolves directly to one dialogue;
-- that dialogue contains at least one `npc_action`;
+- an action NPC's content ID resolves directly in `ActionDialogueRegistry`;
+- that action dialogue contains at least one action choice;
 - every action in it is a valid NPC action;
-- it contains no accept/complete quest action and no quest navigation;
-- quest dialogue sets/groups continue rejecting NPC actions;
-- a requested action is considered offered only if it appears in the action NPC's referenced dialogue.
+- a requested action is considered offered only if it appears in the action NPC's referenced action dialogue.
+
+Quest dialogue sets and groups retain their current validation unchanged. Cross-family states such as an action dialogue containing quest semantics or a quest group containing NPC-action semantics are unrepresentable because the authored types and registries are separate.
 
 Expose this read-only aggregate helper:
 
@@ -252,25 +290,49 @@ Expose this read-only aggregate helper:
         actionID NPCActionID,
     ) bool
 
-The helper validates both NPC ownership and dialogue membership; transport/world code must not reimplement an ad hoc scan.
+The helper validates the NPC's `action_dialogue` type, resolves its content ID through `ActionDialogueRegistry`, and scans that definition for the action ID. Transport/world code must not reimplement an ad hoc scan.
 
-Extend the resolved protocol shapes:
+Keep `DialogueActionPayload`, `DialogueChoicePayload`, `DialoguePagePayload`, `ResolvedDialoguePayload`, and `DialogueToPayload` unchanged for quest interactions. Add parallel resolved action-dialogue protocol shapes:
 
-    type DialogueActionPayload struct {
-        Type     string              `json:"type"`
-        QuestID  string              `json:"questId,omitempty"`
-        ActionID content.NPCActionID `json:"actionId,omitempty"`
+    type ActionDialogueActionPayload struct {
+        ActionID content.NPCActionID `json:"actionId"`
     }
 
-    type DialogueChoicePayload struct {
-        ChoiceID           string                 `json:"choiceId"`
-        Label              string                 `json:"label"`
-        Action             *DialogueActionPayload `json:"action,omitempty"`
-        NextPageIndex      *int                   `json:"nextPageIndex,omitempty"`
-        ClosesConversation bool                   `json:"closesConversation,omitempty"`
+    type ActionDialogueChoicePayload struct {
+        ChoiceID           string                       `json:"choiceId"`
+        Label              string                       `json:"label"`
+        Action             *ActionDialogueActionPayload `json:"action,omitempty"`
+        NextPageIndex      *int                         `json:"nextPageIndex,omitempty"`
+        ClosesConversation bool                         `json:"closesConversation,omitempty"`
     }
 
-`NPCInteractionPayload` accepts a dialogue for both `quest_dialogue` and `action_dialogue`, but still rejects mixed dialogue/information payloads. TypeScript models `NPCInteraction` as a three-way discriminated union and `DialogueChoiceAction` as a union between quest actions and `{type:"npc_action"; actionId:"heal"}`. A close-only choice has neither action nor next page and has `closesConversation:true`.
+    type ActionDialoguePagePayload struct {
+        Text      string                        `json:"text"`
+        AllowBack *bool                         `json:"allowBack,omitempty"`
+        Choices   []ActionDialogueChoicePayload `json:"choices,omitempty"`
+    }
+
+    type ResolvedActionDialoguePayload struct {
+        ActionDialogueID string                      `json:"actionDialogueId"`
+        SpeakerName      string                      `json:"speakerName"`
+        Pages            []ActionDialoguePagePayload `json:"pages"`
+    }
+
+Add `ActionDialogueToPayload(ActionDialogueDefinition) (ResolvedActionDialoguePayload, error)`. It converts an action's `SuccessPageIndex` or a navigation's `NextPageIndex` to the choice payload's `nextPageIndex`, preserves local-close choices, and rejects impossible/malformed semantics defensively.
+
+Extend `NPCInteractionPayload` with:
+
+    ActionDialogue *ResolvedActionDialoguePayload `json:"actionDialogue,omitempty"`
+
+Validation requires exactly the branch matching the discriminant: `quest_dialogue` has only `dialogue`, `action_dialogue` has only `actionDialogue`, and `information_dialogue` has only `information`.
+
+Mirror the separate shapes in TypeScript. Model `NPCInteraction` as:
+
+    | { type: "quest_dialogue"; dialogue: ResolvedDialogue }
+    | { type: "action_dialogue"; actionDialogue: ResolvedActionDialogue }
+    | { type: "information_dialogue"; information: InformationDialogue }
+
+`ResolvedActionDialogue` has its own page, choice, and `{actionId: NPCActionId}` action types. A close-only action-dialogue choice has neither action nor next page and has `closesConversation:true`. Do not expand the existing quest `DialogueChoiceAction` union.
 
 The inbound action command is:
 
@@ -346,10 +408,10 @@ Unknown or unoffered actions fail before mutation. Every error path leaves the p
 
 Create `server/internal/content/action_content.go`. It owns:
 
-    NPCIDRookGuardHealer      = "rookguard_healer"
-    DialogueIDRookGuardHealer = "rookguard_healer_dialogue"
+    NPCIDRookGuardHealer             = "rookguard_healer"
+    ActionDialogueIDRookGuardHealer  = "rookguard_healer_dialogue"
 
-`actionContent()` returns exactly zero quests, one NPC, one dialogue, zero dialogue sets, zero dialogue groups, and zero information dialogues. Add it explicitly after `instructorContent()` in `NewDefaultRegistry`.
+The field alignment is incidental; run `gofmt`. `actionContent()` returns exactly zero quests, one NPC, zero quest dialogues, zero dialogue sets, zero dialogue groups, zero information dialogues, and one action dialogue. Add it explicitly after `instructorContent()` in `NewDefaultRegistry`.
 
 The NPC definition is:
 
@@ -369,7 +431,7 @@ Page 0 text:
 
 Page 0 has two choices:
 
-- Choice ID `accept_healing`, label `Yes, please!`, action type `npc_action`, action ID `heal`, empty quest ID, and success page index `1`.
+- Choice ID `accept_healing`, label `Yes, please!`, action ID `heal`, and success page index `1`.
 - Choice ID `decline_healing`, label `No, thanks`, no action/navigation, and `ClosesConversation=true`.
 
 Page 1 text:
@@ -384,12 +446,13 @@ The default catalog totals become:
 
     quests=9
     NPCs=7
-    dialogues=36
+    quest dialogues=35
     dialogue sets=9
     dialogue groups=5
     information dialogues=1
+    action dialogues=1
 
-Update source-membership, order-independence, freshness, duplicate, cross-reference, and aggregate-count tests. Mutating one returned Healer page, action, success pointer, or close flag must not affect a later `actionContent()` call or an installed registry lookup.
+Update seven-field source-membership, order-independence, freshness, duplicate, cross-reference, and aggregate-count tests. Mutating one returned Healer page, action, success pointer, or close flag must not affect a later `actionContent()` call or an installed registry lookup.
 
 Add `client/src/game-new/npcs/actionNPCVisuals.ts` with the same value shape used by instructor visuals. For `rookguard_healer`, return a circular procedural presentation:
 
@@ -535,13 +598,13 @@ The terrain-only blueprint below is normative. North/high `y` is first. `#` is b
 
 ### Milestone 1: Establish action-dialogue content without activating the Healer
 
-Add the generic action ID, action-dialogue interaction type, generalized choice semantics, direct action-dialogue cross-reference validation, `actionContent()`, Healer definition/dialogue, and Crys text described above. Add the source to `NewDefaultRegistry`, but do not add the Healer to `defaultNPCPlacements`.
+Add the generic action ID, action-dialogue interaction type, separate `ActionDialogueDefinition` family and `ActionDialogueRegistry`, direct action-dialogue cross-reference validation, `actionContent()`, Healer definition/action dialogue, and Crys text described above. Add the seventh content field and fourth source to `NewDefaultRegistry`, but do not add the Healer to `defaultNPCPlacements`. Keep every existing quest-dialogue type and validation path unchanged.
 
-Extend protocol conversion and validation so action dialogues, `npc_action`, `actionId`, success page index, and `closesConversation` survive the server boundary. Add interaction resolution for `action_dialogue`; resolve the direct dialogue with no quest-state variant. Add the action-NPC-only dead-player initial validation without changing quest or information interaction behavior.
+Add the separate action-dialogue protocol payloads and converter so `actionId`, success page index, navigation, and `closesConversation` survive the server boundary without widening quest payloads. Add interaction resolution for `action_dialogue`; retrieve the direct definition from `Registry.ActionDialogues()` with no quest-state variant. Add the action-NPC-only dead-player initial validation without changing quest or information interaction behavior.
 
-Update content, interaction, and protocol tests. Prove exact source membership and totals, two fresh source calls, defensive copies, unknown action rejection, action/quest field exclusivity, exactly-one choice semantics, missing direct dialogue rejection, action dialogue containing quest semantics rejection, quest group containing action semantics rejection, direct Healer resolution, dead initial interaction rejection, and exact JSON discrimination.
+Update content, interaction, and protocol tests. Prove exact seven-field source membership and totals, two fresh source calls, action-registry defensive copies, duplicate action-dialogue ID rejection, unknown action rejection, exactly-one action-choice semantics, out-of-range success/navigation indexes, missing direct action-dialogue rejection, direct Healer resolution, dead initial interaction rejection, and exact three-branch JSON discrimination. Existing quest-dialogue fixtures must compile without action fields and retain their current JSON.
 
-Update TypeScript shared types and map the resolved close field into `ConversationModal`, but do not add command execution yet. Add/update focused type-level or controller fixtures to prove the Healer dialogue can be represented without weakening quest action narrowing.
+Update TypeScript shared types with the separate `ResolvedActionDialogue` family and map that branch's close field into `ConversationModal`, but do not add command execution yet. Add focused type-level or controller fixtures proving the Healer action dialogue is representable while the existing quest action narrowing remains unchanged.
 
 At this checkpoint the default content catalog contains the Healer, but production runtime initialization still creates only the existing six NPC placements. No player can reach the Healer, and no `perform_npc_action` command exists. Server startup remains safe.
 
@@ -557,13 +620,15 @@ Add `NPCActionController`, connection send method, GameClient message routing, a
 
 On every success, update the local player and shell when `playerId` is local, otherwise update the remote player view. Show a green `+amount` floating value only when `amount > 0`; full-health zero-amount success still updates/correlates without a misleading `+0`.
 
-Extend `NPCController.showResolvedDialogue` so:
+Add `NPCController.showActionDialogue` alongside the unchanged quest-only `showResolvedDialogue` so:
 
-- quest actions retain their current QuestController behavior;
-- `npc_action` calls `NPCActionController.perform(npcId,actionId)`;
+- `applyStarted` dispatches the `action_dialogue` branch's `actionDialogue` payload to this adapter;
+- an action-dialogue choice with `action.actionId` calls `NPCActionController.perform(npcId,actionId)`;
 - success returns true and lets the modal follow the authored `nextPageIndex`;
 - failure returns false/throws the existing inline-error path;
 - close-only choices reach the existing modal with `closesConversation=true` and send no message.
+
+Both adapters produce `ConversationPage[]` for the same `ConversationModal`; do not fork or duplicate the modal.
 
 Add focused client tests for pending correlation, timeout, send failure, exact success, failure, duplicate/unknown response, late success, local/remote vitals, zero-amount display, and destruction. Keep the existing quest-operation tests green.
 
@@ -632,10 +697,10 @@ After Milestone 1:
 Audit explicit content composition and generic-file boundaries:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web
-    rg -n "actionContent|NPCIDRookGuardHealer|NPCInteractionTypeActionDialogue|DialogueActionTypeNPCAction|NPCActionIDHeal" server/internal
+    rg -n "actionContent|NPCIDRookGuardHealer|NPCInteractionTypeActionDialogue|ActionDialogueDefinition|ActionDialogueRegistry|NPCActionIDHeal" server/internal
     rg -n "rookguard_healer|I am the village Healer|There, you are fully healed" server/internal/content
 
-Expected: `actionContent()` appears explicitly in `NewDefaultRegistry`; Healer identity/prose is authored in `action_content.go`; generic model files contain types and validation but no duplicated Healer prose.
+Expected: `actionContent()` appears explicitly in `NewDefaultRegistry`; Healer identity/prose is authored in `action_content.go`; generic model files contain types and validation but no duplicated Healer prose; quest-only `dialogue.go` contains no `heal`, `NPCActionID`, or `ClosesConversation`.
 
 After Milestone 2:
 
@@ -718,7 +783,7 @@ Open `http://localhost:5173`, use the existing authenticated character flow, and
 
 The implementation is accepted only when the following observable behavior holds.
 
-The default content registry contains exactly one action source and one action NPC. Construction fails for unknown action IDs, missing direct dialogues, mixed quest/action fields, malformed close semantics, action NPCs referencing quest groups, or quest groups containing NPC actions. Existing quest and information dialogue behavior remains byte/semantically equivalent except for the intentional Crys people/services prose update.
+The default content registry contains exactly one action source, one action NPC, and one separately registered action dialogue. Construction fails for unknown action IDs, duplicate or missing direct action dialogues, malformed close semantics, invalid page indexes, or action NPCs referencing quest groups instead of action-dialogue IDs. Existing quest dialogue definitions, registry behavior, payloads, and information dialogue behavior remain byte/semantically equivalent except for the intentional Crys people/services prose update.
 
 Speaking with the live Healer at `(25,41)` opens a two-page `action_dialogue`. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
 
@@ -807,12 +872,40 @@ The final content interfaces include:
 
     const NPCActionIDHeal NPCActionID = "heal"
 
-    const (
-        NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
-        DialogueActionTypeNPCAction                         = "npc_action"
-    )
+    const NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
+
+    type ActionDialogueActionDefinition struct {
+        ActionID         NPCActionID
+        SuccessPageIndex *int
+    }
+
+    type ActionDialogueNavigationDefinition struct {
+        NextPageIndex int
+    }
+
+    type ActionDialogueChoiceDefinition struct {
+        ChoiceID           string
+        Label              string
+        Action             *ActionDialogueActionDefinition
+        Navigation         *ActionDialogueNavigationDefinition
+        ClosesConversation bool
+    }
+
+    type ActionDialoguePageDefinition struct {
+        Text      string
+        AllowBack *bool
+        Choices   []ActionDialogueChoiceDefinition
+    }
+
+    type ActionDialogueDefinition struct {
+        ID          string
+        SpeakerName string
+        Pages       []ActionDialoguePageDefinition
+    }
 
     func actionContent() contentDefinitions
+
+    func (registry *Registry) ActionDialogues() *ActionDialogueRegistry
 
     func (registry *Registry) NPCOffersAction(
         npcID string,
@@ -845,6 +938,8 @@ The final client controller exposes:
       destroy(): void
     }
 
-Keep existing quest, information, spell, persistence, lair, map JSON, and player snapshot interfaces stable except for the intentional additive dialogue/action union fields.
+Keep existing quest dialogue, information, spell, persistence, lair, map JSON, and player snapshot interfaces stable. The NPC-interaction union gains the separate additive `actionDialogue` branch; existing quest-dialogue shapes do not gain action-NPC fields.
 
 Plan revision note (2026-07-24 21:47Z): Created the initial implementation-ready ExecPlan for generic action-dialogue content, the first authoritative Healer action, correlated client confirmation/closure, a deterministic complete `50×50` Stage 2 map, eight-column village spacing, two new village huts, one isolated northwest hut, unchanged slimes, and southeast wolves. Recorded the exact pre-existing four-test combat baseline. No application code, map data, active documentation, database data, or character record was changed.
+
+Plan revision note (2026-07-24 22:35Z): Replaced the proposed quest/action choice generalization with a separate `ActionDialogueDefinition` family, `ActionDialogueRegistry`, resolved protocol branch, and client adapter. Existing quest dialogue types remain unchanged; only `ConversationModal` is shared. Updated content composition, counts, tests, milestones, and acceptance language accordingly. No application code was changed.
