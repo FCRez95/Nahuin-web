@@ -238,6 +238,8 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 
 		var playerSnapshot *world.RuntimePlayer
 		if player, ok := s.State.PlayerCopy(playerID); ok {
+			s.State.SetPlayerPositionBaseline(playerID, time.Now())
+			player, _ = s.State.PlayerCopy(playerID)
 			playerSnapshot = &player
 		}
 
@@ -289,6 +291,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		s.ReleaseClientPlayerID(client)
 		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
 	}
+	player.LastPositionUnix = time.Now().UnixMilli()
 	s.State.AddOrUpdatePlayer(player)
 	if player.ZoneID == "zone_1" {
 		s.State.InitializeZone1Monsters()
@@ -488,6 +491,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		world.PlayerPositionValidationOptions{
 			ValidateSpeed: s.ValidatePlayerMovementSpeed,
 		},
+		s.Content,
 	)
 
 	if !result.PlayerFound {
@@ -496,6 +500,10 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 	}
 
 	if result.Accepted {
+		if result.QuestProgressionError != nil {
+			log.Printf("movement quest progression failed: %v", result.QuestProgressionError)
+		}
+		s.sendLevelUpNotifications(ctx, playerID, false, result.SkillLevelChange)
 		player, ok := s.State.PlayerCopy(playerID)
 		if ok && world.IsOnlinePlayerZone(player.ZoneID) {
 			s.BroadcastJSONToZoneExcept(
@@ -916,6 +924,6 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		ctx,
 		outcome.SpellResult.PlayerID,
 		outcome.CharacterLeveledUp,
-		outcome.SkillLeveledUp,
+		outcome.SkillLevelChange,
 	)
 }

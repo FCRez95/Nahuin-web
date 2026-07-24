@@ -112,6 +112,67 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	}
 }
 
+func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		enter func(*testing.T, *Server, string) *websocket.Conn
+	}{
+		{
+			name: "authenticated",
+			enter: func(t *testing.T, server *Server, baseURL string) *websocket.Conn {
+				player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+				player.Quests = []character.QuestProgress{
+					canonicalRunningQuestProgress(),
+				}
+				server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
+				return dialAndEnter(t, baseURL, "player")
+			},
+		},
+		{
+			name: "legacy",
+			enter: func(t *testing.T, server *Server, baseURL string) *websocket.Conn {
+				player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+				player.Quests = []character.QuestProgress{
+					canonicalRunningQuestProgress(),
+				}
+				server.State.AddOrUpdatePlayer(player)
+				return dialLegacyAndEnter(t, baseURL, "player")
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := newTestServer(t)
+			httpServer := httptest.NewServer(serverHandler(server))
+			defer httpServer.Close()
+			conn := test.enter(t, server, httpServer.URL)
+			defer conn.CloseNow()
+
+			entered, found := server.State.PlayerCopy("player")
+			if !found || entered.LastPositionUnix <= 0 {
+				t.Fatalf("entry did not establish movement baseline: %+v", entered)
+			}
+			if err := wsjson.Write(context.Background(), conn, protocol.Message{
+				Type: "player_position", Payload: mustRaw(t, protocol.PlayerPositionPayload{X: 9, Y: 5}),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var correction protocol.PlayerPositionCorrectionMessage
+			readJSON(t, conn, &correction)
+			if correction.Type != "player_position_correction" ||
+				correction.Payload.Reason != world.PlayerPositionCorrectionMovementTooFast {
+				t.Fatalf("first oversized update was not rejected: %+v", correction)
+			}
+			after, _ := server.State.PlayerCopy("player")
+			if after.Position != (world.Position{X: 9, Y: 4}) ||
+				after.RunningDistanceRemainder != 0 ||
+				after.Quests[0].Requirements[0].CurrentCount != 0 ||
+				after.Quests[0].Requirements[0].PartialCount != 0 {
+				t.Fatalf("rejected first update changed durable gameplay state: %+v", after)
+			}
+		})
+	}
+}
+
 func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	active := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
 	saver := &recordingCharacterSaver{err: errors.New("database unavailable")}
@@ -282,6 +343,17 @@ func canonicalQuestProgress(questID string) character.QuestProgress {
 		Requirements: []character.QuestRequirementProgress{
 			{RequirementID: content.QuestRequirementIDSpeakWithCrys, RequiredCount: 1, SequenceIndex: 0},
 			{RequirementID: content.QuestRequirementIDReturnToGatewayCrystal, RequiredCount: 1, SequenceIndex: 1},
+		},
+	}
+}
+
+func canonicalRunningQuestProgress() character.QuestProgress {
+	return character.QuestProgress{
+		QuestID: content.QuestIDRookGuardRunningInitiation,
+		Status:  character.QuestStatusActive, AcceptedAtUnix: 1_700_000_000_000,
+		Requirements: []character.QuestRequirementProgress{
+			{RequirementID: "travel_200_world_units", RequiredCount: 200, SequenceIndex: 0},
+			{RequirementID: "return_to_support_skills_instructor", RequiredCount: 1, SequenceIndex: 1},
 		},
 	}
 }

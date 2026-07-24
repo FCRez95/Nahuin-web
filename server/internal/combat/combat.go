@@ -8,6 +8,7 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 )
 
@@ -22,21 +23,33 @@ type defensiveRollResult struct {
 	Blocked bool
 }
 
-type PlayerAttackOutcome struct {
-	AttackResult         protocol.AttackResultPayload
-	CharacterLeveledUp   bool
-	SkillLeveledUp       bool
-	CreatedLootContainer *world.LootContainer
+type RollSource interface {
+	Float64() float64
 }
 
-func rollDefensiveResult(targetStats character.FinalBattleStats) defensiveRollResult {
-	if rand.Float64() < targetStats.DodgeChance {
+type randomRollSource struct{}
+
+func (randomRollSource) Float64() float64 {
+	return rand.Float64()
+}
+
+type PlayerAttackOutcome struct {
+	AttackResult          protocol.AttackResultPayload
+	CharacterLeveledUp    bool
+	SkillLevelChange      *character.SkillLevelChange
+	QuestApplications     []questflow.EventApplication
+	QuestProgressionError error
+	CreatedLootContainer  *world.LootContainer
+}
+
+func rollDefensiveResult(targetStats character.FinalBattleStats, rolls RollSource) defensiveRollResult {
+	if rolls.Float64() < targetStats.DodgeChance {
 		return defensiveRollResult{
 			Dodged: true,
 		}
 	}
 
-	if rand.Float64() < targetStats.BlockChance {
+	if rolls.Float64() < targetStats.BlockChance {
 		return defensiveRollResult{
 			Blocked: true,
 		}
@@ -48,9 +61,10 @@ func rollDefensiveResult(targetStats character.FinalBattleStats) defensiveRollRe
 func calculateRolledDamage(
 	attackerStats character.FinalBattleStats,
 	targetStats character.FinalBattleStats,
+	rolls RollSource,
 ) int {
 	rawDamageRange := attackerStats.AttackPower * (maxDamageMultiplier - minDamageMultiplier)
-	rawDamage := attackerStats.AttackPower*minDamageMultiplier + rand.Float64()*rawDamageRange
+	rawDamage := attackerStats.AttackPower*minDamageMultiplier + rolls.Float64()*rawDamageRange
 
 	finalDamage := int(rawDamage - targetStats.Defense)
 	if finalDamage < minimumDamage {
@@ -64,6 +78,8 @@ func processPlayerAttackLocked(
 	state *world.State,
 	player *world.RuntimePlayer,
 	monster *world.RuntimeMonster,
+	registry *content.Registry,
+	rolls RollSource,
 ) (PlayerAttackOutcome, bool) {
 	if player == nil || monster == nil {
 		return PlayerAttackOutcome{}, false
@@ -98,7 +114,7 @@ func processPlayerAttackLocked(
 		return PlayerAttackOutcome{}, false
 	}
 
-	defensiveResult := rollDefensiveResult(monsterFinalStats)
+	defensiveResult := rollDefensiveResult(monsterFinalStats, rolls)
 
 	if defensiveResult.Dodged || defensiveResult.Blocked {
 		player.LastAttackUnix = now
@@ -120,17 +136,28 @@ func processPlayerAttackLocked(
 		}, true
 	}
 
-	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats)
+	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats, rolls)
 	monster.CurrentHP -= damage
 
-	skillLeveledUp := false
+	var skillLevelChange *character.SkillLevelChange
+	weaponSkillID := content.SkillID("")
+	weaponSkillMapped := false
 	if damage > 0 {
 		weaponSkillType := content.WeaponSkillUnarmedCombat
-		if mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(player.Equipment); hasMainHandWeapon {
+		mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(player.Equipment)
+		if hasMainHandWeapon {
 			weaponSkillType = mainHandWeapon.WeaponSkillType
 		}
-
-		skillLeveledUp = awardPlayerWeaponSkillXP(player, weaponSkillType)
+		weaponSkillID, weaponSkillMapped = content.SkillIDForWeaponSkill(weaponSkillType)
+		if !hasMainHandWeapon && weaponSkillMapped && weaponSkillID == content.SkillIDUnarmedCombat {
+			award, err := character.LearnAndAwardUnarmedHitXP(&player.Stats.Skills)
+			if err != nil {
+				return PlayerAttackOutcome{}, false
+			}
+			skillLevelChange = award.LevelChange
+		} else if hasMainHandWeapon && weaponSkillMapped {
+			skillLevelChange = awardPlayerWeaponSkillXP(player, weaponSkillType)
+		}
 	}
 
 	characterLeveledUp := false
@@ -148,6 +175,26 @@ func processPlayerAttackLocked(
 
 	player.LastAttackUnix = now
 
+	var questApplications []questflow.EventApplication
+	var questProgressionError error
+	if damage > 0 && weaponSkillMapped && len(player.Quests) > 0 {
+		facts := []questflow.ActionFact{{
+			Type: questflow.ActionFactWeaponHit, WeaponSkillID: weaponSkillID,
+		}}
+		if monster.State == world.MonsterStateDead {
+			facts = append(facts, questflow.ActionFact{
+				Type: questflow.ActionFactMonsterKill, WeaponSkillID: weaponSkillID,
+			})
+		}
+		candidate, applications, err := questflow.ApplyActionFacts(registry, player.Quests, facts)
+		if err != nil {
+			questProgressionError = err
+		} else {
+			player.Quests = candidate
+			questApplications = applications
+		}
+	}
+
 	attackResult := protocol.AttackResultPayload{
 		Accepted:         true,
 		PlayerID:         player.PlayerID,
@@ -161,10 +208,12 @@ func processPlayerAttackLocked(
 	}
 
 	return PlayerAttackOutcome{
-		AttackResult:         attackResult,
-		SkillLeveledUp:       skillLeveledUp,
-		CharacterLeveledUp:   characterLeveledUp,
-		CreatedLootContainer: createdLootContainer,
+		AttackResult:          attackResult,
+		SkillLevelChange:      skillLevelChange,
+		QuestApplications:     questApplications,
+		QuestProgressionError: questProgressionError,
+		CharacterLeveledUp:    characterLeveledUp,
+		CreatedLootContainer:  createdLootContainer,
 	}, true
 }
 
@@ -204,7 +253,15 @@ func createLootContainerForMonsterLocked(
 	return container
 }
 
-func ProcessPlayerAutoAttacks(state *world.State) []PlayerAttackOutcome {
+func ProcessPlayerAutoAttacks(state *world.State, registry *content.Registry) []PlayerAttackOutcome {
+	return processPlayerAutoAttacksWithRolls(state, registry, randomRollSource{})
+}
+
+func processPlayerAutoAttacksWithRolls(
+	state *world.State,
+	registry *content.Registry,
+	rolls RollSource,
+) []PlayerAttackOutcome {
 	state.Lock()
 	defer state.Unlock()
 
@@ -225,7 +282,7 @@ func ProcessPlayerAutoAttacks(state *world.State) []PlayerAttackOutcome {
 			continue
 		}
 
-		outcome, attacked := processPlayerAttackLocked(state, player, monster)
+		outcome, attacked := processPlayerAttackLocked(state, player, monster, registry, rolls)
 		if !attacked {
 			continue
 		}

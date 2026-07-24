@@ -6,15 +6,26 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 )
 
 type MonsterAttackOutcome struct {
-	AttackResult   protocol.MonsterAttackResultPayload
-	SkillLeveledUp bool
+	AttackResult          protocol.MonsterAttackResultPayload
+	SkillLevelChange      *character.SkillLevelChange
+	QuestApplications     []questflow.EventApplication
+	QuestProgressionError error
 }
 
-func ProcessMonsterAttacks(state *world.State) []MonsterAttackOutcome {
+func ProcessMonsterAttacks(state *world.State, registry *content.Registry) []MonsterAttackOutcome {
+	return processMonsterAttacksWithRolls(state, registry, randomRollSource{})
+}
+
+func processMonsterAttacksWithRolls(
+	state *world.State,
+	registry *content.Registry,
+	rolls RollSource,
+) []MonsterAttackOutcome {
 	state.Lock()
 	defer state.Unlock()
 
@@ -22,7 +33,7 @@ func ProcessMonsterAttacks(state *world.State) []MonsterAttackOutcome {
 	now := time.Now().UnixMilli()
 
 	for _, monster := range state.Monsters {
-		result, didAttack := processSingleMonsterAttack(monster, state.Players, now)
+		result, didAttack := processSingleMonsterAttack(monster, state.Players, now, registry, rolls)
 		if didAttack {
 			results = append(results, result)
 		}
@@ -35,6 +46,8 @@ func processSingleMonsterAttack(
 	monster *world.RuntimeMonster,
 	players map[string]*world.RuntimePlayer,
 	now int64,
+	registry *content.Registry,
+	rolls RollSource,
 ) (MonsterAttackOutcome, bool) {
 	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
 		return MonsterAttackOutcome{}, false
@@ -58,11 +71,11 @@ func processSingleMonsterAttack(
 	monster.LastAttackUnix = now
 
 	playerFinalStats := world.PlayerFinalBattleStats(target, now)
-	defensiveResult := rollDefensiveResult(playerFinalStats)
+	defensiveResult := rollDefensiveResult(playerFinalStats, rolls)
 
-	skillLeveledUp := false
+	var skillLevelChange *character.SkillLevelChange
 	if defensiveResult.Dodged {
-		skillLeveledUp = character.AwardDodgingXP(&target.Stats.Skills)
+		skillLevelChange = character.AwardDodgingXP(&target.Stats.Skills)
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
 			PlayerID:        target.PlayerID,
@@ -73,13 +86,13 @@ func processSingleMonsterAttack(
 			Dodged:          defensiveResult.Dodged,
 			Blocked:         defensiveResult.Blocked,
 		}
-		return MonsterAttackOutcome{
-			AttackResult:   attackResult,
-			SkillLeveledUp: skillLeveledUp,
-		}, true
+		return withMonsterQuestFact(MonsterAttackOutcome{
+			AttackResult:     attackResult,
+			SkillLevelChange: skillLevelChange,
+		}, target, registry, questflow.ActionFactSuccessfulDodge), true
 	}
 	if defensiveResult.Blocked {
-		skillLeveledUp = character.AwardBlockingXP(&target.Stats.Skills)
+		skillLevelChange = character.AwardBlockingXP(&target.Stats.Skills)
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
 			PlayerID:        target.PlayerID,
@@ -90,19 +103,19 @@ func processSingleMonsterAttack(
 			Dodged:          defensiveResult.Dodged,
 			Blocked:         defensiveResult.Blocked,
 		}
-		return MonsterAttackOutcome{
-			AttackResult:   attackResult,
-			SkillLeveledUp: skillLeveledUp,
-		}, true
+		return withMonsterQuestFact(MonsterAttackOutcome{
+			AttackResult:     attackResult,
+			SkillLevelChange: skillLevelChange,
+		}, target, registry, questflow.ActionFactSuccessfulBlock), true
 	}
 
-	damage := calculateRolledDamage(monsterFinalStats, playerFinalStats)
+	damage := calculateRolledDamage(monsterFinalStats, playerFinalStats, rolls)
 	target.CurrentHP -= damage
 
 	if target.CurrentHP < 0 {
 		target.CurrentHP = 0
 	}
-	skillLeveledUp = character.AwardShieldXP(&target.Stats.Skills)
+	skillLevelChange = character.AwardShieldXP(&target.Stats.Skills)
 
 	attackResult := protocol.MonsterAttackResultPayload{
 		MonsterID:       monster.MonsterID,
@@ -115,10 +128,35 @@ func processSingleMonsterAttack(
 		Blocked:         false,
 	}
 
-	return MonsterAttackOutcome{
-		AttackResult:   attackResult,
-		SkillLeveledUp: skillLeveledUp,
-	}, true
+	return withMonsterQuestFact(
+		MonsterAttackOutcome{AttackResult: attackResult, SkillLevelChange: skillLevelChange},
+		target,
+		registry,
+		questflow.ActionFactIncomingHit,
+	), true
+}
+
+func withMonsterQuestFact(
+	outcome MonsterAttackOutcome,
+	target *world.RuntimePlayer,
+	registry *content.Registry,
+	factType questflow.ActionFactType,
+) MonsterAttackOutcome {
+	if len(target.Quests) == 0 {
+		return outcome
+	}
+	candidate, applications, err := questflow.ApplyActionFacts(
+		registry,
+		target.Quests,
+		[]questflow.ActionFact{{Type: factType}},
+	)
+	if err != nil {
+		outcome.QuestProgressionError = err
+		return outcome
+	}
+	target.Quests = candidate
+	outcome.QuestApplications = applications
+	return outcome
 }
 
 func findNearestAttackablePlayer(

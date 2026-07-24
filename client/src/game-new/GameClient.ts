@@ -20,6 +20,7 @@ import type {
   QuestCompleteFailedMessage,
   SaveAndLeaveWorldFailedMessage,
   ServerMessage,
+  SkillLevelUpMessage,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
   SpellResultMessage,
@@ -40,6 +41,7 @@ import { NPCController } from "./npcs/NPCController";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
 import { mergePlayerProgression } from "./progression/playerProgression";
+import { mergeLearnedSkill, mergeSkillLevel } from "./progression/skillProgression";
 import { QuestController } from "./quests/QuestController";
 import { GameScene } from "./scene/GameScene";
 import { TargetController } from "./targeting/TargetController";
@@ -315,6 +317,7 @@ export class GameClient {
         this.magicController?.refreshCharacterSummary();
         return;
       case "skill_level_up":
+        this.applySkillLevelUp(message as SkillLevelUpMessage);
         this.progressionController?.applySkillLevelUp();
         this.characterController?.refreshIfOpen();
         this.magicController?.refreshCharacterSummary();
@@ -431,6 +434,7 @@ export class GameClient {
   private applyQuestCompleted(message: QuestCompletedMessage) {
     const disposition = this.questController?.applyCompleted(message);
     this.applyProgression(message.payload.progression);
+    this.applyLearnedSkill(message.payload.learnedSkill);
     if (disposition === "duplicate_or_unknown") return;
     if (message.payload.newlyCompleted) {
       const learned = message.payload.learnedSkill;
@@ -467,6 +471,29 @@ export class GameClient {
     if (result.leveledUp) {
       this.progressionController?.applyCharacterLevelUp();
     }
+  }
+
+  private applyLearnedSkill(learned: QuestCompletedMessage["payload"]["learnedSkill"]) {
+    const current = this.scene?.playerSnapshot();
+    if (!current) return;
+    this.applySkillSnapshot(mergeLearnedSkill(current, learned));
+  }
+
+  private applySkillLevelUp(message: SkillLevelUpMessage) {
+    const current = this.scene?.playerSnapshot();
+    if (!current) return;
+    this.applySkillSnapshot(
+      mergeSkillLevel(current, message.payload.skillId, message.payload.level)
+    );
+  }
+
+  private applySkillSnapshot(player: ReturnType<typeof mergeSkillLevel>) {
+    const current = this.scene?.playerSnapshot();
+    if (!current || player === current) return;
+    const updatedPlayer = this.scene?.applyPlayerSnapshot(player);
+    if (!updatedPlayer) return;
+    this.shell?.setPlayer(updatedPlayer);
+    this.magicController?.syncWithPlayer();
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {

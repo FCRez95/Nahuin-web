@@ -8,8 +8,12 @@ import (
 )
 
 var (
-	RookGuardGatewayCrystalPosition = Position{X: 9, Y: 6}
-	RookGuardCrysPosition           = Position{X: 4, Y: 11}
+	RookGuardGatewayCrystalPosition      = Position{X: 9, Y: 6}
+	RookGuardCrysPosition                = Position{X: 4, Y: 11}
+	RookGuardMeleeInstructorPosition     = Position{X: 5, Y: 3}
+	RookGuardRangedInstructorPosition    = Position{X: 13, Y: 3}
+	RookGuardSupportInstructorPosition   = Position{X: 5, Y: 8}
+	RookGuardEffectiveInstructorPosition = Position{X: 13, Y: 8}
 )
 
 type npcPlacement struct {
@@ -21,6 +25,10 @@ type npcPlacement struct {
 var defaultNPCPlacements = []npcPlacement{
 	{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: ZoneRookGuard2, Position: RookGuardGatewayCrystalPosition},
 	{NPCID: content.NPCIDRookGuardCrys, ZoneID: ZoneRookGuard2, Position: RookGuardCrysPosition},
+	{NPCID: content.NPCIDRookGuardMeleeWeaponsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardMeleeInstructorPosition},
+	{NPCID: content.NPCIDRookGuardRangedWeaponsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardRangedInstructorPosition},
+	{NPCID: content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardSupportInstructorPosition},
+	{NPCID: content.NPCIDRookGuardEffectiveCombatInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardEffectiveInstructorPosition},
 }
 
 type RuntimeNPC struct {

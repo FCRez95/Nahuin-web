@@ -167,6 +167,9 @@ func normalizedProgressLevel(progress *Progress) int {
 }
 
 func effectiveSkillLevel(progress *Progress, bonus int) int {
+	if progress == nil {
+		return 0
+	}
 	return normalizedProgressLevel(progress) + bonus
 }
 
@@ -189,7 +192,7 @@ func attackSkillLevelForWeapon(
 	case content.WeaponSkillUnarmedCombat:
 		return effectiveSkillLevel(skills.UnarmedCombat, bonuses.UnarmedCombat)
 	default:
-		return effectiveSkillLevel(skills.UnarmedCombat, bonuses.UnarmedCombat)
+		return 0
 	}
 }
 

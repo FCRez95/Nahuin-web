@@ -1,11 +1,13 @@
 package world
 
 import (
+	"fmt"
 	"time"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
+	"nahuin/server/internal/questflow"
 )
 
 const (
@@ -22,6 +24,7 @@ const (
 	playerMovementSpeedGraceSeconds      = 0.1
 	playerMovementMinimumAllowedDistance = 0.1
 	playerCollisionSeparationEpsilon     = 0.001
+	RunningDistancePerAward              = 100.0
 )
 
 type PlayerPositionValidationOptions struct {
@@ -29,10 +32,13 @@ type PlayerPositionValidationOptions struct {
 }
 
 type PlayerPositionUpdateResult struct {
-	PlayerFound       bool
-	Accepted          bool
-	CorrectedPosition Position
-	Reason            string
+	PlayerFound           bool
+	Accepted              bool
+	CorrectedPosition     Position
+	Reason                string
+	QuestApplications     []questflow.EventApplication
+	QuestProgressionError error
+	SkillLevelChange      *character.SkillLevelChange
 }
 
 type PlayerZoneTransitionResult struct {
@@ -119,6 +125,17 @@ func (s *State) AddOrUpdatePlayer(player *RuntimePlayer) {
 	s.Players[player.PlayerID] = player
 }
 
+func (s *State) SetPlayerPositionBaseline(playerID string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	player := s.Players[playerID]
+	if player == nil {
+		return false
+	}
+	player.LastPositionUnix = now.UnixMilli()
+	return true
+}
+
 func (s *State) MovePlayerToZone(
 	playerID string,
 	expectedZoneID string,
@@ -187,6 +204,7 @@ func (s *State) UpdatePlayerPosition(
 	playerID string,
 	position Position,
 	options PlayerPositionValidationOptions,
+	registry *content.Registry,
 ) PlayerPositionUpdateResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,11 +258,45 @@ func (s *State) UpdatePlayerPosition(
 		return result
 	}
 
+	distance := DistanceBetween(player.Position, position)
 	player.Position = position
 	player.LastPositionUnix = now
 
+	var skillLevelChange *character.SkillLevelChange
+	if character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDRunning) {
+		totalDistance := player.RunningDistanceRemainder + distance
+		awards := int(totalDistance / RunningDistancePerAward)
+		player.RunningDistanceRemainder = totalDistance - float64(awards)*RunningDistancePerAward
+		for range awards {
+			if change := character.AwardRunningXP(&player.Stats.Skills); change != nil {
+				skillLevelChange = change
+			}
+		}
+	} else {
+		player.RunningDistanceRemainder = 0
+	}
+
+	var applications []questflow.EventApplication
+	var progressionError error
+	if distance > 0 && len(player.Quests) > 0 {
+		candidate, changed, err := questflow.ApplyActionFacts(
+			registry,
+			player.Quests,
+			[]questflow.ActionFact{{Type: questflow.ActionFactDistanceTraveled, Distance: distance}},
+		)
+		if err != nil {
+			progressionError = fmt.Errorf("apply movement quest facts: %w", err)
+		} else {
+			player.Quests = candidate
+			applications = changed
+		}
+	}
+
 	result.Accepted = true
 	result.CorrectedPosition = position
+	result.QuestApplications = applications
+	result.QuestProgressionError = progressionError
+	result.SkillLevelChange = skillLevelChange
 	return result
 }
 

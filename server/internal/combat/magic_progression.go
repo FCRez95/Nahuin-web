@@ -9,9 +9,9 @@ import (
 func awardPlayerWeaponSkillXP(
 	player *world.RuntimePlayer,
 	weaponSkillType content.WeaponSkillType,
-) bool {
+) *character.SkillLevelChange {
 	if player == nil {
-		return false
+		return nil
 	}
 
 	if weaponSkillType == content.WeaponSkillMagic {
@@ -21,19 +21,19 @@ func awardPlayerWeaponSkillXP(
 	return character.AwardWeaponSkillXP(&player.Stats.Skills, weaponSkillType)
 }
 
-func awardMagicSkillXP(player *world.RuntimePlayer) bool {
+func awardMagicSkillXP(player *world.RuntimePlayer) *character.SkillLevelChange {
 	if player == nil {
-		return false
+		return nil
 	}
 
 	startingLevel := magicSkillLevel(player)
-	leveledUp := character.AwardMagicSkillXP(&player.Stats.Skills)
+	levelChange := character.AwardMagicSkillXP(&player.Stats.Skills)
 	endingLevel := magicSkillLevel(player)
 	player.MagicSpecializationPoints += specializationPointsEarnedForMagicLevels(
 		startingLevel,
 		endingLevel,
 	)
-	return leveledUp
+	return levelChange
 }
 
 func magicSkillLevel(player *world.RuntimePlayer) int {

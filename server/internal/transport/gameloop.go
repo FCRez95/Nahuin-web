@@ -2,8 +2,10 @@ package transport
 
 import (
 	"context"
+	"log"
 	"time"
 
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/combat"
 	"nahuin/server/internal/protocol"
 )
@@ -51,12 +53,15 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					ctx,
 					outcome.PlayerID,
 					outcome.CharacterLeveledUp,
-					outcome.SkillLeveledUp,
+					outcome.SkillLevelChange,
 				)
 			}
 
-			attackOutcomes := combat.ProcessMonsterAttacks(s.State)
+			attackOutcomes := combat.ProcessMonsterAttacks(s.State, s.Content)
 			for _, outcome := range attackOutcomes {
+				if outcome.QuestProgressionError != nil {
+					log.Printf("monster attack quest progression failed: %v", outcome.QuestProgressionError)
+				}
 				s.broadcastJSONToPlayerZone(ctx, outcome.AttackResult.PlayerID, protocol.MonsterAttackResultMessage{
 					Type:    "monster_attack_result",
 					Payload: outcome.AttackResult,
@@ -66,12 +71,15 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					ctx,
 					outcome.AttackResult.PlayerID,
 					false,
-					outcome.SkillLeveledUp,
+					outcome.SkillLevelChange,
 				)
 			}
 
-			playerAttackOutcomes := combat.ProcessPlayerAutoAttacks(s.State)
+			playerAttackOutcomes := combat.ProcessPlayerAutoAttacks(s.State, s.Content)
 			for _, outcome := range playerAttackOutcomes {
+				if outcome.QuestProgressionError != nil {
+					log.Printf("player attack quest progression failed: %v", outcome.QuestProgressionError)
+				}
 				s.broadcastJSONToPlayerZone(ctx, outcome.AttackResult.PlayerID, protocol.AttackResultMessage{
 					Type:    "attack_result",
 					Payload: outcome.AttackResult,
@@ -89,7 +97,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					ctx,
 					outcome.AttackResult.PlayerID,
 					outcome.CharacterLeveledUp,
-					outcome.SkillLeveledUp,
+					outcome.SkillLevelChange,
 				)
 			}
 		}
@@ -109,7 +117,7 @@ func (s *Server) sendLevelUpNotifications(
 	ctx context.Context,
 	playerID string,
 	characterLeveledUp bool,
-	skillLeveledUp bool,
+	skillLevelChange *character.SkillLevelChange,
 ) {
 	if characterLeveledUp {
 		if player, ok := s.State.PlayerCopy(playerID); ok {
@@ -120,9 +128,13 @@ func (s *Server) sendLevelUpNotifications(
 		}
 	}
 
-	if skillLeveledUp {
-		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
+	if skillLevelChange != nil {
+		s.WriteJSONToPlayer(ctx, playerID, protocol.SkillLevelUpMessage{
 			Type: "skill_level_up",
+			Payload: protocol.SkillLevelUpPayload{
+				SkillID: skillLevelChange.SkillID,
+				Level:   skillLevelChange.Level,
+			},
 		})
 	}
 }

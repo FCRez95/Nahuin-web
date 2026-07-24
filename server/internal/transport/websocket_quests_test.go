@@ -275,6 +275,69 @@ func TestEveryInstructorLessonCanBeAcceptedWithCanonicalGrantProjection(t *testi
 	}
 }
 
+func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.T) {
+	server := newTestServer(t)
+	for _, npcID := range []string{
+		content.NPCIDRookGuardMeleeWeaponsInstructor,
+		content.NPCIDRookGuardSupportSkillsInstructor,
+	} {
+		server.State.NPCs[npcID] = &world.RuntimeNPC{
+			NPCID: npcID, ZoneID: world.ZoneRookGuard2,
+			Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
+		}
+	}
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
+		"player": validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 1, Y: 1}),
+	}}
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	conn := dialAndEnter(t, httpServer.URL, "player")
+	defer conn.CloseNow()
+
+	sendQuestRequest(t, conn, map[string]any{
+		"requestId": "axe", "questId": content.QuestIDRookGuardAxeFightingInitiation,
+		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+	})
+	var accepted protocol.QuestAcceptedMessage
+	readJSON(t, conn, &accepted)
+	if !accepted.Payload.NewlyAccepted || len(accepted.Payload.GrantedItems) != 1 {
+		t.Fatalf("initial acceptance failed: %+v", accepted)
+	}
+
+	sendQuestRequest(t, conn, map[string]any{
+		"requestId": "axe-replay", "questId": content.QuestIDRookGuardAxeFightingInitiation,
+		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+	})
+	readJSON(t, conn, &accepted)
+	if accepted.Payload.NewlyAccepted || len(accepted.Payload.GrantedItems) != 0 {
+		t.Fatalf("acceptance replay duplicated effects: %+v", accepted)
+	}
+
+	sendQuestRequest(t, conn, map[string]any{
+		"requestId": "sword", "questId": content.QuestIDRookGuardSwordFightingInitiation,
+		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+	})
+	var failed protocol.QuestAcceptFailedMessage
+	readJSON(t, conn, &failed)
+	if failed.Payload.Reason != "quest_unavailable" {
+		t.Fatalf("same-giver busy rule was not enforced: %+v", failed)
+	}
+
+	sendQuestRequest(t, conn, map[string]any{
+		"requestId": "running", "questId": content.QuestIDRookGuardRunningInitiation,
+		"npcId": content.NPCIDRookGuardSupportSkillsInstructor,
+	})
+	readJSON(t, conn, &accepted)
+	if !accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil ||
+		len(accepted.Payload.GrantedItems) != 0 {
+		t.Fatalf("different-giver concurrency failed: %+v", accepted)
+	}
+	player, _ := server.State.PlayerCopy("player")
+	if len(player.Quests) != 2 || len(player.Inventory) != 1 {
+		t.Fatalf("unexpected runtime effects: quests=%+v inventory=%+v", player.Quests, player.Inventory)
+	}
+}
+
 func serverHandler(server *Server) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", server.WebsocketHandler)

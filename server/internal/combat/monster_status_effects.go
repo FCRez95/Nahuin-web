@@ -13,7 +13,7 @@ import (
 type MonsterStatusEffectOutcome struct {
 	PlayerID             string
 	CharacterLeveledUp   bool
-	SkillLeveledUp       bool
+	SkillLevelChange     *character.SkillLevelChange
 	CreatedLootContainer *world.LootContainer
 }
 
@@ -230,10 +230,10 @@ func buildStatusEffectDamageOutcomesLocked(
 			continue
 		}
 
-		skillLeveledUp := awardMagicSkillXP(player)
-		if skillLeveledUp {
+		skillLevelChange := awardMagicSkillXP(player)
+		if skillLevelChange != nil {
 			outcome := outcomeForPlayer(&outcomes, playerID)
-			outcome.SkillLeveledUp = true
+			outcome.SkillLevelChange = skillLevelChange
 		}
 	}
 

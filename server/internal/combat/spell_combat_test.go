@@ -5,12 +5,18 @@ import (
 	"time"
 
 	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
 )
 
 func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *testing.T) {
 	state := world.NewState()
+	stats := character.NewBasePlayerStats()
+	stats.Skills.Magic = &character.Progress{
+		Level: 1, CurrentExperience: 40,
+		ExperienceToNext: character.ExperienceToNextSkillLevel(1),
+	}
 	player := &world.RuntimePlayer{
 		PlayerID:         "player-1",
 		Name:             "player-1",
@@ -18,6 +24,7 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 		Position:         world.Position{X: 1, Y: 1},
 		CurrentHP:        100,
 		CurrentMana:      3,
+		Stats:            stats,
 		SelectedTargetID: "monster-1",
 		PreparedSpell: &magic.PreparedSpell{
 			SpellID:         "fire_attack",
@@ -44,6 +51,11 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	}
 	if outcome.SpellResult.Damage != 1 {
 		t.Fatalf("expected deterministic spell damage 1, got %d", outcome.SpellResult.Damage)
+	}
+	if outcome.SkillLevelChange == nil ||
+		outcome.SkillLevelChange.SkillID != content.SkillIDMagic ||
+		outcome.SkillLevelChange.Level != 2 {
+		t.Fatalf("expected identified Magic level change, got %+v", outcome.SkillLevelChange)
 	}
 
 	playerCopy, ok := state.PlayerCopy(player.PlayerID)
@@ -454,11 +466,17 @@ func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
 
 func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	state := world.NewState()
+	stats := character.NewBasePlayerStats()
+	stats.Skills.Magic = &character.Progress{
+		Level: 1, CurrentExperience: 40,
+		ExperienceToNext: character.ExperienceToNextSkillLevel(1),
+	}
 	player := &world.RuntimePlayer{
 		PlayerID:  "player-1",
 		Name:      "player-1",
 		ZoneID:    "zone_1",
 		CurrentHP: 100,
+		Stats:     stats,
 	}
 	state.AddOrUpdatePlayer(player)
 
@@ -479,6 +497,11 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	result := ProcessMonsterStatusEffects(state)
 	if !result.StateChanged {
 		t.Fatal("expected monster state to change")
+	}
+	if len(result.Outcomes) != 1 || result.Outcomes[0].SkillLevelChange == nil ||
+		result.Outcomes[0].SkillLevelChange.SkillID != content.SkillIDMagic ||
+		result.Outcomes[0].SkillLevelChange.Level != 2 {
+		t.Fatalf("expected identified Magic level change, got %+v", result.Outcomes)
 	}
 	if monster.CurrentHP != monster.Stats.MaxHP-8 {
 		t.Fatalf("expected burn to deal 8 damage, got hp=%d", monster.CurrentHP)

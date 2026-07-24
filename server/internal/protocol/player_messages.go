@@ -81,6 +81,16 @@ type CharacterLevelUpMessage struct {
 	Payload PlayerSnapshot `json:"payload"`
 }
 
+type SkillLevelUpPayload struct {
+	SkillID content.SkillID `json:"skillId"`
+	Level   int             `json:"level"`
+}
+
+type SkillLevelUpMessage struct {
+	Type    string              `json:"type"`
+	Payload SkillLevelUpPayload `json:"payload"`
+}
+
 type PlayerPositionPayload struct {
 	PlayerID string  `json:"playerId"`
 	X        float64 `json:"x"`

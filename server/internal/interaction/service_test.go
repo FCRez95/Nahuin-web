@@ -197,7 +197,7 @@ func TestInteractResolvesCrysInformationWithoutJournalState(t *testing.T) {
 	if result.Interaction.Type != content.NPCInteractionTypeInformationDialogue || result.Interaction.Dialogue != nil || result.Interaction.Information == nil {
 		t.Fatalf("unexpected information interaction: %+v", result.Interaction)
 	}
-	if result.Interaction.Information.Title != "Crys, the Zone Guide" || len(result.Interaction.Information.Topics) != 5 {
+	if result.Interaction.Information.Title != "Crys, the Zone Guide" || len(result.Interaction.Information.Topics) != 10 {
 		t.Fatalf("unexpected information payload: %+v", result.Interaction.Information)
 	}
 }

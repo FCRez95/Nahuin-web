@@ -16,9 +16,7 @@ type PlayerStats struct {
 }
 
 func NewDefaultPlayerStats() PlayerStats {
-	stats := NewBasePlayerStats()
-	stats.Skills = NewDefaultSkills()
-	return stats
+	return NewBasePlayerStats()
 }
 
 func NewBasePlayerStats() PlayerStats {

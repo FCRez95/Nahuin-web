@@ -41,7 +41,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		t.Fatalf("unexpected Crys definition: %+v", crys)
 	}
 	information, ok := registry.InformationDialogues().Get("rookguard_crys_information")
-	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 5 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
+	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 10 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
 		t.Fatalf("unexpected Crys information: %+v", information)
 	}
 
@@ -168,19 +168,9 @@ func TestDefaultRegistryContainsCanonicalInstructorLessonsAndGroups(t *testing.T
 	}
 }
 
-func TestFutureCrysSkillsHierarchyIsExactAndProductionRemainsFlat(t *testing.T) {
+func TestProductionCrysSkillsHierarchyIsExact(t *testing.T) {
 	registry := mustDefaultRegistry(t)
-	production, _ := registry.InformationDialogues().Get("rookguard_crys_information")
-	if len(production.Topics) != 5 || production.Topics[3].ParentTopicID != "" ||
-		strings.Contains(production.Topics[3].Text, "save-and-leave") {
-		t.Fatalf("production Crys content activated early: %+v", production.Topics)
-	}
-	future := crysInformationWithInstructorSkills(production)
-	validated, err := NewInformationDialogueRegistry([]InformationDialogueDefinition{future})
-	if err != nil {
-		t.Fatal(err)
-	}
-	future, _ = validated.Get(future.ID)
+	future, _ := registry.InformationDialogues().Get("rookguard_crys_information")
 	roots := []string{}
 	children := []string{}
 	for _, topic := range future.Topics {

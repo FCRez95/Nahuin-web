@@ -143,6 +143,7 @@ func NewDefaultRegistry() (*Registry, error) {
 	dialogues = append(dialogues, instructorDialogues...)
 	sets = append(sets, instructorSets...)
 	groups = append(groups, instructorGroups...)
+	information = crysInformationWithInstructorSkills(information)
 	return NewRegistry(quests, npcs, dialogues, sets, groups, []InformationDialogueDefinition{information})
 }
 

@@ -14,7 +14,7 @@ import (
 type SpellCastOutcome struct {
 	SpellResult          protocol.SpellResultPayload
 	CharacterLeveledUp   bool
-	SkillLeveledUp       bool
+	SkillLevelChange     *character.SkillLevelChange
 	CreatedLootContainer *world.LootContainer
 	MonsterStateChanged  bool
 }
@@ -86,9 +86,9 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		monsterStateChanged = applyPreparedSpellElementalEffect(state, player, monster, spell, now)
 	}
 
-	skillLeveledUp := false
+	var skillLevelChange *character.SkillLevelChange
 	if damage > 0 {
-		skillLeveledUp = awardMagicSkillXP(player)
+		skillLevelChange = awardMagicSkillXP(player)
 	}
 
 	characterLeveledUp := false
@@ -119,7 +119,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 			NextSpellCastUnix: nextSpellCastUnix,
 		},
 		CharacterLeveledUp:   characterLeveledUp,
-		SkillLeveledUp:       skillLeveledUp,
+		SkillLevelChange:     skillLevelChange,
 		CreatedLootContainer: createdLootContainer,
 		MonsterStateChanged:  monsterStateChanged,
 	}, true
@@ -146,9 +146,9 @@ func processPreparedHealSpellCastLocked(
 	player.NextSpellCastUnix = nextSpellCastUnix
 	player.PreparedSpell = nil
 
-	skillLeveledUp := false
+	var skillLevelChange *character.SkillLevelChange
 	if healing > 0 {
-		skillLeveledUp = awardMagicSkillXP(player)
+		skillLevelChange = awardMagicSkillXP(player)
 	}
 
 	return SpellCastOutcome{
@@ -162,7 +162,7 @@ func processPreparedHealSpellCastLocked(
 			PlayerMaxHP:       playerMaxHP,
 			NextSpellCastUnix: nextSpellCastUnix,
 		},
-		SkillLeveledUp: skillLeveledUp,
+		SkillLevelChange: skillLevelChange,
 	}
 }
 
@@ -191,9 +191,9 @@ func processPreparedBuffSpellCastLocked(
 	player.NextSpellCastUnix = nextSpellCastUnix
 	player.PreparedSpell = nil
 
-	skillLeveledUp := false
+	var skillLevelChange *character.SkillLevelChange
 	if appliedBuff {
-		skillLeveledUp = awardMagicSkillXP(player)
+		skillLevelChange = awardMagicSkillXP(player)
 	}
 
 	return SpellCastOutcome{
@@ -206,7 +206,7 @@ func processPreparedBuffSpellCastLocked(
 			BuffEffect:          protocol.BuildSpellBuffEffectPayload(spell.BuffEffect),
 			NextSpellCastUnix:   nextSpellCastUnix,
 		},
-		SkillLeveledUp: skillLeveledUp,
+		SkillLevelChange: skillLevelChange,
 	}
 }
 

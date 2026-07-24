@@ -1,9 +1,12 @@
 package world
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 )
 
@@ -16,6 +19,7 @@ func TestUpdatePlayerPositionBlocksOtherPlayers(t *testing.T) {
 		"player-1",
 		Position{X: 1.4, Y: 1},
 		PlayerPositionValidationOptions{},
+		nil,
 	)
 
 	if !result.PlayerFound {
@@ -45,6 +49,7 @@ func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
 		"player-1",
 		Position{X: 1.4, Y: 1},
 		PlayerPositionValidationOptions{},
+		nil,
 	)
 
 	if !result.PlayerFound {
@@ -71,6 +76,7 @@ func TestUpdatePlayerPositionBlocksOtherPlayersInRookGuardZone2(t *testing.T) {
 		"player-1",
 		Position{X: 1.4, Y: 1},
 		PlayerPositionValidationOptions{},
+		nil,
 	)
 
 	if !result.PlayerFound {
@@ -119,6 +125,9 @@ func TestMovePlayerToZoneMovesRookGuardPlayerToStageTwo(t *testing.T) {
 	if result.Player.SelectedTargetID != "" {
 		t.Fatalf("expected selected target to be cleared, got %q", result.Player.SelectedTargetID)
 	}
+	if result.Player.LastPositionUnix <= 0 || result.Player.RunningDistanceRemainder != 0 {
+		t.Fatalf("zone transition did not establish a zero-distance movement baseline: %+v", result.Player)
+	}
 
 	playerCopy, ok := state.PlayerCopy("player-1")
 	if !ok {
@@ -138,6 +147,7 @@ func TestUpdatePlayerPositionAllowsOverlappingPlayersToMoveApart(t *testing.T) {
 		"player-1",
 		Position{X: 0.9, Y: 1},
 		PlayerPositionValidationOptions{},
+		nil,
 	)
 
 	if !result.PlayerFound {
@@ -260,6 +270,111 @@ func TestCompletePlayerSpellCreationStoresPreparedSpellWithoutChangingMana(t *te
 	}
 	if playerCopy.PreparedSpell == nil || playerCopy.PreparedSpell.SpellID != "fire_attack" {
 		t.Fatalf("expected stored prepared spell, got %+v", playerCopy.PreparedSpell)
+	}
+}
+
+func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	player := testRuntimePlayer("player", Position{})
+	player.Stats = character.NewBasePlayerStats()
+	player.CharacterLevel = character.Progress{Level: 1, ExperienceToNext: character.ExperienceToNextCharacterLevel(1)}
+	player.Stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
+	player.RunningDistanceRemainder = 25
+	player.Quests = []character.QuestProgress{{
+		QuestID: content.QuestIDRookGuardRunningInitiation, Status: character.QuestStatusActive,
+		AcceptedAtUnix: time.Now().Add(-time.Hour).UnixMilli(),
+		Requirements: []character.QuestRequirementProgress{
+			{RequirementID: "travel_200_world_units", RequiredCount: 200, SequenceIndex: 0},
+			{RequirementID: "return_to_support_skills_instructor", RequiredCount: 1, SequenceIndex: 1},
+		},
+	}}
+	state.AddOrUpdatePlayer(player)
+
+	first := state.UpdatePlayerPosition("player", Position{X: 74}, PlayerPositionValidationOptions{}, registry)
+	afterFirst, _ := state.PlayerCopy("player")
+	if !first.Accepted || first.QuestProgressionError != nil || first.SkillLevelChange != nil ||
+		len(first.QuestApplications) != 1 ||
+		afterFirst.RunningDistanceRemainder != 99 ||
+		afterFirst.Stats.Skills.Running.CurrentExperience != 0 ||
+		afterFirst.Quests[0].Requirements[0].CurrentCount != 74 {
+		t.Fatalf("unexpected 25 + 74 result: result=%+v player=%+v", first, afterFirst)
+	}
+	first.QuestApplications[0].Quest.Requirements[0].CurrentCount = 999
+	detached, _ := state.PlayerCopy("player")
+	if detached.Quests[0].Requirements[0].CurrentCount != 74 {
+		t.Fatal("movement quest application aliased live state")
+	}
+
+	second := state.UpdatePlayerPosition("player", Position{X: 75}, PlayerPositionValidationOptions{}, registry)
+	afterSecond, _ := state.PlayerCopy("player")
+	if !second.Accepted || second.SkillLevelChange != nil ||
+		afterSecond.RunningDistanceRemainder != 0 ||
+		afterSecond.Stats.Skills.Running.CurrentExperience != 5 ||
+		afterSecond.Quests[0].Requirements[0].CurrentCount != 75 {
+		t.Fatalf("unexpected final +1 result: result=%+v player=%+v", second, afterSecond)
+	}
+}
+
+func TestMovementDoesNotBankUnlearnedRunningAndReportsFinalLevel(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player", Position{})
+	player.Stats = character.NewBasePlayerStats()
+	state.AddOrUpdatePlayer(player)
+	result := state.UpdatePlayerPosition("player", Position{X: 250}, PlayerPositionValidationOptions{}, nil)
+	unlearned, _ := state.PlayerCopy("player")
+	if !result.Accepted || unlearned.RunningDistanceRemainder != 0 ||
+		unlearned.Stats.Skills.Running != nil {
+		t.Fatalf("unlearned Running banked movement: %+v", unlearned)
+	}
+
+	unlearned.Position = Position{}
+	unlearned.Stats.Skills.Running = &character.Progress{
+		Level: 1, CurrentExperience: 49, ExperienceToNext: character.ExperienceToNextSkillLevel(1),
+	}
+	unlearned.RunningDistanceRemainder = 99
+	state.AddOrUpdatePlayer(&unlearned)
+	result = state.UpdatePlayerPosition("player", Position{X: 9901}, PlayerPositionValidationOptions{}, nil)
+	learned, _ := state.PlayerCopy("player")
+	if result.SkillLevelChange == nil ||
+		result.SkillLevelChange.SkillID != content.SkillIDRunning ||
+		result.SkillLevelChange.Level != learned.Stats.Skills.Running.Level ||
+		result.SkillLevelChange.Level != 3 ||
+		learned.RunningDistanceRemainder != 0 {
+		t.Fatalf("Running level identity/final level was not retained: result=%+v player=%+v", result, learned)
+	}
+}
+
+func TestMovementQuestFailureKeepsJournalButNotResolvedMovementOrRunning(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	player := testRuntimePlayer("player", Position{})
+	player.Stats = character.NewBasePlayerStats()
+	player.Stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
+	player.Quests = []character.QuestProgress{{
+		QuestID: "unknown", Status: character.QuestStatusActive, AcceptedAtUnix: 1,
+		Requirements: []character.QuestRequirementProgress{{RequirementID: "bad", RequiredCount: 1}},
+	}}
+	originalJournal := copyRuntimePlayer(player).Quests
+	state.AddOrUpdatePlayer(player)
+	result := state.UpdatePlayerPosition("player", Position{X: 100}, PlayerPositionValidationOptions{}, registry)
+	after, _ := state.PlayerCopy("player")
+	if !result.Accepted || result.QuestProgressionError == nil {
+		t.Fatalf("resolved movement was relabeled after quest failure: %+v", result)
+	}
+	if !reflect.DeepEqual(after.Quests, originalJournal) {
+		t.Fatalf("quest failure mutated journal: before=%+v after=%+v", originalJournal, after.Quests)
+	}
+	if after.Position.X != 100 || after.LastPositionUnix <= 0 ||
+		after.Stats.Skills.Running.CurrentExperience != 5 ||
+		after.RunningDistanceRemainder != 0 {
+		t.Fatalf("quest failure rolled back resolved movement/Running: %+v", after)
 	}
 }
 

@@ -24,8 +24,8 @@ func TestAwardMagicSkillXPAwardsSpecializationPointAtLevelTen(t *testing.T) {
 
 	leveledUp := awardMagicSkillXP(player)
 
-	if !leveledUp {
-		t.Fatal("expected magic skill to level up")
+	if leveledUp == nil || leveledUp.SkillID != "magic" || leveledUp.Level != 10 {
+		t.Fatalf("expected canonical Magic level change, got %+v", leveledUp)
 	}
 	if player.Stats.Skills.Magic.Level != 10 {
 		t.Fatalf("expected magic level 10, got %d", player.Stats.Skills.Magic.Level)
@@ -50,8 +50,8 @@ func TestAwardMagicSkillXPDoesNotAwardSpecializationPointBeforeMilestone(t *test
 
 	leveledUp := awardMagicSkillXP(player)
 
-	if !leveledUp {
-		t.Fatal("expected magic skill to level up")
+	if leveledUp == nil || leveledUp.SkillID != "magic" || leveledUp.Level != 9 {
+		t.Fatalf("expected canonical Magic level change, got %+v", leveledUp)
 	}
 	if player.Stats.Skills.Magic.Level != 9 {
 		t.Fatalf("expected magic level 9, got %d", player.Stats.Skills.Magic.Level)

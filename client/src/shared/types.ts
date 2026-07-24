@@ -505,6 +505,10 @@ export type CharacterLevelUpMessage = {
 
 export type SkillLevelUpMessage = {
   type: "skill_level_up";
+  payload: {
+    skillId: SkillId;
+    level: number;
+  };
 };
 
 export type CharacterRefreshRequiredMessage = {

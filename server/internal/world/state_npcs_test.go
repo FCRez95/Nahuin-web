@@ -23,8 +23,8 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	}
 
 	npcs := state.NPCCopies()
-	if len(npcs) != 2 {
-		t.Fatalf("expected two runtime NPCs, got %+v", npcs)
+	if len(npcs) != 6 {
+		t.Fatalf("expected six runtime NPCs, got %+v", npcs)
 	}
 	crys, ok := state.NPCCopy(content.NPCIDRookGuardCrys)
 	if !ok || crys.ZoneID != ZoneRookGuard2 || crys.Position != RookGuardCrysPosition || crys.BodyRadius != 0.35 {
@@ -34,13 +34,19 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	if !ok || crystal.ZoneID != ZoneRookGuard2 || crystal.Position != RookGuardGatewayCrystalPosition || crystal.BodyRadius != 0.35 {
 		t.Fatalf("unexpected Crystal runtime NPC: %+v", crystal)
 	}
-	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 2 {
+	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 6 {
 		t.Fatal("runtime NPC zone filtering failed")
 	}
 
 	state.NPCs["aaa"] = &RuntimeNPC{NPCID: "aaa", ZoneID: ZoneRookGuard2}
 	ordered := state.NPCCopiesInZone(ZoneRookGuard2)
-	if len(ordered) != 3 || ordered[0].NPCID != "aaa" || ordered[1].NPCID != content.NPCIDRookGuardCrys || ordered[2].NPCID != content.NPCIDRookGuardGatewayCrystal {
+	if len(ordered) != 7 || ordered[0].NPCID != "aaa" ||
+		ordered[1].NPCID != content.NPCIDRookGuardCrys ||
+		ordered[2].NPCID != content.NPCIDRookGuardEffectiveCombatInstructor ||
+		ordered[3].NPCID != content.NPCIDRookGuardGatewayCrystal ||
+		ordered[4].NPCID != content.NPCIDRookGuardMeleeWeaponsInstructor ||
+		ordered[5].NPCID != content.NPCIDRookGuardRangedWeaponsInstructor ||
+		ordered[6].NPCID != content.NPCIDRookGuardSupportSkillsInstructor {
 		t.Fatalf("runtime NPC copies are not deterministic: %+v", ordered)
 	}
 }
@@ -77,8 +83,17 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		t.Fatal(err)
 	}
 	gameplayMap := state.GameplayMapForZone(ZoneRookGuard2)
-	if !gameplayMap.IsWalkablePosition(RookGuardCrysPosition, 0.35) || !gameplayMap.IsWalkablePosition(RookGuardGatewayCrystalPosition, 0.35) {
-		t.Fatal("canonical NPC placements are not walkable")
+	for _, position := range []Position{
+		RookGuardCrysPosition,
+		RookGuardGatewayCrystalPosition,
+		RookGuardMeleeInstructorPosition,
+		RookGuardRangedInstructorPosition,
+		RookGuardSupportInstructorPosition,
+		RookGuardEffectiveInstructorPosition,
+	} {
+		if !gameplayMap.IsWalkablePosition(position, .35) {
+			t.Fatalf("canonical NPC placement is not walkable: %+v", position)
+		}
 	}
 }
 
@@ -116,7 +131,7 @@ func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 			player.ZoneID = test.playerZone
 			state.AddOrUpdatePlayer(player)
 			state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: test.npcZone, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
-			result := state.UpdatePlayerPosition("player", test.next, PlayerPositionValidationOptions{})
+			result := state.UpdatePlayerPosition("player", test.next, PlayerPositionValidationOptions{}, nil)
 			if result.Accepted == test.wantBlocked {
 				t.Fatalf("accepted=%t wantBlocked=%t result=%+v", result.Accepted, test.wantBlocked, result)
 			}
