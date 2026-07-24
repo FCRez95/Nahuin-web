@@ -1,0 +1,850 @@
+# Add action NPC healing and expand RookGuard Stage 2
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.MD` from the repository root.
+
+This work follows the completed `.agent/03-instructor-npcs-skill-learning-quests.md`, `.agent/04-rookguard-stage2-instructor-village.md`, `.agent/05-content-source-composition-refactor.md`, and `.agent/06-rookguard-stage2-monster-lairs.md` ExecPlans. Those plans created the current instructors and dialogue system, extracted authored content into explicit sources, built the current village, and activated the runtime slime and wolf lairs. This document restates every part of that result needed for the new action-NPC and map work; an implementer must not need the earlier design conversation.
+
+## Purpose / Big Picture
+
+After this work, RookGuard Stage 2 contains its first action NPC: the Healer. An action NPC presents server-authored dialogue whose choices can request an immediate authoritative gameplay action without accepting or completing a quest. Speaking with the Healer introduces her service and asks whether the player wants to be healed. Choosing `Yes, please!` asks the server to restore the living player's HP to the authoritative calculated maximum, then advances to one short confirmation line. Choosing `No, thanks` closes the conversation entirely in the browser and performs no server mutation.
+
+The Healer is free, unlimited, and has no cooldown or combat-state restriction. She restores HP only. She does not restore mana, remove status effects, revive a player whose HP is zero, grant quest or skill progress, or write directly to persistence. The existing save-and-leave snapshot already includes current HP, so healing becomes durable only through the same explicit save-and-leave boundary as other runtime character changes.
+
+The action-NPC content is deliberately organized through a generic `actionContent()` source rather than a healer-specific source. The source owns only the Healer in this plan, but it is the authored home for future NPCs whose primary interaction is a direct action dialogue. The runtime command remains server-authoritative: the browser sends only a request ID, NPC ID, and authored action ID, never an HP amount or target value.
+
+RookGuard Stage 2 also expands from a complete `41×41` square to a complete `50×50` square while keeping origin `(0,0)`, the southwest Crystal chamber, Stage 2 start, Crys, the west instructor huts, and every slime spawn position unchanged. The east instructor huts move three tiles east so exactly eight walkable columns separate west and east hut walls. A third pair of village huts is added to the north; the Healer occupies the new northwest village hut and the new northeast hut remains empty. A seventh, empty `5×5` hut sits in the extreme northwest with its west and north walls merged into the map boundary, mirroring the Crystal chamber's use of the southwest boundary at instructor-hut scale. The unchanged slime lair lies between the inhabited world and this isolated hut.
+
+The wolf lair moves as far southeast as its existing five-slot cross geometry allows while remaining one full walkable tile inside the outer walls. Its three centers become `(43,2)`, `(47,2)`, and `(45,7)`. The Stage 2 population, lair controller, monster types, stable slot IDs, respawn delays, and open chase behavior remain unchanged.
+
+A player can observe the finished behavior by entering Stage 2, walking through the expanded village with three rows of paired huts, speaking with the Healer at `(25,41)`, taking damage from a monster, choosing `Yes, please!`, seeing current HP become maximum, reading the confirmation line, and closing the dialogue with Continue. The player can decline without any server action, can save-and-leave to persist the healed HP, can visit both empty new huts, can cross the unchanged slime ground to the isolated northwest hut, and can follow the relocated one-tile branch to the southeast wolf ground.
+
+## Progress
+
+- [x] (2026-07-24 21:47Z) Read `.agent/PLANS.MD`, ExecPlans 03 through 06, the current content composition, NPC/dialogue/interaction/protocol/transport/client-controller paths, runtime HP and spell-healing code, NPC visuals, Stage 2 map tests, runtime placements, lair definitions, and active architecture/development documentation.
+- [x] (2026-07-24 21:47Z) Reconciled the user-approved behavior: generic `actionContent()`, full HP-only healing, free/unlimited/no cooldown, no revival, a client-closed decline, a server-confirmed success page, eight complete columns between hut walls, unchanged west huts and slimes, southeast wolves, an empty border-sharing northwest hut, user-managed invalid saved positions, and the simple `Healer` presentation.
+- [x] (2026-07-24 21:47Z) Prototyped the exact target geometry in memory. It produces 2,500 unique serialized cells, 312 blocked stone cells, 428 walkable dirt cells, 1,760 walkable grass cells, and all 2,188 walkable cells reachable from the unchanged Stage 2 start. Every canonical NPC and monster slot is walkable and pairwise non-overlapping.
+- [x] (2026-07-24 21:47Z) Verified the current baseline. All non-combat Go packages pass; all 23 client tests and TypeScript checking pass. The full Go sweep retains the four pre-existing weapon-lesson failures described in `Surprises & Discoveries`. The working tree was clean before this plan file was created.
+- [x] (2026-07-24 21:47Z) Created this implementation-ready ExecPlan. No application code, map data, tests, active product/development documentation, database files, or character records were changed.
+- [ ] Milestone 1: establish generic action-dialogue content and project the unplaced Healer dialogue without changing the live world.
+- [ ] Milestone 2: implement authoritative NPC action execution and the correlated client flow without placing the Healer in production.
+- [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
+- [ ] Milestone 4: run final automated gates, complete the authenticated player-visible walkthrough, update this living plan, and document the delivered action-NPC and map behavior.
+
+## Surprises & Discoveries
+
+- Observation: The current NPC model has only quest-dialogue and information-dialogue interaction types.
+  Evidence: `server/internal/content/npc.go::NPCInteractionType` accepts only `quest_dialogue` and `information_dialogue`; `server/internal/interaction/service.go::Resolve`, `server/internal/protocol/npc_messages.go::validateNPCInteractionPayload`, and `client/src/game-new/npcs/NPCController.ts::applyStarted` have the same two-way discrimination. The Healer is therefore a small interaction-system extension, not only another authored NPC.
+
+- Observation: The reusable dialogue page model exists, but its actions and local navigation are quest-specific.
+  Evidence: `DialogueActionDefinition` requires a quest action and quest ID, `DialogueNavigationDefinition` requires a quest ID, and validation accepts only `accept_quest` or `complete_quest`. A standalone action dialogue can reuse pages, choices, success-page routing, copying, and protocol projection after action semantics are generalized narrowly.
+
+- Observation: The conversation modal already supports a choice that closes the conversation entirely in the client.
+  Evidence: `client/src/game-new/ui/ConversationModal.ts::ConversationChoice` contains `closesConversation`, and `choose` calls `complete` when it is true. The server-authored dialogue payload currently does not expose that field, so the decline path needs content/protocol projection but no new modal behavior.
+
+- Observation: A success page can remain wholly client-navigated after an authoritative action response.
+  Evidence: quest choices already carry a server-authored `SuccessPageIndex`, and `NPCController` advances only when the correlated quest command succeeds. The Healer can use the same contract: `Yes, please!` has success page index `1`; the action result resolves the choice; page 1 contains the one-line confirmation; its ordinary Continue button closes locally.
+
+- Observation: Opening a dialogue and performing its action are two distinct authority boundaries.
+  Evidence: `interact_npc` validates and resolves a point-in-time conversation, then the client can keep that modal open. A monster can damage or kill the player after opening, and a modified client can send an action without opening any modal. The action command must therefore re-read the player and NPC and revalidate binding, action ownership, zone, range, and living state in the same world-locked operation that changes HP.
+
+- Observation: The existing spell-heal path already defines the safe cap behavior.
+  Evidence: `server/internal/combat/spell_combat.go::processPreparedHealSpellCastLocked` calculates authoritative maximum HP, clamps healing to missing HP, applies zero healing when HP is already at or above maximum, and never reduces above-maximum HP. The Healer should preserve this behavior without pretending to cast a spell, consume mana, start a cooldown, or award magic progress.
+
+- Observation: Current HP already belongs to the complete durable character projection.
+  Evidence: `world.RuntimePlayer.CurrentHP`, `persistence.SaveRuntimePlayer`, and `save_runtime_character_state` already load and save current HP. The action changes only runtime state; save-and-leave persists it with the rest of the projection. No schema, RPC, or migration change is required.
+
+- Observation: The current client can update local and remote player vitals independently of a full scene replacement.
+  Evidence: `GameScene.updatePlayerVitals`, `GameScene.updateRemotePlayerVitals`, and the spell-result path already update health displays and floating healing text. A zone-visible NPC action success can therefore synchronize the healed player without misusing `player_moved` or `spell_result`.
+
+- Observation: A request ID is currently a correlation mechanism, not a durable idempotency ledger.
+  Evidence: quest and NPC controllers generate request IDs to match pending responses and handle timeouts, while the server relies on the underlying quest transition for idempotence. Healing is naturally idempotent because repeated execution can only move HP toward the same calculated cap. Future action NPCs that spend currency or transfer items must add their own replay/durability contract rather than assuming this plan's request ID is sufficient.
+
+- Observation: Runtime NPC placement is intentionally separate from immutable NPC content.
+  Evidence: content definitions contain identity, visuals, interaction type, and interaction content; `server/internal/world/state_npcs.go::defaultNPCPlacements` supplies zone and position. Milestones 1 and 2 can install and test the Healer definition while leaving her unplaced, which keeps production behavior unchanged until the target map exists.
+
+- Observation: Production startup validates canonical NPCs before initializing monster lairs.
+  Evidence: `transport.NewServer` calls `InitializeNPCs` after maps load, and `cmd/game-server/main.go` initializes default lairs afterward. The target map must exist before the Healer placement or southeast wolf slots become production requirements.
+
+- Observation: North is increasing world `y`, so southeast means high `x` and low `y`.
+  Evidence: the client renders world coordinates through the existing inverse-y stage transform. On a `50×50` map with blocked walls at `x/y=0/49`, a five-cell cross centered at `(47,2)` reaches the furthest legal east and south slots `(48,2)` and `(47,1)`.
+
+- Observation: Expanding a complete `41×41` map to `50×50` turns the old `x=40` and `y=40` boundaries into interior terrain.
+  Evidence: every coordinate is explicitly serialized. The target generator must rebuild all 2,500 cells from rules rather than append rows/columns to the old JSON or preserve the old boundary as an accidental internal wall.
+
+- Observation: Moving and adding hut walls can invalidate an arbitrary Stage 2 coordinate that was previously walkable.
+  Evidence: the east hut walls move onto former grass/road cells, and the new northern huts occupy former open terrain. Current development characters are disposable, and prior map work established that coding agents do not inspect, query, relocate, delete, or recreate character records. This plan retains that policy.
+
+- Observation: The follow-up slime-health commit did not restore a green full Go baseline.
+  Evidence: `server/internal/content/monster.go` currently gives slimes 30 HP, but `go test ./...` still fails only the four `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts` weapon subtests because their shared slime dies before scripted damaging hit six. All other Go packages pass. This plan must preserve and report that exact known baseline rather than silently changing monster balance or unrelated combat tests.
+
+## Decision Log
+
+- Decision: Add `actionContent()` as the fourth explicit production content source.
+  Rationale: The Healer is the first direct-action NPC, but future direct services need a shared authored home. Organizing by interaction family matches `informationContent()` and `instructorContent()` without making `registry.go` author feature prose.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Add `action_dialogue` as a first-class NPC interaction type and reuse the existing dialogue page registry for its presentation.
+  Rationale: Action NPCs need ordinary pages, choices, success routing, copying, and rendering, not quest variants or an information topic hierarchy. A direct dialogue ID plus typed NPC action choices is the smallest clean extension.
+  Date/Author: 2026-07-24 / Codex.
+
+- Decision: Represent direct gameplay choices with dialogue action type `npc_action` plus canonical action ID `heal`.
+  Rationale: `npc_action` distinguishes command transport from quest acceptance/completion, while `heal` tells the authoritative server which fixed behavior the NPC offers. The browser does not send an amount, maximum, player ID, spell ID, or arbitrary mutation.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Send a second `perform_npc_action` command when `Yes, please!` is selected.
+  Rationale: Merely opening the dialogue must not heal. The second command provides an explicit authoritative consent boundary and allows the server to revalidate state at the moment of mutation.
+  Date/Author: 2026-07-24 / Codex.
+
+- Decision: Revalidate the action and mutate HP together under the world lock.
+  Rationale: The player may have moved, changed zone, died, disconnected, or submitted a forged action after the initial conversation. One locked operation prevents a check/mutation race and proves that the named action belongs to the named action NPC.
+  Date/Author: 2026-07-24 / Codex.
+
+- Decision: Treat the action request ID as client correlation only.
+  Rationale: Healing is naturally repeatable and capped. Building a durable generic replay ledger for future purchases or transfers would be a separate persistence/concurrency feature; future non-idempotent actions must not assume this request ID provides it.
+  Date/Author: 2026-07-24 / Codex.
+
+- Decision: Broadcast successful healing to the current zone and return failures only to the requester.
+  Rationale: Nearby clients already display player health and must not retain stale vitals. The correlated requester also uses the success to advance its dialogue, while other clients update only the healed player's presentation.
+  Date/Author: 2026-07-24 / Codex.
+
+- Decision: Restore only missing HP up to the calculated maximum, never lower above-maximum HP, and allow zero-amount success at full health.
+  Rationale: This matches existing spell-heal cap semantics. The service remains harmlessly repeatable and does not become a damage path in edge cases.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Reject healing at zero HP and do not restore mana, clear effects, add a cooldown, charge a price, or gate on combat.
+  Rationale: These are the user's explicit first-version boundaries. Revival, economy, cleansing, and combat-state rules require separate product decisions.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Keep both completion paths client-owned after server-authored semantics arrive.
+  Rationale: `No, thanks` carries `closesConversation=true` and performs no command. A successful heal routes to page 1, whose ordinary Continue button closes the modal. The server never emits a “close modal” instruction.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Use the simple player-facing name and label `Healer` with the existing procedural token presentation style.
+  Rationale: Detailed NPC identity, art, and prose will be refined later. This plan needs a clear, tested visual and name without introducing an asset pipeline.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Expand Stage 2 to a complete `50×50` map with origin zero and preserve the chamber, start, Crys, west huts, west instructors, and slime slots.
+  Rationale: New space is added north and east while established southwest and western village anchors stay stable.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Keep west hut bounds `x=23..27` and move east hut bounds to `x=36..40`.
+  Rationale: The intervening columns `x=28..35` are exactly eight complete walkable columns. West instructor coordinates remain unchanged; east instructors move only three tiles.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Add the third village row at `y=39..43`, place the Healer at `(25,41)`, and leave the northeast hut empty.
+  Rationale: The new row continues the existing village rhythm. Either new village hut was acceptable; the west hut keeps the service closer to the unchanged central trunk and slime side.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Add an empty isolated hut at `x=0..4,y=45..49` with south door `(2,45)` and no dirt road to it.
+  Rationale: Its west and north walls share the outer boundary exactly as the Crystal chamber shares southwest boundaries, while open grass and the unchanged slime ground make it isolated and protected without adding an enclosure or invisible rule.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Move wolf centers to `(43,2)`, `(47,2)`, and `(45,7)` while retaining their IDs, cross shape, population, and timers.
+  Rationale: This translates the current triangular arrangement to the furthest southeast position whose outer slots remain on walkable cells one tile inside the boundary.
+  Date/Author: 2026-07-24 / User and Codex.
+
+- Decision: Retain the established user-managed policy for any saved coordinate invalidated by new hut walls.
+  Rationale: No character migration, inspection, relocation, recovery write, or deletion belongs in this content/map feature. Only the user handles disposable records outside the plan.
+  Date/Author: 2026-07-24 / User and Codex.
+
+## Outcomes & Retrospective
+
+Research and design are complete; implementation has not started. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
+
+The geometry prototype proves the proposed layout is feasible with a complete connected map and no canonical body overlap. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
+
+## Context and Orientation
+
+Nahuin is a browser-based multiplayer RPG prototype. The TypeScript/Pixi client under `client/src/game-new` renders maps and entities, presents HTML dialogue, and sends player intents. The Go server under `server/internal` owns immutable content, authoritative runtime state, NPC interaction resolution, combat, movement, and persistence boundaries. Supabase stores durable character projections, but this plan adds no database work.
+
+An action NPC is an NPC whose server-authored dialogue contains a choice that requests an immediate gameplay mutation other than quest acceptance or completion. An action dialogue is a standalone `DialogueDefinition` referenced directly by that NPC. A canonical action ID is a stable server-known identifier such as `heal`; it selects fixed server behavior but carries no client-authored magnitude or target data. Correlation means matching one response to one pending browser request. It is not the same as durable replay protection or idempotency.
+
+Immutable content lives in `server/internal/content`. `server/internal/content/registry.go::NewDefaultRegistry` explicitly composes three current sources: Gateway Crystal, information, and instructors. `contentDefinitions` carries quests, NPCs, dialogues, dialogue sets, dialogue groups, and information dialogues. Add `actionContent()` to this same composition without a mutable global registration system, `init`, reflection, filesystem discovery, or plugin loading.
+
+`server/internal/content/dialogue.go` owns `DialogueDefinition`, pages, choices, quest actions, navigation, registry copying, and validation. Top-level dialogue definitions are already allowed to exist outside quest sets/groups. Extend the choice semantics narrowly for standalone NPC actions and client-local close. Do not build a second page/modal schema.
+
+`server/internal/content/npc.go::NPCDefinition` carries body radius, interaction distance, visual ID, interaction type, and interaction content ID. Add `NPCInteractionTypeActionDialogue`. Its `InteractionContentID` points directly to one dialogue ID, unlike a quest NPC whose content ID points to a quest-dialogue group.
+
+`server/internal/interaction/service.go` validates initial NPC identity, zone, and range and resolves the appropriate payload. Add action-dialogue resolution by looking up and resolving the direct dialogue with no quest-state variant. Initial Healer interaction should reject a player already at zero HP with `player_dead`; quest and information NPC behavior remains unchanged. The later action command repeats living/range/ownership validation because initial resolution cannot authorize a future mutation.
+
+`server/internal/world/state_npcs.go` owns runtime NPC placement and provides player/NPC copies. Add the Healer's final placement only after the `50×50` map exists. Add the world-locked action mutation in a separate `server/internal/world/state_npc_actions.go` so dialogue presentation and authoritative state mutation remain distinct.
+
+`server/internal/transport/websocket.go` dispatches inbound message types. `websocket_handlers.go` currently implements interaction, quest acceptance/completion, movement, equipment, magic, and persistence commands. Add the focused NPC action handler in `server/internal/transport/websocket_npc_actions.go` rather than further enlarging the already broad handler file.
+
+`server/internal/protocol/npc_messages.go` contains interaction and dialogue payloads. Add action-dialogue discrimination and the action/close choice fields there. Put perform/success/failure command messages in `server/internal/protocol/npc_action_messages.go` so generic NPC action results do not become quest or spell messages.
+
+`client/src/game-new/npcs/NPCController.ts` starts conversations and maps resolved dialogue into `ConversationModal`. `QuestController` separately owns quest command correlation. Add `client/src/game-new/npcs/NPCActionController.ts` to own direct action request IDs, one pending action, timeout behavior, late authoritative success handling, and local/remote vitals application. `NPCController` delegates `npc_action` choices to it just as it delegates quest choices to `QuestController`.
+
+`ConversationModal` already honors `closesConversation`. Project the content field through Go protocol and TypeScript types into the existing `ConversationChoice`; do not add imperative close messages from the server.
+
+The current Healer-like presentation should match instructor tokens. `client/src/game-new/npcs/NPCSceneController.ts` uses `instructorVisuals.ts` for circular tokens and labels. Add a small action-NPC visual lookup with the same shape rather than treating the Healer as an instructor or rendering the unsupported magenta fallback.
+
+The Stage 2 map has two byte-identical copies: `server/data/maps/rookguard_zone2.json` is authoritative for server collision and `client/public/maps/rookguard_zone2.json` is delivered to the browser. Generate the server copy deterministically, validate it, and then copy it byte-for-byte to the client. Never hand-edit the two 2,500-cell lists independently.
+
+Runtime NPC placement is in `server/internal/world/state_npcs.go`. At the beginning of this work the canonical positions are:
+
+    Stage 2 start                       (6,4)
+    Gateway Crystal                    (6,6)
+    Melee Weapons Instructor           (25,27)
+    Ranged Weapons Instructor          (35,27)
+    Crys                               (30,31)
+    Essencial Skills Instructor        (25,34)
+    Effective Combat Instructor        (35,34)
+
+At completion the west side, Crys, Crystal, and start remain unchanged; Ranged and Effective move to `x=38`; the Healer appears at `(25,41)`.
+
+`server/internal/world/monster_lairs.go::DefaultRookGuardMonsterLairs` returns two process-owned lairs. Each lair has three locations, each location owns five stable slots in a cross, and each slot respawns after ten seconds. Keep every slime definition unchanged. Change only the three wolf centers. The action-NPC work must not alter monster stats, AI, death, loot, quest facts, or population lifecycle.
+
+The working tree may contain unrelated user changes during implementation. Inspect and preserve them. Never reset, discard, query, relocate, delete, or recreate unrelated files or persisted characters.
+
+## Target Action-NPC Contract
+
+In `server/internal/content/npc_action.go`, define:
+
+    type NPCActionID string
+
+    const NPCActionIDHeal NPCActionID = "heal"
+
+Provide an unexported validity check that accepts only currently implemented action IDs. Adding another action in the future requires an explicit code/content addition; unknown strings fail content construction and runtime requests.
+
+In `server/internal/content/dialogue.go`, add:
+
+    DialogueActionTypeNPCAction = "npc_action"
+
+Extend the existing action and choice values:
+
+    type DialogueActionDefinition struct {
+        Type             string
+        QuestID          string
+        ActionID         NPCActionID
+        SuccessPageIndex *int
+    }
+
+    type DialogueChoiceDefinition struct {
+        ChoiceID          string
+        Label             string
+        Action            *DialogueActionDefinition
+        Navigation        *DialogueNavigationDefinition
+        ClosesConversation bool
+    }
+
+The field alignment is incidental; run `gofmt`. Validation requires exactly one semantic choice kind: action, navigation, or local close. A quest action requires a valid nonempty `QuestID` and empty `ActionID`. An NPC action requires a valid nonempty `ActionID` and empty `QuestID`. A local close requires `ClosesConversation=true` with no action or navigation. Copying must preserve `ActionID`, success-page pointers, and close flags.
+
+Keep `DialogueNavigationDefinition` unchanged because current navigation remains quest-lesson-specific and the Healer needs no navigation choice. Do not broaden it speculatively.
+
+Add:
+
+    NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
+
+Update aggregate cross-reference validation so:
+
+- an action NPC's content ID resolves directly to one dialogue;
+- that dialogue contains at least one `npc_action`;
+- every action in it is a valid NPC action;
+- it contains no accept/complete quest action and no quest navigation;
+- quest dialogue sets/groups continue rejecting NPC actions;
+- a requested action is considered offered only if it appears in the action NPC's referenced dialogue.
+
+Expose this read-only aggregate helper:
+
+    func (registry *Registry) NPCOffersAction(
+        npcID string,
+        actionID NPCActionID,
+    ) bool
+
+The helper validates both NPC ownership and dialogue membership; transport/world code must not reimplement an ad hoc scan.
+
+Extend the resolved protocol shapes:
+
+    type DialogueActionPayload struct {
+        Type     string              `json:"type"`
+        QuestID  string              `json:"questId,omitempty"`
+        ActionID content.NPCActionID `json:"actionId,omitempty"`
+    }
+
+    type DialogueChoicePayload struct {
+        ChoiceID           string                 `json:"choiceId"`
+        Label              string                 `json:"label"`
+        Action             *DialogueActionPayload `json:"action,omitempty"`
+        NextPageIndex      *int                   `json:"nextPageIndex,omitempty"`
+        ClosesConversation bool                   `json:"closesConversation,omitempty"`
+    }
+
+`NPCInteractionPayload` accepts a dialogue for both `quest_dialogue` and `action_dialogue`, but still rejects mixed dialogue/information payloads. TypeScript models `NPCInteraction` as a three-way discriminated union and `DialogueChoiceAction` as a union between quest actions and `{type:"npc_action"; actionId:"heal"}`. A close-only choice has neither action nor next page and has `closesConversation:true`.
+
+The inbound action command is:
+
+    type PerformNPCActionPayload struct {
+        RequestID string              `json:"requestId"`
+        NPCID     string              `json:"npcId"`
+        ActionID  content.NPCActionID `json:"actionId"`
+    }
+
+The client sends it under message type `perform_npc_action`. As with existing commands, the player identity comes only from the bound connection; there is no client-authored `playerId`.
+
+Successful healing uses:
+
+    type NPCHealingResultPayload struct {
+        Amount    int `json:"amount"`
+        CurrentHP int `json:"currentHp"`
+        MaxHP     int `json:"maxHp"`
+    }
+
+    type NPCActionSucceededPayload struct {
+        RequestID string                   `json:"requestId"`
+        PlayerID  string                   `json:"playerId"`
+        NPCID     string                   `json:"npcId"`
+        ActionID  content.NPCActionID      `json:"actionId"`
+        Healing   *NPCHealingResultPayload `json:"healing,omitempty"`
+    }
+
+The message type is `npc_action_succeeded`. For `actionId:"heal"`, `healing` is required and no unrelated result field exists. Build the message through a validating constructor. Broadcast it to the healed player's zone so every client can update that player's vitals; only the client whose pending request ID, local player ID, NPC ID, and action ID all match advances a dialogue.
+
+Failure uses `npc_action_failed` with request ID, NPC ID, action ID, and one reason:
+
+    invalid_payload
+    player_not_in_world
+    npc_not_found
+    action_unavailable
+    wrong_zone
+    out_of_range
+    player_dead
+
+Failures go only to the requester and never alter dialogue page state automatically.
+
+Add one world-locked operation:
+
+    func (s *State) PerformNPCAction(
+        playerID string,
+        npcID string,
+        actionID content.NPCActionID,
+        registry *content.Registry,
+        now time.Time,
+    ) (NPCActionResult, error)
+
+Define the detached result:
+
+    type NPCActionHealingResult struct {
+        Amount    int
+        CurrentHP int
+        MaxHP     int
+    }
+
+    type NPCActionResult struct {
+        PlayerID string
+        ZoneID   string
+        NPCID    string
+        ActionID content.NPCActionID
+        Healing  *NPCActionHealingResult
+    }
+
+Define sentinel errors for unavailable registry/action, missing player, missing NPC, wrong zone, out of range, and dead player so transport maps failures without parsing strings. Under one lock, require a non-nil registry, bound live player, runtime NPC, immutable NPC definition, `action_dialogue` interaction type, offered action membership, matching zone, authoritative distance within the NPC's interaction distance, and `CurrentHP > 0`. For `heal`, calculate `PlayerFinalBattleStats(player, now.UnixMilli()).MaxHP`, set `amount=max(0,maxHP-currentHP)`, add only that amount, and return the final values. Do not clear effects, mana, targets, combat state, prepared spells, cooldowns, or quests. Do not call persistence.
+
+Unknown or unoffered actions fail before mutation. Every error path leaves the player byte-for-byte/deep-equal unchanged. A repeated successful heal at maximum returns amount zero and the same vitals.
+
+## Target Healer Content
+
+Create `server/internal/content/action_content.go`. It owns:
+
+    NPCIDRookGuardHealer      = "rookguard_healer"
+    DialogueIDRookGuardHealer = "rookguard_healer_dialogue"
+
+`actionContent()` returns exactly zero quests, one NPC, one dialogue, zero dialogue sets, zero dialogue groups, and zero information dialogues. Add it explicitly after `instructorContent()` in `NewDefaultRegistry`.
+
+The NPC definition is:
+
+    NPCID:               rookguard_healer
+    Name:                Healer
+    BodyRadius:          0.35
+    InteractionDistance: 1
+    VisualID:            rookguard_healer
+    InteractionType:     action_dialogue
+    InteractionContentID: rookguard_healer_dialogue
+
+The dialogue has speaker name `Healer` and exactly two pages.
+
+Page 0 text:
+
+    I am the village Healer. I can restore your health. Would you like to be healed?
+
+Page 0 has two choices:
+
+- Choice ID `accept_healing`, label `Yes, please!`, action type `npc_action`, action ID `heal`, empty quest ID, and success page index `1`.
+- Choice ID `decline_healing`, label `No, thanks`, no action/navigation, and `ClosesConversation=true`.
+
+Page 1 text:
+
+    There, you are fully healed.
+
+Page 1 has no choice and uses the modal's ordinary final Continue button. The action success advances to it; the server does not close the modal.
+
+Update Crys's `people_and_services` topic in `server/internal/content/information_content.go` so it truthfully identifies instructors and the Healer as current village services while retaining quartermasters, scouts, and other roles as future simulations. Do not broaden the Healer prose or add a dedicated information topic in this plan.
+
+The default catalog totals become:
+
+    quests=9
+    NPCs=7
+    dialogues=36
+    dialogue sets=9
+    dialogue groups=5
+    information dialogues=1
+
+Update source-membership, order-independence, freshness, duplicate, cross-reference, and aggregate-count tests. Mutating one returned Healer page, action, success pointer, or close flag must not affect a later `actionContent()` call or an installed registry lookup.
+
+Add `client/src/game-new/npcs/actionNPCVisuals.ts` with the same value shape used by instructor visuals. For `rookguard_healer`, return a circular procedural presentation:
+
+    fill:    0x0f766e
+    outline: 0x134e4a
+    text:    "#ccfbf1"
+    label:   "Healer"
+
+`NPCSceneController` uses the action visual after the Crys special case and alongside the instructor lookup. Preserve the unsupported-visual fallback for genuinely unknown IDs.
+
+## Target Map, Lair, and Placement Contract
+
+The final Stage 2 map metadata and counts are:
+
+    zoneId=rookguard_zone2
+    width=50
+    height=50
+    originX=0
+    originY=0
+    serialized cells=2500
+    stone=312, all blocked
+    dirt=428, all walkable
+    grass=1760, all walkable
+    walkable=2188
+    reachable from (6,4)=2188
+
+Serialize every coordinate `x=0..49,y=0..49` exactly once in ascending `y`, then ascending `x`. There are no missing cells, sand, or water.
+
+Build the map deterministically in this order:
+
+1. Fill the complete `50×50` square with walkable grass. Make only the new outer perimeter `x=0`, `x=49`, `y=0`, or `y=49` blocked stone.
+2. Recreate the unchanged Crystal chamber at `x=0..12,y=0..12`. Its west, east, south, and north perimeter is stone except the unchanged north entrance `(5,12)`, `(6,12)`, `(7,12)`, which is dirt. Every other chamber cell is dirt. Keep the Crystal `(6,6)` and start `(6,4)`.
+3. Preserve the chamber/village trunk at `x=6..7,y=12..14` and `x=6..30,y=13..14`. Extend the village's north-south trunk from `x=29..30,y=13..39` to `x=29..30,y=13..43`.
+4. Preserve the one-tile slime branch exactly at `x=6,y=14..38`. Do not extend a dirt road to the isolated northwest hut.
+5. Replace the old wolf branch with `x=30..45,y=13` plus `x=45,y=2..13`. This connects the existing village trunk to the southeast wolf formation.
+6. Preserve the current plaza `x=28..32,y=29..33`.
+7. Extend the two existing hut-access lanes and add the third: make `x=27..36,y=27..28`, `x=27..36,y=34..35`, and `x=27..36,y=41..42` dirt.
+8. Overlay the six village huts. Each is a `5×5` footprint with stone perimeter except one plaza-facing side door and a dirt `3×3` interior:
+
+       southwest: x=23..27,y=25..29, east door (27,27)
+       southeast: x=36..40,y=25..29, west door (36,27)
+       northwest: x=23..27,y=32..36, east door (27,34)
+       northeast: x=36..40,y=32..36, west door (36,34)
+       new north-west: x=23..27,y=39..43, east door (27,41)
+       new north-east: x=36..40,y=39..43, west door (36,41)
+
+9. Overlay the isolated northwest hut at `x=0..4,y=45..49`. Its west wall `x=0` and north wall `y=49` coincide with the outer boundary. Its east wall `x=4` and south wall `y=45` are stone except the south-facing dirt door `(2,45)`. Its interior `x=1..3,y=46..48` is dirt. It has no occupant, road, sign, roof, or special interaction.
+10. Apply all hut walls after roads so non-door walls win.
+11. Mark all thirty final monster spawn slots as dirt after the general road rules. No slot overlaps a hut.
+
+The final runtime NPC positions are:
+
+    Gateway Crystal                    (6,6), unchanged
+    Crys                               (30,31), unchanged
+    Melee Weapons Instructor           (25,27), unchanged
+    Ranged Weapons Instructor          (38,27), moved east by 3
+    Essencial Skills Instructor        (25,34), unchanged
+    Effective Combat Instructor        (38,34), moved east by 3
+    Healer                             (25,41), new
+
+The new northeast village hut centered at `(38,41)` and the isolated northwest hut remain empty. Do not invent placeholder runtime NPCs or placement records for empty huts.
+
+The final lair centers are:
+
+    slime_west   (3,34), unchanged
+    slime_east   (10,34), unchanged
+    slime_north  (6,38), unchanged
+
+    wolf_west    (43,2)
+    wolf_east    (47,2)
+    wolf_north   (45,7)
+
+Each center retains the existing exact five-slot order:
+
+    center
+    west
+    east
+    south
+    north
+
+The wolf slots are therefore:
+
+    wolf_west:  (43,2) (42,2) (44,2) (43,1) (43,3)
+    wolf_east:  (47,2) (46,2) (48,2) (47,1) (47,3)
+    wolf_north: (45,7) (44,7) (46,7) (45,6) (45,8)
+
+Keep lair IDs, location IDs, stable generated slot/monster IDs, monster types, maximum five per location, ten-second timers, startup initialization, full-roster client reconciliation, and open chase/return AI unchanged.
+
+The terrain-only blueprint below is normative. North/high `y` is first. `#` is blocked stone, `.` is walkable dirt, and `,` is walkable grass.
+
+    49 ##################################################
+    48 #...#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    47 #...#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    46 #...#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    45 ##.##,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    44 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    43 #,,,,,,,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
+    42 #,,,,,,,,,,,,,,,,,,,,,,#...#........#...#,,,,,,,,#
+    41 #,,,,,,,,,,,,,,,,,,,,,,#................#,,,,,,,,#
+    40 #,,,,,,,,,,,,,,,,,,,,,,#...#,..,,,,,#...#,,,,,,,,#
+    39 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
+    38 #,,,,...,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    37 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    36 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
+    35 #,,.,,.,,,.,,,,,,,,,,,,#...#........#...#,,,,,,,,#
+    34 #,...,.,,...,,,,,,,,,,,#................#,,,,,,,,#
+    33 #,,.,,.,,,.,,,,,,,,,,,,#...#.....,,,#...#,,,,,,,,#
+    32 #,,,,,.,,,,,,,,,,,,,,,,#####.....,,,#####,,,,,,,,#
+    31 #,,,,,.,,,,,,,,,,,,,,,,,,,,,.....,,,,,,,,,,,,,,,,#
+    30 #,,,,,.,,,,,,,,,,,,,,,,,,,,,.....,,,,,,,,,,,,,,,,#
+    29 #,,,,,.,,,,,,,,,,,,,,,,#####.....,,,#####,,,,,,,,#
+    28 #,,,,,.,,,,,,,,,,,,,,,,#...#........#...#,,,,,,,,#
+    27 #,,,,,.,,,,,,,,,,,,,,,,#................#,,,,,,,,#
+    26 #,,,,,.,,,,,,,,,,,,,,,,#...#,..,,,,,#...#,,,,,,,,#
+    25 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,,,,#####,,,,,,,,#
+    24 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    23 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    22 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    21 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    20 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    19 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    18 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    17 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    16 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    15 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    14 #,,,,,.........................,,,,,,,,,,,,,,,,,,#
+    13 #,,,,,........................................,,,#
+    12 #####...#####,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    11 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    10 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    09 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    08 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    07 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,...,,#
+    06 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    05 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    04 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,#
+    03 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,.,.,#
+    02 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.......#
+    01 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,.,,,.,#
+    00 ##################################################
+
+## Plan of Work
+
+### Milestone 1: Establish action-dialogue content without activating the Healer
+
+Add the generic action ID, action-dialogue interaction type, generalized choice semantics, direct action-dialogue cross-reference validation, `actionContent()`, Healer definition/dialogue, and Crys text described above. Add the source to `NewDefaultRegistry`, but do not add the Healer to `defaultNPCPlacements`.
+
+Extend protocol conversion and validation so action dialogues, `npc_action`, `actionId`, success page index, and `closesConversation` survive the server boundary. Add interaction resolution for `action_dialogue`; resolve the direct dialogue with no quest-state variant. Add the action-NPC-only dead-player initial validation without changing quest or information interaction behavior.
+
+Update content, interaction, and protocol tests. Prove exact source membership and totals, two fresh source calls, defensive copies, unknown action rejection, action/quest field exclusivity, exactly-one choice semantics, missing direct dialogue rejection, action dialogue containing quest semantics rejection, quest group containing action semantics rejection, direct Healer resolution, dead initial interaction rejection, and exact JSON discrimination.
+
+Update TypeScript shared types and map the resolved close field into `ConversationModal`, but do not add command execution yet. Add/update focused type-level or controller fixtures to prove the Healer dialogue can be represented without weakening quest action narrowing.
+
+At this checkpoint the default content catalog contains the Healer, but production runtime initialization still creates only the existing six NPC placements. No player can reach the Healer, and no `perform_npc_action` command exists. Server startup remains safe.
+
+### Milestone 2: Implement authoritative healing and correlated client action flow
+
+Add `world.State.PerformNPCAction`, its result/errors, and exhaustive focused tests. Use synthetic maps/players/NPCs or inject an unplaced runtime Healer in tests; do not activate the canonical placement. Prove action-time revalidation and mutation occur under one state lock. Cover missing player/NPC/registry, wrong interaction type, unsupported/unoffered action, wrong zone, just-outside/exact range, dead player, injured player, full-health repeat, above-maximum no-reduction, active status effects preserved, mana/quests/targets/prepared spell unchanged, and every failure leaving the complete player unchanged.
+
+Add protocol command/result builders and the WebSocket `perform_npc_action` handler. Parse and trim request/NPC/action IDs, enforce the existing 128-byte request/NPC bounds and canonical action validity, derive player identity only from the client binding, call the locked state method, map failures, broadcast success to the current zone, and send failure only to the requester. Do not call a store or saver.
+
+Add transport integration tests with a manually installed runtime Healer. Prove a forged player ID is impossible because none exists in the payload; a request without a bound player fails; an unoffered action fails; moving out of range or dying after initial dialogue causes action-time failure; healing changes only authoritative HP; the requester and another player in the same zone receive the success/vitals; another zone receives nothing; duplicate heal commands cap at maximum; and no persistence adapter is invoked.
+
+Add `NPCActionController`, connection send method, GameClient message routing, and NPCController delegation. The controller allows one pending action, generates `npc-action-N` request IDs, uses a ten-second timeout, and records the local player ID with the request. It resolves only when request ID, healed player ID, NPC ID, and action ID all match; this prevents two players whose per-session sequences both produced `npc-action-1` from resolving each other's zone-broadcast result. It still applies authoritative vitals from success messages received without a matching pending request. A late success updates vitals but does not reopen or advance a stale conversation. A failure resolves false so the modal retains page 0 and shows an error. Destroy/invalidation clears pending timers safely.
+
+On every success, update the local player and shell when `playerId` is local, otherwise update the remote player view. Show a green `+amount` floating value only when `amount > 0`; full-health zero-amount success still updates/correlates without a misleading `+0`.
+
+Extend `NPCController.showResolvedDialogue` so:
+
+- quest actions retain their current QuestController behavior;
+- `npc_action` calls `NPCActionController.perform(npcId,actionId)`;
+- success returns true and lets the modal follow the authored `nextPageIndex`;
+- failure returns false/throws the existing inline-error path;
+- close-only choices reach the existing modal with `closesConversation=true` and send no message.
+
+Add focused client tests for pending correlation, timeout, send failure, exact success, failure, duplicate/unknown response, late success, local/remote vitals, zero-amount display, and destruction. Keep the existing quest-operation tests green.
+
+At this checkpoint the complete action system works in automated tests, but the Healer remains unplaced in production.
+
+### Milestone 3: Install the `50×50` map and activate the final world
+
+Create a deterministic temporary generator at `/tmp/generate_rookguard_stage2_50_map.mjs`. Use a coordinate-keyed `Map`, apply the exact ordered rules in `Target Map, Lair, and Placement Contract`, assert the exact counts before writing, sort by `y` then `x`, and write two-space JSON plus one trailing newline to `server/data/maps/rookguard_zone2.json`. Copy the validated server file byte-for-byte to `client/public/maps/rookguard_zone2.json`. Leave the helper outside the repository.
+
+Update `server/internal/world/map_test.go` from `41×41` to the complete target contract. The expected-tile helper must encode the same independent geometry rules rather than trusting the JSON. Assert metadata, all 2,500 coordinates, order, uniqueness, exact terrain counts, legal walkability, the new perimeter, unchanged chamber/entrance, roads, plaza, all seven huts/doors/interiors, exactly eight columns between village hut walls, both empty huts, unchanged slime crosses, target wolf crosses, and the absence of any other stone.
+
+Flood-fill from `(6,4)` and require all 2,188 walkable cells. Require every reachable center to fit radius `0.35`. Check every final NPC and monster placement for walkability, dirt under occupied bodies, and pairwise non-overlap. The empty huts need walkable interiors/doors but no body-placement assertion.
+
+Generate the map before changing production wolf centers or adding the Healer placement. If interrupted after only the map replacement, old NPC and wolf positions remain walkable and startup remains possible. Then update `DefaultRookGuardMonsterLairs` to the exact southeast centers and update its exact-definition and real-map tests.
+
+Update `state_npcs.go` with the two east-instructor moves, new `RookGuardHealerPosition`, and seventh default placement. Keep the west positions, Crys, and Crystal unchanged. Strengthen NPC initialization tests to require exactly seven canonical NPCs, exact positions, walkability/non-overlap, a one-tile interior approach to every occupied hut, Crys side passage, and no runtime body at the centers/interiors of the two empty huts.
+
+Update coordinate-sensitive protocol and transport tests to use final constants where possible and exact values where projection is the subject. Search active source/docs for obsolete map size, eastern instructor coordinates, village hut bounds, and wolf centers. Do not rewrite completed historical ExecPlans.
+
+Run focused world, content, interaction, protocol, and transport tests, then start the real server once. Startup must initialize seven NPCs and both thirty-slot lairs successfully against the new map before the manual walkthrough.
+
+### Milestone 4: Validate and document the player-visible result
+
+Run every command in `Concrete Steps`. Preserve the known four-test combat baseline exactly unless it has been fixed independently by the user or another separately scoped change. This plan must produce no new Go failure.
+
+Start the server and client with the existing authenticated configuration. Use one real character in Stage 2 on desktop and a narrow viewport.
+
+Confirm the `50×50` camera and movement behavior, unchanged chamber/start/Crystal, unchanged west huts/instructors, three-tile-shifted east huts/instructors, eight-column gaps, third village row, two empty huts, unchanged slime ground, isolated northwest hut, and southeast wolf ground. Confirm all walls agree between predicted and authoritative movement.
+
+Take positive damage while remaining alive, approach the Healer from an adjacent interior tile, and open the action dialogue. Select `No, thanks` once and prove it closes without HP change or an action response. Reopen, select `Yes, please!`, and prove the health bar reaches authoritative maximum before page 1 appears. Read `There, you are fully healed.`, press Continue, and confirm client-side closure. Repeat at full HP and confirm harmless success. Automated tests, not a destructive manual scenario, prove zero-HP rejection.
+
+Confirm a nearby client is not required for manual acceptance because transport tests prove zone visibility. Confirm an ordinary monster can remain in combat with the player while healing; there is no combat-state gate. Confirm mana and effects are unchanged. Save-and-leave, reconnect, and verify the healed current HP persists.
+
+Update `docs/architecture.md` with the generic action-dialogue/request authority boundary, action-time revalidation, zone-visible vitals, seven NPCs, `50×50` map, six village huts plus isolated hut, unchanged slimes, and southeast wolves. Update `docs/development.md` with the final map/village/lair description and a short Healer smoke walkthrough. Update README only if its current feature summary becomes false.
+
+Record exact test counts, command outputs, map counts, screenshots/observations, known baseline disposition, and the authenticated result in this plan's living sections. Do not commit screenshots or generated build output.
+
+## Concrete Steps
+
+Run commands from `/Users/fabiorezende/Documents/gihub/Nahuin-web` unless a command changes directory.
+
+Before implementation:
+
+    git status --short
+    cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+
+Capture the known baseline:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    GOCACHE=/tmp/nahuin-go-cache go test ./...
+
+Expected current result: every package except `internal/combat` passes. `internal/combat` reports exactly four failures under `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`, each at action six.
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    pnpm test
+    pnpm exec tsc --noEmit
+
+Expected baseline: 9 test files and 23 tests pass; TypeScript prints no errors.
+
+After Milestone 1:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    gofmt -w internal/content internal/interaction internal/protocol
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/content ./internal/interaction ./internal/protocol
+
+Audit explicit content composition and generic-file boundaries:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web
+    rg -n "actionContent|NPCIDRookGuardHealer|NPCInteractionTypeActionDialogue|DialogueActionTypeNPCAction|NPCActionIDHeal" server/internal
+    rg -n "rookguard_healer|I am the village Healer|There, you are fully healed" server/internal/content
+
+Expected: `actionContent()` appears explicitly in `NewDefaultRegistry`; Healer identity/prose is authored in `action_content.go`; generic model files contain types and validation but no duplicated Healer prose.
+
+After Milestone 2:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    gofmt -w internal/world/state_npc_actions.go internal/world/state_npc_actions_test.go internal/protocol/npc_action_messages.go internal/protocol/npc_action_messages_test.go internal/transport/websocket.go internal/transport/websocket_npc_actions.go internal/transport/websocket_npc_actions_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/interaction ./internal/protocol ./internal/transport -run 'NPCAction|ActionDialogue|Healer'
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    pnpm test
+    pnpm exec tsc --noEmit
+
+Expected: all focused action tests and the existing 23 client tests plus new tests pass; TypeScript is silent.
+
+After generating the Milestone 3 map:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web
+    node /tmp/generate_rookguard_stage2_50_map.mjs server/data/maps/rookguard_zone2.json
+    cp server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+    jq '{zoneId,width,height,originX,originY,tileCount:(.tiles|length),counts:(.tiles|group_by(.tileId)|map({tileId:.[0].tileId,count:length}))}' server/data/maps/rookguard_zone2.json
+    jq '[.tiles[] | "\(.x),\(.y)"] | length == (unique | length)' server/data/maps/rookguard_zone2.json
+    cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+
+Expected metadata is `rookguard_zone2`, `50×50`, origin zero, 2,500 tiles, `dirt=428`, `grass=1760`, and `stone=312`. Uniqueness prints `true`; comparison exits zero.
+
+After final placement/lair edits:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    gofmt -w internal/world/zones.go internal/world/state_npcs.go internal/world/state_npcs_test.go internal/world/map_test.go internal/world/monster_lairs.go internal/world/monster_lairs_test.go internal/protocol/snapshots_test.go internal/transport/websocket_npcs_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/content ./internal/interaction ./internal/protocol ./internal/transport
+
+Expected: all five packages pass. The real-map tests report no unreachable cells or overlap.
+
+Audit stale active coordinates and dimensions, excluding completed historical plans:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web
+    rg -n '41×41|width.?41|height.?41|\\(35,27\\)|\\(35,34\\)|X: 35, Y: 27|X: 35, Y: 34|\\(34,4\\)|\\(38,4\\)|\\(36,9\\)' server client/src docs README.md
+
+Every result must be either updated target documentation or an unrelated fixture whose surrounding context does not claim canonical Stage 2 geometry.
+
+Run final server gates:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    gofmt -l cmd internal
+    GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    GOCACHE=/tmp/nahuin-go-cache go test ./...
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/interaction ./internal/world ./internal/protocol ./internal/transport
+
+`gofmt -l` and `go vet` print nothing. The focused race packages pass. The full suite either passes because the independent combat baseline was fixed before/during execution by its owner, or retains exactly the four recorded weapon-lesson failures and no other failure. Do not change slime health or combat tests in this plan merely to alter that baseline.
+
+Run final client gates:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    pnpm test
+    pnpm exec tsc --noEmit
+    pnpm run build
+
+All existing and new tests pass, TypeScript prints no errors, and the production build completes. The existing large-chunk warning is not a failure.
+
+Run repository hygiene:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web
+    cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+    git diff --check
+    git status --short
+    git diff --stat
+
+For the manual walkthrough:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    go run ./cmd/game-server
+
+In a second terminal:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    pnpm run dev
+
+Open `http://localhost:5173`, use the existing authenticated character flow, and perform Milestone 4. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
+
+## Validation and Acceptance
+
+The implementation is accepted only when the following observable behavior holds.
+
+The default content registry contains exactly one action source and one action NPC. Construction fails for unknown action IDs, missing direct dialogues, mixed quest/action fields, malformed close semantics, action NPCs referencing quest groups, or quest groups containing NPC actions. Existing quest and information dialogue behavior remains byte/semantically equivalent except for the intentional Crys people/services prose update.
+
+Speaking with the live Healer at `(25,41)` opens a two-page `action_dialogue`. `No, thanks` closes without a WebSocket action command or state change. `Yes, please!` sends only request ID, NPC ID, and `heal`; it does not send player identity or health values.
+
+At action time the server validates the bound living player, runtime Healer, immutable offered action, zone, and range in the same locked operation that changes HP. A forged, stale, out-of-range, wrong-zone, dead, unknown, or unoffered request fails without mutation. An injured living player reaches calculated maximum HP. A player at/above maximum loses no HP and succeeds with zero applied healing. Mana, effects, targets, prepared spells, cooldowns, quests, inventory, skills, XP, and lairs remain unchanged.
+
+The successful action result is visible to the zone. Every client updates the healed player's vitals; only the requester whose pending request ID, local player ID, NPC ID, and action ID all match advances to `There, you are fully healed.` Continue closes the modal locally. A late success still updates authoritative vitals but cannot reopen or advance a stale conversation. A failure leaves the offer page open with an inline error.
+
+Healing makes no direct database call. Save-and-leave persists the resulting `CurrentHP`; unexpected disconnect retains the existing crash-loss semantics. No migration or RPC signature changes.
+
+The server/client maps are byte-identical complete `50×50` squares with the exact 2,500 cells, terrain counts, geometry, and 2,188-cell reachability contract. There is no retained internal wall at the former `x=40` or `y=40` boundary.
+
+The chamber, start, Crystal, Crys, west huts/instructors, slime centers/slots, and village plaza remain at their stated coordinates. East hut walls begin at `x=36`, leaving exactly columns `28..35` between west/east hut walls. Ranged and Effective are centered at `(38,27)` and `(38,34)`. The northern village huts are usable at `y=39..43`; the Healer occupies `(25,41)`, and the eastern one is empty.
+
+The isolated northwest hut shares the west/north outer wall, has only south door `(2,45)`, contains no NPC, and is reachable across open terrain through the unchanged slime side. No new wall encloses the slime ground, wolf ground, or village.
+
+The wolf centers and all fifteen exact slots occupy the southeast formation and retain their existing stable IDs/population lifecycle. The eastern/southern outer slots lie at `x=48` and `y=1`, one walkable cell inside the walls. Killing and respawning wolves remains unchanged.
+
+All focused/race/client/build/map/hygiene gates pass. The full Go suite has no new failure beyond the explicitly recorded pre-existing combat baseline. The authenticated desktop/narrow walkthrough proves the map, dialogue, decline, successful heal, confirmation, closure, persistence, and responsive presentation.
+
+## Idempotence and Recovery
+
+Content composition and map generation are deterministic. Every `actionContent()` call returns fresh slices/pointers. Re-running the map generator produces identical bytes and counts. Always validate the server map before copying it to the client.
+
+Healing is naturally repeatable. The mutation adds only missing HP and cannot exceed the current calculated maximum; duplicate commands after the first success return zero healing. The request ID correlates browser state but is not a future transaction ledger.
+
+Milestone 1 is a safe stop because the content definition is unplaced. Milestone 2 is also safe because command behavior is tested with injected runtime state but production still has no Healer placement. In Milestone 3, generate/install the larger map before adding the Healer placement or southeast wolf definitions. Old positions remain walkable if work stops between those edits.
+
+If action content construction fails, fix the authored source/cross-reference rather than bypassing registry validation. If action execution fails after validation, leave the player unchanged and return a failure; never heal optimistically in the client.
+
+If server/client maps diverge, treat the validated server file as authoritative and copy it again. If target placements fail startup, fix the generator/definitions; do not skip fatal initialization or move bodies ad hoc.
+
+Do not inspect or mutate saved character coordinates. If a disposable character is stored on a newly blocked hut wall, the user handles it outside this plan. Do not add a migration, entry recovery, teleport, or persistence write.
+
+Preserve unrelated working-tree changes. Do not use destructive Git recovery. The temporary map generator stays under `/tmp` and generated screenshots/build output stay outside the repository.
+
+## Artifacts and Notes
+
+The research geometry prototype produced:
+
+    width=50 height=50 serialized=2500
+    stone=312 dirt=428 grass=1760
+    walkable=2188 reachable_from_6_4=2188
+    canonical_placements_walkable=true
+    canonical_body_overlap=false
+
+The research baseline produced:
+
+    Go:
+      all packages except internal/combat pass
+      internal/combat has exactly four weapon-lesson action-six failures
+
+    Client:
+      Test Files  9 passed (9)
+      Tests       23 passed (23)
+      pnpm exec tsc --noEmit: exit 0
+
+The exact target wolf slots are:
+
+    rookguard_wolf_lair/wolf_west/wolf/1  (43,2)
+    rookguard_wolf_lair/wolf_west/wolf/2  (42,2)
+    rookguard_wolf_lair/wolf_west/wolf/3  (44,2)
+    rookguard_wolf_lair/wolf_west/wolf/4  (43,1)
+    rookguard_wolf_lair/wolf_west/wolf/5  (43,3)
+
+    rookguard_wolf_lair/wolf_east/wolf/1  (47,2)
+    rookguard_wolf_lair/wolf_east/wolf/2  (46,2)
+    rookguard_wolf_lair/wolf_east/wolf/3  (48,2)
+    rookguard_wolf_lair/wolf_east/wolf/4  (47,1)
+    rookguard_wolf_lair/wolf_east/wolf/5  (47,3)
+
+    rookguard_wolf_lair/wolf_north/wolf/1 (45,7)
+    rookguard_wolf_lair/wolf_north/wolf/2 (44,7)
+    rookguard_wolf_lair/wolf_north/wolf/3 (46,7)
+    rookguard_wolf_lair/wolf_north/wolf/4 (45,6)
+    rookguard_wolf_lair/wolf_north/wolf/5 (45,8)
+
+At implementation completion, add concise final command transcripts, catalog counts, WebSocket payload examples, map generator output, manual observations, and the known combat-baseline disposition here. Do not add screenshots to the repository.
+
+## Interfaces and Dependencies
+
+Use only the current Go standard library and existing client dependencies. No database, scheduler, state-machine, map-editor, or graphics dependency is required.
+
+The final content interfaces include:
+
+    type NPCActionID string
+
+    const NPCActionIDHeal NPCActionID = "heal"
+
+    const (
+        NPCInteractionTypeActionDialogue NPCInteractionType = "action_dialogue"
+        DialogueActionTypeNPCAction                         = "npc_action"
+    )
+
+    func actionContent() contentDefinitions
+
+    func (registry *Registry) NPCOffersAction(
+        npcID string,
+        actionID NPCActionID,
+    ) bool
+
+The final world interface is:
+
+    func (s *State) PerformNPCAction(
+        playerID string,
+        npcID string,
+        actionID content.NPCActionID,
+        registry *content.Registry,
+        now time.Time,
+    ) (NPCActionResult, error)
+
+The final wire message names are:
+
+    perform_npc_action
+    npc_action_succeeded
+    npc_action_failed
+
+The final client controller exposes:
+
+    class NPCActionController {
+      perform(npcId: string, actionId: NPCActionId): Promise<boolean>
+      applySucceeded(message: NPCActionSucceededMessage): void
+      applyFailed(message: NPCActionFailedMessage): void
+      invalidateGeneration(): void
+      destroy(): void
+    }
+
+Keep existing quest, information, spell, persistence, lair, map JSON, and player snapshot interfaces stable except for the intentional additive dialogue/action union fields.
+
+Plan revision note (2026-07-24 21:47Z): Created the initial implementation-ready ExecPlan for generic action-dialogue content, the first authoritative Healer action, correlated client confirmation/closure, a deterministic complete `50×50` Stage 2 map, eight-column village spacing, two new village huts, one isolated northwest hut, unchanged slimes, and southeast wolves. Recorded the exact pre-existing four-test combat baseline. No application code, map data, active documentation, database data, or character record was changed.
