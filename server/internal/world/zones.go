@@ -5,7 +5,7 @@ const (
 	ZoneRookGuard2 = "rookguard_zone2"
 )
 
-var RookGuardStageTwoStartPosition = Position{X: 9, Y: 4}
+var RookGuardStageTwoStartPosition = Position{X: 6, Y: 4}
 
 func IsOnlinePlayerZone(zoneID string) bool {
 	return zoneID != ZoneRookGuard1

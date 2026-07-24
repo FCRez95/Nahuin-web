@@ -58,8 +58,8 @@ func TestQuestJournalPartitionsReadyAndCompleted(t *testing.T) {
 
 func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	registry := testContentRegistry(t)
-	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
-	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 21}, BodyRadius: 0.35}
+	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 6}, BodyRadius: 0.35}
+	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 31}, BodyRadius: 0.35}
 	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -68,11 +68,11 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 		t.Fatalf("expected two Stage 2 NPC snapshots, got %+v", snapshot.Payload.NPCs)
 	}
 	npc := snapshot.Payload.NPCs[1]
-	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 9, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
+	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 6, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
 		t.Fatalf("unexpected NPC snapshot: %+v", npc)
 	}
 	crysSnapshot := snapshot.Payload.NPCs[0]
-	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 9, Y: 21}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
+	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 30, Y: 31}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
 		t.Fatalf("unexpected Crys snapshot: %+v", crysSnapshot)
 	}
 	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil)

@@ -2,6 +2,7 @@ package world
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,158 +62,42 @@ func TestRookGuardStageTwoMapMatchesClientCopy(t *testing.T) {
 	}
 }
 
-func TestRookGuardStageTwoMapConnectsMainChamberAndInstructorVillage(t *testing.T) {
+func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.T) {
 	gameMap, err := LoadGameplayMap(filepath.Join("..", "..", "data", "maps", "rookguard_zone2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gameMap.ZoneID != ZoneRookGuard2 || gameMap.Width != 19 || gameMap.Height != 29 || gameMap.OriginX != 0 || gameMap.OriginY != 0 {
+	if gameMap.ZoneID != ZoneRookGuard2 || gameMap.Width != 41 || gameMap.Height != 41 || gameMap.OriginX != 0 || gameMap.OriginY != 0 {
 		t.Fatalf("unexpected map declaration: %+v", gameMap)
 	}
-	if len(gameMap.Tiles) != 445 {
-		t.Fatalf("expected 445 serialized tiles, got %d", len(gameMap.Tiles))
+	if len(gameMap.Tiles) != 1681 {
+		t.Fatalf("expected 1,681 serialized tiles, got %d", len(gameMap.Tiles))
 	}
 
 	counts := map[string]int{}
 	tiles := map[Cell]MapTile{}
 	for index, tile := range gameMap.Tiles {
-		if index > 0 {
-			previous := gameMap.Tiles[index-1]
-			if tile.Y < previous.Y || (tile.Y == previous.Y && tile.X <= previous.X) {
-				t.Fatalf("tiles are not sorted by ascending y then x at indexes %d and %d: %+v then %+v", index-1, index, previous, tile)
-			}
+		expectedCell := Cell{X: index % 41, Y: index / 41}
+		if tile.X != expectedCell.X || tile.Y != expectedCell.Y {
+			t.Fatalf("tile %d is %+v, want complete sorted cell %+v", index, tile, expectedCell)
 		}
-		inChamber := tile.X >= 3 && tile.X <= 15 && tile.Y >= 0 && tile.Y <= 12
-		inVillage := tile.X >= 1 && tile.X <= 17 && tile.Y >= 12 && tile.Y <= 28
-		if !inChamber && !inVillage {
-			t.Fatalf("tile outside chamber and village footprints: %+v", tile)
+		expectedTileID := expectedRookGuardStageTwoTileID(tile.X, tile.Y)
+		if tile.TileID != expectedTileID {
+			t.Fatalf("tile at %+v has tileId=%q, want %q", expectedCell, tile.TileID, expectedTileID)
 		}
-		cell := Cell{X: tile.X, Y: tile.Y}
-		if _, exists := tiles[cell]; exists {
-			t.Fatalf("duplicate tile at %+v", cell)
+		expectedWalkable := expectedTileID != "stone"
+		if tile.Walkable != expectedWalkable {
+			t.Fatalf("tile at %+v has walkable=%t, want %t", expectedCell, tile.Walkable, expectedWalkable)
 		}
-		tiles[cell] = tile
+		tiles[expectedCell] = tile
 		counts[tile.TileID]++
-		switch tile.TileID {
-		case "stone":
-			if tile.Walkable {
-				t.Fatalf("stone tile must be blocked: %+v", tile)
-			}
-		case "dirt", "grass":
-			if !tile.Walkable {
-				t.Fatalf("%s tile must be walkable: %+v", tile.TileID, tile)
-			}
-		default:
-			t.Fatalf("illegal Stage 2 tile ID: %+v", tile)
-		}
 	}
-	if len(tiles) != 445 || len(counts) != 3 || counts["stone"] != 156 || counts["dirt"] != 223 || counts["grass"] != 66 {
-		t.Fatalf("unexpected footprint/counts: cells=%d counts=%v", len(tiles), counts)
-	}
-
-	requireTile := func(x, y int, tileID string, walkable bool) {
-		t.Helper()
-		tile, exists := tiles[Cell{X: x, Y: y}]
-		if !exists {
-			t.Fatalf("missing tile at (%d,%d)", x, y)
-		}
-		if tile.TileID != tileID || tile.Walkable != walkable {
-			t.Fatalf("tile at (%d,%d) = %+v, want tileId=%q walkable=%t", x, y, tile, tileID, walkable)
-		}
-	}
-
-	for y := 0; y <= 12; y++ {
-		for x := 3; x <= 15; x++ {
-			entrance := y == 12 && x >= 8 && x <= 10
-			perimeter := x == 3 || x == 15 || y == 0 || y == 12
-			if perimeter && !entrance {
-				requireTile(x, y, "stone", false)
-			} else {
-				requireTile(x, y, "dirt", true)
-			}
-		}
-	}
-
-	for y := 12; y <= 28; y++ {
-		for x := 1; x <= 17; x++ {
-			entrance := y == 12 && x >= 8 && x <= 10
-			boundary := x == 1 || x == 17 || y == 12 || y == 28
-			if boundary && !entrance {
-				requireTile(x, y, "stone", false)
-			}
-		}
-	}
-
-	for y := 12; y <= 27; y++ {
-		for x := 8; x <= 10; x++ {
-			requireTile(x, y, "dirt", true)
-		}
-	}
-	for y := 19; y <= 23; y++ {
-		for x := 7; x <= 11; x++ {
-			requireTile(x, y, "dirt", true)
-		}
-	}
-	for _, y := range []int{17, 24} {
-		for x := 6; x <= 12; x++ {
-			requireTile(x, y, "dirt", true)
-		}
-	}
-
-	type hut struct {
-		minX, maxX int
-		minY, maxY int
-		door       Cell
-	}
-	huts := []hut{
-		{minX: 2, maxX: 6, minY: 15, maxY: 19, door: Cell{X: 6, Y: 17}},
-		{minX: 12, maxX: 16, minY: 15, maxY: 19, door: Cell{X: 12, Y: 17}},
-		{minX: 2, maxX: 6, minY: 22, maxY: 26, door: Cell{X: 6, Y: 24}},
-		{minX: 12, maxX: 16, minY: 22, maxY: 26, door: Cell{X: 12, Y: 24}},
-	}
-	for _, hut := range huts {
-		for y := hut.minY; y <= hut.maxY; y++ {
-			for x := hut.minX; x <= hut.maxX; x++ {
-				cell := Cell{X: x, Y: y}
-				perimeter := x == hut.minX || x == hut.maxX || y == hut.minY || y == hut.maxY
-				if perimeter && cell != hut.door {
-					requireTile(x, y, "stone", false)
-				} else {
-					requireTile(x, y, "dirt", true)
-				}
-			}
-		}
-	}
-
-	for _, position := range []Position{
-		{X: 9, Y: 4},
-		{X: 9, Y: 6},
-		{X: 9, Y: 21},
-		{X: 4, Y: 17},
-		{X: 14, Y: 17},
-		{X: 4, Y: 24},
-		{X: 14, Y: 24},
-	} {
-		cell := PositionToCell(position)
-		requireTile(cell.X, cell.Y, "dirt", true)
-		if !gameMap.IsWalkablePosition(position, 0.35) {
-			t.Fatalf("required gameplay position is not walkable for radius 0.35: %+v", position)
-		}
-	}
-	for _, position := range []Position{
-		{X: 1, Y: 14},
-		{X: 3, Y: 12},
-		{X: 2, Y: 15},
-		{X: 16, Y: 26},
-		{X: 9, Y: 28},
-	} {
-		if gameMap.IsWalkablePosition(position, 0.35) {
-			t.Fatalf("representative wall position is walkable: %+v", position)
-		}
+	if len(tiles) != 1681 || len(counts) != 3 || counts["stone"] != 240 || counts["dirt"] != 339 || counts["grass"] != 1102 {
+		t.Fatalf("unexpected square/counts: cells=%d counts=%v", len(tiles), counts)
 	}
 
 	reachable := map[Cell]bool{}
-	queue := []Cell{{X: 9, Y: 4}}
+	queue := []Cell{{X: 6, Y: 4}}
 	for len(queue) > 0 {
 		cell := queue[0]
 		queue = queue[1:]
@@ -230,7 +115,142 @@ func TestRookGuardStageTwoMapConnectsMainChamberAndInstructorVillage(t *testing.
 			t.Fatalf("reachable tile center rejects a radius 0.35 body: %+v", cell)
 		}
 	}
-	if len(reachable) != 289 {
-		t.Fatalf("expected 289 reachable walkable tiles, got %d", len(reachable))
+	if len(reachable) != 1441 {
+		t.Fatalf("expected 1,441 reachable walkable tiles, got %d", len(reachable))
 	}
+
+	type bodyPlacement struct {
+		label    string
+		position Position
+		radius   float64
+	}
+	placements := []bodyPlacement{
+		{label: "Stage 2 start", position: RookGuardStageTwoStartPosition, radius: playerBodyRadius},
+		{label: "Gateway Crystal", position: RookGuardGatewayCrystalPosition, radius: 0.35},
+		{label: "Crys", position: RookGuardCrysPosition, radius: 0.35},
+		{label: "melee instructor", position: RookGuardMeleeInstructorPosition, radius: 0.35},
+		{label: "ranged instructor", position: RookGuardRangedInstructorPosition, radius: 0.35},
+		{label: "support instructor", position: RookGuardSupportInstructorPosition, radius: 0.35},
+		{label: "effective instructor", position: RookGuardEffectiveInstructorPosition, radius: 0.35},
+	}
+	for _, lair := range DefaultRookGuardMonsterLairs() {
+		for _, location := range lair.Locations {
+			for _, population := range location.Populations {
+				for slotIndex, position := range population.SpawnPositions {
+					placements = append(placements, bodyPlacement{
+						label:    fmt.Sprintf("%s/%s/%s/%d", lair.LairID, location.LocationID, population.MonsterType, slotIndex+1),
+						position: position,
+						radius:   monsterSpawnBodyRadius,
+					})
+				}
+			}
+		}
+	}
+	for index, placement := range placements {
+		if !gameMap.IsWalkablePosition(placement.position, placement.radius) {
+			t.Fatalf("%s is not walkable at %+v", placement.label, placement.position)
+		}
+		if tiles[PositionToCell(placement.position)].TileID != "dirt" {
+			t.Fatalf("%s is not on authored dirt at %+v", placement.label, placement.position)
+		}
+		for _, other := range placements[index+1:] {
+			if DistanceBetween(placement.position, other.position) < placement.radius+other.radius {
+				t.Fatalf("%s and %s overlap at %+v and %+v", placement.label, other.label, placement.position, other.position)
+			}
+		}
+	}
+
+	for _, wall := range []Position{
+		{X: 0, Y: 20},
+		{X: 12, Y: 6},
+		{X: 3, Y: 12},
+		{X: 23, Y: 25},
+		{X: 37, Y: 36},
+	} {
+		if gameMap.IsWalkablePosition(wall, 0.35) {
+			t.Fatalf("representative wall is walkable: %+v", wall)
+		}
+	}
+	for _, openGrass := range []Position{
+		{X: 1, Y: 17},
+		{X: 13, Y: 17},
+		{X: 15, Y: 4},
+		{X: 28, Y: 9},
+		{X: 22, Y: 31},
+		{X: 38, Y: 31},
+	} {
+		cell := PositionToCell(openGrass)
+		if tiles[cell].TileID != "grass" || !gameMap.IsWalkablePosition(openGrass, 0.35) {
+			t.Fatalf("open lair/village boundary is not walkable grass: %+v tile=%+v", openGrass, tiles[cell])
+		}
+	}
+}
+
+func expectedRookGuardStageTwoTileID(x, y int) string {
+	tileID := "grass"
+	if x == 0 || x == 40 || y == 0 || y == 40 {
+		tileID = "stone"
+	}
+
+	if x >= 0 && x <= 12 && y >= 0 && y <= 12 {
+		entrance := y == 12 && x >= 5 && x <= 7
+		perimeter := x == 0 || x == 12 || y == 0 || y == 12
+		if perimeter && !entrance {
+			tileID = "stone"
+		} else {
+			tileID = "dirt"
+		}
+	}
+
+	if inRectangle(x, y, 6, 7, 12, 14) ||
+		inRectangle(x, y, 6, 30, 13, 14) ||
+		inRectangle(x, y, 29, 30, 13, 39) ||
+		inRectangle(x, y, 6, 7, 14, 20) ||
+		inRectangle(x, y, 20, 21, 10, 14) ||
+		inRectangle(x, y, 28, 32, 29, 33) ||
+		inRectangle(x, y, 27, 33, 27, 28) ||
+		inRectangle(x, y, 27, 33, 34, 35) {
+		tileID = "dirt"
+	}
+
+	type hut struct {
+		minX, maxX int
+		minY, maxY int
+		door       Cell
+	}
+	huts := []hut{
+		{minX: 23, maxX: 27, minY: 25, maxY: 29, door: Cell{X: 27, Y: 27}},
+		{minX: 33, maxX: 37, minY: 25, maxY: 29, door: Cell{X: 33, Y: 27}},
+		{minX: 23, maxX: 27, minY: 32, maxY: 36, door: Cell{X: 27, Y: 34}},
+		{minX: 33, maxX: 37, minY: 32, maxY: 36, door: Cell{X: 33, Y: 34}},
+	}
+	for _, hut := range huts {
+		if !inRectangle(x, y, hut.minX, hut.maxX, hut.minY, hut.maxY) {
+			continue
+		}
+		door := x == hut.door.X && y == hut.door.Y
+		perimeter := x == hut.minX || x == hut.maxX || y == hut.minY || y == hut.maxY
+		if perimeter && !door {
+			tileID = "stone"
+		} else {
+			tileID = "dirt"
+		}
+	}
+
+	for _, lair := range DefaultRookGuardMonsterLairs() {
+		for _, location := range lair.Locations {
+			for _, population := range location.Populations {
+				for _, position := range population.SpawnPositions {
+					if position == (Position{X: float64(x), Y: float64(y)}) {
+						return "dirt"
+					}
+				}
+			}
+		}
+	}
+	return tileID
+}
+
+func inRectangle(x, y, minX, maxX, minY, maxY int) bool {
+	return x >= minX && x <= maxX && y >= minY && y <= maxY
 }

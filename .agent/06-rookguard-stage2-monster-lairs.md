@@ -24,7 +24,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 - [x] (2026-07-24 18:41Z) Incorporated the independent plan review and final user decisions: removed player relocation, made map delivery precede activation, accepted a temporarily monster-free legacy Zone 1, made timer units and broadcast-zone discovery exact, and narrowed the manual walkthrough to one client.
 - [x] (2026-07-24 18:52Z) Made invalid-character handling exclusively user-owned outside this ExecPlan and prohibited coding agents from inspecting or mutating character records.
 - [x] (2026-07-24 19:00Z) Milestone 1: added and validated the generic runtime lair/slot controller with deterministic tests. `go test ./internal/world -run 'MonsterLair|MonsterZone' -count=1` passes.
-- [ ] Milestone 2: generate the synchronized `41×41` map, relocate the Stage 2 start/NPCs, author the default lairs, and prove the inactive definitions against the real map.
+- [x] (2026-07-24 19:05Z) Milestone 2: generated the synchronized `41×41` map, relocated the Stage 2 start/NPCs, authored the default lairs, and proved the inactive definitions against the real map. The focused world/protocol/transport tests pass.
 - [ ] Milestone 3: activate the two Stage 2 lairs at startup, retire the legacy Zone 1 spawn list, and integrate population changes with the game loop and complete client roster reconciliation.
 - [ ] Milestone 4: pass all automated gates and complete the desktop and narrow-viewport gameplay walkthrough.
 
@@ -147,7 +147,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 
 ## Outcomes & Retrospective
 
-Milestone 1 is complete. The generic server runtime now owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The focused tests prove validation is atomic, caps are structural, dead and unexpectedly absent monsters follow the authored delay, occupied due points respawn immediately, stale selections clear, and empty lair zones remain discoverable for broadcasts. Production behavior has not changed yet because startup activation remains deferred until the target Stage 2 map and relocated NPCs are installed in Milestone 2.
+Milestones 1 and 2 are complete. The generic server runtime now owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The Stage 2 server/client map is the exact byte-identical complete `41×41` target with 1,441 reachable walkable cells; the shifted start/chamber, relocated NPCs, roads, huts, plaza, and six dirt spawn crosses match the approved geometry. The two default lairs initialize against the real map and canonical NPC bodies as exactly thirty non-overlapping monsters. Production behavior has not changed yet because startup activation remains deferred to Milestone 3.
 
 At implementation completion, update this section with the observed monster counts, respawn timing evidence, final map/render result, test commands, manual walkthrough, any deviations, and remaining gaps.
 
@@ -706,3 +706,5 @@ Plan revision note (2026-07-24 18:41Z): Reordered implementation so the target m
 Plan revision note (2026-07-24 18:52Z): Clarified that coding agents must not inspect, query, modify, relocate, delete, or recreate character records. Handling any character invalidated by the map shift belongs exclusively to the user outside this ExecPlan. No application code, map data, or character data was changed.
 
 Plan revision note (2026-07-24 19:00Z): Completed Milestone 1. The generic controller now validates and atomically installs stable slots, reconciles dead and missing monsters through independent deadlines, respawns at due occupied points, clears stale selections, exposes detached deterministic copies, and preserves lair zones for roster broadcasts. The focused world tests pass; production activation remains intentionally deferred until the target map is installed.
+
+Plan revision note (2026-07-24 19:05Z): Completed Milestone 2. The deterministic temporary generator produced byte-identical server/client `41×41` maps with the exact approved terrain counts and geometry; runtime coordinates now use the shifted chamber and northeast village; exact placement and flood-fill tests pass; and the default two-lair definitions initialize as thirty valid non-overlapping monsters against the real map and canonical NPCs. Production activation remains intentionally deferred to Milestone 3.

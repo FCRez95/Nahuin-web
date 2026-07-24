@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nahuin/server/internal/content"
 )
 
 func TestInitializeMonsterLairsCreatesStableOwnedMonstersAndDetachedCopies(t *testing.T) {
@@ -615,6 +617,80 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 	fresh := DefaultRookGuardMonsterLairs()
 	if fresh[0].Locations[0].Populations[0].SpawnPositions[0] != (Position{X: 3, Y: 17}) {
 		t.Fatal("default lair definitions share nested slices between calls")
+	}
+}
+
+func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testing.T) {
+	state := NewState()
+	installRealRookGuardStageTwoMap(t, state)
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.InitializeNPCs(registry); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.InitializeMonsterLairs(DefaultRookGuardMonsterLairs(), time.UnixMilli(1000)); err != nil {
+		t.Fatal(err)
+	}
+
+	lairs := state.MonsterLairCopies()
+	if len(lairs) != 2 || len(state.Monsters) != 30 {
+		t.Fatalf("expected two lairs and thirty monsters, got lairs=%+v monsters=%d", lairs, len(state.Monsters))
+	}
+	typeCounts := map[string]int{}
+	locationCounts := map[string]int{}
+	monsters := state.MonsterCopiesInZone(ZoneRookGuard2)
+	gameplayMap := state.GameplayMapForZone(ZoneRookGuard2)
+	npcs := state.NPCCopiesInZone(ZoneRookGuard2)
+	for index, monster := range monsters {
+		typeCounts[monster.MonsterType]++
+		locationCounts[monster.RespawnLocationID]++
+		if monster.LairID == "" ||
+			monster.RespawnLocationID == "" ||
+			monster.RespawnSlotID != monster.MonsterID ||
+			monster.CurrentHP != monster.Stats.MaxHP ||
+			monster.State != MonsterStateIdle ||
+			monster.Position != monster.SpawnPosition ||
+			!gameplayMap.IsWalkablePosition(monster.Position, monster.BodyRadius) {
+			t.Fatalf("invalid canonical lair monster: %+v", monster)
+		}
+		for _, other := range monsters[index+1:] {
+			if DistanceBetween(monster.Position, other.Position) < monster.BodyRadius+other.BodyRadius {
+				t.Fatalf("canonical lair monsters overlap: %+v and %+v", monster, other)
+			}
+		}
+		for _, npc := range npcs {
+			if DistanceBetween(monster.Position, npc.Position) < monster.BodyRadius+npc.BodyRadius {
+				t.Fatalf("canonical lair monster overlaps NPC: %+v and %+v", monster, npc)
+			}
+		}
+	}
+	if typeCounts["slime"] != 15 || typeCounts["wolf"] != 15 || len(typeCounts) != 2 {
+		t.Fatalf("unexpected canonical monster type counts: %v", typeCounts)
+	}
+	if len(locationCounts) != 6 {
+		t.Fatalf("expected six populated locations, got %v", locationCounts)
+	}
+	for locationID, count := range locationCounts {
+		if count != 5 {
+			t.Fatalf("location %q has %d monsters, want 5", locationID, count)
+		}
+	}
+	for _, lair := range lairs {
+		if lair.ZoneID != ZoneRookGuard2 || len(lair.Locations) != 3 {
+			t.Fatalf("unexpected canonical runtime lair: %+v", lair)
+		}
+		slotCount := 0
+		for _, location := range lair.Locations {
+			if len(location.Slots) != 5 {
+				t.Fatalf("canonical location does not contain five slots: %+v", location)
+			}
+			slotCount += len(location.Slots)
+		}
+		if slotCount != 15 {
+			t.Fatalf("canonical lair %q has %d slots", lair.LairID, slotCount)
+		}
 	}
 }
 

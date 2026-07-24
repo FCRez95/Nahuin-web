@@ -27,12 +27,12 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 		t.Fatalf("expected six runtime NPCs, got %+v", npcs)
 	}
 	expectedPositions := map[string]Position{
-		content.NPCIDRookGuardGatewayCrystal:            {X: 9, Y: 6},
-		content.NPCIDRookGuardCrys:                      {X: 9, Y: 21},
-		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 4, Y: 17},
-		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 14, Y: 17},
-		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 4, Y: 24},
-		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 14, Y: 24},
+		content.NPCIDRookGuardGatewayCrystal:            {X: 6, Y: 6},
+		content.NPCIDRookGuardCrys:                      {X: 30, Y: 31},
+		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 25, Y: 27},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 35, Y: 27},
+		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 25, Y: 34},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 35, Y: 34},
 	}
 	for npcID, expectedPosition := range expectedPositions {
 		npc, ok := state.NPCCopy(npcID)
@@ -102,10 +102,10 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 	}
 
 	instructorApproaches := map[string]Position{
-		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 3, Y: 17},
-		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 15, Y: 17},
-		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 3, Y: 24},
-		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 15, Y: 24},
+		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 24, Y: 27},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 36, Y: 27},
+		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 24, Y: 34},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 36, Y: 34},
 	}
 	for npcID, approach := range instructorApproaches {
 		npc, ok := state.NPCCopy(npcID)
@@ -120,7 +120,7 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		}
 	}
 
-	for _, side := range []Position{{X: 8, Y: 21}, {X: 10, Y: 21}} {
+	for _, side := range []Position{{X: 29, Y: 31}, {X: 31, Y: 31}} {
 		if !gameplayMap.IsWalkablePosition(side, 0.35) {
 			t.Fatalf("Crys side road column is not walkable: %+v", side)
 		}

@@ -41,12 +41,12 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 		npcID      string
 		wantReason string
 	}{
-		{name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.Position{X: 9, Y: 4}, npcID: "missing", wantReason: "npc_not_found"},
-		{name: "wrong zone", zone: world.ZoneRookGuard1, position: world.Position{X: 9, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "wrong_zone"},
-		{name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 2.99, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "out_of_range"},
-		{name: "exactly six", zone: world.ZoneRookGuard2, position: world.Position{X: 3, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal},
-		{name: "Crys out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 10.01, Y: 21}, npcID: content.NPCIDRookGuardCrys, wantReason: "out_of_range"},
-		{name: "Crys exactly one", zone: world.ZoneRookGuard2, position: world.Position{X: 10, Y: 21}, npcID: content.NPCIDRookGuardCrys},
+		{name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 4}, npcID: "missing", wantReason: "npc_not_found"},
+		{name: "wrong zone", zone: world.ZoneRookGuard1, position: world.Position{X: 6, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "wrong_zone"},
+		{name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 12.01, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "out_of_range"},
+		{name: "exactly six", zone: world.ZoneRookGuard2, position: world.Position{X: 12, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal},
+		{name: "Crys out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 31.01, Y: 31}, npcID: content.NPCIDRookGuardCrys, wantReason: "out_of_range"},
+		{name: "Crys exactly one", zone: world.ZoneRookGuard2, position: world.Position{X: 31, Y: 31}, npcID: content.NPCIDRookGuardCrys},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 func TestCrysInformationBeforeQuestAcceptanceDoesNotMutateQuestState(t *testing.T) {
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": {
-		PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 20},
+		PlayerID: "player", Name: "Player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 30},
 	}}}
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
@@ -100,8 +100,8 @@ func TestInteractNPCReturnsResolvedOfferOnlyToRequester(t *testing.T) {
 	state := world.NewState()
 	server := newTestServerWithState(t, state)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
-		"player-a": {PlayerID: "player-a", Name: "A", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}},
-		"player-b": {PlayerID: "player-b", Name: "B", ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 9, Y: 4}},
+		"player-a": {PlayerID: "player-a", Name: "A", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 4}},
+		"player-b": {PlayerID: "player-b", Name: "B", ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 6, Y: 4}},
 	}}
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()

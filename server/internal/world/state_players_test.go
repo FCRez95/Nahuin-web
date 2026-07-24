@@ -93,7 +93,7 @@ func TestUpdatePlayerPositionBlocksOtherPlayersInRookGuardZone2(t *testing.T) {
 func TestMovePlayerToZoneMovesRookGuardPlayerToStageTwo(t *testing.T) {
 	state := NewState()
 	state.SetGameplayMaps(map[string]*GameplayMap{
-		ZoneRookGuard2: testGameplayMap(ZoneRookGuard2, []Cell{{X: 9, Y: 4}}),
+		ZoneRookGuard2: testGameplayMap(ZoneRookGuard2, []Cell{{X: 6, Y: 4}}),
 	})
 	player := testRuntimePlayer("player-1", Position{X: 9, Y: 4})
 	player.ZoneID = ZoneRookGuard1
