@@ -1,6 +1,6 @@
 # Extract authored content into explicit content sources
 
-This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.MD` from the repository root.
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept current as implementation proceeds. Maintain this document in accordance with `.agent/PLANS.md` from the repository root.
 
 ## Purpose / Big Picture
 
@@ -10,13 +10,13 @@ This is an internal organization change, not a gameplay change. A player enterin
 
 ## Progress
 
-- [x] (2026-07-24 03:10Z) Read `AGENTS.md`, `.agent/PLANS.MD`, the relevant completed registry/information/instructor ExecPlans, and the current content, interaction, world, protocol, and transport references.
+- [x] (2026-07-24 03:10Z) Read `AGENTS.md`, `.agent/PLANS.md`, the relevant completed registry/information/instructor ExecPlans, and the current content, interaction, world, protocol, and transport references.
 - [x] (2026-07-24 03:10Z) Inventoried the current ownership problem, exact default catalog, exported identifier consumers, cross-reference validation, defensive-copy behavior, and Crys's two-stage information construction.
 - [x] (2026-07-24 03:10Z) Verified the clean baseline: the focused content/interaction/questflow/world/protocol/transport tests and `go test ./...` pass from `server`.
 - [x] (2026-07-24 03:10Z) Created this implementation-ready ExecPlan. No application code, tests, product documentation, maps, protocol definitions, or database files were changed.
 - [x] (2026-07-24 03:32Z) Milestone 1: introduced the common content bundle, converted instructor assembly without relocating authored content, added six-field merge coverage, and passed the focused content and consumer suites.
 - [x] (2026-07-24 03:35Z) Milestone 2: extracted Gateway Crystal and Crys/information content, flattened the canonical ten-topic hierarchy, deleted the patch function, reduced `NewDefaultRegistry` to explicit composition, and passed source-membership, freshness, audit, and focused consumer checks.
-- [ ] Milestone 3: complete source-boundary, ordering, failure, behavioral, startup, and repository-hygiene validation.
+- [x] (2026-07-24 03:38Z) Milestone 3: proved source-order independence and missing/duplicate failure behavior, passed the generic-source audit, `go vet`, full and race suites, and received HTTP 200 from the real server's `/healthz`.
 
 ## Surprises & Discoveries
 
@@ -49,6 +49,9 @@ This is an internal organization change, not a gameplay change. A player enterin
 
 - Observation: the workspace sandbox does not permit the loopback listener used by Go's `httptest` transport tests.
   Evidence: the first focused consumer run passed content, interaction, questflow, world, protocol, combat, and persistence but failed in `httptest.newLocalListener` with `listen tcp6 [::1]:0: bind: operation not permitted`. Repeating the same command with local-listener permission passed all eight packages.
+
+- Observation: the default Go build cache location can also be read-restricted in the workspace sandbox even after earlier test runs have populated it.
+  Evidence: a Milestone 3 content test attempt failed opening an artifact under `/Users/fabiorezende/Library/Caches/go-build` with `operation not permitted`. Setting `GOCACHE=/tmp/nahuin-go-cache` made `go test`, `go vet`, and the race suite repeatably pass without changing repository files.
 
 ## Decision Log
 
@@ -94,9 +97,9 @@ This is an internal organization change, not a gameplay change. A player enterin
 
 ## Outcomes & Retrospective
 
-Research and planning are complete. Milestone 1 established the common `contentDefinitions` assembly contract, and Milestone 2 completed the source split: Gateway Crystal content now owns Quest 1 and its dialogue family, information content owns Crys and the final ten-topic hierarchy, and instructor content returns the same common bundle. `NewDefaultRegistry` is now only the explicit three-source composition root plus `NewRegistry` construction. All focused content and consumer tests pass, and the generic-file audit finds only the expected `gatewayCrystalContent()` composition call in `registry.go`.
+Implementation is complete with no deviation from the prescribed bundle interface and no gameplay or prose changes. `gateway_crystal_content.go` owns Quest 1, the Gateway Crystal NPC, four dialogues, one set, and one group; `information_content.go` owns Crys and the complete ten-topic information definition; `instructor_content.go` owns the existing eight lessons and four instructors. `NewDefaultRegistry` is now only the explicit three-source composition root plus `NewRegistry` construction, and the former Crys patch file is gone.
 
-At completion, update this section with the final file ownership, exact test and smoke results, any deviations from the prescribed bundle interface, and confirmation that the generic files contain no authored RookGuard identifiers or prose. If a source split exposes a previously hidden content mismatch, record it in `Surprises & Discoveries`; do not silently “fix” prose or gameplay as part of this organization-only plan.
+The result meets the original purpose: developers have one explicit authored home for each content family while players retain the exact catalog of 9 quests, 6 NPCs, 35 dialogues, 9 dialogue sets, 5 dialogue groups, and one ten-topic information dialogue. Source tests prove exact membership, fresh nested construction, top-level order independence, and missing/duplicate failure boundaries. The generic-file audit finds no authored RookGuard identity or prose beyond the expected `gatewayCrystalContent()` call in `registry.go`; each moved exported identity has exactly one declaration. `go vet ./...`, `go test ./...`, and the focused race suite pass, and the real server returned HTTP 200 with `{"status":"ok"}` from `/healthz` on `127.0.0.1:18080`. No gaps remain.
 
 ## Context and Orientation
 
@@ -299,6 +302,8 @@ Run the final automated gates:
 
 Expected result: `go vet` exits silently with status zero and every test package reports `ok`.
 
+In a restricted workspace where the user-level Go cache cannot be read, prefix these commands with `GOCACHE=/tmp/nahuin-go-cache`. The implementation run required that writable cache path; it does not create a repository artifact.
+
 For the startup smoke, use two terminals. In the first:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
@@ -373,6 +378,41 @@ The research baseline on 2026-07-24 was:
     ok  nahuin/server/internal/interaction
     ok  nahuin/server/internal/questflow
     ok  nahuin/server/internal/world
+
+The completion evidence on 2026-07-24 was:
+
+    $ GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    # no output; exit status 0
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    ?   nahuin/server/cmd/game-server [no test files]
+    ok  nahuin/server/internal/character
+    ok  nahuin/server/internal/combat
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/magic
+    ok  nahuin/server/internal/persistence
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/questflow
+    ok  nahuin/server/internal/transport
+    ok  nahuin/server/internal/world
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/interaction ./internal/questflow ./internal/world ./internal/protocol ./internal/transport
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/questflow
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/transport
+
+    $ ADDR=127.0.0.1:18080 GOCACHE=/tmp/nahuin-go-cache go run ./cmd/game-server
+    server listening on 127.0.0.1:18080
+
+    $ curl -s -i http://127.0.0.1:18080/healthz
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+
+    {"status":"ok"}
     ok  nahuin/server/internal/protocol
     ok  nahuin/server/internal/transport
 
@@ -444,3 +484,5 @@ Plan revision note (2026-07-24 03:10Z): Created the initial research-only ExecPl
 Plan revision note (2026-07-24 03:32Z): Completed Milestone 1. Added the six-field `contentDefinitions` bundle and ordered merge helper, adapted instructor assembly to return the bundle, retained all authored content in place, and added merge/source-preservation coverage. The focused suite passed after rerunning transport tests with the loopback permission required by `httptest`.
 
 Plan revision note (2026-07-24 03:35Z): Completed Milestone 2. Moved the unchanged Gateway Crystal identities and authored catalog into `gateway_crystal_content.go`, moved Crys and the complete canonical information hierarchy into `information_content.go`, removed `crys_skills_information.go`, named the durable Crys information ID, and reduced the default registry to three explicit sources. Exact source counts, catalog totals, topic order, and fresh nested construction now have focused coverage; all prescribed consumer packages pass.
+
+Plan revision note (2026-07-24 03:38Z): Completed Milestone 3 and the full ExecPlan. Added source-order equivalence and missing/duplicate construction regressions, including the previously uncovered duplicate information-dialogue and dialogue-group cases. The generic-file and single-declaration audits, `go vet`, full suite, focused race suite, diff checks, and real-server `/healthz` smoke all passed. The implementation required a writable temporary Go cache and loopback permission in the restricted workspace; neither affected repository content or product behavior.

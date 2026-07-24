@@ -2,6 +2,7 @@ package content
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -204,6 +205,120 @@ func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
 	if informationSecond.informationDialogues[0].Topics[0].Text == "mutated" {
 		t.Fatal("information topics leaked between source calls")
 	}
+}
+
+func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
+	production := mustRegistryFromDefinitions(t, mergeContentDefinitions(
+		gatewayCrystalContent(),
+		informationContent(),
+		instructorContent(),
+	))
+	reversed := mustRegistryFromDefinitions(t, mergeContentDefinitions(
+		instructorContent(),
+		informationContent(),
+		gatewayCrystalContent(),
+	))
+
+	comparisons := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{name: "quests", got: reversed.Quests().All(), want: production.Quests().All()},
+		{name: "NPCs", got: reversed.NPCs().All(), want: production.NPCs().All()},
+		{name: "dialogues", got: reversed.Dialogues().All(), want: production.Dialogues().All()},
+		{name: "dialogue sets", got: reversed.Dialogues().Sets(), want: production.Dialogues().Sets()},
+		{name: "dialogue groups", got: reversed.Dialogues().Groups(), want: production.Dialogues().Groups()},
+		{name: "information dialogues", got: reversed.InformationDialogues().All(), want: production.InformationDialogues().All()},
+	}
+	for _, comparison := range comparisons {
+		t.Run(comparison.name, func(t *testing.T) {
+			if !reflect.DeepEqual(comparison.got, comparison.want) {
+				t.Fatalf("reversed source order changed %s:\ngot:  %+v\nwant: %+v", comparison.name, comparison.got, comparison.want)
+			}
+		})
+	}
+}
+
+func TestContentCompositionRejectsMissingAndDuplicateSourceDefinitions(t *testing.T) {
+	tests := []struct {
+		name        string
+		definitions func() contentDefinitions
+		wantError   string
+	}{
+		{
+			name:        "Gateway without Crys",
+			definitions: gatewayCrystalContent,
+			wantError:   "talk requirement",
+		},
+		{
+			name: "Crys without information dialogue",
+			definitions: func() contentDefinitions {
+				definitions := mergeContentDefinitions(gatewayCrystalContent(), informationContent())
+				definitions.informationDialogues = nil
+				return definitions
+			},
+			wantError: "references missing information dialogue",
+		},
+		{
+			name: "duplicate Gateway source",
+			definitions: func() contentDefinitions {
+				return mergeContentDefinitions(gatewayCrystalContent(), gatewayCrystalContent())
+			},
+			wantError: "duplicate quest ID",
+		},
+		{
+			name: "duplicate information dialogue",
+			definitions: func() contentDefinitions {
+				definitions := mergeContentDefinitions(gatewayCrystalContent(), informationContent(), instructorContent())
+				definitions.informationDialogues = append(definitions.informationDialogues, definitions.informationDialogues[0])
+				return definitions
+			},
+			wantError: "duplicate information dialogue ID",
+		},
+		{
+			name: "duplicate dialogue group",
+			definitions: func() contentDefinitions {
+				definitions := mergeContentDefinitions(gatewayCrystalContent(), informationContent(), instructorContent())
+				definitions.dialogueGroups = append(definitions.dialogueGroups, definitions.dialogueGroups[0])
+				return definitions
+			},
+			wantError: "duplicate dialogue group ID",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			definitions := test.definitions()
+			_, err := NewRegistry(
+				definitions.quests,
+				definitions.npcs,
+				definitions.dialogues,
+				definitions.dialogueSets,
+				definitions.dialogueGroups,
+				definitions.informationDialogues,
+			)
+			if err == nil || !strings.Contains(err.Error(), test.wantError) {
+				t.Fatalf("NewRegistry error = %v, want substring %q", err, test.wantError)
+			}
+		})
+	}
+}
+
+func mustRegistryFromDefinitions(t *testing.T, definitions contentDefinitions) *Registry {
+	t.Helper()
+	registry, err := NewRegistry(
+		definitions.quests,
+		definitions.npcs,
+		definitions.dialogues,
+		definitions.dialogueSets,
+		definitions.dialogueGroups,
+		definitions.informationDialogues,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
 }
 
 func questIDs(definitions []QuestDefinition) []string {
