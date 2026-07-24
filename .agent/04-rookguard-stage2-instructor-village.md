@@ -20,7 +20,8 @@ The huts are top-down, open-roof footprints made entirely from the existing `sto
 - [x] (2026-07-24 02:17Z) Created this research-only ExecPlan. No application code, map data, tests, or product/development documentation were changed.
 - [x] (2026-07-24 02:31Z) Milestone 1: expanded both byte-identical Stage 2 map copies to the exact connected chamber-and-village blueprint while retaining the existing temporary NPC placements; verified 445 unique sorted cells, exact terrain counts, 289 reachable walkable cells, body-radius clearance, and focused Stage 2 map tests.
 - [x] (2026-07-24 02:33Z) Milestone 2: moved Crys to the plaza and the four instructors to their assigned hut centers, strengthened canonical placement/approach/side-lane tests, updated protocol and transport coordinate coverage plus the Running walkthrough, and passed focused world, protocol, interaction, and transport tests.
-- [ ] Milestone 3: run the full automated gates and complete the authenticated desktop and narrow-viewport walkthrough.
+- [x] (2026-07-24 02:52Z) Milestone 3 automated and local-renderer work: passed Go formatting, vet, full tests, focused race tests, all 20 client tests, TypeScript, production build, map byte comparison, and repository hygiene; used a temporary uncommitted smoke entry to verify the real renderer and NPC interaction stack at desktop and `390×844`, then removed it completely.
+- [ ] Milestone 3 authenticated production-route completion: sign in through the prepared browser tab, enter Stage 2 with a real character, walk continuously from chamber to village and back while checking wall rejection/camera behavior, and recheck Quest 1 plus the Running lesson on the normal Supabase-backed route.
 
 ## Surprises & Discoveries
 
@@ -50,6 +51,15 @@ The huts are top-down, open-roof footprints made entirely from the existing `sto
 
 - Observation: One active development document contains a temporary instructor coordinate.
   Evidence: `docs/development.md` directs the Running walkthrough to the Essencial Skills Instructor at `(5,8)`. Historical ExecPlans also contain old coordinates, but they are records of completed decisions and should not be rewritten.
+
+- Observation: The available in-app browser had no existing Nahuin session, so the normal authenticated character route stopped at the login form.
+  Evidence: The production route rendered `Enter the world` with empty Email and Password fields. Creating an external account or entering credentials was not authorized. A temporary smoke-only entry exercised the same `GameClient`, Pixi renderer, server snapshot, NPC interaction, quest dialogue, and responsive UI without persistence; all temporary files were removed before the final hygiene check.
+
+- Observation: Running Vite on fallback port `5174` while its configured port `5173` was already occupied produced a development-only HMR WebSocket warning.
+  Evidence: The browser log reported an HMR connection attempt to `localhost:5173`; map loading, the game WebSocket proxied to the current server on `8081`, snapshots, NPC interactions, and screenshots still worked. This is not a production build failure or a village defect.
+
+- Observation: The existing Magic region displayed `404 page not found` during the smoke walkthrough.
+  Evidence: The message appeared in both desktop and narrow DOM snapshots while Stage 2 rendering and interactions remained functional. This plan does not change the Magic panel or routing, so the unrelated behavior was recorded rather than expanded into an unplanned fix.
 
 ## Decision Log
 
@@ -93,7 +103,9 @@ The huts are top-down, open-roof footprints made entirely from the existing `sto
 
 Milestones 1 and 2 are complete. Stage 2 now contains the exact synchronized `19×29` chamber-and-village terrain, including the three-tile opening, road, plaza, four single-door huts, and 289 walkable cells reachable from the unchanged spawn. Focused map tests enforce the full geometry and body-radius clearance. Crys now occupies the plaza center, each instructor occupies the assigned hut center with a tested adjacent interaction position, both side lanes around Crys remain passable, and the Crystal remains in the original chamber.
 
-The focused world, protocol, interaction, and transport packages all pass after relocation, and active source/documentation contain no stale canonical temporary coordinate; the one stale-search match is an unrelated `PositionToCell` rounding fixture. At final completion, update this section with the observed desktop/mobile presentation, automated command results, deviations from the blueprint if any, and any intentionally deferred visual work.
+The full automated gates pass after relocation, and active source/documentation contain no stale canonical temporary coordinate; the one stale-search match is an unrelated `PositionToCell` rounding fixture. Desktop rendering showed the unchanged chamber/Crystal below the three-tile opening and the full grassy village with all four open-roof huts, central road/plaza, correctly centered/legible NPCs, and both lanes around Crys. Crys opened the existing information dialogue. At `390×844`, the northwest hut and Essencial label remained legible, the instructor dialogue fit the viewport, and Running advanced through inspection and local-session acceptance. No screenshot, smoke harness, or generated output remains in the repository.
+
+The only remaining acceptance gap is the normal authenticated production-route walkthrough. The available browser had no signed-in session, and creating or entering account credentials is outside the authority of this implementation run. The login tab and current authenticated-capable local server are prepared for a user sign-in; after that handoff, continuous chamber-to-village movement, representative client/server wall rejection, Quest 1 progression/return, and Running acceptance must be confirmed on the real character route before the final Milestone 3 checkbox can be closed.
 
 ## Context and Orientation
 
@@ -367,6 +379,32 @@ Milestone 2 produced:
 
 The stale-coordinate search returned only `server/internal/world/map_test.go:34`, where `(5,8)` is the expected cell for an unrelated coordinate-rounding case.
 
+The final automated gates produced:
+
+    gofmt -l ...                         # no output
+    go vet ./...                         # exit 0
+    go test ./...                        # all packages pass
+    go test -race ./internal/world ./internal/transport
+    ok nahuin/server/internal/world
+    ok nahuin/server/internal/transport
+
+    Test Files  8 passed (8)
+    Tests       20 passed (20)
+    pnpm exec tsc --noEmit               # exit 0
+    pnpm run build                       # 812 modules transformed; build complete
+
+    map_cmp_exit=0
+    git diff --check                     # no output
+    git status --short                   # clean before this plan update
+
+The local renderer smoke produced these player-visible observations before its temporary files were removed:
+
+    desktop 1440×900: chamber opening, road/plaza, four huts, five relocated NPCs,
+    legible labels, open Crys information dialogue
+
+    narrow 390×844: northwest hut and Essencial label visible, dialogue fully usable,
+    Running offer visible, Accept lesson succeeded to the session-recorded confirmation
+
 The focused pre-edit baseline was:
 
     ok nahuin/server/internal/world
@@ -420,3 +458,5 @@ Plan revision note (2026-07-24 02:17Z): Created the initial research-only plan f
 Plan revision note (2026-07-24 02:31Z): Recorded completion of Milestone 1 after generating the exact synchronized map, replacing the obsolete square-chamber test with full geometry and reachability coverage, and passing the focused map gates. NPC relocation remains intentionally pending for the next safe checkpoint.
 
 Plan revision note (2026-07-24 02:33Z): Recorded completion of Milestone 2 after relocating all five movable NPCs, adding exact role placement and village access assertions, updating coordinate-sensitive protocol/transport tests and the Running walkthrough, and passing the focused server packages.
+
+Plan revision note (2026-07-24 02:52Z): Recorded the green final automated gates and desktop/narrow real-renderer smoke evidence. Split Milestone 3 so the completed automated/local-renderer work is explicit and the remaining authenticated production-route walkthrough is not falsely marked complete. Documented the missing signed-in browser session, fallback-port HMR warning, and unrelated existing Magic-region 404; removed every temporary smoke file before the hygiene check.
