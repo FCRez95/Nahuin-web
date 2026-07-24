@@ -6,20 +6,21 @@ This work follows the completed `.agent/04-rookguard-stage2-instructor-village.m
 
 ## Purpose / Big Picture
 
-After this work, RookGuard Stage 2 contains two persistent hunting grounds managed by runtime monster lairs. A lair is a server-side controller that owns a bounded set of monster spawn slots. It creates the initial population, notices when one of its monsters dies, removes the dead runtime body, starts that slot's respawn timer, and restores one fresh monster only after the timer expires and the spawn point is clear.
+After this work, RookGuard Stage 2 contains two persistent hunting grounds managed by runtime monster lairs. A lair is a server-side controller that owns a bounded set of monster spawn slots. It creates the initial population, notices when one of its monsters dies, removes the dead runtime body, starts that slot's respawn timer, and restores one fresh monster at the authored point as soon as the timer expires, regardless of runtime occupancy.
 
-The first lair controls slimes and the second controls wolves. Each lair has exactly three named respawn locations. Each location contains five non-overlapping spawn slots for its lair's monster type, so the initial and maximum population is fifteen slimes plus fifteen wolves. A killed monster leaves its location below the cap for ten seconds and then returns with full health at its original slot. Repeated ticks, blocked spawn points, or multiple players cannot make a location exceed five live monsters.
+The first lair controls slimes and the second controls wolves. Each lair has exactly three named respawn locations. Each location contains five non-overlapping spawn slots for its lair's monster type, so the initial and maximum population is fifteen slimes plus fifteen wolves. A killed monster leaves its location below the cap for ten seconds and then returns with full health at its original slot. Repeated ticks or multiple players cannot make a location exceed five lair-owned live monsters.
 
-The Stage 2 map becomes a complete `41×41` square. The existing Crystal chamber, village, huts, Stage 2 start position, and all six NPC positions remain at their current coordinates. A two-tile east road leaves the village and reaches two walled hunting enclosures on the right side of the map: the slime enclosure below the road and the wolf enclosure above it. Each enclosure has one three-tile gate and three visible dirt spawn markings. The client does not render a separate “lair” entity; players see each lair through its terrain enclosure and server-synchronized monster population.
+The Stage 2 map becomes a complete, open `41×41` square. The Crystal chamber retains its `13×13` proportions but shifts three tiles west so its left and bottom walls coincide with the outer zone wall; the Crystal remains centered inside it. The slime hunting area lies directly north of the chamber, the wolf hunting area lies directly east, and the instructor village moves into the northeast. A connected two-tile dirt-road network leads from the chamber entrance to the village and from the village route into both lairs. The only blocked stone walls are the outer map boundary, the Crystal chamber, and the four instructor huts. The client does not render a separate “lair” entity; players see each lair through its open terrain, dirt spawn markings, and server-synchronized monster population.
 
-A player can observe the finished behavior by entering `rookguard_zone2`, walking east from the village center, visiting both enclosures, seeing fifteen monsters of the expected type in each, killing a wolf, and watching it disappear and return after ten seconds without a page reload. Combat instructor lessons that previously depended only on deterministic tests can now progress naturally in Stage 2.
+A player can observe the finished behavior by entering `rookguard_zone2`, following the road north into the slime area, east into the wolf area, and northeast to the relocated village, seeing fifteen monsters of the expected type in each lair, killing a wolf, and watching it disappear and return after ten seconds without a page reload. Monsters may be lured out of their authored lair areas under the existing chase behavior. Combat instructor lessons that previously depended only on deterministic tests can now progress naturally in Stage 2.
 
 ## Progress
 
 - [x] (2026-07-24 04:15Z) Read `AGENTS.md`, `.agent/PLANS.MD`, the current Stage 2 map and instructor-village plan, the current monster definitions/runtime/AI/combat/death/loot/game-loop/snapshot/client rendering paths, and the active architecture/development documentation.
 - [x] (2026-07-24 04:15Z) Verified the clean baseline: `go test ./...`, all 20 client tests, and TypeScript checking pass; `git status --short` is empty.
-- [x] (2026-07-24 04:15Z) Prototyped the exact square map transformation in memory. The target has 1,681 unique serialized cells, 475 blocked stone cells, 316 walkable dirt cells, 890 walkable grass cells, and all 1,206 walkable cells reachable from the unchanged Stage 2 start.
+- [x] (2026-07-24 04:15Z) Prototyped the original square map transformation in memory; this walled eastern-enclosure layout was later superseded by the approved open north/east lair arrangement.
 - [x] (2026-07-24 04:15Z) Created this implementation-ready ExecPlan. No application code, tests, map data, product documentation, dependencies, or database files were changed.
+- [x] (2026-07-24 16:46Z) Incorporated the approved design remarks and prototyped the revised exact geometry: 1,681 serialized cells, 240 blocked stone cells, 339 walkable dirt cells, 1,102 walkable grass cells, and all 1,441 walkable cells reachable from the shifted Stage 2 start.
 - [ ] Milestone 1: add and validate the generic runtime lair/slot controller with deterministic tests.
 - [ ] Milestone 2: author the two Stage 2 lairs, initialize them at startup, retire the legacy Zone 1 spawn list, and integrate lair changes with the game loop and complete client roster reconciliation.
 - [ ] Milestone 3: generate the synchronized `41×41` map, prove its geometry, and update active documentation.
@@ -57,8 +58,17 @@ A player can observe the finished behavior by entering `rookguard_zone2`, walkin
 - Observation: Existing coordinate/render/camera code already supports a larger square without a new map format.
   Evidence: server walkability indexes serialized coordinates; client terrain, entities, pointer conversion, and camera bounds all use `GameplayMap.width`, `height`, and tile coordinates. A full `41×41` file needs data and tests, not a new rendering layer.
 
-- Observation: The current map can be expanded without invalidating existing Stage 2 character or NPC positions.
-  Evidence: the square prototype preserves every existing tile except two former village-boundary cells deliberately opened at `(17,20)` and `(17,21)`. Stage 2 start `(9,4)`, Crystal `(9,6)`, Crys `(9,21)`, and instructor positions `(4,17)`, `(14,17)`, `(4,24)`, and `(14,24)` remain walkable and unchanged.
+- Observation: Shifting the chamber west necessarily changes some formerly valid Stage 2 terrain into the chamber's new right/north walls.
+  Evidence: the current chamber spans `x=3..15,y=0..12`; the revised chamber spans `x=0..12,y=0..12`. Formerly walkable cells along `x=12,y=1..11` and the old north entrance can become blocked, so loaded Stage 2 characters need a narrow invalid-position fallback to the new start instead of a database migration.
+
+- Observation: The existing collision model explicitly lets already-overlapping bodies move apart.
+  Evidence: player/monster, monster/monster, and monster/NPC collision helpers compare current and next distance and accept a step that does not worsen an existing overlap. A due respawn therefore does not need to wait for an unoccupied slot; a temporary overlap can recover through the same rule.
+
+- Observation: Server-side population reconciliation is not client/server reconciliation and does not perform a nested scan.
+  Evidence: every slot has one stable monster ID, and `State.Monsters[slot.MonsterID]` is one average constant-time map lookup. Thirty slots at ten game-loop ticks per second produce only 300 lookups per second; the separate `monster_state` roster broadcast remains responsible for clients.
+
+- Observation: Open lairs let a nearby player lead a monster beyond its authored spawn area.
+  Evidence: current chase logic measures the monster's distance to the nearest player, not its distance from `SpawnPosition`. The monster returns after it loses a qualifying target, but this plan deliberately adds no lair boundary or home-distance leash.
 
 - Observation: The slime's current `MaxHP` is 4000 while the wolf's is 70.
   Evidence: these values are authored in `server/internal/content/monster.go`. This plan adds population control and does not silently rebalance either monster; automated lifecycle tests can set a monster dead directly, while the manual respawn smoke should use a wolf.
@@ -89,9 +99,9 @@ A player can observe the finished behavior by entering `rookguard_zone2`, walkin
   Rationale: The corpse has already completed combat and loot resolution and is non-colliding. Removing it gives the roster a clear live-population meaning and prevents a stale target from silently selecting the same stable ID when it respawns.
   Date/Author: 2026-07-24 / Codex
 
-- Decision: Delay a due respawn when its exact point is occupied by a living player, monster, or NPC, then retry one second later.
-  Rationale: Spawning overlapping solid bodies would violate existing collision rules. A short controller-owned retry avoids a busy check every 100 ms without discarding or extending the normal ten-second death delay.
-  Date/Author: 2026-07-24 / Codex
+- Decision: Recreate a due monster immediately at its authored slot even when a living player, monster, or NPC currently occupies that coordinate.
+  Rationale: Initial slots remain distinct and map-valid, while the existing endpoint collision model already lets overlapping bodies move apart. Immediate recreation keeps the ten-second rule exact and avoids a second retry timer. A player camping a spawn may briefly overlap or be attacked by the returning monster; that is accepted behavior.
+  Date/Author: 2026-07-24 / User and Codex
 
 - Decision: Keep lairs server-only and retain the existing `world_snapshot` and `monster_state` protocol shapes.
   Rationale: The client needs live monster identity, type, position, health, and state, all of which it already receives. Lair IDs, slot timers, and maximums are runtime control data, not yet player UI.
@@ -101,17 +111,29 @@ A player can observe the finished behavior by entering `rookguard_zone2`, walkin
   Rationale: The message already represents a full zone roster. Correct omission handling makes corpse cleanup and any future authoritative despawn robust without breaking the Stage 1 Crystal Dummy.
   Date/Author: 2026-07-24 / Codex
 
-- Decision: Expand Stage 2 to a complete `41×41` square on the positive coordinate plane and retain every current NPC/start coordinate.
-  Rationale: The square visibly satisfies the requested final shape, gives two `18×18` hunting enclosures enough room for three five-monster locations each, and avoids a saved-position migration or unnecessary instructor relocation.
-  Date/Author: 2026-07-24 / Codex
+- Decision: Expand Stage 2 to a complete open `41×41` square, shift the complete `13×13` Crystal chamber three tiles west, and keep the Crystal centered at `(6,6)`.
+  Rationale: The chamber's left/bottom walls then coincide with the outer zone wall at `x=0`/`y=0`, while its proportions, centered Crystal, and relative start position remain intact.
+  Date/Author: 2026-07-24 / User and Codex
 
-- Decision: Place both hunting enclosures east of the village, with slimes below a central road and wolves above it.
-  Rationale: The layout keeps non-combat onboarding in the existing west-side chamber/village, creates one legible transition into combat space, and lets the current huts remain undisturbed.
+- Decision: Put the open slime lair directly north of the chamber, the open wolf lair directly east, and the relocated instructor village in the northeast, joined by a two-tile dirt-road network.
+  Rationale: This establishes a legible southwest-to-northeast progression without enclosing hunting areas or the village. The only blocked walls are the outer map wall, chamber wall, and instructor-hut walls.
+  Date/Author: 2026-07-24 / User and Codex
+
+- Decision: Allow monsters to be lured outside their authored lair areas under the existing chase/return AI.
+  Rationale: The approved map is intentionally open. Adding an invisible lair boundary or spawn-distance leash would be a separate monster-AI rule, not population control, and is outside this plan.
+  Date/Author: 2026-07-24 / User and Codex
+
+- Decision: Retain one server-side stable-ID lookup per lair slot during the existing game-loop tick.
+  Rationale: This is authoritative population reconciliation, not client synchronization. It is trivial at thirty slots and avoids a second `Occupied` truth or callbacks from all three death paths. Client reconciliation remains the separate application of full `monster_state` rosters.
+  Date/Author: 2026-07-24 / User and Codex
+
+- Decision: Relocate a loaded Stage 2 character to the new start only when its saved position is blocked by the revised map or overlaps a canonical NPC.
+  Rationale: Moving the chamber and village can invalidate a small set of previously legal coordinates. A narrow entry-time recovery prevents a character from loading inside a wall or the relocated Crystal, preserves every still-valid coordinate, and becomes durable on the next normal save without a database migration.
   Date/Author: 2026-07-24 / Codex
 
 ## Outcomes & Retrospective
 
-Planning is complete; implementation has not started. The plan resolves runtime ownership, timing, cap enforcement, collision-safe slots, startup and broadcast integration, client reconciliation, exact initial lair content, and exact square map geometry. No application behavior has changed yet.
+Planning is complete; implementation has not started. The plan resolves runtime ownership, timing, cap enforcement, collision-safe authored slots, server-side population reconciliation, startup and broadcast integration, client roster reconciliation, exact initial lair content, invalid saved-position recovery, and exact open-square map geometry. No application behavior has changed yet.
 
 At implementation completion, update this section with the observed monster counts, respawn timing evidence, final map/render result, test commands, manual walkthrough, any deviations, and remaining gaps.
 
@@ -125,7 +147,7 @@ Nahuin's authoritative Go server lives under `server`; the Pixi.js/TypeScript cl
 
 The three authoritative monster-death routes are ordinary auto attacks in `server/internal/combat/combat.go`, direct spells in `server/internal/combat/spell_combat.go`, and damage-over-time status effects in `server/internal/combat/monster_status_effects.go`. They already award XP, apply quest facts, create loot, set the monster dead, and notify clients. The lair must not duplicate or move those responsibilities.
 
-`server/internal/transport/gameloop.go` ticks every 100 ms. It processes status effects, movement, monster attacks, and player auto attacks and broadcasts full `monster_state` rosters when monster state changes. Add lair reconciliation to this existing loop; do not create one goroutine or timer per monster. A “reconciliation” is one deterministic pass that compares each lair slot with `State.Monsters` and repairs only the slot lifecycle state.
+`server/internal/transport/gameloop.go` ticks every 100 ms. It processes status effects, movement, monster attacks, and player auto attacks and broadcasts full `monster_state` rosters when monster state changes. Add server-side population reconciliation to this existing loop; do not create one goroutine or timer per monster. One population pass performs one `State.Monsters` lookup by stable ID for each slot and repairs only that slot's lifecycle state. It does not compare client state, serialize messages, or loop through the monster map once per slot.
 
 `server/internal/world/world.go::InitializeZone1Monsters` is the old production spawn authority. It creates eleven fixed `zone_1` monsters and is called by three entry/transition branches in `server/internal/transport/websocket_handlers.go`. Delete that function and those calls when the default lairs become production-authoritative. Direct `CreateMonster`/`CreateMonsterInZone` helpers remain because combat/world tests and future runtime features need them.
 
@@ -135,7 +157,7 @@ The three authoritative monster-death routes are ordinary auto attacks in `serve
 
 The current Stage 2 map exists in two byte-identical copies: `server/data/maps/rookguard_zone2.json` is authoritative for server movement and `client/public/maps/rookguard_zone2.json` is delivered to the browser. Every final edit must be applied to the server copy first and copied byte-for-byte to the client copy. `server/internal/world/map_test.go::TestRookGuardStageTwoMapMatchesClientCopy` enforces this.
 
-The current Stage 2 start and NPC coordinates are:
+Before this plan, the Stage 2 start and NPC coordinates are:
 
     Stage 2 start                       (9,4)
     Gateway Crystal                    (9,6)
@@ -145,7 +167,19 @@ The current Stage 2 start and NPC coordinates are:
     Essencial Skills Instructor        (4,24)
     Effective Combat Instructor        (14,24)
 
-Do not change them in this plan. The final square adds the hunting space to the east.
+After the approved westward chamber shift and northeast village relocation, the canonical coordinates become:
+
+    Stage 2 start                       (6,4)
+    Gateway Crystal                    (6,6)
+    Melee Weapons Instructor           (25,27)
+    Ranged Weapons Instructor          (35,27)
+    Crys                               (30,31)
+    Essencial Skills Instructor        (25,34)
+    Effective Combat Instructor        (35,34)
+
+`server/internal/world/zones.go::RookGuardStageTwoStartPosition` and the position variables in `server/internal/world/state_npcs.go` own these runtime coordinates. Immutable content identities, quest targets, dialogue, visual IDs, interaction ranges, and NPC body radii do not change.
+
+Because the new chamber right/north walls cover some formerly walkable cells, a loaded Stage 2 player must be checked against the current map and canonical NPC bodies before entry. Preserve a valid saved position. If it is invalid, use the new `(6,4)` start and clear the selected target. Reset `LastPositionUnix` to the entry time for both preserved and relocated positions so the first movement message uses a fresh speed-validation baseline. Apply the same rule to authenticated entry and legacy in-memory entry; the next ordinary save makes a corrected position durable.
 
 ## Target Lair Contract
 
@@ -228,10 +262,10 @@ Initialization may preserve explicitly pre-existing non-lair monsters if none of
 2. If its stable monster exists and is dead, delete it, clear that monster ID from every player's `SelectedTargetID`, set `RespawnAtUnix` to `now + RespawnDelay`, and report a changed roster.
 3. If the monster is absent and no deadline exists, schedule `now + RespawnDelay`. This recovers safely from an unexpected removal without an immediate duplicate.
 4. If a deadline exists but has not arrived, do nothing.
-5. When the deadline arrives, require the exact spawn position to remain walkable and not overlap any living player, living monster, or NPC in the same zone. If blocked, set the next check to `now + 1 second`; do not report a roster change.
-6. If clear, recreate the stable monster through `CreateMonsterInZone`, set its ownership fields, set `NextWanderUnix` to at least the current time plus the existing wander interval, clear `RespawnAtUnix`, and report a changed roster.
+5. When the deadline arrives, recreate the stable monster immediately through `CreateMonsterInZone`, even if a living player, living monster, or NPC currently overlaps that authored point. Initialization has already proved that the point is valid terrain and distinct from every other authored slot. Existing moving-apart collision behavior resolves a temporary runtime overlap.
+6. Set the recreated monster's ownership fields, set `NextWanderUnix` to at least the current time plus the existing wander interval, clear `RespawnAtUnix`, and report a changed roster.
 
-The controller never awards rewards, creates or deletes loot, modifies quests, changes monster stats, heals an existing live monster, moves a monster, or writes persistence. If `CreateMonsterInZone` could fail after initialization validation, retain the slot and use the same one-second retry rather than dropping it.
+The controller never awards rewards, creates or deletes loot, modifies quests, changes monster stats, heals an existing live monster, moves a monster, checks client state, or writes persistence. If `CreateMonsterInZone` unexpectedly returns nil after initialization validation, leave the already-due deadline unchanged and try again on the next ordinary population pass rather than inventing another timer.
 
 Extend `State.MonsterZoneIDs` to return the sorted union of zones containing live monsters and zones owned by runtime lairs. This guarantees that a lair roster can broadcast empty. Preserve its existing defensive locking.
 
@@ -243,17 +277,17 @@ Add one fresh-definition function in `server/internal/world/monster_lairs.go`:
 
 Each call returns detached slices. It returns exactly two definitions, both in `ZoneRookGuard2`.
 
-The slime lair ID is `rookguard_slime_lair`. It has three locations:
+The slime lair ID is `rookguard_slime_lair`. Its open hunting area is directly north of the chamber, and it has three locations:
 
-    slime_southwest, centered on (27,6)
-    slime_southeast, centered on (35,6)
-    slime_north,     centered on (31,14)
+    slime_west,  centered on (3,17)
+    slime_east,  centered on (10,17)
+    slime_north, centered on (6,24)
 
-The wolf lair ID is `rookguard_wolf_lair`. It has three locations:
+The wolf lair ID is `rookguard_wolf_lair`. Its open hunting area is directly east of the chamber, and it has three locations:
 
-    wolf_southwest, centered on (27,27)
-    wolf_southeast, centered on (35,27)
-    wolf_north,     centered on (31,35)
+    wolf_west,  centered on (17,4)
+    wolf_east,  centered on (25,4)
+    wolf_north, centered on (24,9)
 
 Every location contains one population group for its lair's type, with `Maximum=5` and `RespawnDelay=10*time.Second`. For center `(x,y)`, author the five positions in this exact order:
 
@@ -274,85 +308,87 @@ The final `rookguard_zone2` declaration is:
     originX=0
     originY=0
     serialized cells=1681
-    stone=475
-    dirt=316
-    grass=890
-    walkable=1206
-    reachable from (9,4)=1206
+    stone=240
+    dirt=339
+    grass=1102
+    walkable=1441
+    reachable from (6,4)=1441
 
 Every coordinate `x=0..40,y=0..40` is serialized exactly once in ascending `y`, then ascending `x`; there are no missing cells. Every `stone` cell is blocked. Every `dirt` and `grass` cell is walkable. No sand or water appears in Stage 2.
 
 Build the square deterministically in this order:
 
 1. Fill every `41×41` coordinate with walkable grass, except the complete outer perimeter `x=0`, `x=40`, `y=0`, and `y=40`, which is blocked stone.
-2. Overlay all 445 existing Stage 2 cells unchanged. This preserves the chamber, village, huts, road, plaza, and NPC terrain.
-3. Fill `x=1..2` and `x=16..17` for `y=1..11` with blocked stone. These coordinates were previously omitted/blocked; the fill avoids unreachable grass pockets beside the chamber.
-4. Open the village's east boundary at `(17,20)` and `(17,21)` as walkable dirt. Continue a two-tile dirt road through `x=17..29,y=20..21`.
-5. Widen that road to a three-tile dirt corridor at `x=29..39,y=19..21`.
-6. Create the slime enclosure rectangle `x=22..39,y=1..18`. Its complete perimeter is blocked stone; its interior is walkable grass; its north-wall gate `(30,18)`, `(31,18)`, and `(32,18)` is walkable dirt.
-7. Create the wolf enclosure rectangle `x=22..39,y=22..39`. Its complete perimeter is blocked stone; its interior is walkable grass; its south-wall gate `(30,22)`, `(31,22)`, and `(32,22)` is walkable dirt.
-8. Mark all thirty authored spawn positions from `Initial Lair Content` as walkable dirt. They form six visible five-cell crosses inside the grass enclosures.
+2. Recreate the Crystal chamber as the `13×13` square `x=0..12,y=0..12`. Its complete west, east, and south sides are blocked stone. Its north wall `y=12` is blocked stone except the three-tile walkable dirt entrance `x=5..7`. Every other chamber cell is walkable dirt. This is the current chamber translated three cells west: the Crystal is centered at `(6,6)` and the Stage 2 start is `(6,4)`.
+3. Create the connected two-tile dirt-road network. Run `x=6..7,y=12..14` north from the chamber entrance; run `x=6..30,y=13..14` east toward the village; run `x=29..30,y=13..39` north through the village. The branch into the slime lair is `x=6..7,y=14..20`; the branch into the wolf lair is `x=20..21,y=10..14`.
+4. Form the northeast village center without a perimeter wall. Make the plaza `x=28..32,y=29..33` walkable dirt. Make the two-tile southern hut-access road `x=27..33,y=27..28` dirt and the two-tile northern hut-access road `x=27..33,y=34..35` dirt. These join the main `x=29..30` road.
+5. Recreate the four existing `5×5` open-roof hut shapes at their relocated coordinates. The southwest hut is `x=23..27,y=25..29` with east door `(27,27)`. The southeast hut is `x=33..37,y=25..29` with west door `(33,27)`. The northwest hut is `x=23..27,y=32..36` with east door `(27,34)`. The northeast hut is `x=33..37,y=32..36` with west door `(33,34)`. Each hut perimeter is blocked stone except its dirt door; each interior is walkable dirt. Apply huts after roads so walls win at every non-door intersection.
+6. Mark all thirty authored spawn positions from `Initial Lair Content` as walkable dirt. They form three visible five-cell crosses in the open grass north of the chamber and three in the open grass east of the chamber.
 
 The complete human-readable blueprint is below. `#` is blocked stone, `.` is walkable dirt, and `,` is walkable grass. World `y` increases upward, so JSON is written in the reverse row order from this diagram.
 
     40 #########################################
-    39 #,,,,,,,,,,,,,,,,,,,,,###################
-    38 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    37 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    36 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,.,,,,,,,##
-    35 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,...,,,,,,##
-    34 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,.,,,,,,,##
-    33 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    32 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    31 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    30 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    29 #,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,##
-    28 ##################,,,,#,,,,.,,,,,,,.,,,##
-    27 ##,,,,,,...,,,,,,#,,,,#,,,...,,,,,...,,##
-    26 #######,...,######,,,,#,,,,.,,,,,,,.,,,##
-    25 ###...#,...,#...##,,,,#,,,,,,,,,,,,,,,,##
-    24 ###.............##,,,,#,,,,,,,,,,,,,,,,##
-    23 ###...#.....#...##,,,,#,,,,,,,,,,,,,,,,##
-    22 #######.....######,,,,########...########
-    21 ##,,,,,.....,,,,,.......................#
-    20 ##,,,,,.....,,,,,.......................#
-    19 #######.....######,,,,,,,,,,,...........#
-    18 ###...#,...,#...##,,,,########...########
-    17 ###.............##,,,,#,,,,,,,,,,,,,,,,##
-    16 ###...#,...,#...##,,,,#,,,,,,,,,,,,,,,,##
-    15 #######,...,######,,,,#,,,,,,,,.,,,,,,,##
-    14 ##,,,,,,...,,,,,,#,,,,#,,,,,,,...,,,,,,##
-    13 ##,,,,,,...,,,,,,#,,,,#,,,,,,,,.,,,,,,,##
-    12 ########...#######,,,,#,,,,,,,,,,,,,,,,##
-    11 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    10 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    09 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    08 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    07 ####...........###,,,,#,,,,.,,,,,,,.,,,##
-    06 ####...........###,,,,#,,,...,,,,,...,,##
-    05 ####...........###,,,,#,,,,.,,,,,,,.,,,##
-    04 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    03 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    02 ####...........###,,,,#,,,,,,,,,,,,,,,,##
-    01 ####...........###,,,,###################
+    39 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    38 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    37 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    36 #,,,,,,,,,,,,,,,,,,,,,,#####,..,,#####,,#
+    35 #,,,,,,,,,,,,,,,,,,,,,,#...#.....#...#,,#
+    34 #,,,,,,,,,,,,,,,,,,,,,,#.............#,,#
+    33 #,,,,,,,,,,,,,,,,,,,,,,#...#.....#...#,,#
+    32 #,,,,,,,,,,,,,,,,,,,,,,#####.....#####,,#
+    31 #,,,,,,,,,,,,,,,,,,,,,,,,,,,.....,,,,,,,#
+    30 #,,,,,,,,,,,,,,,,,,,,,,,,,,,.....,,,,,,,#
+    29 #,,,,,,,,,,,,,,,,,,,,,,#####.....#####,,#
+    28 #,,,,,,,,,,,,,,,,,,,,,,#...#.....#...#,,#
+    27 #,,,,,,,,,,,,,,,,,,,,,,#.............#,,#
+    26 #,,,,,,,,,,,,,,,,,,,,,,#...#,..,,#...#,,#
+    25 #,,,,,.,,,,,,,,,,,,,,,,#####,..,,#####,,#
+    24 #,,,,...,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    23 #,,,,,.,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    22 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    21 #,,,,,,,,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    20 #,,,,,..,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    19 #,,,,,..,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    18 #,,.,,..,,.,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    17 #,...,..,...,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    16 #,,.,,..,,.,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    15 #,,,,,..,,,,,,,,,,,,,,,,,,,,,..,,,,,,,,,#
+    14 #,,,,,.........................,,,,,,,,,#
+    13 #,,,,,.........................,,,,,,,,,#
+    12 #####...#####,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    11 #...........#,,,,,,,..,,,,,,,,,,,,,,,,,,#
+    10 #...........#,,,,,,,..,,.,,,,,,,,,,,,,,,#
+    09 #...........#,,,,,,,,,,...,,,,,,,,,,,,,,#
+    08 #...........#,,,,,,,,,,,.,,,,,,,,,,,,,,,#
+    07 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    06 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    05 #...........#,,,,.,,,,,,,.,,,,,,,,,,,,,,#
+    04 #...........#,,,...,,,,,...,,,,,,,,,,,,,#
+    03 #...........#,,,,.,,,,,,,.,,,,,,,,,,,,,,#
+    02 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,#
+    01 #...........#,,,,,,,,,,,,,,,,,,,,,,,,,,,#
     00 #########################################
        01234567890123456789012345678901234567890
 
-Do not move the instructors or add lair signs, labels, building sprites, roofs, new terrain textures, map layers, map objects, or client-only spawn data.
+At the end of the map relocation, set the runtime positions to the canonical coordinates in `Context and Orientation`: start `(6,4)`, Crystal `(6,6)`, Crys `(30,31)`, and instructors `(25,27)`, `(35,27)`, `(25,34)`, and `(35,34)`.
+
+Do not add lair perimeter walls, village perimeter walls, signs, labels, building sprites, roofs, new terrain textures, map layers, map objects, or client-only spawn data. A monster may chase beyond the dirt crosses and roads; this plan does not add an invisible lair boundary.
 
 ## Plan of Work
 
 ### Milestone 1: Build the generic lair controller and prove its invariants
 
-Add the lair definitions, runtime types, default state map, copy accessor, validation, atomic initialization, and tick reconciliation described in `Target Lair Contract`. Extend `RuntimeMonster` only with the three server-only ownership fields. Keep `CreateMonster` and `CreateMonsterInZone` signatures stable.
+Add the lair definitions, runtime types, default state map, copy accessor, validation, atomic initialization, and population reconciliation described in `Target Lair Contract`. Extend `RuntimeMonster` only with the three server-only ownership fields. Keep `CreateMonster` and `CreateMonsterInZone` signatures stable.
 
 Create `server/internal/world/monster_lairs_test.go`. Use small synthetic gameplay maps and test definitions rather than the production map for generic boundary tests. Prove successful initialization creates the exact slot and monster count, ownership fields, stable IDs, full health, idle state, and individual spawn positions. Prove the copy accessor is deterministic and deeply detached at every slice level.
 
-Add table-driven invalid-definition cases for every validation rule: missing maps, duplicate identities, unknown types, invalid delays/counts, position-count mismatch, NaN/infinite/blocked positions, duplicate/overlapping points, NPC/existing-monster overlap, generated ID collision, and repeated initialization. For representative failures, seed existing lairs/monsters and assert byte-for-byte or deep-equal state remains unchanged.
+Add table-driven invalid-definition cases for every validation rule: missing maps, duplicate identities, unknown types, invalid delays/counts, position-count mismatch, NaN/infinite/blocked positions, duplicate/overlapping authored points, player/NPC/existing-monster overlap during initialization, generated ID collision, and repeated initialization. For representative failures, seed existing lairs/monsters and assert byte-for-byte or deep-equal state remains unchanged.
 
 Use explicit `time.Time` values to test lifecycle behavior without sleeping. Kill one slot, tick at `T0`, and require immediate corpse removal plus a deadline at `T0+10s`. Tick before the deadline and require four live monsters in that location. Tick exactly at the deadline and require the same stable ID to return once at full health with clean effects/timestamps and the original spawn position. Repeated due ticks must remain at five, not create duplicates.
 
-Test two independently killed slots with different observation times and prove each uses its own deadline. Put a player, a living monster, and an NPC on a due spawn point in separate cases; require one-second retry deadlines and no overlap. Move the blocker away, tick at the retry time, and require the spawn. Prove controller cleanup clears every player's selection of the dead stable ID while leaving unrelated selections untouched.
+Test two independently killed slots with different observation times and prove each uses its own deadline. Put a player, a living monster, and an NPC on a due spawn point in separate cases and require immediate recreation at the exact deadline with no secondary retry deadline. Use the existing focused movement helpers to prove an overlapping movable body can step away without worsening the overlap. Prove controller cleanup clears every player's selection of the dead stable ID while leaving unrelated selections untouched.
+
+Structure and review `UpdateMonsterLairs` as a loop over slots with one direct `State.Monsters[slot.MonsterID]` lookup in each iteration; do not add a nested loop merely to make this an instrumented test. Do not add an `Occupied` boolean or death callback: `State.Monsters` remains the authoritative live-monster collection and `RespawnAtUnix` remains the authoritative vacancy deadline.
 
 Extend `MonsterZoneIDs` tests so a lair zone is returned even when all its monsters are absent, and require deterministic sorted zone output.
 
@@ -389,27 +425,35 @@ At the end of this milestone, production startup creates thirty Stage 2 monsters
 
 Generate `server/data/maps/rookguard_zone2.json` from the exact ordered rules in `Target Map Contract`. Use a coordinate-keyed temporary representation so a coordinate cannot be emitted twice. Sort the final list ascending by `y`, then `x`; format with two-space indentation and one trailing newline. Copy the complete file byte-for-byte to `client/public/maps/rookguard_zone2.json`.
 
-Update `server/internal/world/map_test.go`. Retain the byte-identity test. Replace the obsolete `19×29`/445-cell/count expectations with a square-map test that proves exact metadata, every one of the 1,681 coordinates, sorted order, legal tile IDs/walkability, exact counts, the outer perimeter, preserved chamber/village/huts, the two-cell village opening, east road/corridor, both enclosure rectangles, both three-cell gates, and all six dirt spawn crosses.
+Update `server/internal/world/map_test.go`. Retain the byte-identity test. Replace the obsolete `19×29`/445-cell/count expectations with an open-square test that proves exact metadata, every one of the 1,681 coordinates, sorted order, legal tile IDs/walkability, exact counts, the outer perimeter, shifted chamber and entrance, complete two-tile road network, relocated plaza/huts/doors, and all six dirt spawn crosses. Assert that every blocked stone tile belongs to the outer boundary, chamber wall, or one of the four hut walls; this rejects an accidental lair or village enclosure.
 
-Use a four-direction flood fill from `(9,4)` and require all 1,206 walkable cells to be reachable. For every reachable cell center, require `GameplayMap.IsWalkablePosition(center,0.35)`. Require every initial monster slot and existing NPC/start position to be walkable for its body radius and pairwise non-overlapping at initialization. Check representative enclosure/outer/hut walls are not walkable.
+Use a four-direction flood fill from `(6,4)` and require all 1,441 walkable cells to be reachable. For every reachable cell center, require `GameplayMap.IsWalkablePosition(center,0.35)`. Require every initial monster slot and relocated NPC/start position to be walkable for its body radius and pairwise non-overlapping at initialization. Check representative outer/chamber/hut walls are not walkable and representative grass boundaries around both lairs and the village remain open.
 
 Add a production-lair integration test using the real map and initialized canonical NPCs. Initialize the default lairs and assert exactly thirty monsters, two lairs, six locations, five monsters per location, fifteen per type, no body overlap, and every monster's spawn point accepted by the real map. This test ties authored runtime placement to the delivered geometry.
 
-Update `docs/development.md` so the instructor walkthrough no longer says Stage 2 has no monsters. Direct players east from Crys through the new village opening, state that the slime and wolf hunting grounds support the seven combat lessons, and retain the existing Running instructions. Update `docs/architecture.md` runtime state, startup flow, monster-state, and game-loop descriptions to include server-owned lairs, stable spawn slots, ten-second death reconciliation, full client roster behavior, and thirty Stage 2 monsters. Update `README.md` only if its current feature summary would otherwise still describe spawn without respawn.
+Move the runtime coordinates in `server/internal/world/zones.go` and `server/internal/world/state_npcs.go` to the exact target values from `Context and Orientation`. Update exact-coordinate assertions in `server/internal/world/state_npcs_test.go`, `server/internal/protocol/snapshots_test.go`, and coordinate-sensitive transport tests. Retain initialization walkability, NPC non-overlap, hut approach, and Crys side-passage coverage at the new locations.
+
+Add the narrow `State.NormalizePlayerEntryPosition` helper specified in `Interfaces and Dependencies`. It receives a detached loaded/in-memory player, validates that the player's zone map and fallback exist, and rejects an invalid fallback. Preserve the current position when the map accepts `playerBodyRadius` there and it does not overlap a canonical NPC. Otherwise move the player to `(6,4)` and clear `SelectedTargetID`. Deliberately do not reject overlap with another player or monster: the same moving-apart collision behavior accepted for due spawns handles those transient cases. Always set `LastPositionUnix` from the supplied entry time.
+
+In authenticated entry, call the helper only when the loaded player's zone is `ZoneRookGuard2`, after runtime-snapshot validation and before `AddOrUpdatePlayer`. In legacy entry, when the detached `PlayerCopy` is in Stage 2, normalize it and install it again with `AddOrUpdatePlayer` instead of only calling `SetPlayerPositionBaseline`. Both branches normalize Stage 2 players before building the world snapshot; a helper error fails entry rather than sending a snapshot with an unknown or invalid placement. Preserve the existing baseline-reset behavior without relocation for players entering any other zone. Add tests for a preserved valid old Stage 2 position, a formerly valid coordinate now covered by the shifted chamber wall, a new Crystal overlap, an allowed monster overlap, invalid fallback/map errors, an idempotent already-corrected entry, and an unchanged non-Stage-2 entry. This is runtime recovery; do not add a database migration or write during entry.
+
+Update `docs/development.md` so the instructor walkthrough no longer says Stage 2 has no monsters. Direct players from the shifted chamber along the road to the northern slime area, eastern wolf area, and northeast village; state that the hunting grounds support the seven combat lessons; and retain the existing Running instructions with the relocated Essencial instructor coordinate. Update `docs/architecture.md` runtime state, startup flow, monster-state, and game-loop descriptions to include server-owned lairs, stable spawn slots, server-side population reconciliation, ten-second death handling, full client roster behavior, and thirty Stage 2 monsters. State that hunting areas are open and monsters may be lured away under existing AI. Update `README.md` only if its current feature summary would otherwise still describe spawn without respawn.
 
 Do not edit historical completed ExecPlans. Do not add a Supabase migration or persist lairs, monsters, timers, or loot; they are process-owned runtime state and restart at full population.
 
-At the end of this milestone, both map copies match, all exact geometry and placement tests pass, active documentation describes the new reality, and the existing chamber/village NPC behavior remains coordinate-compatible.
+At the end of this milestone, both map copies match, all exact geometry, relocation, entry-recovery, and placement tests pass, and active documentation describes the new reality. Existing saved positions remain unchanged when valid; only blocked/NPC-overlapping Stage 2 entries fall back to the new start.
 
 ### Milestone 4: Verify the complete player-visible behavior
 
 Run every automated command in `Concrete Steps`. Start the real server and client. Use an authenticated character in Stage 2 on desktop and a narrow/mobile viewport.
 
-Confirm the original chamber, north opening, instructor huts, NPC coordinates, and dialogue remain usable. From the village center, follow the new dirt road east. Confirm the map is visibly square, does not expose missing-cell voids, and the camera follows through the new bounds without inverted input or clipping.
+Confirm the chamber retained its proportions at the southwest corner, the Crystal remains centered at `(6,6)`, the player starts at `(6,4)`, and the three-tile north entrance joins the two-tile road. Follow the road into the northern slime area, eastern wolf area, and relocated northeast village. Confirm the map is visibly square, does not expose missing-cell voids, and the camera follows through the new bounds without inverted input or clipping.
 
-Enter the slime enclosure through only its north gate and the wolf enclosure through only its south gate. Confirm the enclosing stone walls block both client-predicted and server-authoritative movement. Confirm the three dirt crosses in each enclosure are visible and initially host five monsters each, for fifteen green slimes and fifteen gray wolves.
+Confirm there is no wall around either lair or the village. The only blocked stone is the outer boundary, chamber, and instructor huts. Confirm the three dirt crosses in each open hunting area are visible and initially host five monsters each, for fifteen green slimes and fifteen gray wolves. Walk freely between road, grass, spawn markings, and village while confirming the outer/chamber/hut walls still block both client-predicted and server-authoritative movement.
 
-Kill one wolf. Confirm all connected clients remove the same stable monster, its loot and combat/quest rewards behave normally, the location remains at four live wolves for approximately ten seconds, and exactly one full-health wolf returns at the same spawn point. Stand on a cleared spawn point during a controlled retry if practical and confirm no monster overlaps the player; move away and confirm it subsequently returns. Automated tests remain the exact timing authority because manual observation includes the 100 ms detection interval and network/render latency.
+Kill one wolf. Confirm all connected clients remove the same stable monster, its loot and combat/quest rewards behave normally, the location remains at four lair-owned live wolves for approximately ten seconds, and exactly one full-health wolf returns at the same spawn point. If a player or another body occupies that point, confirm the due monster still returns and normal movement can separate the overlap. Automated tests remain the exact timing authority because manual observation includes the 100 ms detection interval and network/render latency.
+
+Lure one monster beyond its dirt-cross hunting area and toward the road. Confirm no invisible lair boundary stops the chase. Move far enough away that the current AI loses the target and confirm the monster eventually returns toward its individual `SpawnPosition`. This is accepted open-area behavior, not a containment failure.
 
 Accept or use representative weapon/defense instructor lessons and confirm Stage 2 combat now advances their existing requirement counters. Save-and-leave, reconnect, and confirm character progress persists while the process-owned lairs restart/continue independently and are not written into the character snapshot.
 
@@ -451,7 +495,7 @@ Audit the single production spawn authority:
     rg -n "InitializeZone1Monsters|monster_1|monster_11" server
     rg -n "DefaultRookGuardMonsterLairs|InitializeMonsterLairs|UpdateMonsterLairs" server
 
-The first search must return no production match. The second must show the default definition, startup initialization, game-loop reconciliation, and tests.
+The first search must return no production match. The second must show the default definition, startup initialization, game-loop population pass, and tests.
 
 After generating the map:
 
@@ -459,12 +503,13 @@ After generating the map:
     jq '[.tiles[] | "\(.x),\(.y)"] | length == (unique | length)' server/data/maps/rookguard_zone2.json
     cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
 
-Expected metadata is `rookguard_zone2`, `41×41`, origin zero, 1,681 tiles, and counts `grass=890`, `dirt=316`, `stone=475`. The uniqueness command prints `true`; comparison exits zero.
+Expected metadata is `rookguard_zone2`, `41×41`, origin zero, 1,681 tiles, and counts `grass=1102`, `dirt=339`, `stone=240`. The uniqueness command prints `true`; comparison exits zero.
 
 Run the focused real-map integration:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
-    go test ./internal/world -run 'RookGuardStageTwoMap|DefaultRookGuardMonsterLairs|CanonicalRookGuardMonsterLairs'
+    gofmt -w internal/world/zones.go internal/world/state_npcs.go internal/world/map_test.go internal/world/state_npcs_test.go internal/protocol/snapshots_test.go internal/transport/websocket_handlers.go internal/transport/websocket_npcs_test.go
+    go test ./internal/world ./internal/protocol ./internal/transport -run 'RookGuardStageTwoMap|RookGuardStageTwo|DefaultRookGuardMonsterLairs|CanonicalRookGuardMonsterLairs|PlayerEntryPosition'
 
 Run final server gates:
 
@@ -515,15 +560,15 @@ Every initial monster has a unique stable ID, valid content type, full health, i
 
 After a lair monster dies through an ordinary hit, direct spell, or status effect, existing XP, quest, skill, and loot outcomes remain unchanged. On the next lair tick the dead runtime monster is removed, all stale player selection of that ID is cleared, and its independent ten-second deadline starts. No replacement appears before the deadline.
 
-At the deadline, one full-health monster with the same stable ID returns at the same spawn point if clear. Repeated or delayed ticks cannot create more than one. An occupied point never creates an overlapping monster; the controller retries once per second and eventually restores the slot when clear.
+At the deadline, one full-health monster with the same stable ID returns at the same spawn point immediately. Repeated or delayed ticks cannot create more than one. A living player, monster, or NPC at that runtime coordinate does not delay the spawn; the existing moving-apart collision rule permits recovery from the temporary overlap.
 
 Every lair roster mutation causes a full `monster_state` broadcast to the lair zone, including an empty roster. The client removes server monsters omitted from that full roster, creates a due respawn, updates existing monsters, clears a selected target whose view disappeared, and preserves client-only Stage 1 tutorial monsters.
 
-The server and client Stage 2 map files are byte-identical complete `41×41` squares with exactly 1,681 cells and the documented terrain counts. Automated geometry rejects a missing/duplicate/unsorted coordinate, wrong boundary, altered road/gate/enclosure/spawn cross, unreachable walkable cell, invalid body placement, or client/server divergence.
+The server and client Stage 2 map files are byte-identical complete `41×41` squares with exactly 1,681 cells and the documented terrain counts. Automated geometry rejects a missing/duplicate/unsorted coordinate, wrong outer/chamber/hut wall, added lair/village wall, altered two-tile road/plaza/door/spawn cross, unreachable walkable cell, invalid authored body placement, or client/server divergence.
 
-The existing start, Crystal, Crys, and instructor coordinates remain unchanged and usable. The player can walk from the chamber through the village to both eastern enclosures, enter only through their intended gates, see the expected populations, fight and loot normally, and return to every NPC. No new asset, map layer, protocol field, persistence table, or database migration is required.
+The shifted start `(6,4)`, centered Crystal `(6,6)`, relocated Crys `(30,31)`, and four relocated instructors remain usable. A loaded Stage 2 character keeps any still-valid saved coordinate and falls back to `(6,4)` only when the revised map or canonical NPC bodies invalidate it. The player can walk from the chamber to both open lairs and the northeast village, see the expected populations, lure a monster beyond its authored area, fight and loot normally, and return to every NPC. No new asset, map layer, protocol field, persistence table, or database migration is required.
 
-All final Go formatting/vet/test/race gates, client test/type/build gates, map comparison, and `git diff --check` pass. The desktop and narrow-viewport walkthrough confirms the square map, camera, walls, populations, death, respawn, and instructor combat progress.
+All final Go formatting/vet/test/race gates, client test/type/build gates, map comparison, and `git diff --check` pass. The desktop and narrow-viewport walkthrough confirms the open square map, camera, permitted wall set, roads, relocated village, populations, luring, death, immediate-due respawn, and instructor combat progress.
 
 ## Idempotence and Recovery
 
@@ -531,11 +576,11 @@ Map generation is deterministic. Always generate the server file first from a co
 
 Lair initialization is one-shot and atomic. A failed call changes neither lairs nor monsters and can be retried after fixing its definitions/maps/NPC placement. A second successful initialization attempt returns a clear error rather than resetting live health or respawn timers. Production calls it once before the game loop.
 
-Lair updates are naturally repeatable. Stable slots and IDs make extra ticks harmless, a nonzero deadline is not reset before it expires, and a due occupied slot moves to one explicit retry deadline. Never recover a population bug by clearing all `State.Monsters`, resetting the process, or generating random IDs.
+Lair updates are naturally repeatable. Stable slots and IDs make extra ticks harmless, a nonzero deadline is not reset before it expires, and a due slot recreates at most one monster regardless of runtime occupancy. Never recover a population bug by clearing all `State.Monsters`, resetting the process, or generating random IDs.
 
 Milestone 1 is a safe stop because no production spawn path changes. During Milestone 2, remove the old Zone 1 entry calls only in the same checkpoint that installs startup lairs. If startup activation fails, fix the lair definitions or real map; do not restore both production authorities.
 
-Milestone 3 preserves all former valid Stage 2 positions. No coordinate or database migration is needed. If a formerly valid chamber/village character position becomes blocked, the target map violates this plan; correct the map rather than teleporting or rewriting stored characters.
+Milestone 3 deliberately relocates the chamber and village, so it does not promise that every former Stage 2 coordinate remains valid. Entry recovery is idempotent: valid positions are untouched; an invalid position moves once to `(6,4)`; the corrected position then passes subsequent checks and becomes durable on the next normal save. Do not issue an entry-time database write or broad coordinate migration.
 
 No destructive database command belongs in this work. Do not run `supabase db reset`. Lairs, slots, monsters, and timers are intentionally lost on process restart and reconstructed at full population.
 
@@ -556,18 +601,18 @@ The pre-edit baseline was:
 The in-memory target map prototype produced:
 
     width=41 height=41 serialized=1681
-    stone=475 dirt=316 grass=890
-    walkable=1206 reachable_from_9_4=1206 unreachable=0
+    stone=240 dirt=339 grass=1102
+    walkable=1441 reachable_from_6_4=1441 unreachable=0
 
 The six spawn centers and five-slot cross rule produce these thirty exact points:
 
-    slime_southwest: (27,6) (26,6) (28,6) (27,5) (27,7)
-    slime_southeast: (35,6) (34,6) (36,6) (35,5) (35,7)
-    slime_north:     (31,14) (30,14) (32,14) (31,13) (31,15)
+    slime_west:  (3,17) (2,17) (4,17) (3,16) (3,18)
+    slime_east:  (10,17) (9,17) (11,17) (10,16) (10,18)
+    slime_north: (6,24) (5,24) (7,24) (6,23) (6,25)
 
-    wolf_southwest:  (27,27) (26,27) (28,27) (27,26) (27,28)
-    wolf_southeast:  (35,27) (34,27) (36,27) (35,26) (35,28)
-    wolf_north:      (31,35) (30,35) (32,35) (31,34) (31,36)
+    wolf_west:  (17,4) (16,4) (18,4) (17,3) (17,5)
+    wolf_east:  (25,4) (24,4) (26,4) (25,3) (25,5)
+    wolf_north: (24,9) (23,9) (25,9) (24,8) (24,10)
 
 Replace or supplement this baseline/prototype evidence with implementation transcripts in `Progress` and `Outcomes & Retrospective`. Do not add screenshots or generated build output to the repository; screenshots for visual review may remain outside the working tree.
 
@@ -587,6 +632,12 @@ The public runtime entry points at completion are:
     func (s *State) UpdateMonsterLairs(now time.Time) bool
 
     func (s *State) MonsterLairCopies() []RuntimeMonsterLair
+
+    func (s *State) NormalizePlayerEntryPosition(
+        player *RuntimePlayer,
+        fallback Position,
+        now time.Time,
+    ) (relocated bool, err error)
 
 Keep these existing interfaces stable:
 
@@ -617,3 +668,5 @@ The client method gains only an internal preserve argument, for example:
 Plan revision note (2026-07-24 04:15Z): Created the initial implementation-ready plan for two Stage 2 runtime monster lairs, six five-slot respawn locations, independent ten-second timers, stable IDs, blocked-spawn retry, full-roster client reconciliation, retirement of the legacy Zone 1 spawn list, and an exact synchronized `41×41` square map. No application code was changed.
 
 Plan revision note (2026-07-24 04:19Z): Made the slot/monster ID equality prescriptive, clarified the lair tick's exact position relative to status-effect processing, and required initialization to reject overlap with already connected living players. These refinements remove implementation ambiguity without changing feature scope.
+
+Plan revision note (2026-07-24 16:46Z): Replaced the original walled eastern-enclosure map with the approved open `41×41` disposition: the proportional chamber and centered Crystal shift west, slimes live north, wolves east, and the relocated village northeast along a two-tile road network. Removed occupied-slot respawn delays, explicitly allowed monsters to be lured beyond lair areas, clarified stable-ID population reconciliation as a cheap server-only lookup pass, and added narrow entry recovery for saved positions invalidated by the relocation. No feature code or map data was implemented.
