@@ -22,7 +22,23 @@ export class MonsterController {
     this.options.monsters = monsters;
   }
 
-  applySnapshots(snapshots: MonsterSnapshot[]) {
+  applySnapshots(
+    snapshots: MonsterSnapshot[],
+    preservedMonsterIds: ReadonlySet<string> = new Set()
+  ) {
+    const liveIncomingIds = new Set(
+      snapshots
+        .filter((snapshot) => !isDeadMonster(snapshot))
+        .map((snapshot) => snapshot.monsterId)
+    );
+    for (const [monsterId, monster] of this.options.monsters) {
+      if (liveIncomingIds.has(monsterId) || preservedMonsterIds.has(monsterId)) {
+        continue;
+      }
+      removeMonsterView(monster);
+      this.options.monsters.delete(monsterId);
+    }
+
     for (const snapshot of snapshots) {
       const monster = this.options.monsters.get(snapshot.monsterId);
 

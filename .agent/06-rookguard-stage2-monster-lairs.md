@@ -25,7 +25,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 - [x] (2026-07-24 18:52Z) Made invalid-character handling exclusively user-owned outside this ExecPlan and prohibited coding agents from inspecting or mutating character records.
 - [x] (2026-07-24 19:00Z) Milestone 1: added and validated the generic runtime lair/slot controller with deterministic tests. `go test ./internal/world -run 'MonsterLair|MonsterZone' -count=1` passes.
 - [x] (2026-07-24 19:05Z) Milestone 2: generated the synchronized `41×41` map, relocated the Stage 2 start/NPCs, authored the default lairs, and proved the inactive definitions against the real map. The focused world/protocol/transport tests pass.
-- [ ] Milestone 3: activate the two Stage 2 lairs at startup, retire the legacy Zone 1 spawn list, and integrate population changes with the game loop and complete client roster reconciliation.
+- [x] (2026-07-24 19:10Z) Milestone 3: activated the two Stage 2 lairs at startup, retired the legacy Zone 1 spawn list, and integrated population changes with the game loop and complete client roster reconciliation. Focused Go suites, 23 client tests, and TypeScript checking pass.
 - [ ] Milestone 4: pass all automated gates and complete the desktop and narrow-viewport gameplay walkthrough.
 
 ## Surprises & Discoveries
@@ -74,6 +74,9 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 
 - Observation: The slime's current `MaxHP` is 4000 while the wolf's is 70.
   Evidence: these values are authored in `server/internal/content/monster.go`. This plan adds population control and does not silently rebalance either monster; automated lifecycle tests can set a monster dead directly, while the manual respawn smoke should use a wolf.
+
+- Observation: One transport range test encoded the old Gateway Crystal coordinate indirectly and became an in-range point after the westward chamber shift.
+  Evidence: the first integrated transport run accepted the former `(2.99,6)` “out of range” case because the Crystal moved from `(9,6)` to `(6,6)`. The test now uses `(12.01,6)`, just beyond the unchanged six-tile interaction distance, and the full focused transport suite passes.
 
 ## Decision Log
 
@@ -147,7 +150,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 
 ## Outcomes & Retrospective
 
-Milestones 1 and 2 are complete. The generic server runtime now owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The Stage 2 server/client map is the exact byte-identical complete `41×41` target with 1,441 reachable walkable cells; the shifted start/chamber, relocated NPCs, roads, huts, plaza, and six dirt spawn crosses match the approved geometry. The two default lairs initialize against the real map and canonical NPC bodies as exactly thirty non-overlapping monsters. Production behavior has not changed yet because startup activation remains deferred to Milestone 3.
+Milestones 1 through 3 are complete. The generic server runtime owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The Stage 2 server/client map is the exact byte-identical complete `41×41` target with 1,441 reachable walkable cells; the shifted start/chamber, relocated NPCs, roads, huts, plaza, and six dirt spawn crosses match the approved geometry. Production startup now creates the two real lairs as thirty non-overlapping monsters after maps and NPCs load, the game loop removes and restores slots while broadcasting complete rosters, WebSocket entry no longer mutates monster population, and the client removes omitted server views without deleting the local Stage 1 dummy. Legacy Zone 1 is intentionally monster-free. Final full gates and the available local runtime/visual walkthrough remain in Milestone 4.
 
 At implementation completion, update this section with the observed monster counts, respawn timing evidence, final map/render result, test commands, manual walkthrough, any deviations, and remaining gaps.
 
@@ -708,3 +711,5 @@ Plan revision note (2026-07-24 18:52Z): Clarified that coding agents must not in
 Plan revision note (2026-07-24 19:00Z): Completed Milestone 1. The generic controller now validates and atomically installs stable slots, reconciles dead and missing monsters through independent deadlines, respawns at due occupied points, clears stale selections, exposes detached deterministic copies, and preserves lair zones for roster broadcasts. The focused world tests pass; production activation remains intentionally deferred until the target map is installed.
 
 Plan revision note (2026-07-24 19:05Z): Completed Milestone 2. The deterministic temporary generator produced byte-identical server/client `41×41` maps with the exact approved terrain counts and geometry; runtime coordinates now use the shifted chamber and northeast village; exact placement and flood-fill tests pass; and the default two-lair definitions initialize as thirty valid non-overlapping monsters against the real map and canonical NPCs. Production activation remains intentionally deferred to Milestone 3.
+
+Plan revision note (2026-07-24 19:10Z): Completed Milestone 3. Startup now installs the canonical lairs once after map/NPC setup; the ordinary game loop reconciles corpses and due slots; the retired entry-time Zone 1 spawner is gone; roster integration proves empty removal and stable-ID respawn payloads; and the client reconciles complete rosters while preserving its local tutorial dummy. Focused server suites, all 23 client tests, and TypeScript checking pass.

@@ -234,8 +234,6 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			return s.rejectDuplicatePlayerSession(ctx, client)
 		}
 
-		s.State.InitializeZone1Monsters()
-
 		var playerSnapshot *world.RuntimePlayer
 		if player, ok := s.State.PlayerCopy(playerID); ok {
 			s.State.SetPlayerPositionBaseline(playerID, time.Now())
@@ -293,10 +291,6 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
 	s.State.AddOrUpdatePlayer(player)
-	if player.ZoneID == "zone_1" {
-		s.State.InitializeZone1Monsters()
-	}
-
 	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
 	snapshot, err := protocol.BuildWorldSnapshot(s.Content, player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), s.State.NPCCopiesInZone(player.ZoneID), player, otherPlayers)
 	if err != nil {
@@ -365,10 +359,6 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 			result.PreviousZoneID,
 			protocol.BuildPlayerLeftMessage(result.Player.PlayerID, result.PreviousZoneID),
 		)
-	}
-
-	if result.Player.ZoneID == "zone_1" {
-		s.State.InitializeZone1Monsters()
 	}
 
 	otherPlayers := s.visiblePlayerCopiesInZone(result.Player.ZoneID, result.Player.PlayerID)

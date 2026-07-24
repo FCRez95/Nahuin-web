@@ -2,12 +2,38 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 )
+
+func TestMonsterStateDoesNotExposeLairOwnership(t *testing.T) {
+	monster := world.CreateMonsterInZone(
+		world.ZoneRookGuard2,
+		"lair/location/slime/1",
+		"slime",
+		world.Position{X: 3, Y: 17},
+	)
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+	monster.LairID = "lair"
+	monster.RespawnLocationID = "location"
+	monster.RespawnSlotID = monster.MonsterID
+
+	encoded, err := json.Marshal(BuildMonsterStateMessage([]world.RuntimeMonster{*monster}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, privateField := range []string{"lairId", "respawnLocationId", "respawnSlotId", "respawnAtUnixMilli"} {
+		if strings.Contains(string(encoded), privateField) {
+			t.Fatalf("monster_state exposed server-only field %q: %s", privateField, encoded)
+		}
+	}
+}
 
 func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 	registry := testContentRegistry(t)

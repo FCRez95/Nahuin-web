@@ -120,7 +120,7 @@ func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 		{
 			name: "authenticated",
 			enter: func(t *testing.T, server *Server, baseURL string) *websocket.Conn {
-				player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+				player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 				player.Quests = []character.QuestProgress{
 					canonicalRunningQuestProgress(),
 				}
@@ -131,7 +131,7 @@ func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 		{
 			name: "legacy",
 			enter: func(t *testing.T, server *Server, baseURL string) *websocket.Conn {
-				player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+				player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 				player.Quests = []character.QuestProgress{
 					canonicalRunningQuestProgress(),
 				}
@@ -163,7 +163,7 @@ func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 				t.Fatalf("first oversized update was not rejected: %+v", correction)
 			}
 			after, _ := server.State.PlayerCopy("player")
-			if after.Position != (world.Position{X: 9, Y: 4}) ||
+			if after.Position != world.RookGuardStageTwoStartPosition ||
 				after.RunningDistanceRemainder != 0 ||
 				after.Quests[0].Requirements[0].CurrentCount != 0 ||
 				after.Quests[0].Requirements[0].PartialCount != 0 {
@@ -176,7 +176,7 @@ func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	active := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
 	saver := &recordingCharacterSaver{err: errors.New("database unavailable")}
-	player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+	player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	player.Quests = []character.QuestProgress{active}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
@@ -205,7 +205,7 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 
 func TestSaveAndLeaveDetachesBeforeSaverAndRejectsConcurrentMutation(t *testing.T) {
 	saver := &blockingCharacterSaver{started: make(chan world.RuntimePlayer, 1), release: make(chan struct{})}
-	player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+	player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
 	server.CharacterSaver = saver
@@ -242,7 +242,7 @@ func TestUnexpectedDisconnectDoesNotSaveRuntimeState(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
-		"player": validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4}),
+		"player": validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
 	}}
 	server.CharacterSaver = saver
 	httpServer := httptest.NewServer(serverHandler(server))

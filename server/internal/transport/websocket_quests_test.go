@@ -55,7 +55,7 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
-		"player-a": validTransportPlayer("player-a", world.ZoneRookGuard2, world.Position{X: 9, Y: 4}),
+		"player-a": validTransportPlayer("player-a", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
 	}}
 	server.CharacterSaver = saver
 	httpServer := httptest.NewServer(serverHandler(server))
@@ -113,27 +113,27 @@ func TestAcceptQuestValidatesShapeGiverZoneAndRangeBeforeMutation(t *testing.T) 
 		wantReason string
 	}{
 		{
-			name: "invalid payload", zone: world.ZoneRookGuard2, position: world.Position{X: 9, Y: 4},
+			name: "invalid payload", zone: world.ZoneRookGuard2, position: world.RookGuardStageTwoStartPosition,
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone},
 			wantReason: "invalid_payload",
 		},
 		{
-			name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.Position{X: 9, Y: 4},
+			name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.RookGuardStageTwoStartPosition,
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": "missing"},
 			wantReason: "npc_not_found",
 		},
 		{
-			name: "wrong giver", zone: world.ZoneRookGuard2, position: world.Position{X: 9, Y: 4},
+			name: "wrong giver", zone: world.ZoneRookGuard2, position: world.RookGuardStageTwoStartPosition,
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardCrys},
 			wantReason: "quest_giver_mismatch",
 		},
 		{
-			name: "wrong zone", zone: world.ZoneRookGuard1, position: world.Position{X: 9, Y: 6},
+			name: "wrong zone", zone: world.ZoneRookGuard1, position: world.RookGuardGatewayCrystalPosition,
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal},
 			wantReason: "wrong_zone",
 		},
 		{
-			name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 2.99, Y: 6},
+			name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 12.01, Y: 6},
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal},
 			wantReason: "out_of_range",
 		},
@@ -164,7 +164,7 @@ func TestAcceptQuestValidatesShapeGiverZoneAndRangeBeforeMutation(t *testing.T) 
 }
 
 func TestEnterWorldRejectsRegistryIncompatibleDurableSnapshot(t *testing.T) {
-	invalid := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 9, Y: 4})
+	invalid := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	invalid.Quests = []character.QuestProgress{{QuestID: "missing"}}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": invalid}}
@@ -196,8 +196,8 @@ func TestEnterWorldRejectsRegistryIncompatibleDurableSnapshot(t *testing.T) {
 func TestQuestAcceptanceStateDoesNotLeakAcrossPlayers(t *testing.T) {
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
-		"player-a": validTransportPlayer("player-a", world.ZoneRookGuard2, world.Position{X: 9, Y: 4}),
-		"player-b": validTransportPlayer("player-b", world.ZoneRookGuard2, world.Position{X: 9, Y: 4}),
+		"player-a": validTransportPlayer("player-a", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
+		"player-b": validTransportPlayer("player-b", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
 	}}
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()

@@ -61,7 +61,7 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Tile-map loading on both client and server.
 - Server-side movement validation for walkability, collisions, living/dead state, and speed.
 - Client-side optimistic local movement with server correction messages.
-- Monster spawn, wander, chase, return, status effects, and attacks.
+- Stable-slot monster lairs with ten-second respawn, plus wander, chase, return, status effects, and attacks.
 - Player target selection and server-ticked auto attacks.
 - Spell preparation and casting for the currently implemented magic slice.
 - Loot container creation, pickup, inventory, equipment, character refresh, XP, skill level, and character level events.

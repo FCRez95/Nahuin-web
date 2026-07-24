@@ -145,7 +145,7 @@ export class GameScene {
   }
 
   applyMonsterState(message: MonsterStateMessage) {
-    this.monsterController?.applySnapshots(message.payload.monsters);
+    this.monsterController?.applySnapshots(message.payload.monsters, this.localMonsterIds);
   }
 
   applyPlayerJoined(message: PlayerJoinedMessage) {

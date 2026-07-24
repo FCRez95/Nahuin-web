@@ -48,8 +48,9 @@ Responsibilities:
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
+- Initialize canonical NPCs and the two RookGuard Stage 2 monster lairs after all gameplay maps load.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
-- Run a fixed game loop every 100 ms for monster movement, monster status effects, monster attacks, and player auto attacks.
+- Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
 - Save one complete detached runtime snapshot through the service role only when `save_and_leave_world` succeeds.
@@ -98,7 +99,7 @@ This is important because the browser is a hostile environment in any real multi
 | Local movement feel | Moves local player optimistically | Accepts or corrects position |
 | Terrain collision | Mirrors map enough for local feel | Authoritative validation |
 | Player collision | Applies rendered state | Authoritative in online zones |
-| Monster AI | Renders monsters | Owns wander, chase, return, attacks |
+| Monster AI and population | Renders the complete current roster | Owns spawn slots, respawn timing, wander, chase, return, attacks |
 | Combat | Shows target UI and effects | Owns attack timing, range, damage, death |
 | Magic | Builds UI and sends requested path | Validates path, mana, cooldown, effects |
 | Loot | Displays containers and modals | Owns drops, pickup, inventory mutation |
@@ -116,7 +117,7 @@ Connection flow:
 1. Client opens `/ws`.
 2. Server sends `welcome`.
 3. Client sends `enter_world`.
-4. Server binds the WebSocket to the character, loads runtime state if configured, initializes monsters as needed, and sends `world_snapshot`.
+4. Server binds the WebSocket to the character, loads runtime character state if configured, and sends `world_snapshot`. Global NPC and lair populations were initialized once during process startup; entry and reconnection do not create or reset monsters.
 5. Client applies the snapshot and starts normal gameplay message exchange.
 
 Important inbound messages:
@@ -170,7 +171,7 @@ State sync is snapshot-plus-events:
 - Incremental messages update players, monsters, loot containers, combat effects, and level changes. Ordinary quest and non-leveling skill progress has no dedicated gameplay message.
 - The gameplay HUD is event-driven: the world snapshot initializes it, and narrow authoritative WebSocket results update it. HTTP character summaries never replace scene or HUD state.
 - Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
-- Full monster-state payloads are broadcast when monster movement or status effects change.
+- Full `monster_state` payloads are broadcast when monster movement, status effects, lair corpse removal, or lair respawn changes a zone roster. The payload is the complete server roster for that zone, so the client removes omitted server monsters while explicitly preserving its one local Stage 1 Crystal Dummy.
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
 
@@ -184,6 +185,8 @@ There is no event replay log, deterministic rollback, delta compression, binary 
 
 - `Players map[string]*RuntimePlayer`
 - `Monsters map[string]*RuntimeMonster`
+- `MonsterLairs map[string]*RuntimeMonsterLair`
+- `NPCs map[string]*RuntimeNPC`
 - `LootContainers map[string]*LootContainer`
 - loaded gameplay maps by zone
 - counters for generated loot container IDs
@@ -219,6 +222,15 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 - stats and body radius
 - active effects
 - attack and wander timestamps
+- server-only lair, respawn-location, and stable-slot ownership
+
+### Monster Lairs
+
+RookGuard Stage 2 has two process-owned runtime lairs: fifteen slimes in the open northern hunting ground and fifteen wolves in the open eastern hunting ground. Each lair contains three named locations, and each location owns five durable spawn slots. A slot's stable ID is also its monster ID, which makes the five-monster cap structural and keeps retries idempotent.
+
+The 100 ms game loop performs one stable-ID lookup per slot. When it observes a dead lair monster, it removes the corpse from the authoritative roster, clears player selections of that ID, and starts that slot's independent ten-second deadline. At the deadline it recreates one full-health monster at the authored spawn point with the same ID. Runtime occupancy does not delay the due spawn; the existing movement collision rule permits already-overlapping bodies to separate. Hunting grounds are open, so current chase AI can be used to lure a monster away from its dirt spawn cross before it eventually returns toward its individual spawn position.
+
+Lairs, monsters, slots, and deadlines are not protocol fields and are not persisted. Process restart reconstructs the full thirty-monster population. The old fixed `zone_1` spawn list has been retired, so legacy `zone_1` and `/dev/player` are intentionally monster-free until that test zone is rebuilt.
 
 ### Persistent State
 
@@ -244,7 +256,7 @@ The server loads multiple gameplay maps:
 
 `rookguard_zone1` is treated as a private tutorial zone. It hides other players and ignores other-player collision. Other zones are online zones where visible player lists and movement broadcasts include other players.
 
-This gives the first-login tutorial a controlled onboarding flow without introducing a separate tutorial server.
+`rookguard_zone2` is a complete open `41×41` online map. Its southwest Crystal chamber connects by two-tile roads to the northern slime ground, eastern wolf ground, and northeast instructor village. Only the outer boundary, Crystal chamber, and four instructor huts are blocked stone. This gives the first-login tutorial a controlled onboarding flow without introducing a separate tutorial server.
 
 ## Performance And Scaling Assumptions
 
@@ -252,7 +264,7 @@ Current assumptions:
 
 - One Go process owns all active runtime state.
 - The state mutex is acceptable for a small prototype.
-- A 100 ms server tick is enough for monster AI, attacks, and effects.
+- A 100 ms server tick is enough for thirty stable lair-slot lookups, monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
 - Broadcasting full monster snapshots on monster-state changes is acceptable for small zones.
 - Supabase runtime saves happen only on explicit save-and-leave, not on quest completion, movement, combat, or each tick.
@@ -314,6 +326,7 @@ Useful future signals:
 - Runtime state: `server/internal/world/state.go`
 - Player movement validation: `server/internal/world/state_players.go`
 - Monster movement: `server/internal/world/monster_movement.go`
+- Monster lairs: `server/internal/world/monster_lairs.go`
 - Combat: `server/internal/combat/`
 - Magic: `server/internal/magic/`
 - Supabase persistence: `server/internal/persistence/supabase_characters.go`

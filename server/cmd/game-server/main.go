@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/persistence"
@@ -36,6 +37,12 @@ func main() {
 		rookGuardStageTwoMap.ZoneID: rookGuardStageTwoMap,
 	})
 	server := transport.NewServer(state, registry)
+	if err := state.InitializeMonsterLairs(
+		world.DefaultRookGuardMonsterLairs(),
+		time.Now(),
+	); err != nil {
+		log.Fatalf("failed to initialize monster lairs: %v", err)
+	}
 	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
 		server.CharacterLoader = characterStore
 		server.CharacterAuthorizer = characterStore

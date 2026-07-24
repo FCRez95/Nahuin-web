@@ -32,8 +32,9 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				s.broadcastJSONToPlayerZone(ctx, spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
 			}
 
-			changed := s.State.UpdateMonsterMovement(deltaSeconds)
-			if effectResult.StateChanged || changed {
+			lairChanged := s.State.UpdateMonsterLairs(now)
+			movementChanged := s.State.UpdateMonsterMovement(deltaSeconds)
+			if effectResult.StateChanged || lairChanged || movementChanged {
 				for _, zoneID := range s.State.MonsterZoneIDs() {
 					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
 					s.BroadcastJSONToZone(ctx, zoneID, message)
