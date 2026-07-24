@@ -26,13 +26,19 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	if len(npcs) != 6 {
 		t.Fatalf("expected six runtime NPCs, got %+v", npcs)
 	}
-	crys, ok := state.NPCCopy(content.NPCIDRookGuardCrys)
-	if !ok || crys.ZoneID != ZoneRookGuard2 || crys.Position != RookGuardCrysPosition || crys.BodyRadius != 0.35 {
-		t.Fatalf("unexpected Crys runtime NPC: %+v", crys)
+	expectedPositions := map[string]Position{
+		content.NPCIDRookGuardGatewayCrystal:            {X: 9, Y: 6},
+		content.NPCIDRookGuardCrys:                      {X: 9, Y: 21},
+		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 4, Y: 17},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 14, Y: 17},
+		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 4, Y: 24},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 14, Y: 24},
 	}
-	crystal, ok := state.NPCCopy(content.NPCIDRookGuardGatewayCrystal)
-	if !ok || crystal.ZoneID != ZoneRookGuard2 || crystal.Position != RookGuardGatewayCrystalPosition || crystal.BodyRadius != 0.35 {
-		t.Fatalf("unexpected Crystal runtime NPC: %+v", crystal)
+	for npcID, expectedPosition := range expectedPositions {
+		npc, ok := state.NPCCopy(npcID)
+		if !ok || npc.ZoneID != ZoneRookGuard2 || npc.Position != expectedPosition || npc.BodyRadius != 0.35 {
+			t.Fatalf("unexpected canonical runtime NPC %q: %+v", npcID, npc)
+		}
 	}
 	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 6 {
 		t.Fatal("runtime NPC zone filtering failed")
@@ -83,16 +89,43 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		t.Fatal(err)
 	}
 	gameplayMap := state.GameplayMapForZone(ZoneRookGuard2)
-	for _, position := range []Position{
-		RookGuardCrysPosition,
-		RookGuardGatewayCrystalPosition,
-		RookGuardMeleeInstructorPosition,
-		RookGuardRangedInstructorPosition,
-		RookGuardSupportInstructorPosition,
-		RookGuardEffectiveInstructorPosition,
-	} {
-		if !gameplayMap.IsWalkablePosition(position, .35) {
-			t.Fatalf("canonical NPC placement is not walkable: %+v", position)
+	npcs := state.NPCCopiesInZone(ZoneRookGuard2)
+	for index, npc := range npcs {
+		if !gameplayMap.IsWalkablePosition(npc.Position, npc.BodyRadius) {
+			t.Fatalf("canonical NPC placement is not walkable: %+v", npc)
+		}
+		for _, other := range npcs[index+1:] {
+			if DistanceBetween(npc.Position, other.Position) < npc.BodyRadius+other.BodyRadius {
+				t.Fatalf("canonical NPC placements overlap: %+v and %+v", npc, other)
+			}
+		}
+	}
+
+	instructorApproaches := map[string]Position{
+		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 3, Y: 17},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 15, Y: 17},
+		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 3, Y: 24},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 15, Y: 24},
+	}
+	for npcID, approach := range instructorApproaches {
+		npc, ok := state.NPCCopy(npcID)
+		if !ok {
+			t.Fatalf("missing instructor %q", npcID)
+		}
+		if !gameplayMap.IsWalkablePosition(approach, 0.35) {
+			t.Fatalf("instructor %q has no walkable adjacent approach at %+v", npcID, approach)
+		}
+		if distance := DistanceBetween(npc.Position, approach); distance != 1 {
+			t.Fatalf("instructor %q approach distance = %v, want 1", npcID, distance)
+		}
+	}
+
+	for _, side := range []Position{{X: 8, Y: 21}, {X: 10, Y: 21}} {
+		if !gameplayMap.IsWalkablePosition(side, 0.35) {
+			t.Fatalf("Crys side road column is not walkable: %+v", side)
+		}
+		if isPositionOverlappingNPC(ZoneRookGuard2, side, 0.35, state.NPCs) {
+			t.Fatalf("Crys blocks side road column at %+v", side)
 		}
 	}
 }

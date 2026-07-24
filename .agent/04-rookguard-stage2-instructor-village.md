@@ -19,7 +19,7 @@ The huts are top-down, open-roof footprints made entirely from the existing `sto
 - [x] (2026-07-24 02:17Z) Prototyped the exact connected map geometry in memory. The proposed map has 445 unique serialized cells, 156 blocked stone cells, 223 walkable dirt cells, 66 walkable grass cells, 289 total walkable cells, and no unreachable walkable cell from the unchanged Stage 2 spawn.
 - [x] (2026-07-24 02:17Z) Created this research-only ExecPlan. No application code, map data, tests, or product/development documentation were changed.
 - [x] (2026-07-24 02:31Z) Milestone 1: expanded both byte-identical Stage 2 map copies to the exact connected chamber-and-village blueprint while retaining the existing temporary NPC placements; verified 445 unique sorted cells, exact terrain counts, 289 reachable walkable cells, body-radius clearance, and focused Stage 2 map tests.
-- [ ] Milestone 2: move Crys and all four instructors to the village, update affected tests and documentation, and preserve all existing NPC identities and behavior.
+- [x] (2026-07-24 02:33Z) Milestone 2: moved Crys to the plaza and the four instructors to their assigned hut centers, strengthened canonical placement/approach/side-lane tests, updated protocol and transport coordinate coverage plus the Running walkthrough, and passed focused world, protocol, interaction, and transport tests.
 - [ ] Milestone 3: run the full automated gates and complete the authenticated desktop and narrow-viewport walkthrough.
 
 ## Surprises & Discoveries
@@ -91,9 +91,9 @@ The huts are top-down, open-roof footprints made entirely from the existing `sto
 
 ## Outcomes & Retrospective
 
-Milestone 1 is complete. Stage 2 now contains the exact synchronized `19×29` chamber-and-village terrain, including the three-tile opening, road, plaza, four single-door huts, and 289 walkable cells reachable from the unchanged spawn. Focused map tests enforce the full geometry and body-radius clearance. The NPCs intentionally remain at their temporary chamber positions until Milestone 2, so this is a safe intermediate state.
+Milestones 1 and 2 are complete. Stage 2 now contains the exact synchronized `19×29` chamber-and-village terrain, including the three-tile opening, road, plaza, four single-door huts, and 289 walkable cells reachable from the unchanged spawn. Focused map tests enforce the full geometry and body-radius clearance. Crys now occupies the plaza center, each instructor occupies the assigned hut center with a tested adjacent interaction position, both side lanes around Crys remain passable, and the Crystal remains in the original chamber.
 
-At the end of Milestone 2, the village will contain Crys and all four instructors, and active tests/documentation will use the new coordinates. At final completion, update this section with the observed desktop/mobile presentation, automated command results, deviations from the blueprint if any, and any intentionally deferred visual work.
+The focused world, protocol, interaction, and transport packages all pass after relocation, and active source/documentation contain no stale canonical temporary coordinate; the one stale-search match is an unrelated `PositionToCell` rounding fixture. At final completion, update this section with the observed desktop/mobile presentation, automated command results, deviations from the blueprint if any, and any intentionally deferred visual work.
 
 ## Context and Orientation
 
@@ -358,6 +358,15 @@ Milestone 1 produced matching post-change evidence:
     unique_coordinates=true
     ok nahuin/server/internal/world
 
+Milestone 2 produced:
+
+    ok nahuin/server/internal/world
+    ok nahuin/server/internal/protocol
+    ok nahuin/server/internal/interaction
+    ok nahuin/server/internal/transport
+
+The stale-coordinate search returned only `server/internal/world/map_test.go:34`, where `(5,8)` is the expected cell for an unrelated coordinate-rounding case.
+
 The focused pre-edit baseline was:
 
     ok nahuin/server/internal/world
@@ -409,3 +418,5 @@ At completion, `server/internal/world/state_npcs.go` exposes these canonical pos
 Plan revision note (2026-07-24 02:17Z): Created the initial research-only plan for a northward Stage 2 expansion with a three-tile chamber opening, four exact stone-walled instructor huts, a central Crys plaza, synchronized map validation, NPC relocation, and no new assets or gameplay systems. No application code was changed.
 
 Plan revision note (2026-07-24 02:31Z): Recorded completion of Milestone 1 after generating the exact synchronized map, replacing the obsolete square-chamber test with full geometry and reachability coverage, and passing the focused map gates. NPC relocation remains intentionally pending for the next safe checkpoint.
+
+Plan revision note (2026-07-24 02:33Z): Recorded completion of Milestone 2 after relocating all five movable NPCs, adding exact role placement and village access assertions, updating coordinate-sensitive protocol/transport tests and the Running walkthrough, and passing the focused server packages.

@@ -9,11 +9,11 @@ import (
 
 var (
 	RookGuardGatewayCrystalPosition      = Position{X: 9, Y: 6}
-	RookGuardCrysPosition                = Position{X: 4, Y: 11}
-	RookGuardMeleeInstructorPosition     = Position{X: 5, Y: 3}
-	RookGuardRangedInstructorPosition    = Position{X: 13, Y: 3}
-	RookGuardSupportInstructorPosition   = Position{X: 5, Y: 8}
-	RookGuardEffectiveInstructorPosition = Position{X: 13, Y: 8}
+	RookGuardCrysPosition                = Position{X: 9, Y: 21}
+	RookGuardMeleeInstructorPosition     = Position{X: 4, Y: 17}
+	RookGuardRangedInstructorPosition    = Position{X: 14, Y: 17}
+	RookGuardSupportInstructorPosition   = Position{X: 4, Y: 24}
+	RookGuardEffectiveInstructorPosition = Position{X: 14, Y: 24}
 )
 
 type npcPlacement struct {
