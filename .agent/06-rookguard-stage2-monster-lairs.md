@@ -26,7 +26,7 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 - [x] (2026-07-24 19:00Z) Milestone 1: added and validated the generic runtime lair/slot controller with deterministic tests. `go test ./internal/world -run 'MonsterLair|MonsterZone' -count=1` passes.
 - [x] (2026-07-24 19:05Z) Milestone 2: generated the synchronized `41×41` map, relocated the Stage 2 start/NPCs, authored the default lairs, and proved the inactive definitions against the real map. The focused world/protocol/transport tests pass.
 - [x] (2026-07-24 19:10Z) Milestone 3: activated the two Stage 2 lairs at startup, retired the legacy Zone 1 spawn list, and integrated population changes with the game loop and complete client roster reconciliation. Focused Go suites, 23 client tests, and TypeScript checking pass.
-- [ ] Milestone 4: pass all automated gates and complete the desktop and narrow-viewport gameplay walkthrough.
+- [ ] (2026-07-24 19:17Z) Milestone 4 is partially complete (completed: all automated gates, isolated production startup, desktop and `390×844` real-`GameScene` map/population/camera rendering, and client roster removal/recreation at `30→29→30`; remaining: the authenticated one-character combat, luring, instructor-progress, and save/reconnect walkthrough, which cannot run without a configured Supabase character loader and must not be bypassed by inspecting or modifying character records).
 
 ## Surprises & Discoveries
 
@@ -77,6 +77,9 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 
 - Observation: One transport range test encoded the old Gateway Crystal coordinate indirectly and became an in-range point after the westward chamber shift.
   Evidence: the first integrated transport run accepted the former `(2.99,6)` “out of range” case because the Crystal moved from `(9,6)` to `(6,6)`. The test now uses `(12.01,6)`, just beyond the unchanged six-tile interaction distance, and the full focused transport suite passes.
+
+- Observation: The isolated revised server can prove startup but cannot perform the authenticated character walkthrough in the current shell environment.
+  Evidence: startup succeeded on `127.0.0.1:18080`, then logged that Supabase character loading/authorization and service-role saving were disabled because their environment variables were absent. The visual smoke therefore used the real client `GameScene`, generated map, renderers, and roster reconciliation with a temporary in-memory snapshot, then removed that helper without leaving a repository diff. No character record was inspected or changed.
 
 ## Decision Log
 
@@ -150,7 +153,9 @@ A player can observe the finished behavior by entering `rookguard_zone2`, follow
 
 ## Outcomes & Retrospective
 
-Milestones 1 through 3 are complete. The generic server runtime owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The Stage 2 server/client map is the exact byte-identical complete `41×41` target with 1,441 reachable walkable cells; the shifted start/chamber, relocated NPCs, roads, huts, plaza, and six dirt spawn crosses match the approved geometry. Production startup now creates the two real lairs as thirty non-overlapping monsters after maps and NPCs load, the game loop removes and restores slots while broadcasting complete rosters, WebSocket entry no longer mutates monster population, and the client removes omitted server views without deleting the local Stage 1 dummy. Legacy Zone 1 is intentionally monster-free. Final full gates and the available local runtime/visual walkthrough remain in Milestone 4.
+The implementation is complete and all automated acceptance gates pass. The generic server runtime owns validated lair definitions, stable spawn slots, initial monsters, independent respawn deadlines, deterministic reconciliation, and detached diagnostic copies. The Stage 2 server/client map is the exact byte-identical complete `41×41` target with 1,441 reachable walkable cells; the shifted start/chamber, relocated NPCs, roads, huts, plaza, and six dirt spawn crosses match the approved geometry. Production startup creates the two real lairs as thirty non-overlapping monsters after maps and NPCs load, the game loop removes and restores slots while broadcasting complete rosters, WebSocket entry no longer mutates monster population, and the client removes omitted server views without deleting the local Stage 1 dummy. Legacy Zone 1 is intentionally monster-free.
+
+Final verification produced clean Go formatting and vet output, all server packages passing, race-clean world/combat/transport suites, 23 passing client tests, clean TypeScript, a successful Vite production build, byte-identical map copies, and a clean repository diff check. The real client rendering smoke showed the chamber, three open five-slime crosses, three open five-wolf crosses, the road network, and the four-hut village on desktop and at `390×844`; complete-roster removal/reapplication visibly changed the rendered count from 30 to 29 and back to 30. The only remaining acceptance evidence is the authenticated character walkthrough for live combat rewards, luring, instructor progress, and save/reconnect. It was not bypassed because the isolated server lacks configured Supabase character loading and this plan prohibits inspecting or mutating character records.
 
 At implementation completion, update this section with the observed monster counts, respawn timing evidence, final map/render result, test commands, manual walkthrough, any deviations, and remaining gaps.
 
@@ -653,6 +658,31 @@ The six spawn centers and five-slot cross rule produce these thirty exact points
     wolf_east:  (25,4) (24,4) (26,4) (25,3) (25,5)
     wolf_north: (24,9) (23,9) (25,9) (24,8) (24,10)
 
+Final automated evidence:
+
+    gofmt -l cmd internal
+    no output
+
+    go vet ./...
+    no output
+
+    go test ./...
+    all server packages pass
+
+    go test -race ./internal/world ./internal/combat ./internal/transport
+    all three packages pass
+
+    Test Files  9 passed (9)
+    Tests       23 passed (23)
+    pnpm exec tsc --noEmit
+    exit 0
+    pnpm run build
+    812 modules transformed; build completed with the existing large-chunk warning
+
+    map_cmp_status=0
+    git diff --check
+    exit 0
+
 Replace or supplement this baseline/prototype evidence with implementation transcripts in `Progress` and `Outcomes & Retrospective`. Do not add screenshots or generated build output to the repository; screenshots for visual review may remain outside the working tree.
 
 ## Interfaces and Dependencies
@@ -713,3 +743,5 @@ Plan revision note (2026-07-24 19:00Z): Completed Milestone 1. The generic contr
 Plan revision note (2026-07-24 19:05Z): Completed Milestone 2. The deterministic temporary generator produced byte-identical server/client `41×41` maps with the exact approved terrain counts and geometry; runtime coordinates now use the shifted chamber and northeast village; exact placement and flood-fill tests pass; and the default two-lair definitions initialize as thirty valid non-overlapping monsters against the real map and canonical NPCs. Production activation remains intentionally deferred to Milestone 3.
 
 Plan revision note (2026-07-24 19:10Z): Completed Milestone 3. Startup now installs the canonical lairs once after map/NPC setup; the ordinary game loop reconciles corpses and due slots; the retired entry-time Zone 1 spawner is gone; roster integration proves empty removal and stable-ID respawn payloads; and the client reconciles complete rosters while preserving its local tutorial dummy. Focused server suites, all 23 client tests, and TypeScript checking pass.
+
+Plan revision note (2026-07-24 19:17Z): Completed implementation and every automated gate, verified isolated production startup, and exercised the real client map/render/camera/roster path on desktop and a `390×844` viewport. The visual smoke showed all authored areas and populations and a `30→29→30` roster transition. The authenticated combat/luring/instructor/save walkthrough remains explicitly open because Supabase character loading is not configured in the isolated environment and character records remain exclusively user-owned.
