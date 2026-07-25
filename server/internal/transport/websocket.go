@@ -77,6 +77,10 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			err = s.handleInteractNPC(ctx, client, msg.Payload)
 		case "perform_npc_action":
 			err = s.handlePerformNPCAction(ctx, client, msg.Payload)
+		case "buy_from_merchant":
+			err = s.handleBuyFromMerchant(ctx, client, msg.Payload)
+		case "sell_to_merchant":
+			err = s.handleSellToMerchant(ctx, client, msg.Payload)
 		case "complete_quest":
 			err = s.handleCompleteQuest(ctx, client, msg.Payload)
 		case "player_position":

@@ -31,7 +31,8 @@ func TestInteractResolvesAuthoritativeQuestDialogueVariants(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := service.Interact(player, npc, test.journal)
+			player.Quests = test.journal
+			result, err := service.Interact(player, npc)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,7 +52,6 @@ func TestInteractProjectsSemanticOfferChoiceAndNPC(t *testing.T) {
 	result, err := service.Interact(
 		world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}},
 		world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35},
-		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 		ZoneID: world.ZoneRookGuard2, BodyRadius: .35,
 	}
 
-	offerResult, err := service.Resolve(npc, npcDefinition, nil)
+	offerResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,14 +102,14 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 		t.Fatalf("lesson Back was not local navigation: %+v", back)
 	}
 
-	activeResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+	activeResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{Quests: []character.QuestProgress{{
 		QuestID: content.QuestIDRookGuardAxeFightingInitiation, Status: character.QuestStatusActive,
 		Requirements: []character.QuestRequirementProgress{
 			{RequirementID: "land_20_axe_hits", CurrentCount: 3, RequiredCount: 20},
 			{RequirementID: "defeat_5_monsters_with_axe", CurrentCount: 1, RequiredCount: 5},
 			{RequirementID: "return_to_melee_weapons_instructor", CurrentCount: 0, RequiredCount: 1},
 		},
-	}})
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +120,9 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 		t.Fatalf("unexpected active objectives: %+v", active)
 	}
 
-	readyResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+	readyResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{Quests: []character.QuestProgress{{
 		QuestID: content.QuestIDRookGuardAxeFightingInitiation, Status: character.QuestStatusReadyToTurnIn,
-	}})
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 		{QuestID: content.QuestIDRookGuardSwordFightingInitiation, Status: character.QuestStatusCompleted},
 		{QuestID: content.QuestIDRookGuardClubFightingInitiation, Status: character.QuestStatusCompleted},
 	}
-	completedResult, err := service.Resolve(npc, npcDefinition, completed)
+	completedResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{Quests: completed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 		t.Fatalf("unexpected all-completed dialogue: %+v", dialogue)
 	}
 
-	filteredResult, err := service.Resolve(npc, npcDefinition, completed[:1])
+	filteredResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{Quests: completed[:1]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) 
 	service := testService(t)
 	npcDefinition, _ := service.Registry.NPCs().Get(content.NPCIDRookGuardRangedWeaponsInstructor)
 	npc := world.RuntimeNPC{NPCID: npcDefinition.NPCID, ZoneID: world.ZoneRookGuard2, BodyRadius: .35}
-	offerResult, err := service.Resolve(npc, npcDefinition, nil)
+	offerResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +171,10 @@ func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) 
 		len(dialogue.Pages[0].Choices) != 1 || dialogue.Pages[0].Choices[0].Action == nil {
 		t.Fatalf("unexpected direct Ranged offer: %+v", dialogue)
 	}
-	completedResult, err := service.Resolve(npc, npcDefinition, []character.QuestProgress{{
+	completedResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{Quests: []character.QuestProgress{{
 		QuestID: content.QuestIDRookGuardDistanceFightingInitiation,
 		Status:  character.QuestStatusCompleted,
-	}})
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,9 +187,8 @@ func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) 
 func TestInteractResolvesCrysInformationWithoutJournalState(t *testing.T) {
 	service := testService(t)
 	result, err := service.Interact(
-		world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition},
+		world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition, Quests: []character.QuestProgress{{QuestID: content.QuestIDRookGuardFirstStepsBeyondStone, Status: character.QuestStatusCompleted}}},
 		world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition, BodyRadius: 0.35},
-		[]character.QuestProgress{{QuestID: content.QuestIDRookGuardFirstStepsBeyondStone, Status: character.QuestStatusCompleted}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +221,7 @@ func TestInteractResolvesHealerActionDialogueForLivingAndDeadPlayers(t *testing.
 				PlayerID: "player", ZoneID: world.ZoneRookGuard2,
 				Position: world.Position{X: 10, Y: 9}, CurrentHP: currentHP,
 			}
-			result, err := service.Interact(player, npc, nil)
+			result, err := service.Interact(player, npc)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -244,9 +243,31 @@ func TestInteractResolvesHealerActionDialogueForLivingAndDeadPlayers(t *testing.
 		})
 	}
 
-	result, err := service.Resolve(npc, npcDefinition, nil)
+	result, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
 	if err != nil || result.Interaction.ActionDialogue == nil {
 		t.Fatalf("direct action dialogue resolution failed: result=%+v err=%v", result, err)
+	}
+}
+
+func TestInteractResolvesMerchantWithPrivatePlayerState(t *testing.T) {
+	service := testService(t)
+	position := world.Position{X: 35, Y: 41}
+	result, err := service.Interact(
+		world.RuntimePlayer{
+			PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 35, Y: 40},
+			CurrentHP: 100, Coins: 7,
+			Inventory: []character.InventoryItem{{InstanceID: "stack", ItemID: "cloth_boots", Quantity: 2}},
+		},
+		world.RuntimeNPC{NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: world.ZoneRookGuard2, Position: position, BodyRadius: .35},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merchant := result.Interaction.Merchant
+	if result.Interaction.Type != content.NPCInteractionTypeMerchant || merchant == nil ||
+		merchant.Coins != 7 || merchant.MerchantID != content.MerchantIDRookGuardShopKeeper ||
+		len(merchant.Items) != 10 || len(merchant.Inventory) != 1 {
+		t.Fatalf("unexpected merchant interaction: %+v", result.Interaction)
 	}
 }
 
@@ -254,16 +275,16 @@ func TestInteractValidatesZoneIdentityAndSixUnitRange(t *testing.T) {
 	service := testService(t)
 	npc := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
 
-	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 9, Y: 6}}, npc, nil); !errors.Is(err, ErrWrongZone) {
+	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 9, Y: 6}}, npc); !errors.Is(err, ErrWrongZone) {
 		t.Fatalf("expected wrong-zone error, got %v", err)
 	}
-	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 2.99, Y: 6}}, npc, nil); !errors.Is(err, ErrOutOfRange) {
+	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 2.99, Y: 6}}, npc); !errors.Is(err, ErrOutOfRange) {
 		t.Fatalf("expected out-of-range error, got %v", err)
 	}
-	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 3, Y: 6}}, npc, nil); err != nil {
+	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 3, Y: 6}}, npc); err != nil {
 		t.Fatalf("exactly six units should succeed: %v", err)
 	}
-	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: npc.Position}, world.RuntimeNPC{NPCID: "missing", ZoneID: world.ZoneRookGuard2}, nil); !errors.Is(err, ErrNPCNotFound) {
+	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: npc.Position}, world.RuntimeNPC{NPCID: "missing", ZoneID: world.ZoneRookGuard2}); !errors.Is(err, ErrNPCNotFound) {
 		t.Fatalf("expected unknown NPC error, got %v", err)
 	}
 }

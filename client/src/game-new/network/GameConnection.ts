@@ -119,6 +119,25 @@ export class GameConnection {
     });
   }
 
+  sendBuyFromMerchant(npcId: string, itemId: string, quantity: number, requestId: string) {
+    return this.send({
+      type: "buy_from_merchant",
+      payload: { requestId, npcId, itemId, quantity }
+    });
+  }
+
+  sendSellToMerchant(
+    npcId: string,
+    inventoryItemId: string,
+    quantity: number,
+    requestId: string
+  ) {
+    return this.send({
+      type: "sell_to_merchant",
+      payload: { requestId, npcId, inventoryItemId, quantity }
+    });
+  }
+
   sendPickupLoot(
     playerId: string,
     containerId: string,

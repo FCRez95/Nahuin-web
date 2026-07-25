@@ -1,0 +1,136 @@
+package transport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"strings"
+
+	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
+)
+
+func (s *Server) handleBuyFromMerchant(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	var payload protocol.BuyFromMerchantPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return s.writeMerchantFailure(ctx, client, "", "", protocol.MerchantTradeDirectionBuy, "invalid_payload")
+	}
+	payload.RequestID = validOrEmptyMerchantID(payload.RequestID)
+	payload.NPCID = validOrEmptyMerchantID(payload.NPCID)
+	payload.ItemID = strings.TrimSpace(payload.ItemID)
+	if payload.RequestID == "" || payload.NPCID == "" || !validMerchantTransportID(payload.ItemID) || payload.Quantity <= 0 {
+		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.NPCID, protocol.MerchantTradeDirectionBuy, "invalid_payload")
+	}
+	return s.performMerchantTrade(ctx, client, payload.RequestID, world.MerchantTradeRequest{
+		NPCID: payload.NPCID, Direction: world.MerchantTradeDirectionBuy,
+		ItemID: payload.ItemID, Quantity: payload.Quantity,
+	})
+}
+
+func (s *Server) handleSellToMerchant(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	var payload protocol.SellToMerchantPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return s.writeMerchantFailure(ctx, client, "", "", protocol.MerchantTradeDirectionSell, "invalid_payload")
+	}
+	payload.RequestID = validOrEmptyMerchantID(payload.RequestID)
+	payload.NPCID = validOrEmptyMerchantID(payload.NPCID)
+	payload.InventoryItemID = strings.TrimSpace(payload.InventoryItemID)
+	if payload.RequestID == "" || payload.NPCID == "" || !validMerchantTransportID(payload.InventoryItemID) || payload.Quantity <= 0 {
+		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.NPCID, protocol.MerchantTradeDirectionSell, "invalid_payload")
+	}
+	return s.performMerchantTrade(ctx, client, payload.RequestID, world.MerchantTradeRequest{
+		NPCID: payload.NPCID, Direction: world.MerchantTradeDirectionSell,
+		InventoryItemID: payload.InventoryItemID, Quantity: payload.Quantity,
+	})
+}
+
+func (s *Server) performMerchantTrade(ctx context.Context, client *Client, requestID string, request world.MerchantTradeRequest) error {
+	direction, ok := protocolMerchantDirection(request.Direction)
+	if !ok {
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, protocol.MerchantTradeDirectionBuy, "trade_unavailable")
+	}
+	playerID, _ := s.persistenceBinding(client)
+	if playerID == "" {
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "player_not_in_world")
+	}
+	request.PlayerID = playerID
+	result, err := s.State.TradeWithMerchant(request, s.Content)
+	if err != nil {
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, merchantFailureReason(err))
+	}
+	resultDirection, ok := protocolMerchantDirection(result.Direction)
+	if !ok {
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+	}
+	message, err := protocol.BuildMerchantTradeSucceededMessage(protocol.MerchantTradeSucceededPayload{
+		RequestID: requestID, NPCID: result.NPCID, MerchantID: result.MerchantID,
+		Direction: resultDirection, ItemID: result.ItemID, InventoryItemID: result.InventoryItemID,
+		Quantity: result.Quantity, UnitPrice: result.UnitPrice, TotalPrice: result.TotalPrice,
+		Coins: result.Coins, Inventory: protocol.BuildInventorySummary(result.Inventory),
+	})
+	if err != nil {
+		log.Printf("merchant trade payload invariant failed: %v", err)
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+	}
+	return s.WriteJSON(ctx, client, message)
+}
+
+func (s *Server) writeMerchantFailure(ctx context.Context, client *Client, requestID, npcID string, direction protocol.MerchantTradeDirection, reason string) error {
+	message, err := protocol.BuildMerchantTradeFailedMessage(requestID, npcID, direction, reason)
+	if err != nil {
+		log.Printf("merchant failure payload invariant failed: %v", err)
+		message, _ = protocol.BuildMerchantTradeFailedMessage("", "", direction, "invalid_payload")
+	}
+	return s.WriteJSON(ctx, client, message)
+}
+
+func protocolMerchantDirection(direction world.MerchantTradeDirection) (protocol.MerchantTradeDirection, bool) {
+	switch direction {
+	case world.MerchantTradeDirectionBuy:
+		return protocol.MerchantTradeDirectionBuy, true
+	case world.MerchantTradeDirectionSell:
+		return protocol.MerchantTradeDirectionSell, true
+	default:
+		return "", false
+	}
+}
+
+func merchantFailureReason(err error) string {
+	switch {
+	case errors.Is(err, world.ErrMerchantPlayerNotFound):
+		return "player_not_in_world"
+	case errors.Is(err, world.ErrMerchantNPCNotFound):
+		return "npc_not_found"
+	case errors.Is(err, world.ErrMerchantRegistryUnavailable), errors.Is(err, world.ErrMerchantTradeUnavailable):
+		return "trade_unavailable"
+	case errors.Is(err, world.ErrMerchantItemUnavailable):
+		return "item_unavailable"
+	case errors.Is(err, world.ErrMerchantWrongZone):
+		return "wrong_zone"
+	case errors.Is(err, world.ErrMerchantOutOfRange):
+		return "out_of_range"
+	case errors.Is(err, world.ErrMerchantPlayerDead):
+		return "player_dead"
+	case errors.Is(err, world.ErrMerchantInsufficientCoins):
+		return "insufficient_coins"
+	case errors.Is(err, world.ErrMerchantInsufficientQuantity):
+		return "insufficient_quantity"
+	case errors.Is(err, world.ErrMerchantCoinLimit):
+		return "coin_limit"
+	default:
+		return "invalid_payload"
+	}
+}
+
+func validOrEmptyMerchantID(value string) string {
+	value = strings.TrimSpace(value)
+	if !validMerchantTransportID(value) {
+		return ""
+	}
+	return value
+}
+
+func validMerchantTransportID(value string) bool {
+	return value != "" && value == strings.TrimSpace(value) && len(value) <= 128
+}

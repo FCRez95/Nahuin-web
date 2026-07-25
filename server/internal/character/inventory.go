@@ -26,7 +26,11 @@ func AddInventoryItem(inventory *[]InventoryItem, item InventoryItem) {
 }
 
 func TakeInventoryItem(inventory *[]InventoryItem, inventoryItemID string) (InventoryItem, bool) {
-	if inventory == nil || inventoryItemID == "" {
+	return TakeInventoryItemQuantity(inventory, inventoryItemID, 1)
+}
+
+func TakeInventoryItemQuantity(inventory *[]InventoryItem, inventoryItemID string, quantity int) (InventoryItem, bool) {
+	if inventory == nil || inventoryItemID == "" || quantity <= 0 {
 		return InventoryItem{}, false
 	}
 
@@ -35,10 +39,12 @@ func TakeInventoryItem(inventory *[]InventoryItem, inventoryItemID string) (Inve
 			continue
 		}
 
+		if (*inventory)[index].Quantity < quantity {
+			return InventoryItem{}, false
+		}
 		item := (*inventory)[index]
-		item.Quantity = 1
-
-		(*inventory)[index].Quantity--
+		item.Quantity = quantity
+		(*inventory)[index].Quantity -= quantity
 
 		if (*inventory)[index].Quantity <= 0 {
 			*inventory = append((*inventory)[:index], (*inventory)[index+1:]...)

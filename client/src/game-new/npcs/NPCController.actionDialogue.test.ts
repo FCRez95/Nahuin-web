@@ -9,6 +9,7 @@ import type { GameScene } from "../scene/GameScene";
 import type { Conversation } from "../ui/ConversationModal";
 import type { GameShell } from "../ui/GameShell";
 import type { NPCActionController } from "./NPCActionController";
+import type { MerchantController } from "../merchants/MerchantController";
 import { NPCController } from "./NPCController";
 
 function dialogue(): ResolvedActionDialogue {
@@ -82,7 +83,11 @@ function harness(performResult: boolean) {
     actions: {
       invalidateGeneration: vi.fn(),
       perform
-    } as unknown as NPCActionController
+    } as unknown as NPCActionController,
+    merchants: {
+      invalidateGeneration: vi.fn(),
+      open: vi.fn()
+    } as unknown as MerchantController
   });
   return { controller, perform, shown: () => shown };
 }

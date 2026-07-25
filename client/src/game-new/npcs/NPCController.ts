@@ -9,6 +9,7 @@ import type { QuestController } from "../quests/QuestController";
 import type { GameScene } from "../scene/GameScene";
 import type { GameShell } from "../ui/GameShell";
 import type { NPCActionController } from "./NPCActionController";
+import type { MerchantController } from "../merchants/MerchantController";
 
 type PendingInteraction = {
   requestId: string;
@@ -23,6 +24,7 @@ export type NPCControllerOptions = {
   shell: GameShell;
   quests: QuestController;
   actions: NPCActionController;
+  merchants: MerchantController;
 };
 
 export class NPCController {
@@ -93,6 +95,7 @@ export class NPCController {
     const { interaction } = message.payload;
     this.options.quests.invalidateGeneration();
     this.options.actions.invalidateGeneration();
+    this.options.merchants.invalidateGeneration();
     this.activeNPCId = message.payload.npc.npcId;
     switch (interaction.type) {
       case "quest_dialogue":
@@ -103,6 +106,9 @@ export class NPCController {
         break;
       case "information_dialogue":
         this.options.shell.showInformationDialogue(interaction.information);
+        break;
+      case "merchant":
+        this.options.merchants.open(message.payload.npc, interaction.merchant);
         break;
     }
     this.finishPending(true);

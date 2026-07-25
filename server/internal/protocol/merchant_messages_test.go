@@ -1,0 +1,74 @@
+package protocol
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/world"
+)
+
+func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	merchant, _ := registry.Merchants().Get(content.MerchantIDRookGuardShopKeeper)
+	player := world.RuntimePlayer{Coins: 1_000, Inventory: []character.InventoryItem{{
+		InstanceID: "stack", ItemID: "cloth_boots", Quantity: 2,
+	}}}
+	interaction, err := BuildMerchantInteractionPayload(merchant, player)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if interaction.Coins != 1_000 || len(interaction.Items) != 10 ||
+		interaction.Items[0].Definition.ItemID != "cloth_hood" ||
+		len(interaction.Inventory) != 1 {
+		t.Fatalf("unexpected interaction: %+v", interaction)
+	}
+	message, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{}, NPCInteractionPayload{
+		Type: content.NPCInteractionTypeMerchant, Merchant: &interaction,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(message)
+	if !strings.Contains(string(encoded), `"type":"merchant"`) ||
+		strings.Contains(string(encoded), `"dialogue"`) ||
+		strings.Contains(string(encoded), `"information"`) {
+		t.Fatalf("merchant discriminant leaked another branch: %s", encoded)
+	}
+}
+
+func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
+	inventory := []InventoryItemSummary{{
+		InstanceID: "stack", Quantity: 1, Definition: content.ItemRegistry["cloth_boots"],
+	}}
+	buy := MerchantTradeSucceededPayload{
+		RequestID: "request", NPCID: "npc", MerchantID: "merchant",
+		Direction: MerchantTradeDirectionBuy, ItemID: "cloth_boots",
+		Quantity: 1, UnitPrice: 1, TotalPrice: 1, Inventory: inventory,
+	}
+	if _, err := BuildMerchantTradeSucceededMessage(buy); err != nil {
+		t.Fatal(err)
+	}
+	sell := buy
+	sell.Direction = MerchantTradeDirectionSell
+	sell.InventoryItemID = "stack"
+	if _, err := BuildMerchantTradeSucceededMessage(sell); err != nil {
+		t.Fatal(err)
+	}
+	sell.InventoryItemID = ""
+	if _, err := BuildMerchantTradeSucceededMessage(sell); err == nil {
+		t.Fatal("sell without stack identity must fail")
+	}
+	if _, err := BuildMerchantTradeFailedMessage("request", "npc", MerchantTradeDirectionBuy, "unknown"); err == nil {
+		t.Fatal("unknown public reason must fail")
+	}
+	failure, err := BuildMerchantTradeFailedMessage(strings.Repeat("x", 129), "npc", MerchantTradeDirectionBuy, "invalid_payload")
+	if err != nil || failure.Payload.RequestID != "" {
+		t.Fatalf("invalid payload did not sanitize ID: %+v err=%v", failure, err)
+	}
+}

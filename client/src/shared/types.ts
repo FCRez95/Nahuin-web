@@ -495,10 +495,25 @@ export type InformationDialogue = {
   topics: InformationDialogueTopic[];
 };
 
+export type MerchantCatalogItem = {
+  definition: ItemDefinition;
+  playerBuyPrice?: number;
+  playerSellPrice?: number;
+};
+
+export type MerchantInteraction = {
+  merchantId: string;
+  greeting: string;
+  coins: number;
+  items: MerchantCatalogItem[];
+  inventory: InventoryItemSummary[];
+};
+
 export type NPCInteraction =
   | { type: "quest_dialogue"; dialogue: ResolvedDialogue }
   | { type: "action_dialogue"; actionDialogue: ResolvedActionDialogue }
-  | { type: "information_dialogue"; information: InformationDialogue };
+  | { type: "information_dialogue"; information: InformationDialogue }
+  | { type: "merchant"; merchant: MerchantInteraction };
 
 export type NPCInteractionStartedMessage = {
   type: "npc_interaction_started";
@@ -515,6 +530,47 @@ export type NPCInteractionFailedMessage = {
     requestId: string;
     npcId: string;
     reason: string;
+  };
+};
+
+export type MerchantTradeDirection = "buy" | "sell";
+export type MerchantTradeFailureReason =
+  | "invalid_payload"
+  | "player_not_in_world"
+  | "npc_not_found"
+  | "trade_unavailable"
+  | "item_unavailable"
+  | "wrong_zone"
+  | "out_of_range"
+  | "player_dead"
+  | "insufficient_coins"
+  | "insufficient_quantity"
+  | "coin_limit";
+
+export type MerchantTradeSucceededMessage = {
+  type: "merchant_trade_succeeded";
+  payload: {
+    requestId: string;
+    npcId: string;
+    merchantId: string;
+    direction: MerchantTradeDirection;
+    itemId: string;
+    inventoryItemId?: string;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+    coins: number;
+    inventory: InventoryItemSummary[];
+  };
+};
+
+export type MerchantTradeFailedMessage = {
+  type: "merchant_trade_failed";
+  payload: {
+    requestId: string;
+    npcId: string;
+    direction: MerchantTradeDirection;
+    reason: MerchantTradeFailureReason;
   };
 };
 
@@ -646,6 +702,8 @@ export type ServerMessage =
   | NPCInteractionFailedMessage
   | NPCActionSucceededMessage
   | NPCActionFailedMessage
+  | MerchantTradeSucceededMessage
+  | MerchantTradeFailedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

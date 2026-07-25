@@ -30,7 +30,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - [x] (2026-07-25 02:54Z) Reviewed the committed plan against the current repository and incorporated every accepted finding: both RPC-coupled pgTAP files, exact sell-stack correlation, a complete failure payload and fatal `invalid_payload` behavior, named world direction and coin-bound interfaces, shared coin-formatting and stylesheet locations, canonical `pnpm` commands, executable loopback startup commands, the clean pre-revision baseline, and the current one-file tracked amendment state. No application code changed.
 - [x] (2026-07-25 03:09Z) Milestone 1: added the merchant content model, validation, deep-copying registry, aggregate source field, interaction discriminant, cross-reference validation, exact ten-item Shop Keeper catalog, and unplaced Shop Keeper definition. Focused content, interaction, protocol, world, and questflow tests pass; runtime placement remains at seven NPCs.
 - [x] (2026-07-25 03:18Z) Milestone 2: added zero-start private coins with the shared PostgreSQL bound, runtime and save validation, Supabase load/save mapping, the coordinated coin migration, updated legacy pgTAP contracts, a focused 18-assertion coin contract, authenticated Character Summary projection, snapshot privacy regressions, shared client formatting, and the responsive Inventory balance. All 83 pgTAP assertions, focused Go packages, 14 client files/37 tests, TypeScript, and the production build pass.
-- [ ] Milestone 3: add merchant interaction payloads, atomic world transactions, requester-only WebSocket commands, the correlated Shop controller, and the responsive Shop modal while keeping the Shop Keeper unplaced in production.
+- [x] (2026-07-25 03:30Z) Milestone 3: added authoritative merchant interaction payloads, all-or-nothing quantity inventory removal, atomic buy/sell mutation under the world lock, requester-only WebSocket commands, exact success/failure correlation, timeout and fatal-session handling, shared view-model rules, and the responsive Shop modal. The focused race sweep passes across content, character, world, interaction, protocol, and transport; all 16 client test files/41 tests, TypeScript, and the production build pass. Production placement deliberately remains at seven NPCs.
 - [ ] Milestone 4: activate the Shop Keeper at `(35,41)`, add the merchant visual and current Crys information, update active documentation, pass all automated gates, and complete the authenticated gameplay walkthrough.
 
 ## Surprises & Discoveries
@@ -109,6 +109,9 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 - Observation: The full local Supabase product stack can be unhealthy even while the database service required by migrations and pgTAP works.
   Evidence: `supabase start` stopped after analytics, vector, Realtime, storage, pg-meta, and Studio health failures. `supabase db start`, followed by `supabase db reset` and `supabase test db`, applied every migration and passed all 83 assertions across the three SQL test files.
+
+- Observation: Cancelling an observer-side Coder WebSocket read closes that test connection and produces the normal `player_left` cleanup broadcast.
+  Evidence: The initial requester-only trade integration test performed its absence probe mid-scenario; the observer read deadline disconnected that client and the requester then received `player_left`. Moving the bounded absence probe to the end proves requester-only trade delivery without perturbing the remainder of the scenario.
 
 ## Decision Log
 
@@ -206,7 +209,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 ## Outcomes & Retrospective
 
-Milestones 1 and 2 are complete. Immutable content contains the reusable merchant registry and canonical Shop Keeper catalog, and characters now carry private, range-checked coins through the full save-and-leave projection and owner-only Character Summary. The Character Menu displays the separately formatted balance. Production placement deliberately remains at seven NPCs; no trade wire path or client Shop is live yet.
+Milestones 1 through 3 are complete. Immutable content contains the reusable merchant registry and canonical Shop Keeper catalog; characters carry private, range-checked coins through the full save-and-leave projection and owner-only Character Summary; and the Character Menu displays the separately formatted balance. The authoritative server transaction, requester-only wire contract, correlated client controller, and responsive Shop modal are implemented and tested. Production placement deliberately remains at seven NPCs until the final activation milestone.
 
 The intended outcome is intentionally narrower than a complete economy. It delivers a reusable content seam, private durable coins, one atomic unlimited-stock merchant, a dedicated shop interface, and observable buy/sell/save behavior. It does not settle long-term NPC identity, prices, quests, stock, replay, autosave, dynamic economics, or crash recovery. Update this section after every milestone with what was delivered, gaps discovered, and any divergence from that boundary.
 
@@ -1058,6 +1061,23 @@ Repository and validation evidence recorded during plan authoring and post-revie
     Test Files  14 passed (14)
     Tests       37 passed (37)
 
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/character ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/character
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/transport
+
+    $ cd client && pnpm test
+    Test Files  16 passed (16)
+    Tests       41 passed (41)
+
+    $ cd client && pnpm exec tsc --noEmit && pnpm run build
+    ✓ 818 modules transformed.
+    ✓ built
+    (!) Some chunks are larger than 500 kB after minification.
+
 After the requested review amendments, the tracked plan is the only local change:
 
     $ git status --short --branch
@@ -1141,3 +1161,5 @@ Plan revision note (2026-07-25 02:54Z): Incorporated every accepted post-authori
 Plan revision note (2026-07-25 03:09Z): Completed Milestone 1. Added the generic merchant registry and validation seam, the fifth production content source, the exact unplaced Shop Keeper definition and catalog, aggregate cross-reference enforcement, deterministic defensive-copy behavior, and focused tests. Recorded the sandbox-only loopback restriction affecting transport test execution; no runtime Shop Keeper placement or merchant behavior is active yet.
 
 Plan revision note (2026-07-25 03:18Z): Completed Milestone 2. Added private bounded coins to runtime and the save-and-leave projection, created and validated the coordinated Supabase migration, updated both older positional RPC contracts, added focused database coverage, exposed coins only through the authenticated Character Summary, proved shared snapshot privacy, and rendered a separately formatted responsive Character Menu balance. Recorded that database-only Supabase startup was sufficient after the full auxiliary stack health check failed.
+
+Plan revision note (2026-07-25 03:30Z): Completed Milestone 3. Added the authoritative merchant resolver and private opening payload, the atomic quantity-aware world transaction, closed protocol failures, requester-only buy/sell transport, and the single-pending correlated Shop controller and modal. Focused server race tests and the complete client test, type, and build gates pass; production still contains only the original seven placed NPCs.

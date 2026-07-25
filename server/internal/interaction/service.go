@@ -26,12 +26,12 @@ type Service struct {
 	Registry *content.Registry
 }
 
-func (service Service) Interact(player world.RuntimePlayer, npc world.RuntimeNPC, journal []character.QuestProgress) (Result, error) {
+func (service Service) Interact(player world.RuntimePlayer, npc world.RuntimeNPC) (Result, error) {
 	npcDefinition, err := service.Validate(player, npc)
 	if err != nil {
 		return Result{}, err
 	}
-	return service.Resolve(npc, npcDefinition, journal)
+	return service.Resolve(npc, npcDefinition, player)
 }
 
 func (service Service) Validate(player world.RuntimePlayer, npc world.RuntimeNPC) (content.NPCDefinition, error) {
@@ -51,10 +51,10 @@ func (service Service) Validate(player world.RuntimePlayer, npc world.RuntimeNPC
 	return npcDefinition, nil
 }
 
-func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDefinition, journal []character.QuestProgress) (Result, error) {
+func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDefinition, player world.RuntimePlayer) (Result, error) {
 	if service.Registry == nil || service.Registry.NPCs() == nil || service.Registry.Dialogues() == nil ||
 		service.Registry.ActionDialogues() == nil || service.Registry.InformationDialogues() == nil ||
-		service.Registry.Quests() == nil {
+		service.Registry.Quests() == nil || service.Registry.Merchants() == nil {
 		return Result{}, fmt.Errorf("content registry is unavailable")
 	}
 	npcSnapshot, err := protocol.NPCToSnapshot(service.Registry, npc)
@@ -63,7 +63,7 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 	}
 	switch npcDefinition.InteractionType {
 	case content.NPCInteractionTypeQuestDialogue:
-		interaction, err := service.resolveQuestDialogue(npcDefinition, journal)
+		interaction, err := service.resolveQuestDialogue(npcDefinition, player.Quests)
 		if err != nil {
 			return Result{}, err
 		}
@@ -89,6 +89,22 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 			Interaction: protocol.NPCInteractionPayload{
 				Type:           content.NPCInteractionTypeActionDialogue,
 				ActionDialogue: &dialogue,
+			},
+		}, nil
+	case content.NPCInteractionTypeMerchant:
+		definition, ok := service.Registry.Merchants().Get(npcDefinition.InteractionContentID)
+		if !ok {
+			return Result{}, fmt.Errorf("NPC %q references missing merchant %q", npc.NPCID, npcDefinition.InteractionContentID)
+		}
+		merchant, err := protocol.BuildMerchantInteractionPayload(definition, player)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{
+			NPC: npcSnapshot,
+			Interaction: protocol.NPCInteractionPayload{
+				Type:     content.NPCInteractionTypeMerchant,
+				Merchant: &merchant,
 			},
 		}, nil
 	default:

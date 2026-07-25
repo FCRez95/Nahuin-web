@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  ItemDefinition,
+  MerchantInteraction,
+  MerchantTradeFailedMessage,
+  MerchantTradeSucceededMessage,
+  NPCSnapshot
+} from "../../shared/types";
+import type { GameConnection } from "../network/GameConnection";
+import type { GameShell } from "../ui/GameShell";
+import type { MerchantModalActions, MerchantModalState } from "../ui/MerchantModal";
+import { MerchantController } from "./MerchantController";
+
+const bonuses = {
+  running: 0, dodging: 0, blocking: 0, unarmedCombat: 0, axeFighting: 0,
+  swordFighting: 0, clubFighting: 0, distanceFighting: 0, shield: 0, magic: 0
+};
+const boots: ItemDefinition = {
+  itemId: "cloth_boots", name: "Cloth Boots", itemType: "boots", requiredLevel: 1,
+  allowedSlots: ["feet"], attackPowerBonus: 0, defenseBonus: 1, attackInterval: 0,
+  attackRange: 0, twoHanded: false, weaponSkillType: "none", skillBonuses: bonuses
+};
+const npc: NPCSnapshot = {
+  npcId: "rookguard_shop_keeper", name: "Shop Keeper", zoneId: "rookguard_zone2",
+  position: { x: 35, y: 41 }, bodyRadius: .35, interactionDistance: 1,
+  visualId: "rookguard_shop_keeper"
+};
+const merchant = (): MerchantInteraction => ({
+  merchantId: "rookguard_shop_keeper_merchant", greeting: "Welcome", coins: 1,
+  items: [{ definition: boots, playerBuyPrice: 1, playerSellPrice: 1 }],
+  inventory: [{ instanceId: "stack", quantity: 2, definition: boots }]
+});
+
+function harness(send = true) {
+  let actions: MerchantModalActions | undefined;
+  let state: MerchantModalState | undefined;
+  const setStatus = vi.fn();
+  const closeMerchant = vi.fn();
+  const sendBuyFromMerchant = vi.fn(() => send);
+  const sendSellToMerchant = vi.fn(() => send);
+  const controller = new MerchantController({
+    shell: {
+      bindMerchantActions: (incoming: MerchantModalActions) => { actions = incoming; },
+      setMerchantState: (incoming: MerchantModalState) => { state = incoming; },
+      closeMerchant,
+      setStatus
+    } as unknown as GameShell,
+    connection: { sendBuyFromMerchant, sendSellToMerchant } as unknown as GameConnection
+  });
+  controller.open(npc, merchant());
+  return {
+    controller, actions: () => actions!, state: () => state!,
+    setStatus, closeMerchant, sendBuyFromMerchant, sendSellToMerchant
+  };
+}
+
+describe("MerchantController", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends authoritative identities and applies only a correlated success", () => {
+    vi.stubGlobal("window", {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout
+    });
+    const test = harness();
+    test.actions().onTrade();
+    expect(test.sendBuyFromMerchant).toHaveBeenCalledWith(
+      "rookguard_shop_keeper", "cloth_boots", 1, "merchant-trade-1"
+    );
+    expect(test.state().pending).toBe(true);
+
+    const success: MerchantTradeSucceededMessage = {
+      type: "merchant_trade_succeeded",
+      payload: {
+        requestId: "merchant-trade-1", npcId: "rookguard_shop_keeper",
+        merchantId: "rookguard_shop_keeper_merchant", direction: "buy",
+        itemId: "cloth_boots", quantity: 1, unitPrice: 1, totalPrice: 1, coins: 0,
+        inventory: [{ instanceId: "stack", quantity: 3, definition: boots }]
+      }
+    };
+    test.controller.applySucceeded({ ...success, payload: { ...success.payload, requestId: "late" } });
+    expect(test.state().pending).toBe(true);
+    test.controller.applySucceeded(success);
+    expect(test.state().merchant?.coins).toBe(0);
+    expect(test.state().merchant?.inventory[0]?.quantity).toBe(3);
+    expect(test.state().status).toBe("Bought Cloth Boots x1 for 1 coin.");
+
+    test.actions().onSelectDirection("sell");
+    test.actions().onTrade();
+    expect(test.sendSellToMerchant).toHaveBeenCalledWith(
+      "rookguard_shop_keeper", "stack", 1, "merchant-trade-2"
+    );
+  });
+
+  it("closes fatal failures and timeouts without retrying", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout
+    });
+    const fatal = harness();
+    fatal.actions().onTrade();
+    const failure: MerchantTradeFailedMessage = {
+      type: "merchant_trade_failed",
+      payload: { requestId: "", npcId: "", direction: "buy", reason: "invalid_payload" }
+    };
+    fatal.controller.applyFailed(failure);
+    expect(fatal.setStatus).toHaveBeenCalledWith(
+      "Trade request was rejected. Speak with the Shop Keeper again before trading.",
+      "error"
+    );
+    expect(fatal.closeMerchant).toHaveBeenCalled();
+
+    const timed = harness();
+    timed.actions().onTrade();
+    vi.advanceTimersByTime(10_000);
+    expect(timed.setStatus).toHaveBeenCalledWith(
+      "Trade result was not confirmed. Speak with the Shop Keeper again before trading.",
+      "error"
+    );
+    expect(timed.sendBuyFromMerchant).toHaveBeenCalledTimes(1);
+  });
+});

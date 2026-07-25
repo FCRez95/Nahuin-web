@@ -91,6 +91,7 @@ type NPCInteractionPayload struct {
 	Dialogue       *ResolvedDialoguePayload       `json:"dialogue,omitempty"`
 	ActionDialogue *ResolvedActionDialoguePayload `json:"actionDialogue,omitempty"`
 	Information    *InformationDialoguePayload    `json:"information,omitempty"`
+	Merchant       *MerchantInteractionPayload    `json:"merchant,omitempty"`
 }
 
 type InteractNPCPayload struct {
@@ -255,16 +256,20 @@ func BuildNPCInteractionStartedMessage(requestID string, npc NPCSnapshot, intera
 func validateNPCInteractionPayload(interaction NPCInteractionPayload) error {
 	switch interaction.Type {
 	case content.NPCInteractionTypeQuestDialogue:
-		if interaction.Dialogue == nil || interaction.ActionDialogue != nil || interaction.Information != nil {
+		if interaction.Dialogue == nil || interaction.ActionDialogue != nil || interaction.Information != nil || interaction.Merchant != nil {
 			return fmt.Errorf("quest dialogue interaction must contain only dialogue")
 		}
 	case content.NPCInteractionTypeActionDialogue:
-		if interaction.ActionDialogue == nil || interaction.Dialogue != nil || interaction.Information != nil {
+		if interaction.ActionDialogue == nil || interaction.Dialogue != nil || interaction.Information != nil || interaction.Merchant != nil {
 			return fmt.Errorf("action dialogue interaction must contain only action dialogue")
 		}
 	case content.NPCInteractionTypeInformationDialogue:
-		if interaction.Information == nil || interaction.Dialogue != nil || interaction.ActionDialogue != nil {
+		if interaction.Information == nil || interaction.Dialogue != nil || interaction.ActionDialogue != nil || interaction.Merchant != nil {
 			return fmt.Errorf("information dialogue interaction must contain only information")
+		}
+	case content.NPCInteractionTypeMerchant:
+		if interaction.Merchant == nil || interaction.Dialogue != nil || interaction.ActionDialogue != nil || interaction.Information != nil {
+			return fmt.Errorf("merchant interaction must contain only merchant")
 		}
 	default:
 		return fmt.Errorf("invalid NPC interaction type %q", interaction.Type)

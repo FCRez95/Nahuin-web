@@ -132,7 +132,7 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 		return fail("player_not_in_world")
 	}
 
-	result, err := interactionService.Resolve(npc, npcDefinition, player.Quests)
+	result, err := interactionService.Resolve(npc, npcDefinition, player)
 	if err != nil {
 		log.Printf("NPC interaction resolution failed: %v", err)
 		return fail("interaction_unavailable")

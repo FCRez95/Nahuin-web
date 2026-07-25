@@ -6,6 +6,8 @@ import type {
   LootContainerMessage,
   LootContainerRemovedMessage,
   MagicSpecializationPointSpendFailedMessage,
+  MerchantTradeFailedMessage,
+  MerchantTradeSucceededMessage,
   MonsterAttackResultMessage,
   MonsterStateMessage,
   NPCActionFailedMessage,
@@ -34,6 +36,7 @@ import { BattleController } from "./combat/BattleController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
 import { MagicController } from "./magic/MagicController";
+import { MerchantController } from "./merchants/MerchantController";
 import {
   activateMobileGameMode,
   type MobileGameModeController
@@ -83,6 +86,7 @@ export class GameClient {
   private lootController?: LootController;
   private characterController?: CharacterController;
   private magicController?: MagicController;
+  private merchantController?: MerchantController;
   private questController?: QuestController;
   private npcController?: NPCController;
   private npcActionController?: NPCActionController;
@@ -156,12 +160,14 @@ export class GameClient {
         onLateAuthoritativeChange: () => this.npcController?.recoverAfterLateQuestChange()
       });
       this.npcActionController = new NPCActionController({ scene, connection, shell });
+      this.merchantController = new MerchantController({ shell, connection });
       this.npcController = new NPCController({
         scene,
         connection,
         shell,
         quests: this.questController,
-        actions: this.npcActionController
+        actions: this.npcActionController,
+        merchants: this.merchantController
       });
       this.rookGuardStageOneController = new RookGuardStageOneController({
         scene,
@@ -205,6 +211,8 @@ export class GameClient {
     this.rookGuardStageOneController = undefined;
     this.npcController?.destroy();
     this.npcController = undefined;
+    this.merchantController?.destroy();
+    this.merchantController = undefined;
     this.npcActionController?.destroy();
     this.npcActionController = undefined;
     this.questController?.destroy();
@@ -285,6 +293,12 @@ export class GameClient {
         return;
       case "npc_action_failed":
         this.npcActionController?.applyFailed(message as NPCActionFailedMessage);
+        return;
+      case "merchant_trade_succeeded":
+        this.merchantController?.applySucceeded(message as MerchantTradeSucceededMessage);
+        return;
+      case "merchant_trade_failed":
+        this.merchantController?.applyFailed(message as MerchantTradeFailedMessage);
         return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);

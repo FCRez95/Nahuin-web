@@ -16,6 +16,11 @@ import { ConversationModal, type Conversation } from "./ConversationModal";
 import { InformationDialogueModal } from "./InformationDialogueModal";
 import { LootModal, type LootModalActions } from "./LootModal";
 import { MagicPanel, type MagicPanelActions, type MagicPanelState } from "./MagicPanel";
+import {
+  MerchantModal,
+  type MerchantModalActions,
+  type MerchantModalState
+} from "./MerchantModal";
 import { formatNumber } from "./itemDetails";
 
 type PreparedSpellHudState = SpellCreatedMessage["payload"];
@@ -53,6 +58,7 @@ export class GameShell {
   private magicPanel?: MagicPanel;
   private conversationModal?: ConversationModal;
   private informationDialogueModal?: InformationDialogueModal;
+  private merchantModal?: MerchantModal;
 
   constructor(private readonly options: GameShellOptions) {}
 
@@ -135,6 +141,8 @@ export class GameShell {
     this.conversationModal.mount();
     this.informationDialogueModal = new InformationDialogueModal(this.options.root);
     this.informationDialogueModal.mount();
+    this.merchantModal = new MerchantModal(this.options.root);
+    this.merchantModal.mount();
 
     this.statusEl = this.options.root.querySelector<HTMLElement>("[data-game-status]") ?? undefined;
     this.playerVitalsEl = this.options.root.querySelector<HTMLElement>("[data-player-vitals]") ?? undefined;
@@ -247,12 +255,26 @@ export class GameShell {
     this.magicPanel?.bindActions(options);
   }
 
+  setMerchantState(state: MerchantModalState) {
+    if (state.open) {
+      this.conversationModal?.close(false);
+      this.informationDialogueModal?.close(false);
+    }
+    this.merchantModal?.setState(state);
+  }
+
+  bindMerchantActions(options: MerchantModalActions) {
+    this.merchantModal?.bindActions(options);
+  }
+
   showConversation(conversation: Conversation) {
+    this.merchantModal?.close();
     const focusTarget = this.informationDialogueModal?.close(false);
     this.conversationModal?.show(conversation, focusTarget);
   }
 
   showInformationDialogue(information: InformationDialogue) {
+    this.merchantModal?.close();
     const focusTarget = this.conversationModal?.close(false);
     this.informationDialogueModal?.show(information, focusTarget);
   }
@@ -265,9 +287,14 @@ export class GameShell {
     this.informationDialogueModal?.close();
   }
 
+  closeMerchant() {
+    this.merchantModal?.close();
+  }
+
   isBlockingInteractionOpen() {
     return (this.conversationModal?.isOpen() ?? false) ||
-      (this.informationDialogueModal?.isOpen() ?? false);
+      (this.informationDialogueModal?.isOpen() ?? false) ||
+      (this.merchantModal?.isOpen() ?? false);
   }
 
   destroy() {
@@ -283,6 +310,8 @@ export class GameShell {
     this.conversationModal = undefined;
     this.informationDialogueModal?.destroy();
     this.informationDialogueModal = undefined;
+    this.merchantModal?.destroy();
+    this.merchantModal = undefined;
     this.options.root.replaceChildren();
     this.options.root.className = "";
   }
