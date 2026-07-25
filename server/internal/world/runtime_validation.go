@@ -30,6 +30,9 @@ func ValidateRuntimePlayerSnapshot(registry *content.Registry, player *RuntimePl
 	if player.CurrentHP < 0 || player.CurrentMana < 0 || player.MagicSpecializationPoints < 0 {
 		return fmt.Errorf("runtime player durable scalar is negative")
 	}
+	if player.Coins < 0 || player.Coins > MaxCharacterCoins {
+		return fmt.Errorf("runtime player coins are invalid")
+	}
 	if err := validateProgress("character level", player.CharacterLevel, character.ExperienceToNextCharacterLevel); err != nil {
 		return err
 	}

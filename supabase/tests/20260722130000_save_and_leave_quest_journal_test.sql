@@ -1,12 +1,14 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(46);
 
 select has_column('public', 'characters', 'running_distance_remainder', 'characters store Running remainder');
+select has_column('public', 'characters', 'coins', 'characters store coins');
 select has_column('public', 'character_quest_requirements', 'partial_count', 'requirements store fractional distance');
 select ok(to_regprocedure('public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)') is null, 'old full-save signature is absent');
+select ok(to_regprocedure('public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)') is null, 'pre-coin full-save signature is absent');
 select is(
-  (select count(*)::integer from pg_proc where oid = to_regprocedure('public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)')),
+  (select count(*)::integer from pg_proc where oid = to_regprocedure('public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)')),
   1,
   'exactly one new full-save signature exists'
 );
@@ -18,9 +20,9 @@ select ok(not exists (
     and grantee = 'PUBLIC'
     and privilege_type = 'EXECUTE'
 ), 'public cannot execute full save');
-select ok(not has_function_privilege('anon', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'anon cannot execute full save');
-select ok(not has_function_privilege('authenticated', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'authenticated cannot execute full save');
-select ok(has_function_privilege('service_role', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'service role can execute full save');
+select ok(not has_function_privilege('anon', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'anon cannot execute full save');
+select ok(not has_function_privilege('authenticated', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'authenticated cannot execute full save');
+select ok(has_function_privilege('service_role', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'service role can execute full save');
 select ok(not has_function_privilege('service_role', 'public.accept_character_quest(uuid,text,jsonb)', 'EXECUTE'), 'service role cannot call dormant accept RPC');
 select ok(not has_function_privilege('service_role', 'public.advance_character_quest_requirement(uuid,text,text)', 'EXECUTE'), 'service role cannot call dormant advancement RPC');
 select ok(not has_function_privilege('service_role', 'public.complete_character_quest(uuid,text)', 'EXECUTE'), 'service role cannot call dormant completion RPC');
@@ -38,7 +40,7 @@ values ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000
 set local role service_role;
 select lives_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','rookguard_zone2',5,8,1,0,100,100,0,0,
+    '20000000-0000-0000-0000-000000000002','rookguard_zone2',5,8,1,0,100,100,0,0,0,
     '[]','[]','[]','[]','[]','[]','[]'
   )$$,
   'fresh character saves empty non-null collections'
@@ -51,7 +53,7 @@ select is((select running_distance_remainder from public.characters where id = '
 set local role service_role;
 select lives_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','rookguard_zone2',6,9,2,25,90,80,1,25,
+    '20000000-0000-0000-0000-000000000002','rookguard_zone2',6,9,2,25,90,80,41,1,25,
     '[{"skill_id":"running","level":1,"current_experience":0},{"skill_id":"unarmed_combat","level":1,"current_experience":5}]',
     '[{"slot":"main_hand","item_id":"training_axe"}]',
     '[{"item_id":"cloth_boots","quantity":2}]',
@@ -64,6 +66,7 @@ select lives_ok(
 );
 reset role;
 select is((select level from public.characters where id = '20000000-0000-0000-0000-000000000002'), 2, 'full save replaces character level');
+select is((select coins from public.characters where id = '20000000-0000-0000-0000-000000000002'), 41, 'full save stores coins');
 select is((select running_distance_remainder from public.characters where id = '20000000-0000-0000-0000-000000000002'), 25::double precision, 'full save stores Running remainder');
 select is((select current_experience from public.character_skills where character_id = '20000000-0000-0000-0000-000000000002' and skill_id = 'unarmed_combat'), 5, 'action-learned Unarmed persists normally');
 select is((select quantity from public.character_inventory where character_id = '20000000-0000-0000-0000-000000000002' and item_id = 'cloth_boots'), 2, 'inventory replacement persists');
@@ -73,7 +76,7 @@ select is((select partial_count from public.character_quest_requirements where c
 set local role service_role;
 select lives_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','rookguard_zone2',6,9,2,25,90,80,1,25,
+    '20000000-0000-0000-0000-000000000002','rookguard_zone2',6,9,2,25,90,80,41,1,25,
     '[{"skill_id":"running","level":1,"current_experience":0},{"skill_id":"unarmed_combat","level":1,"current_experience":5}]',
     '[{"slot":"main_hand","item_id":"training_axe"}]',
     '[{"item_id":"cloth_boots","quantity":2}]',
@@ -90,7 +93,7 @@ select is((select count(*)::integer from public.character_inventory where charac
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,0,100,
+    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,41,0,100,
     '[{"skill_id":"running","level":1,"current_experience":0}]','[]','[]','[]','[]','[]','[]'
   )$$,
   'P0001', 'invalid_character_snapshot', 'remainder 100 is rejected'
@@ -101,7 +104,7 @@ select is((select level from public.characters where id = '20000000-0000-0000-00
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,0,1,
+    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,41,0,1,
     '[]','[]','[]','[]','[]','[]','[]'
   )$$,
   'P0001', 'unlearned_running_remainder', 'nonzero remainder without Running is rejected'
@@ -112,7 +115,7 @@ select is((select running_distance_remainder from public.characters where id = '
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,0,0,
+    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,41,0,0,
     '[]','[]','[]','[]','[]','[]',
     '[{"quest_id":"completed_bad_partial","status":"completed","accepted_at":"2026-07-22T20:00:00Z","completed_at":"2026-07-22T21:00:00Z","requirement_count":1,"requirements":[{"requirement_id":"return","current_count":1,"required_count":1,"sequence_index":0,"partial_count":0.5}]}]'
   )$$,
@@ -124,7 +127,7 @@ select is((select count(*)::integer from public.character_quests where character
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,0,0,
+    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,41,0,0,
     '[]','[]','[{"item_id":"cloth_hood","quantity":1}]','[]',
     '[{"element_mark_id":"fire","specialization_mark_id":"attack","depth":1}]','[]','[]'
   )$$,
@@ -138,7 +141,7 @@ select is((select quest_id from public.character_quests where character_id = '20
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,0,0,
+    '20000000-0000-0000-0000-000000000002','zone_1',1,1,9,0,100,100,41,0,0,
     '[]','[]','[]','[]','[]','[]',
     '[{"quest_id":"early_return","status":"active","accepted_at":"2026-07-22T20:00:00Z","completed_at":null,"requirement_count":2,"requirements":[{"requirement_id":"work","current_count":0,"required_count":1,"sequence_index":0,"partial_count":0},{"requirement_id":"return","current_count":1,"required_count":1,"sequence_index":1,"partial_count":0}]}]'
   )$$,

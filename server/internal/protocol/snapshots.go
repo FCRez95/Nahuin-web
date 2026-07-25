@@ -209,6 +209,7 @@ func BuildCharacterSummaryResponse(registry *content.Registry, player *world.Run
 		CurrentHP:        player.CurrentHP,
 		MaxHP:            finalStats.MaxHP,
 		CurrentMana:      player.CurrentMana,
+		Coins:            player.Coins,
 		MaxMana:          finalStats.MaxMana,
 		Skills:           player.Stats.Skills,
 		FinalBattleStats: finalStats,

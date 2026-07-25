@@ -39,6 +39,9 @@ func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
 	if player.MagicSpecializationPoints != 2 {
 		t.Fatalf("expected 2 magic specialization points, got %d", player.MagicSpecializationPoints)
 	}
+	if player.Coins != 17 {
+		t.Fatalf("expected 17 coins, got %d", player.Coins)
+	}
 
 	if !player.IsFirstLogin {
 		t.Fatal("expected first-login flag to load")
@@ -49,6 +52,16 @@ func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
 	}
 
 	assertSkillsJSON(t, player.Stats.Skills, "{}")
+}
+
+func TestCharacterRowCoinsDefaultToZeroWhenAbsent(t *testing.T) {
+	var row characterRow
+	if err := json.Unmarshal([]byte(`{"id":"character-1"}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Coins != 0 {
+		t.Fatalf("absent coins decoded as %d", row.Coins)
+	}
 }
 
 func TestLoadRuntimePlayerInitializesOnlyLoadedSkillRows(t *testing.T) {
@@ -171,6 +184,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 		Position:       world.Position{X: 31.5, Y: 42.25},
 		CurrentHP:      82,
 		CurrentMana:    44,
+		Coins:          1234,
 		Stats:          stats,
 		CharacterLevel: character.Progress{Level: 4, CurrentExperience: 75, ExperienceToNext: character.ExperienceToNextCharacterLevel(4)},
 		Equipment: content.PlayerEquipment{
@@ -226,6 +240,9 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	}
 	if payload.CurrentHP != 82 || payload.CurrentMana != 44 {
 		t.Fatalf("expected saved hp/mana 82/44, got %d/%d", payload.CurrentHP, payload.CurrentMana)
+	}
+	if payload.Coins != 1234 {
+		t.Fatalf("expected saved coins 1234, got %d", payload.Coins)
 	}
 	if payload.MagicSpecializationPoints != 1 {
 		t.Fatalf("expected 1 magic specialization point, got %d", payload.MagicSpecializationPoints)
@@ -292,6 +309,7 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		t.Fatal(err)
 	}
 	for _, required := range []string{
+		`"p_coins":0`,
 		`"p_skills":[]`,
 		`"p_equipment":[]`,
 		`"p_inventory":[]`,
@@ -307,6 +325,10 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 
 	tests := map[string]func(*world.RuntimePlayer){
 		"NaN coordinate": func(player *world.RuntimePlayer) { player.Position.X = math.NaN() },
+		"negative coins": func(player *world.RuntimePlayer) { player.Coins = -1 },
+		"coins above maximum": func(player *world.RuntimePlayer) {
+			player.Coins = world.MaxCharacterCoins + 1
+		},
 		"invalid skill": func(player *world.RuntimePlayer) {
 			player.Stats.Skills.Running = &character.Progress{Level: 1, ExperienceToNext: 50, CurrentExperience: 50}
 		},
@@ -379,6 +401,7 @@ func newTestCharacterStore(
 				CurrentExperience:         0,
 				CurrentHP:                 100,
 				CurrentMana:               100,
+				Coins:                     17,
 				MagicSpecializationPoints: 2,
 				RunningDistanceRemainder:  runningDistanceRemainder,
 				IsFirstLogin:              true,

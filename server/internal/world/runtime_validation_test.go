@@ -34,9 +34,13 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 	}
 
 	tests := map[string]func(*RuntimePlayer){
-		"NaN position": func(player *RuntimePlayer) { player.Position.X = math.NaN() },
-		"negative HP":  func(player *RuntimePlayer) { player.CurrentHP = -1 },
-		"bad level":    func(player *RuntimePlayer) { player.CharacterLevel.ExperienceToNext = 99 },
+		"NaN position":   func(player *RuntimePlayer) { player.Position.X = math.NaN() },
+		"negative HP":    func(player *RuntimePlayer) { player.CurrentHP = -1 },
+		"negative coins": func(player *RuntimePlayer) { player.Coins = -1 },
+		"coins above maximum": func(player *RuntimePlayer) {
+			player.Coins = MaxCharacterCoins + 1
+		},
+		"bad level": func(player *RuntimePlayer) { player.CharacterLevel.ExperienceToNext = 99 },
 		"unknown item": func(player *RuntimePlayer) {
 			player.Inventory = []character.InventoryItem{{ItemID: "missing", Quantity: 1}}
 		},

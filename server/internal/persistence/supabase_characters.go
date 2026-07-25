@@ -42,6 +42,7 @@ type characterRow struct {
 	CurrentExperience         int     `json:"current_experience"`
 	CurrentHP                 int     `json:"current_hp"`
 	CurrentMana               int     `json:"current_mana"`
+	Coins                     int     `json:"coins"`
 	MagicSpecializationPoints int     `json:"magic_specialization_points"`
 	RunningDistanceRemainder  float64 `json:"running_distance_remainder"`
 	IsFirstLogin              bool    `json:"is_first_login"`
@@ -93,6 +94,7 @@ type saveRuntimeCharacterStatePayload struct {
 	CurrentExperience         int                                `json:"p_current_experience"`
 	CurrentHP                 int                                `json:"p_current_hp"`
 	CurrentMana               int                                `json:"p_current_mana"`
+	Coins                     int                                `json:"p_coins"`
 	MagicSpecializationPoints int                                `json:"p_magic_specialization_points"`
 	RunningDistanceRemainder  float64                            `json:"p_running_distance_remainder"`
 	Skills                    []characterSkillSaveRow            `json:"p_skills"`
@@ -280,6 +282,7 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 		},
 		CurrentHP:                 characterRecord.CurrentHP,
 		CurrentMana:               characterRecord.CurrentMana,
+		Coins:                     characterRecord.Coins,
 		Stats:                     stats,
 		Equipment:                 equipment,
 		Inventory:                 inventory,
@@ -343,7 +346,7 @@ func (store *SupabaseCharacterStore) loadCharacter(
 		"characters",
 		url.Values{
 			"id":     []string{"eq." + characterID},
-			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,magic_specialization_points,running_distance_remainder,is_first_login"},
+			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,coins,magic_specialization_points,running_distance_remainder,is_first_login"},
 			"limit":  []string{"1"},
 		},
 		accessToken,
@@ -771,6 +774,9 @@ func buildSaveRuntimeCharacterStatePayload(player *world.RuntimePlayer) (saveRun
 	if player.CurrentHP < 0 || player.CurrentMana < 0 || player.MagicSpecializationPoints < 0 {
 		return saveRuntimeCharacterStatePayload{}, errors.New("invalid negative durable scalar")
 	}
+	if player.Coins < 0 || player.Coins > world.MaxCharacterCoins {
+		return saveRuntimeCharacterStatePayload{}, errors.New("invalid coin balance")
+	}
 	for _, skillID := range content.AllSkillIDs() {
 		if progress := character.SkillProgress(&player.Stats.Skills, skillID); progress != nil {
 			if err := validateSaveProgress(*progress, character.ExperienceToNextSkillLevel); err != nil {
@@ -804,6 +810,7 @@ func buildSaveRuntimeCharacterStatePayload(player *world.RuntimePlayer) (saveRun
 		CurrentExperience:         player.CharacterLevel.CurrentExperience,
 		CurrentHP:                 player.CurrentHP,
 		CurrentMana:               player.CurrentMana,
+		Coins:                     player.Coins,
 		MagicSpecializationPoints: player.MagicSpecializationPoints,
 		RunningDistanceRemainder:  player.RunningDistanceRemainder,
 		Skills:                    buildSkillSaveRows(player.Stats.Skills),

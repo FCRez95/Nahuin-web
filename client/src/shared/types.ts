@@ -378,6 +378,7 @@ export type CharacterSummaryResponse = {
   maxHp: number;
   currentMana: number;
   maxMana: number;
+  coins: number;
   skills: Skills;
   finalBattleStats: FinalBattleStats;
   equipment: PlayerEquipment;

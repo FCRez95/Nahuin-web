@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,13 @@ func TestCharacterSummaryRequiresBearerOwnershipBeforeLiveLookup(t *testing.T) {
 	server.CharacterSummaryHandler(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("owned summary failed: %d %s", recorder.Code, recorder.Body.String())
+	}
+	var summary map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if coins, ok := summary["coins"].(float64); !ok || coins != 0 {
+		t.Fatalf("owner summary coins = %#v", summary["coins"])
 	}
 
 	for _, test := range []struct {

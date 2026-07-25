@@ -2315,6 +2315,23 @@ input:focus {
   padding: 8px;
 }
 
+.game-client-character-inventory-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.game-client-character-coins {
+  color: #d6c79e;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .game-client-character-equipment-body {
   display: grid;
   grid-template-areas:
@@ -2854,6 +2871,15 @@ input:focus {
   .game-client-character-inventory-column h3,
   .game-client-character-magic-column h3 {
     font-size: 12px;
+  }
+
+  .game-client-character-inventory-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-client-character-coins {
+    font-size: 10px;
+    text-align: left;
   }
 
   .game-client-character-stat-list,

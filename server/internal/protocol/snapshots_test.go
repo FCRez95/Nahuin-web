@@ -172,6 +172,42 @@ func TestPlayerToSnapshotUsesLevelAdjustedMaxVitals(t *testing.T) {
 	}
 }
 
+func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
+	registry := testContentRegistry(t)
+	player := world.RuntimePlayer{
+		PlayerID:       "player-1",
+		ZoneID:         world.ZoneRookGuard2,
+		CharacterLevel: character.Progress{Level: 1},
+		Stats:          character.NewBasePlayerStats(),
+		Coins:          1_000,
+	}
+	other := player
+	other.PlayerID = "other"
+	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, &player, []world.RuntimePlayer{other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := []any{
+		PlayerToSnapshot(player),
+		worldSnapshot,
+		BuildPlayerJoinedMessage(&player),
+		BuildPlayerMovedMessage(player),
+	}
+	for _, message := range messages {
+		encoded, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), `"coins"`) {
+			t.Fatalf("shared message leaked coins: %s", encoded)
+		}
+	}
+	summary := BuildCharacterSummaryResponse(registry, &player)
+	if summary.Coins != 1_000 {
+		t.Fatalf("owner summary coins = %d", summary.Coins)
+	}
+}
+
 func testContentRegistry(t *testing.T) *content.Registry {
 	t.Helper()
 	registry, err := content.NewDefaultRegistry()

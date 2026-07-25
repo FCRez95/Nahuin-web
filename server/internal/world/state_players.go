@@ -25,6 +25,7 @@ const (
 	playerMovementMinimumAllowedDistance = 0.1
 	playerCollisionSeparationEpsilon     = 0.001
 	RunningDistancePerAward              = 100.0
+	MaxCharacterCoins                    = 2_147_483_647
 )
 
 type PlayerPositionValidationOptions struct {
@@ -86,6 +87,7 @@ type RuntimePlayer struct {
 	Stats                     character.PlayerStats     `json:"stats"`
 	Equipment                 content.PlayerEquipment   `json:"equipment"`
 	Inventory                 []character.InventoryItem `json:"inventory"`
+	Coins                     int                       `json:"-"`
 	LastAttackUnix            int64                     `json:"-"`
 	NextSpellCastUnix         int64                     `json:"-"`
 	LastPositionUnix          int64                     `json:"-"`

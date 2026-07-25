@@ -14,6 +14,7 @@ type CharacterSummaryResponse struct {
 	CurrentHP        int                        `json:"currentHp"`
 	MaxHP            int                        `json:"maxHp"`
 	CurrentMana      int                        `json:"currentMana"`
+	Coins            int                        `json:"coins"`
 	MaxMana          int                        `json:"maxMana"`
 	Skills           character.Skills           `json:"skills"`
 	FinalBattleStats character.FinalBattleStats `json:"finalBattleStats"`

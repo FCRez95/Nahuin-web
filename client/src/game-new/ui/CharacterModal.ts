@@ -17,6 +17,7 @@ import {
   MAGIC_TIER_EXTRA_EFFECT,
   specializationsForElement
 } from "../magic/magicCatalog";
+import { formatCoinAmount } from "./coinFormatting";
 import {
   appendMetadata,
   formatItemType,
@@ -420,7 +421,15 @@ export class CharacterModal {
 
     const inventory = document.createElement("section");
     inventory.className = "game-client-character-inventory-column";
-    inventory.append(sectionTitle("Inventory"), this.renderInventory(summary));
+    const inventoryHeader = document.createElement("div");
+    inventoryHeader.className = "game-client-character-inventory-header";
+    const coins = document.createElement("span");
+    const formattedCoins = formatCoinAmount(summary.coins);
+    coins.className = "game-client-character-coins";
+    coins.textContent = `Coins: ${formattedCoins}`;
+    coins.setAttribute("aria-label", `Total coins: ${formattedCoins}`);
+    inventoryHeader.append(sectionTitle("Inventory"), coins);
+    inventory.append(inventoryHeader, this.renderInventory(summary));
 
     view.append(equipment, details, inventory);
     return view;
