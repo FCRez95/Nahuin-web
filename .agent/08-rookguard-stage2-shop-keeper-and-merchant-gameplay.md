@@ -27,6 +27,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - [x] (2026-07-25 01:55Z) Confirmed that the current code contains no partial merchant implementation, placeholder buy/sell action IDs, or merchant-specific runtime branch. The existing action-dialogue registry, action content, Healer action, world mutation, protocol, controller, and visuals remain live and must not be removed or repurposed.
 - [x] (2026-07-25 01:55Z) Verified the baseline. All Go packages except `internal/combat` pass; the full Go sweep retains exactly the four recorded action-six weapon-lesson failures. All 13 client test files and 31 tests pass. TypeScript and the Vite production build pass with only the existing large-chunk warning. The local Supabase stack is stopped, so no database test was run during plan authoring. The worktree was clean before this plan file was created.
 - [x] (2026-07-25 01:55Z) Created this implementation-ready ExecPlan. No application code, map data, migration, database record, active documentation, or test behavior was changed.
+- [x] (2026-07-25 02:54Z) Reviewed the committed plan against the current repository and incorporated every accepted finding: both RPC-coupled pgTAP files, exact sell-stack correlation, a complete failure payload and fatal `invalid_payload` behavior, named world direction and coin-bound interfaces, shared coin-formatting and stylesheet locations, canonical `pnpm` commands, executable loopback startup commands, the clean pre-revision baseline, and the current one-file tracked amendment state. No application code changed.
 - [ ] Milestone 1: add the merchant content model, registry, interaction discriminant, and unplaced Shop Keeper content while leaving live gameplay unchanged.
 - [ ] Milestone 2: add zero-start durable coins across runtime validation, Supabase load/save, authenticated character summaries, and the Character Menu Inventory header.
 - [ ] Milestone 3: add merchant interaction payloads, atomic world transactions, requester-only WebSocket commands, the correlated Shop controller, and the responsive Shop modal while keeping the Shop Keeper unplaced in production.
@@ -82,14 +83,20 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - Observation: The WebSocket command loop is serial for one connection.
   Evidence: `server/internal/transport/websocket.go` reads one message, awaits its handler, and only then reads the next. The browser controller can additionally allow one pending trade. TCP/WebSocket delivery does not duplicate application frames by itself, so no automatic retry or replay ledger is needed for this milestone.
 
-- Observation: The current full-save SQL test freezes the exact RPC signature.
-  Evidence: `supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql` asserts that exactly one current `save_runtime_character_state` overload exists and invokes it in every success/failure scenario. The coin migration must replace the service-role-only signature, and the prior full-save test must be updated to pass and assert `p_coins`; adding only a new coin test would leave the older test failing against the new schema.
+- Observation: Two existing pgTAP files freeze and positionally invoke the exact full-save RPC signature.
+  Evidence: `supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql` asserts the current signature and privileges and invokes it as authenticated and service role. `supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql` also asserts that exactly one current overload exists and invokes it in every success/failure scenario. Repository-wide search finds no other pgTAP reference to `save_runtime_character_state`. The coin migration must update both existing files to pass `p_coins` immediately after current mana; adding only a new coin test would leave both older tests failing against the new schema.
 
 - Observation: The browser test suite uses the default Node Vitest environment and has no DOM emulator dependency.
   Evidence: current tests exercise controllers, pure state, wire types, and visual lookup helpers but do not instantiate the HTML modals. Merchant controller and pure view-model behavior should receive automated coverage without adding an unrelated DOM library; exact responsive modal rendering remains a build plus real-browser acceptance check.
 
 - Observation: The current integer formatter does not add thousands separators.
   Evidence: `client/src/game-new/ui/itemDetails.ts::formatNumber` returns `String(value)` for integers. The coin presentation needs a dedicated deterministic formatter so `1000` renders as `1,000` without changing combat/item number presentation.
+
+- Observation: Client package management and modal styling each have one canonical repository location.
+  Evidence: `client/pnpm-lock.yaml`, `client/pnpm-workspace.yaml`, `README.md`, and `docs/development.md` prescribe `pnpm`; there is no npm lockfile. `client/src/styles.css` owns the Character, conversation, information, and Loot modal rules, including the mobile-landscape backdrop selector group at its current lines 472–475. Merchant commands must use `pnpm`, and the new backdrop and responsive rules belong in that stylesheet.
+
+- Observation: The initial plan draft was committed and clean before this requested amendment; the plan is no longer untracked.
+  Evidence: `git log -1 -- .agent/08-rookguard-stage2-shop-keeper-and-merchant-gameplay.md` reports commit `21c3502`. Before review edits, `git status --short --branch` reported only `## quests-npc`; after them it reports that same branch plus a tracked modification to this plan and no other change. The executable baseline must never describe the plan as an untracked `??` file.
 
 - Observation: The current baseline is intentionally not fully green.
   Evidence: `GOCACHE=/tmp/nahuin-go-cache go test ./...` fails only `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts` for axe, sword, club, and distance lessons because action six finds the slime already dead. All other Go packages pass. The client has 13 passing files and 31 passing tests; its build transforms 814 modules and retains only the known chunk-size warning.
@@ -158,6 +165,22 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - Decision: Send separate `buy_from_merchant` and `sell_to_merchant` request shapes and unified `merchant_trade_succeeded` / `merchant_trade_failed` responses.
   Rationale: Separate commands make illegal client payload combinations harder to express—buy identifies a catalog item, while sell identifies an inventory stack. A unified result lets one controller apply the same authoritative balance and inventory replacement.
   Date/Author: 2026-07-25 / Codex.
+
+- Decision: Return the authoritative `inventoryItemId` on sell success in addition to the canonical `itemId`.
+  Rationale: The sell request identifies one inventory stack instance. Returning the exact stack resolved under the world lock lets the controller correlate the same identity even when an exact-quantity sale removes that stack, while `itemId` remains useful for catalog lookup and presentation. Buy success omits `inventoryItemId`.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Make trade-failure direction mandatory and treat `invalid_payload` as fatal to the current Shop session.
+  Rationale: The WebSocket command type always tells the server whether a rejected request was a buy or sell, even when its body cannot be decoded. A malformed request indicates a stale or defective client contract, so the client closes without retry and requires a fresh interaction instead of continuing from potentially invalid local state.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Define `world.MerchantTradeDirection` with explicit Buy and Sell constants and `world.MaxCharacterCoins` as the single Go coin bound.
+  Rationale: These are domain rules used by runtime validation and atomic mutation. Naming them in `world` keeps that package independent from transport protocol types while allowing transport to perform one explicit conversion for wire messages.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Share coin formatting through `client/src/game-new/ui/coinFormatting.ts` and keep all new modal styling in `client/src/styles.css`.
+  Rationale: Character and Merchant modals must render identical deterministic balances. A shared pure helper prevents presentation drift, and extending the existing stylesheet and mobile-landscape selector preserves the current modal layout architecture.
+  Date/Author: 2026-07-25 / User and Codex.
 
 - Decision: Keep trade success and failure requester-only.
   Rationale: Coins and inventory are private, and a trade does not visibly change equipment or the world. Nearby players require no update.
@@ -313,7 +336,11 @@ Add this scalar to `world.RuntimePlayer` near inventory/equipment durable state:
 
     Coins int `json:"-"`
 
-Use `json:"-"` because runtime players are copied internally and projected through explicit protocol types; do not accidentally expose coins through raw runtime serialization. Define one shared Go upper bound equal to PostgreSQL signed `integer` maximum, `2_147_483_647`, in the world or character domain and use it for runtime/save/trade validation. Valid coins satisfy:
+In `server/internal/world/state_players.go`, define the one shared Go upper bound:
+
+    const MaxCharacterCoins = 2_147_483_647
+
+Use `json:"-"` because runtime players are copied internally and projected through explicit protocol types; do not accidentally expose coins through raw runtime serialization. Use `world.MaxCharacterCoins` for runtime, save-payload, protocol, and trade validation. Do not repeat an unnamed numeric upper bound elsewhere. Valid coins satisfy:
 
     0 <= Coins <= 2_147_483_647
 
@@ -348,7 +375,14 @@ Update `server/internal/persistence/supabase_characters.go`:
 
 Update `server/internal/persistence/supabase_characters_test.go` to prove a nonzero loaded balance, a nonzero emitted `p_coins`, zero default behavior, and negative/above-bound rejection without filtering or mutation.
 
-Update the existing full-save pgTAP file for the new exact signature and argument order. Add focused assertions in:
+Update both existing RPC-coupled pgTAP files for the new exact signature and positional argument order:
+
+    supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql
+    supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql
+
+In both files, change every live-signature and privilege assertion to the new overload, add or retain an explicit absence assertion for the exact pre-coin overload, pass `p_coins` immediately after `p_current_mana` in every invocation, and assert a representative saved coin value where the fixture already verifies the character row. Keep their older historical-overload absence checks and their original quest, rollback, privilege, and collection coverage intact and adjust each pgTAP plan count exactly.
+
+Add focused assertions in:
 
     supabase/tests/20260725020000_rookguard_merchant_coins_test.sql
 
@@ -364,13 +398,19 @@ Add:
 
 to `protocol.CharacterSummaryResponse` and populate it in `BuildCharacterSummaryResponse`. Add `coins: number` to the TypeScript `CharacterSummaryResponse`. Do not add coins to Go or TypeScript `PlayerSnapshot`, world snapshots, player joined/moved messages, dev player response, or zone broadcasts.
 
+Create `client/src/game-new/ui/coinFormatting.ts` with:
+
+    export function formatCoinAmount(value: number): string
+
+The function accepts only finite, safe, non-negative integers, throws `RangeError` for every other input, and uses `Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })` or an equivalent stable formatter. Require `formatCoinAmount(0) == "0"`, `formatCoinAmount(1000) == "1,000"`, and invalid-input rejection in `client/src/game-new/ui/coinFormatting.test.ts`. Both Character and Merchant modals import this helper. Do not couple either modal to the other, and do not change the existing generic item/combat `formatNumber`.
+
 In `client/src/game-new/ui/CharacterModal.ts`, replace the Inventory column's single `sectionTitle("Inventory")` node with a dedicated header container:
 
     Inventory                         Coins: 1,000
 
-The left child is still an `h3` with exact text `Inventory`. The right child is a non-interactive text element with accessible label `Total coins: 1,000` and visible text `Coins: 1,000`. Add a deterministic `formatCoinAmount` helper using `Intl.NumberFormat("en-US", { maximumFractionDigits: 0 })` or an equivalent stable integer formatter; require `formatCoinAmount(0) == "0"` and `formatCoinAmount(1000) == "1,000"`. Do not change the existing generic item/combat `formatNumber`.
+The container class is `game-client-character-inventory-header`. Its left child is still an `h3` with exact text `Inventory`. Its right child uses class `game-client-character-coins` and is a non-interactive text element with accessible label `Total coins: 1,000` and visible text `Coins: 1,000`.
 
-Style the header as a two-column row with the balance right-aligned and visually secondary but readable. On narrow screens it may wrap to a second line beneath `Inventory`; it must not overflow the Inventory column or shrink the item grid. Add pure formatter/header-state coverage without introducing a DOM emulation dependency, and verify the exact layout in the browser at desktop and narrow widths.
+Add the header classes and responsive rules to `client/src/styles.css`, alongside the existing Character modal styles. Style the header as a two-column row with the balance right-aligned and visually secondary but readable. On narrow screens it may wrap to a second line beneath `Inventory`; it must not overflow the Inventory column or shrink the item grid. Add pure formatter/header-state coverage without introducing a DOM emulation dependency, and verify the exact layout in the browser at desktop and narrow widths.
 
 ## Target Merchant Interaction And Wire Contract
 
@@ -437,19 +477,33 @@ Use a shared direction on result messages:
 Define the success payload:
 
     type MerchantTradeSucceededPayload struct {
-        RequestID  string                     `json:"requestId"`
-        NPCID      string                     `json:"npcId"`
-        MerchantID string                     `json:"merchantId"`
-        Direction  MerchantTradeDirection     `json:"direction"`
-        ItemID     string                     `json:"itemId"`
-        Quantity   int                        `json:"quantity"`
-        UnitPrice  int                        `json:"unitPrice"`
-        TotalPrice int                        `json:"totalPrice"`
-        Coins      int                        `json:"coins"`
-        Inventory  []InventoryItemSummary     `json:"inventory"`
+        RequestID       string                 `json:"requestId"`
+        NPCID           string                 `json:"npcId"`
+        MerchantID      string                 `json:"merchantId"`
+        Direction       MerchantTradeDirection `json:"direction"`
+        ItemID          string                 `json:"itemId"`
+        InventoryItemID string                 `json:"inventoryItemId,omitempty"`
+        Quantity        int                    `json:"quantity"`
+        UnitPrice       int                    `json:"unitPrice"`
+        TotalPrice      int                    `json:"totalPrice"`
+        Coins           int                    `json:"coins"`
+        Inventory       []InventoryItemSummary `json:"inventory"`
     }
 
-and message type `merchant_trade_succeeded`. Define failure with request ID, NPC ID, direction when known, and stable reason, under `merchant_trade_failed`. Validate success builders: all IDs trimmed and bounded to 128 UTF-8 bytes, canonical direction, positive quantity/unit/total, `totalPrice == unitPrice * quantity` without overflow, valid balance, and a valid inventory summary.
+and message type `merchant_trade_succeeded`. For Buy, `InventoryItemID` must be empty and omitted. For Sell, it must be the non-empty, trimmed, at-most-128-byte instance ID of the inventory stack the server resolved under the world lock, even when the sale removes that stack. `ItemID` is always the canonical item definition ID.
+
+Define the failure payload exactly:
+
+    type MerchantTradeFailedPayload struct {
+        RequestID string                 `json:"requestId"`
+        NPCID     string                 `json:"npcId"`
+        Direction MerchantTradeDirection `json:"direction"`
+        Reason    string                 `json:"reason"`
+    }
+
+and wrap it in message type `merchant_trade_failed`. Direction is always present and canonical because the outer WebSocket command selected the buy or sell handler before payload decoding. Trim the decoded request and NPC IDs. If an ID is blank, exceeds 128 UTF-8 bytes, or cannot be recovered because JSON decoding failed, send it as the empty string rather than reflecting invalid input; otherwise preserve it so a well-formed pending client operation can correlate the failure. Except for `invalid_payload`, builders require non-empty valid request and NPC IDs. Validate every reason against the closed public-reason set below.
+
+Validate success builders: all required IDs trimmed and bounded to 128 UTF-8 bytes, branch-correct `InventoryItemID`, canonical direction, positive quantity/unit/total, `totalPrice == unitPrice * quantity` without overflow, a balance from zero through `world.MaxCharacterCoins`, and a valid inventory summary.
 
 Map failures to these exact public reasons:
 
@@ -467,36 +521,46 @@ Map failures to these exact public reasons:
 
 Malformed/blank/oversized fields, non-positive quantity, and multiplication outside the supported range are `invalid_payload`. A missing runtime NPC is `npc_not_found`. A non-merchant NPC, missing merchant registry/definition, or invalid internal direction is `trade_unavailable`. An unknown item, unlisted item, missing price direction, or unresolved inventory item definition is `item_unavailable`. Selling a valid stack with too little quantity is `insufficient_quantity`. Selling above the maximum supported balance is `coin_limit`.
 
+The client treats `invalid_payload` as a fatal protocol fault for the current Shop session: settle any active trade, close the modal, show a status requiring the player to speak with the Shop Keeper again, and do not retry. When the server recovered a valid request ID, correlate it normally. An `invalid_payload` response with an empty request ID still closes the currently pending trade of the same direction; ignore it when there is no pending trade. This exception exists only because malformed JSON cannot carry a trustworthy correlation ID, and the connection permits one pending serial trade.
+
 Extend `ServerMessage` with exact TypeScript success/failure types; do not rely on the final `{ type: string }` escape branch for merchant behavior.
 
 ## Target Authoritative Transaction Contract
 
 Create `server/internal/world/state_merchants.go` with:
 
+    type MerchantTradeDirection string
+
+    const (
+        MerchantTradeDirectionBuy  MerchantTradeDirection = "buy"
+        MerchantTradeDirectionSell MerchantTradeDirection = "sell"
+    )
+
     type MerchantTradeRequest struct {
-        PlayerID       string
-        NPCID          string
-        Direction      protocol-free world direction type
-        ItemID         string
+        PlayerID        string
+        NPCID           string
+        Direction       MerchantTradeDirection
+        ItemID          string
         InventoryItemID string
-        Quantity       int
+        Quantity        int
     }
 
-Do not import the protocol package into world. Define the direction in `world` or `content` and convert it when building protocol messages.
+These are `world.MerchantTradeDirection`, `world.MerchantTradeDirectionBuy`, and `world.MerchantTradeDirectionSell`. Do not import the protocol package into world. In `server/internal/transport/websocket_merchants.go`, convert the successful world direction explicitly to the same-valued `protocol.MerchantTradeDirection`; reject an unexpected world value as `trade_unavailable`.
 
 Return:
 
     type MerchantTradeResult struct {
-        PlayerID  string
-        NPCID     string
-        MerchantID string
-        Direction MerchantTradeDirection
-        ItemID    string
-        Quantity  int
-        UnitPrice int
-        TotalPrice int
-        Coins     int
-        Inventory []character.InventoryItem
+        PlayerID        string
+        NPCID           string
+        MerchantID      string
+        Direction       MerchantTradeDirection
+        ItemID          string
+        InventoryItemID string
+        Quantity        int
+        UnitPrice       int
+        TotalPrice      int
+        Coins           int
+        Inventory       []character.InventoryItem
     }
 
 Expose:
@@ -523,7 +587,7 @@ Use stable sentinel errors internally so transport can map the public reasons wi
 
 Add `character.TakeInventoryItemQuantity(inventory, inventoryItemID, quantity)` or an equivalently named all-or-nothing helper. It returns the removed item with the requested quantity, changes no state when the stack is absent or insufficient, decrements a larger stack, and removes an exact stack. Make the existing `TakeInventoryItem` delegate with quantity one so equipment retains behavior and one removal implementation owns the invariants.
 
-For buy, use the canonical item definition and existing stack behavior after overflow prevalidation. For sell, remove only the requested inventory quantity. Never inspect or mutate `PlayerEquipment`; equipped items are unsellable until the existing unequip path returns them to inventory.
+For buy, use the canonical item definition and existing stack behavior after overflow prevalidation, and return an empty `InventoryItemID`. For sell, remove only the requested inventory quantity and return the exact resolved stack instance ID in `InventoryItemID`, including when the row was removed. Never inspect or mutate `PlayerEquipment`; equipped items are unsellable until the existing unequip path returns them to inventory.
 
 Every error must leave a deep copy of the complete player unchanged: coins, inventory, equipment, HP, mana, progression, skills, magic, quests, targets, effects, cooldowns, and prepared spell. A success changes only coins and inventory. It emits no quest or skill action fact and invokes no persistence adapter.
 
@@ -549,7 +613,7 @@ The controller opens from `NPCController.applyStarted` when the interaction disc
 
 For a buy, the controller sends NPC ID, catalog item ID, selected quantity, and request ID. For a sell, it sends NPC ID, selected inventory instance ID, selected quantity, and request ID. Disable tabs, item selection, quantity controls, and the transaction button while pending so double clicks cannot create concurrent requests.
 
-Correlate a success by request ID, active generation, NPC ID, merchant ID, direction, selected item identity, and expected quantity. On a correlated success, replace coins and inventory from the authoritative response, reconcile the selected stack, clamp/reset quantity to one, and show:
+Correlate a success by request ID, active generation, NPC ID, merchant ID, direction, and expected quantity. A Buy additionally requires the response `itemId` to equal the selected catalog item and `inventoryItemId` to be absent. A Sell additionally requires both the response `inventoryItemId` to equal the selected stack instance and `itemId` to equal the canonical item ID captured from that stack when the request began. On a correlated success, replace coins and inventory from the authoritative response, reconcile the selected stack, clamp/reset quantity to one, and show:
 
     Bought <Item Name> x<quantity> for <total> coin(s).
 
@@ -561,13 +625,19 @@ Use grammatically correct singular/plural display but do not localize in this pl
 
 On `insufficient_coins`, `insufficient_quantity`, `item_unavailable`, or `coin_limit`, settle the pending request, retain the modal, and show a clear inline error. On `player_not_in_world`, `npc_not_found`, `trade_unavailable`, `wrong_zone`, `out_of_range`, or `player_dead`, settle, close the modal, and use `GameShell.setStatus` to require a new interaction.
 
+On `invalid_payload`, settle and close as a fatal protocol fault, invalidate the generation, and use `GameShell.setStatus` to show:
+
+    Trade request was rejected. Speak with the Shop Keeper again before trading.
+
+Normally require the pending request ID and direction to correlate before applying a failure. For `invalid_payload` only, an empty response request ID closes a currently pending operation of the same direction because malformed JSON may prevent the server from recovering the ID. Ignore that uncorrelatable response when no trade is pending. Never use this exception for any other failure reason.
+
 On timeout, do not resend. Close the Shop modal, invalidate its generation, and display:
 
     Trade result was not confirmed. Speak with the Shop Keeper again before trading.
 
 A late response after close is ignored for presentation. Reopening the Shop Keeper performs a new read-only `interact_npc` and receives the authoritative current coins and inventory. This is the explicit recovery mechanism while replay protection is deferred.
 
-Create `client/src/game-new/ui/MerchantModal.ts`. It is a blocking accessible dialog with:
+Create `client/src/game-new/ui/MerchantModal.ts`. It imports `formatCoinAmount` from `client/src/game-new/ui/coinFormatting.ts` and is a blocking accessible dialog with:
 
 - Title `Shop Keeper`.
 - The authored greeting.
@@ -583,6 +653,8 @@ Create `client/src/game-new/ui/MerchantModal.ts`. It is a blocking accessible di
 The Buy tab lists catalog entries with `PlayerBuyPrice`. The Sell tab derives rows from current inventory whose item ID has `PlayerSellPrice`; unsupported or buy-only future items do not become actionable. The server still revalidates every selection. The decrement control stops at one. Sell increment stops at stack quantity. Buy increment stops at the current affordable quantity when price is positive; when coins are insufficient even for one, keep quantity one but disable the Buy button and show the insufficient balance. There is no inventory-capacity limit.
 
 Add pure merchant view-model helpers and Vitest coverage for catalog order, buy/sell filtering, total calculation, affordability, stack maximum, quantity clamping, singular/plural messages, `1,000` formatting, and disabled states. Do not add jsdom solely for this plan.
+
+Add every Merchant modal and responsive class to `client/src/styles.css` next to the existing game-client modal styles. Use the backdrop class `game-client-merchant-backdrop` and add `.game-client-shell.is-mobile-landscape-fallback .game-client-merchant-backdrop` to the existing selector group that sizes Loot, Character, conversation, and information backdrops. The modal must fit the same rotated mobile-landscape fallback without clipping its balance, item list, details, quantity controls, or action button.
 
 Mount, bind, close, and destroy the modal through `GameShell`. Include it in `isBlockingInteractionOpen` so movement/tutorial ticks pause while the Shop is open. Make modal mutual exclusion explicit: Shop, conversation, and information panels cannot remain open over one another. Preserve existing Loot and Character Menu behavior; scene taps cannot reach the world through the modal overlay.
 
@@ -634,11 +706,11 @@ Run Go formatting and the focused content tests. Run the content consumers to pr
 
 ### Milestone 2: Add durable coins and Character Menu presentation
 
-Add `RuntimePlayer.Coins`, its range validation, persistence row/payload mapping, explicit select field, save validation, and test coverage. Create the coin migration and pgTAP file, then update the existing full-save test for the new exact signature and value assertions.
+Add `RuntimePlayer.Coins`, `world.MaxCharacterCoins`, range validation, persistence row/payload mapping, explicit select field, save validation, and test coverage. Create the coin migration and focused pgTAP file. Update both `supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql` and `supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql` for the new exact signature, positional `p_coins` argument, privileges, and representative value assertions.
 
 Start the local Supabase stack, reset it so every migration applies in order, and run `supabase test db`. If Docker/Supabase startup fails for an environmental reason, record exact evidence in `Surprises & Discoveries` and continue other safe work, but do not mark the database portion complete until pgTAP passes.
 
-Add coins to `CharacterSummaryResponse` in Go and TypeScript, populate the authenticated summary, and render the separate responsive Inventory header balance. Add focused protocol/HTTP assertions that the owner summary contains coins. Add a privacy regression that marshaled `PlayerSnapshot`, world snapshots for both owner and other players, join messages, and move messages contain no `coins` key.
+Add coins to `CharacterSummaryResponse` in Go and TypeScript, populate the authenticated summary, and render the separate responsive Inventory header balance. Create the shared `coinFormatting.ts` helper and its pure test, and add the Character header styles to `client/src/styles.css`. Add focused protocol/HTTP assertions that the owner summary contains coins. Add a privacy regression that marshaled `PlayerSnapshot`, world snapshots for both owner and other players, join messages, and move messages contain no `coins` key.
 
 Add pure formatting coverage for zero and thousands. Build the client and manually inspect a fixture or authenticated zero-balance character at desktop and narrow width: the Equipment tab must show `Inventory` and `Coins: 0`, not a combined overflowing heading.
 
@@ -648,11 +720,11 @@ Do not place the Shop Keeper or add trade commands. At this checkpoint, characte
 
 Add merchant interaction projection and the fourth NPC payload branch. Refactor the interaction service to accept a copied player, keeping quest behavior byte-for-byte equivalent. Add protocol validation and JSON-discrimination tests proving every branch contains exactly one payload and existing quest/information/action JSON remains unchanged except for the new union possibility.
 
-Add the quantity-aware inventory helper and exhaustive character tests. Implement `TradeWithMerchant` and focused world tests using a synthetic/injected runtime Shop Keeper. Cover missing state/registry/player/NPC/definition, non-merchant NPC, wrong merchant reference, wrong zone, exact-range success, just-outside failure, dead player after opening, invalid direction/field combinations, zero/negative/huge quantity, multiplication overflow, unknown/unlisted items, direction without a configured price, insufficient coins, exact coins, multi-quantity buy, existing-stack buy, stack overflow, missing inventory instance, insufficient/exact/partial quantity sale, row removal, maximum coin balance, equipped-only item rejection, and catalog price use rather than client values. Every failure compares a deep before/after player; every success proves only coins and inventory changed.
+Add `world.MerchantTradeDirection`, its exact Buy and Sell constants, the quantity-aware inventory helper, and exhaustive character tests. Implement `TradeWithMerchant` and focused world tests using a synthetic/injected runtime Shop Keeper. Cover missing state/registry/player/NPC/definition, non-merchant NPC, wrong merchant reference, wrong zone, exact-range success, just-outside failure, dead player after opening, invalid direction/field combinations, zero/negative/huge quantity, multiplication overflow, unknown/unlisted items, direction without a configured price, insufficient coins, exact coins, multi-quantity buy, existing-stack buy, stack overflow, missing inventory instance, insufficient/exact/partial quantity sale, row removal, maximum coin balance, equipped-only item rejection, and catalog price use rather than client values. Prove buy returns no inventory instance ID and sell returns the authoritative resolved stack ID even when the row is removed. Every failure compares a deep before/after player; every success proves only coins and inventory changed.
 
-Add the two WebSocket request handlers and requester-only response builders. Integration tests inject the runtime Shop Keeper because production placement is still absent. Prove malformed/oversized fields, unbound client, forged player identity impossibility, stale range/zone/death after initial interaction, price and quantity authority, stable error mapping, request correlation, no persistence call, no quest/skill fact from trades, ordinary talk fact from opening, and no message delivered to another player in the same or another zone.
+Add the two WebSocket request handlers, explicit world-to-protocol direction conversion, and requester-only response builders. Integration tests inject the runtime Shop Keeper because production placement is still absent. Prove malformed/oversized fields, undecodable JSON with empty recovered IDs but a required direction, unbound client, forged player identity impossibility, stale range/zone/death after initial interaction, price and quantity authority, stable error mapping, exact sell-stack identity, request correlation, no persistence call, no quest/skill fact from trades, ordinary talk fact from opening, and no message delivered to another player in the same or another zone.
 
-Add TypeScript merchant types, connection senders, controller, pure view model, modal, shell lifecycle, NPC adapter, and GameClient forwarding. Test one-pending behavior, exact request fields, success correlation, mismatched/late response rejection, buy/sell state replacement, recoverable errors, authority-loss closure, send failure, timeout closure with exact message, no automatic retry, generation invalidation, destruction, quantity boundaries, filtering, and formatting.
+Add TypeScript merchant types, connection senders, controller, pure view model, modal, shell lifecycle, NPC adapter, GameClient forwarding, and the Merchant rules in `client/src/styles.css`. Test one-pending behavior, exact request fields, buy catalog identity, sell instance-plus-canonical identity, mismatched/late response rejection, buy/sell state replacement, recoverable errors, authority-loss closure, fatal correlated `invalid_payload`, fatal empty-ID `invalid_payload` for the one pending direction, ignored empty-ID failure with no pending trade, send failure, timeout closure with exact message, no automatic retry, generation invalidation, destruction, quantity boundaries, filtering, shared formatting, and disabled states.
 
 Run focused Go race tests across content, character, world, interaction, protocol, and transport. Run all client tests, TypeScript, and the production build. At this checkpoint, complete merchant gameplay works with injected test state but the default world still contains seven NPCs, so production users cannot reach the unfinished presentation.
 
@@ -674,10 +746,14 @@ Before each milestone:
 
     git status --short --branch
 
-Expected before implementation begins:
+Expected immediately after this requested plan revision, while the tracked amendment is not yet committed:
 
     ## quests-npc
-    ?? .agent/08-rookguard-stage2-shop-keeper-and-merchant-gameplay.md
+     M .agent/08-rookguard-stage2-shop-keeper-and-merchant-gameplay.md
+
+If the plan amendment is committed before implementation, the expected output is instead the clean:
+
+    ## quests-npc
 
 Preserve any unrelated user changes that appear later. Never reset or overwrite them.
 
@@ -706,6 +782,15 @@ For Milestone 2:
 
 Expected: every migration applies, every pgTAP file reports success, zero is the default coin balance, negative coins fail, and only the new service-role full-save signature exists. Applying the remote migration is a user-owned deployment operation; do not expose or request service-role secrets in the plan log.
 
+Before accepting that result, verify all three RPC-coupled pgTAP files use the coin-bearing signature:
+
+    rg -n "save_runtime_character_state" \
+      supabase/tests/20260722010000_crys_quest_progression_and_completion_test.sql \
+      supabase/tests/20260722130000_save_and_leave_quest_journal_test.sql \
+      supabase/tests/20260725020000_rookguard_merchant_coins_test.sql
+
+Expected: every live signature and positional invocation in all three files includes the new integer argument immediately after current mana; obsolete non-coin signatures remain only in assertions that prove those overloads are absent.
+
 Then:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
@@ -713,9 +798,9 @@ Then:
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/persistence ./internal/protocol ./internal/transport
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
-    npm test
-    npx tsc --noEmit
-    npm run build
+    pnpm test
+    pnpm exec tsc --noEmit
+    pnpm run build
 
 Expected: Go passes; the client test count increases from the 31-test baseline; TypeScript passes; Vite retains at most the known large-chunk warning.
 
@@ -733,9 +818,9 @@ For Milestone 3:
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/character ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
-    npm test
-    npx tsc --noEmit
-    npm run build
+    pnpm test
+    pnpm exec tsc --noEmit
+    pnpm run build
 
 Expected: all focused race packages pass; every client test/type/build gate passes; the production placement remains seven NPCs.
 
@@ -767,9 +852,9 @@ Expected until an unrelated combat fix lands: only the four action-six subtests 
 Run the client:
 
     cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
-    npm test
-    npx tsc --noEmit
-    npm run build
+    pnpm test
+    pnpm exec tsc --noEmit
+    pnpm run build
 
 Compare map copies even though this plan must not edit them:
 
@@ -788,9 +873,19 @@ Inspect hygiene:
 
 Expected: no whitespace errors; no map JSON, historical ExecPlan, unrelated combat, magic, monster, or quest-content changes.
 
-Start the real server on an unused loopback port using the repository's normal environment procedure, then:
+Start the real server from `server/` because it loads map files through paths relative to that directory. The authenticated persistence walkthrough requires `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to be exported in this terminal as described in `docs/development.md`; do not put the service-role key in the client environment. In terminal 1:
 
-    curl -i http://127.0.0.1:<port>/healthz
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    ADDR=127.0.0.1:18080 go run ./cmd/game-server
+
+Expected startup logs include `server listening on 127.0.0.1:18080`, Supabase character loading/authorization enabled, and Supabase service-role character saving enabled. In terminal 2, point the Vite proxy at that exact server:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/client
+    NAHUIN_SERVER_URL=http://127.0.0.1:18080 pnpm exec vite --host 127.0.0.1 --port 15173 --strictPort
+
+Expected: Vite reports `http://127.0.0.1:15173/`. In terminal 3:
+
+    curl -i http://127.0.0.1:18080/healthz
 
 Expected:
 
@@ -816,6 +911,7 @@ Currency and persistence acceptance:
 - A valid runtime player may have any coin balance from zero through `2_147_483_647`.
 - Negative or above-bound runtime/save state fails before persistence.
 - Supabase rejects negative direct values and negative RPC input.
+- Both pre-existing RPC-coupled pgTAP files use the new signature and pass their preserved quest, privilege, rollback, and full-projection scenarios.
 - The new full-save RPC remains service-role-only and atomically saves coins with inventory and all prior state.
 - A failed save reattaches the exact runtime player including coins.
 - Reconnect after confirmed save-and-leave loads the saved balance.
@@ -836,6 +932,7 @@ Transaction acceptance:
 - Buying one item removes exactly one coin and adds exactly one unit.
 - Quantity trades calculate `unit price × quantity` safely.
 - Exact stack sales remove the row; partial sales decrement it.
+- Buy success omits `inventoryItemId`; sell success returns the authoritative resolved stack instance ID as well as the canonical item ID.
 - Existing-stack purchases increase one canonical stack.
 - Equipped-only items cannot be sold.
 - Moving away, changing zones, or dying after opening makes the trade fail without mutation.
@@ -852,8 +949,10 @@ Client acceptance:
 - Only one trade may be pending.
 - A correlated success replaces balance and inventory from the server response.
 - A mismatched or stale message cannot mutate current modal state.
+- A correlated or otherwise pending-direction `invalid_payload` closes the Shop with the exact fatal recovery status and never retries; an empty-ID invalid response with no pending trade is ignored.
 - A timeout sends no retry, closes the modal, displays the exact recovery message, and requires speaking again.
 - `Inventory` remains the semantic Equipment-tab section heading and `Coins: 1,000` is separately right-aligned; on narrow screens the balance wraps without clipping the grid.
+- The Merchant backdrop participates in the existing mobile-landscape fallback selector and its controls remain usable in the rotated viewport.
 - The Shop modal and existing conversation/information modals are mutually exclusive.
 - Existing Healer decline, heal, terminal confirmation, and zone-visible HP update remain unchanged.
 
@@ -899,10 +998,13 @@ For deployment, apply `20260725020000_rookguard_merchant_coins.sql` before the c
 
 ## Artifacts and Notes
 
-Plan-authoring baseline:
+Repository and validation evidence recorded during plan authoring and post-review maintenance:
 
     $ git status --short --branch
     ## quests-npc
+
+    $ git log -1 --oneline -- .agent/08-rookguard-stage2-shop-keeper-and-merchant-gameplay.md
+    21c3502 chore: create ExecPlan 08 - initial draft
 
     $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./...
     ...
@@ -913,11 +1015,14 @@ Plan-authoring baseline:
         --- FAIL: .../rookguard_distance_fighting_initiation
     all other packages: ok
 
-    $ cd client && npm test
+    $ cd client && pnpm test
     Test Files  13 passed (13)
     Tests       31 passed (31)
 
-    $ cd client && npm run build
+    $ cd client && pnpm exec tsc --noEmit
+    exit 0
+
+    $ cd client && pnpm run build
     ✓ 814 modules transformed.
     ✓ built
     (!) Some chunks are larger than 500 kB after minification.
@@ -925,11 +1030,17 @@ Plan-authoring baseline:
     $ supabase status
     failed to inspect container health: ... No such container: supabase_db_Nahuin-web
 
+After the requested review amendments, the tracked plan is the only local change:
+
+    $ git status --short --branch
+    ## quests-npc
+     M .agent/08-rookguard-stage2-shop-keeper-and-merchant-gameplay.md
+
 Append concise implementation transcripts here after each milestone: focused tests, pgTAP output, privacy JSON evidence, real server health, final catalog/placement counts, and authenticated walkthrough observations. Do not paste full noisy logs.
 
 ## Interfaces and Dependencies
 
-No new Go module, npm package, runtime service, or external API is required. Use the existing Go standard library, Coder WebSocket package, TypeScript, Vitest, Pixi, Supabase CLI, PostgreSQL, and pgTAP setup.
+No new Go module, client package, runtime service, or external API is required. Use the existing Go standard library, Coder WebSocket package, TypeScript, Vitest, Pixi, Supabase CLI, PostgreSQL, and pgTAP setup. Use `pnpm` for every client install, test, type-check, development-server, and build command.
 
 The final stable content interfaces are:
 
@@ -942,6 +1053,19 @@ The final interaction interface is:
 
     interaction.Service.Interact(player world.RuntimePlayer, npc world.RuntimeNPC) (interaction.Result, error)
     interaction.Service.Resolve(npc world.RuntimeNPC, definition content.NPCDefinition, player world.RuntimePlayer) (interaction.Result, error)
+
+The final world domain symbols in package `world` are:
+
+    const MaxCharacterCoins = 2_147_483_647
+
+    type MerchantTradeDirection string
+
+    const (
+        MerchantTradeDirectionBuy  MerchantTradeDirection = "buy"
+        MerchantTradeDirectionSell MerchantTradeDirection = "sell"
+    )
+
+Their qualified names are `world.MaxCharacterCoins`, `world.MerchantTradeDirection`, `world.MerchantTradeDirectionBuy`, and `world.MerchantTradeDirectionSell`.
 
 The final world mutation interface is:
 
@@ -968,13 +1092,20 @@ The final response types are:
     merchant_trade_succeeded
     merchant_trade_failed
 
+`protocol.MerchantTradeSucceededPayload.InventoryItemID` is omitted for Buy and required for Sell. `protocol.MerchantTradeFailedPayload.Direction` is always required. Only an `invalid_payload` failure may contain an empty request ID or NPC ID.
+
 The final client components are:
 
     client/src/game-new/merchants/MerchantController.ts
     client/src/game-new/merchants/merchantViewModel.ts
+    client/src/game-new/ui/coinFormatting.ts
+    client/src/game-new/ui/coinFormatting.test.ts
     client/src/game-new/ui/MerchantModal.ts
     client/src/game-new/npcs/merchantNPCVisuals.ts
+    client/src/styles.css
 
 Keep domain direction types out of `protocol` dependencies in `world`. Keep persistence out of world trade mutation. Keep item prices out of `ItemDefinition`. Keep Shop rendering out of `NPCController`; that controller only dispatches the resolved interaction. Keep coin balances out of shared player snapshots.
 
 Plan revision note (2026-07-25 01:55Z): Created the initial implementation-ready ExecPlan from the approved design: a dedicated merchant registry and `merchant` interaction, simple Shop Keeper at `(35,41)`, explicit ten-item one-coin catalog, zero-start private durable coins, save-and-leave persistence, atomic quantity buy/sell, inventory-only sales, separate responsive Shop modal, Equipment-tab coin balance, no quests or stock, and deferred replay protection. Recorded the current four-test combat baseline and stopped local Supabase condition. No application code, map data, migration, database record, active documentation, or test behavior was changed.
+
+Plan revision note (2026-07-25 02:54Z): Incorporated every accepted post-authoring review finding. The plan now updates both existing RPC-signature pgTAP files, returns the authoritative inventory instance on sell success, fully specifies failure payloads and fatal `invalid_payload` recovery, fixes the domain names `world.MerchantTradeDirection` and `world.MaxCharacterCoins`, names the shared coin formatter and stylesheet integration, uses canonical `pnpm` commands, provides executable loopback server/client startup commands, and records both the committed clean initial draft and the current one-file tracked amendment state. These changes remove implementation ambiguity and a certain database-test failure; no application code or behavior changed.
