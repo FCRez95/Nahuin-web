@@ -578,9 +578,9 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 			lairID:      "rookguard_wolf_lair",
 			monsterType: "wolf",
 			locations: []monsterLairLocationCenter{
-				{locationID: "wolf_west", position: Position{X: 34, Y: 4}},
-				{locationID: "wolf_east", position: Position{X: 38, Y: 4}},
-				{locationID: "wolf_north", position: Position{X: 36, Y: 9}},
+				{locationID: "wolf_west", position: Position{X: 43, Y: 2}},
+				{locationID: "wolf_east", position: Position{X: 47, Y: 2}},
+				{locationID: "wolf_north", position: Position{X: 45, Y: 7}},
 			},
 		},
 	}

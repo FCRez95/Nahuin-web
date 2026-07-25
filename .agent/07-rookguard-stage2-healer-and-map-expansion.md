@@ -31,7 +31,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 23:34Z) Resolved the final action-flow review: specified rendered inline failure behavior, removed initial dead-player rejection in favor of action-time validation only, exposed `NPCActionID.Valid()`, preserved normal NPC-interaction quest facts while excluding facts from `heal`, and made the confirmation page terminal with `AllowBack=false`.
 - [x] (2026-07-24 23:46Z) Milestone 1: added canonical action IDs, the separate validated/defensively copied action-dialogue registry and authored Healer source, seven-field composition and cross-reference ownership, the three-way protocol/interaction discriminant, living/dead initial Healer resolution, Crys's current-services prose, separate TypeScript action-dialogue types, and focused coverage. The Healer remains unplaced and no action command exists.
 - [x] (2026-07-24 23:55Z) Milestone 2: added locked action-time authorization and capped HP-only healing, validated success/failure wire messages, the focused WebSocket handler and zone broadcast, generic talk-fact preservation with no heal facts or persistence, the correlated client controller, action-dialogue modal adapter, local/remote vitals and positive-only floating text, and focused server/client coverage. The Healer remains unplaced.
-- [ ] Milestone 3: generate and prove the `50×50` world, move the east huts/instructors and wolves, add the three new huts, and activate the Healer.
+- [x] (2026-07-25 00:00Z) Milestone 3: deterministically generated and byte-synchronized the complete `50×50` map, proved exact terrain/order/reachability/body geometry, moved east huts/instructors and wolf crosses, added both northern huts and the isolated northwest hut, activated the Healer at `(28,41)`, added her procedural visual, passed focused server/client gates, and started the real seven-NPC/thirty-monster server with HTTP 200 health.
 - [ ] Milestone 4: run final automated gates, complete the authenticated player-visible walkthrough, update this living plan, and document the delivered action-NPC and map behavior.
 
 ## Surprises & Discoveries
@@ -194,7 +194,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 Research, design, and the first implementation milestone are complete. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
 
-Milestones 1 and 2 are complete. The default immutable catalog contains the unplaced Healer and its separate action dialogue, and `perform_npc_action` now implements action-time authorization, capped authoritative healing, zone-visible vitals, and correlated browser progression. The live world remains at six placed NPCs, so production behavior is still unchanged. Focused world, interaction, protocol, and transport suites pass; the client now has 12 passing files and 30 passing tests, and TypeScript checking passes. Production placement, map activation, final documentation, full gates, and the authenticated walkthrough remain.
+Milestones 1 through 3 are complete. The default immutable catalog and live world contain the Healer and her separate action dialogue. `perform_npc_action` implements action-time authorization, capped authoritative healing, zone-visible vitals, and correlated browser progression. Stage 2 is now the specified complete `50×50` map with seven placed NPCs, unchanged slime crosses, southeast wolf crosses, and two intentionally empty new huts. Focused world, content, interaction, protocol, and transport suites pass; the client now has 13 passing files and 31 passing tests, and TypeScript checking passes. Final documentation, full/race/build/hygiene gates, and the authenticated walkthrough remain.
 
 The revised geometry prototype proves the proposed layout is feasible with a complete connected map, equal inward movement of the northern huts, the two requested northern gap columns, south-facing doors, and no canonical body overlap. Its current counts are `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
 
@@ -218,13 +218,13 @@ Immutable content lives in `server/internal/content`. `server/internal/content/r
 
 `server/internal/protocol/npc_messages.go` contains interaction and quest-dialogue payloads. Add separate resolved action-dialogue payload types and an `ActionDialogueToPayload` converter there; do not add action fields or close semantics to the existing quest payload types. Put perform/success/failure command messages in `server/internal/protocol/npc_action_messages.go` so generic NPC action results do not become quest or spell messages.
 
-`client/src/game-new/npcs/NPCController.ts` starts conversations and maps resolved quest dialogue into `ConversationModal`. `QuestController` separately owns quest command correlation. Add `client/src/game-new/npcs/NPCActionController.ts` to own direct action request IDs, one pending action, timeout behavior, late authoritative success handling, and local/remote vitals application. Add a separate `showActionDialogue` adapter in `NPCController`; it maps `ResolvedActionDialogue` choices into the existing modal and delegates choices with `action.actionId` to `NPCActionController`. Existing quest mapping remains quest-only.
+`client/src/game-new/npcs/NPCController.ts` starts conversations and maps resolved quest and action dialogue into `ConversationModal`. `QuestController` separately owns quest command correlation. `client/src/game-new/npcs/NPCActionController.ts` owns direct action request IDs, one pending action, timeout behavior, late authoritative success handling, and local/remote vitals application. The separate `showActionDialogue` adapter maps `ResolvedActionDialogue` choices into the existing modal and delegates choices with `action.actionId` to `NPCActionController`. Existing quest mapping remains quest-only.
 
 `ConversationModal` already honors `closesConversation`. Project that field only through the new action-dialogue Go protocol and TypeScript types into the existing `ConversationChoice`; do not modify quest payloads or add imperative close messages from the server.
 
-The current Healer-like presentation should match instructor tokens. `client/src/game-new/npcs/NPCSceneController.ts` uses `instructorVisuals.ts` for circular tokens and labels. Add a small action-NPC visual lookup with the same shape rather than treating the Healer as an instructor or rendering the unsupported magenta fallback.
+The Healer presentation matches instructor tokens without treating her as an instructor. `client/src/game-new/npcs/NPCSceneController.ts` uses `actionNPCVisuals.ts` for her teal circular token and label and retains `instructorVisuals.ts` for instructors; genuinely unsupported visuals still use the magenta fallback.
 
-The Stage 2 map has two byte-identical copies: `server/data/maps/rookguard_zone2.json` is authoritative for server collision and `client/public/maps/rookguard_zone2.json` is delivered to the browser. Generate the server copy deterministically, validate it, and then copy it byte-for-byte to the client. Never hand-edit the two 2,500-cell lists independently.
+The Stage 2 map has two byte-identical `50×50` copies: `server/data/maps/rookguard_zone2.json` is authoritative for server collision and `client/public/maps/rookguard_zone2.json` is delivered to the browser. The implemented map contains 2,500 sorted cells and was generated deterministically before the server copy was copied byte-for-byte to the client. Never hand-edit the two cell lists independently.
 
 Runtime NPC placement is in `server/internal/world/state_npcs.go`. At the beginning of this work the canonical positions are:
 
@@ -236,7 +236,7 @@ Runtime NPC placement is in `server/internal/world/state_npcs.go`. At the beginn
     Essencial Skills Instructor        (25,34)
     Effective Combat Instructor        (35,34)
 
-At completion the west side, Crys, Crystal, and start remain unchanged; Ranged and Effective move to `x=38`; the Healer appears at `(28,41)`.
+The west side, Crys, Crystal, and start remain unchanged; Ranged and Effective are at `x=38`; the Healer is at `(28,41)`.
 
 `server/internal/world/monster_lairs.go::DefaultRookGuardMonsterLairs` returns two process-owned lairs. Each lair has three locations, each location owns five stable slots in a cross, and each slot respawns after ten seconds. Keep every slime definition unchanged. Change only the three wolf centers. The action-NPC work must not alter monster stats, AI, death, loot, quest facts, or population lifecycle.
 
@@ -919,6 +919,26 @@ The Milestone 2 checkpoint produced:
       generic interact_npc advances an authored talk_to_npc fact
       perform_npc_action does not change the journal or invoke CharacterSaver
 
+The Milestone 3 checkpoint produced:
+
+    Map generator:
+      {"cells":2500,"counts":{"stone":312,"dirt":414,"grass":1774}}
+      unique coordinates: true
+      server/client comparison: exit 0
+
+    Server:
+      go test ./internal/world ./internal/content ./internal/interaction ./internal/protocol ./internal/transport
+      all five packages passed
+      reachable walkable cells: 2188
+      canonical runtime NPCs: 7
+      canonical runtime lair monsters: 30
+      GET /healthz: HTTP 200 {"status":"ok"}
+
+    Client:
+      Test Files  13 passed (13)
+      Tests       31 passed (31)
+      pnpm exec tsc --noEmit: exit 0
+
 The exact target wolf slots are:
 
     rookguard_wolf_lair/wolf_west/wolf/1  (43,2)
@@ -1034,3 +1054,5 @@ Plan revision note (2026-07-24 23:34Z): Resolved the action-flow review. `NPCAct
 Plan revision note (2026-07-24 23:46Z): Completed Milestone 1. Added the distinct action-dialogue content model, registry, canonical action ownership, generic action source, Healer definition/copy, direct protocol and interaction projection, current Crys services prose, TypeScript discriminant, and focused validation/defensive-copy/JSON/resolution tests. The action dialogue is in the default catalog but the Healer remains unplaced and no action command exists, preserving the intended safe checkpoint.
 
 Plan revision note (2026-07-24 23:55Z): Completed Milestone 2. Added the single-lock world action operation, exact capped healing and sentinel failures, validated action messages, requester-only failures and zone-visible successes, and WebSocket coverage for malformed, forged, unbound, stale, dead, range, zone, repeat, talk-fact, no-heal-fact, and no-persistence behavior. Added client request/player/NPC/action correlation, timeout/send/invalidation/late handling, local and remote authoritative vitals, positive-only floating text, shared-modal action adaptation, terminal-page projection, and exact failure feedback coverage. The Healer remains unplaced until the target map is installed.
+
+Plan revision note (2026-07-25 00:00Z): Completed Milestone 3. Generated the ordered complete `50×50` map from the normative rules, copied it byte-for-byte to the client, and proved exact `stone=312`, `dirt=414`, `grass=1774`, `walkable/reachable=2188`, hut/gap/door/perimeter/body geometry, and old-boundary removal. Moved Ranged and Effective to `x=38`, activated the Healer at `(28,41)` with her procedural visual, retained the slime slots, moved the wolf crosses southeast, and proved all seven NPCs and thirty lair monsters initialize without overlap. The real server started successfully and returned HTTP 200 from `/healthz`.

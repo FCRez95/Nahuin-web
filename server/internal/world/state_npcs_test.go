@@ -23,16 +23,17 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	}
 
 	npcs := state.NPCCopies()
-	if len(npcs) != 6 {
-		t.Fatalf("expected six runtime NPCs, got %+v", npcs)
+	if len(npcs) != 7 {
+		t.Fatalf("expected seven runtime NPCs, got %+v", npcs)
 	}
 	expectedPositions := map[string]Position{
 		content.NPCIDRookGuardGatewayCrystal:            {X: 6, Y: 6},
 		content.NPCIDRookGuardCrys:                      {X: 30, Y: 31},
 		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 25, Y: 27},
-		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 35, Y: 27},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 38, Y: 27},
 		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 25, Y: 34},
-		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 35, Y: 34},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 38, Y: 34},
+		content.NPCIDRookGuardHealer:                    {X: 28, Y: 41},
 	}
 	for npcID, expectedPosition := range expectedPositions {
 		npc, ok := state.NPCCopy(npcID)
@@ -40,19 +41,20 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 			t.Fatalf("unexpected canonical runtime NPC %q: %+v", npcID, npc)
 		}
 	}
-	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 6 {
+	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 7 {
 		t.Fatal("runtime NPC zone filtering failed")
 	}
 
 	state.NPCs["aaa"] = &RuntimeNPC{NPCID: "aaa", ZoneID: ZoneRookGuard2}
 	ordered := state.NPCCopiesInZone(ZoneRookGuard2)
-	if len(ordered) != 7 || ordered[0].NPCID != "aaa" ||
+	if len(ordered) != 8 || ordered[0].NPCID != "aaa" ||
 		ordered[1].NPCID != content.NPCIDRookGuardCrys ||
 		ordered[2].NPCID != content.NPCIDRookGuardEffectiveCombatInstructor ||
 		ordered[3].NPCID != content.NPCIDRookGuardGatewayCrystal ||
-		ordered[4].NPCID != content.NPCIDRookGuardMeleeWeaponsInstructor ||
-		ordered[5].NPCID != content.NPCIDRookGuardRangedWeaponsInstructor ||
-		ordered[6].NPCID != content.NPCIDRookGuardSupportSkillsInstructor {
+		ordered[4].NPCID != content.NPCIDRookGuardHealer ||
+		ordered[5].NPCID != content.NPCIDRookGuardMeleeWeaponsInstructor ||
+		ordered[6].NPCID != content.NPCIDRookGuardRangedWeaponsInstructor ||
+		ordered[7].NPCID != content.NPCIDRookGuardSupportSkillsInstructor {
 		t.Fatalf("runtime NPC copies are not deterministic: %+v", ordered)
 	}
 }
@@ -103,9 +105,10 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 
 	instructorApproaches := map[string]Position{
 		content.NPCIDRookGuardMeleeWeaponsInstructor:    {X: 24, Y: 27},
-		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 36, Y: 27},
+		content.NPCIDRookGuardRangedWeaponsInstructor:   {X: 37, Y: 27},
 		content.NPCIDRookGuardSupportSkillsInstructor:   {X: 24, Y: 34},
-		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 36, Y: 34},
+		content.NPCIDRookGuardEffectiveCombatInstructor: {X: 37, Y: 34},
+		content.NPCIDRookGuardHealer:                    {X: 28, Y: 40},
 	}
 	for npcID, approach := range instructorApproaches {
 		npc, ok := state.NPCCopy(npcID)
@@ -126,6 +129,26 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		}
 		if isPositionOverlappingNPC(ZoneRookGuard2, side, 0.35, state.NPCs) {
 			t.Fatalf("Crys blocks side road column at %+v", side)
+		}
+	}
+
+	for _, emptyInterior := range []struct {
+		minX, maxX int
+		minY, maxY int
+	}{
+		{minX: 34, maxX: 36, minY: 40, maxY: 42},
+		{minX: 1, maxX: 3, minY: 46, maxY: 48},
+	} {
+		for y := emptyInterior.minY; y <= emptyInterior.maxY; y++ {
+			for x := emptyInterior.minX; x <= emptyInterior.maxX; x++ {
+				position := Position{X: float64(x), Y: float64(y)}
+				if !gameplayMap.IsWalkablePosition(position, 0.35) {
+					t.Fatalf("empty hut interior is not walkable at %+v", position)
+				}
+				if isPositionOverlappingNPC(ZoneRookGuard2, position, 0.35, state.NPCs) {
+					t.Fatalf("empty hut contains an NPC body at %+v", position)
+				}
+			}
 		}
 	}
 }

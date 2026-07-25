@@ -62,22 +62,22 @@ func TestRookGuardStageTwoMapMatchesClientCopy(t *testing.T) {
 	}
 }
 
-func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.T) {
+func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsVillageAndHealer(t *testing.T) {
 	gameMap, err := LoadGameplayMap(filepath.Join("..", "..", "data", "maps", "rookguard_zone2.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gameMap.ZoneID != ZoneRookGuard2 || gameMap.Width != 41 || gameMap.Height != 41 || gameMap.OriginX != 0 || gameMap.OriginY != 0 {
+	if gameMap.ZoneID != ZoneRookGuard2 || gameMap.Width != 50 || gameMap.Height != 50 || gameMap.OriginX != 0 || gameMap.OriginY != 0 {
 		t.Fatalf("unexpected map declaration: %+v", gameMap)
 	}
-	if len(gameMap.Tiles) != 1681 {
-		t.Fatalf("expected 1,681 serialized tiles, got %d", len(gameMap.Tiles))
+	if len(gameMap.Tiles) != 2500 {
+		t.Fatalf("expected 2,500 serialized tiles, got %d", len(gameMap.Tiles))
 	}
 
 	counts := map[string]int{}
 	tiles := map[Cell]MapTile{}
 	for index, tile := range gameMap.Tiles {
-		expectedCell := Cell{X: index % 41, Y: index / 41}
+		expectedCell := Cell{X: index % 50, Y: index / 50}
 		if tile.X != expectedCell.X || tile.Y != expectedCell.Y {
 			t.Fatalf("tile %d is %+v, want complete sorted cell %+v", index, tile, expectedCell)
 		}
@@ -92,7 +92,7 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		tiles[expectedCell] = tile
 		counts[tile.TileID]++
 	}
-	if len(tiles) != 1681 || len(counts) != 3 || counts["stone"] != 240 || counts["dirt"] != 355 || counts["grass"] != 1086 {
+	if len(tiles) != 2500 || len(counts) != 3 || counts["stone"] != 312 || counts["dirt"] != 414 || counts["grass"] != 1774 {
 		t.Fatalf("unexpected square/counts: cells=%d counts=%v", len(tiles), counts)
 	}
 
@@ -115,8 +115,8 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 			t.Fatalf("reachable tile center rejects a radius 0.35 body: %+v", cell)
 		}
 	}
-	if len(reachable) != 1441 {
-		t.Fatalf("expected 1,441 reachable walkable tiles, got %d", len(reachable))
+	if len(reachable) != 2188 {
+		t.Fatalf("expected 2,188 reachable walkable tiles, got %d", len(reachable))
 	}
 
 	type bodyPlacement struct {
@@ -132,6 +132,7 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		{label: "ranged instructor", position: RookGuardRangedInstructorPosition, radius: 0.35},
 		{label: "support instructor", position: RookGuardSupportInstructorPosition, radius: 0.35},
 		{label: "effective instructor", position: RookGuardEffectiveInstructorPosition, radius: 0.35},
+		{label: "Healer", position: RookGuardHealerPosition, radius: 0.35},
 	}
 	for _, lair := range DefaultRookGuardMonsterLairs() {
 		for _, location := range lair.Locations {
@@ -165,7 +166,10 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		{X: 12, Y: 6},
 		{X: 3, Y: 12},
 		{X: 23, Y: 25},
-		{X: 37, Y: 36},
+		{X: 40, Y: 36},
+		{X: 26, Y: 43},
+		{X: 37, Y: 43},
+		{X: 4, Y: 47},
 	} {
 		if gameMap.IsWalkablePosition(wall, 0.35) {
 			t.Fatalf("representative wall is walkable: %+v", wall)
@@ -175,22 +179,54 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsAndVillage(t *testing.
 		{X: 1, Y: 34},
 		{X: 13, Y: 34},
 		{X: 5, Y: 31},
-		{X: 32, Y: 4},
-		{X: 39, Y: 7},
-		{X: 33, Y: 9},
+		{X: 40, Y: 20},
+		{X: 20, Y: 40},
+		{X: 48, Y: 7},
 		{X: 22, Y: 31},
-		{X: 38, Y: 31},
+		{X: 41, Y: 31},
 	} {
 		cell := PositionToCell(openGrass)
 		if tiles[cell].TileID != "grass" || !gameMap.IsWalkablePosition(openGrass, 0.35) {
 			t.Fatalf("open lair/village boundary is not walkable grass: %+v tile=%+v", openGrass, tiles[cell])
 		}
 	}
+
+	for _, row := range []struct {
+		minY, maxY int
+	}{
+		{minY: 25, maxY: 29},
+		{minY: 32, maxY: 36},
+	} {
+		for y := row.minY; y <= row.maxY; y++ {
+			for x := 28; x <= 35; x++ {
+				if !tiles[Cell{X: x, Y: y}].Walkable {
+					t.Fatalf("instructor-row gap is blocked at (%d,%d)", x, y)
+				}
+			}
+		}
+	}
+	for y := 39; y <= 43; y++ {
+		for x := 31; x <= 32; x++ {
+			if !tiles[Cell{X: x, Y: y}].Walkable {
+				t.Fatalf("northern two-column gap is blocked at (%d,%d)", x, y)
+			}
+		}
+	}
+	for _, door := range []Cell{{X: 28, Y: 39}, {X: 35, Y: 39}, {X: 2, Y: 45}} {
+		if tile := tiles[door]; tile.TileID != "dirt" || !tile.Walkable {
+			t.Fatalf("target south-facing door is not walkable dirt: %+v tile=%+v", door, tile)
+		}
+	}
+	for _, emptyCenter := range []Cell{{X: 35, Y: 41}, {X: 2, Y: 47}} {
+		if tile := tiles[emptyCenter]; tile.TileID != "dirt" || !tile.Walkable {
+			t.Fatalf("empty hut center is not walkable dirt: %+v tile=%+v", emptyCenter, tile)
+		}
+	}
 }
 
 func expectedRookGuardStageTwoTileID(x, y int) string {
 	tileID := "grass"
-	if x == 0 || x == 40 || y == 0 || y == 40 {
+	if x == 0 || x == 49 || y == 0 || y == 49 {
 		tileID = "stone"
 	}
 
@@ -206,13 +242,14 @@ func expectedRookGuardStageTwoTileID(x, y int) string {
 
 	if inRectangle(x, y, 6, 7, 12, 14) ||
 		inRectangle(x, y, 6, 30, 13, 14) ||
-		inRectangle(x, y, 29, 30, 13, 39) ||
+		inRectangle(x, y, 29, 30, 13, 43) ||
 		inRectangle(x, y, 6, 6, 14, 38) ||
-		inRectangle(x, y, 30, 36, 13, 13) ||
-		inRectangle(x, y, 36, 36, 4, 13) ||
+		inRectangle(x, y, 30, 45, 13, 13) ||
+		inRectangle(x, y, 45, 45, 2, 13) ||
 		inRectangle(x, y, 28, 32, 29, 33) ||
-		inRectangle(x, y, 27, 33, 27, 28) ||
-		inRectangle(x, y, 27, 33, 34, 35) {
+		inRectangle(x, y, 27, 36, 27, 28) ||
+		inRectangle(x, y, 27, 36, 34, 35) ||
+		inRectangle(x, y, 28, 35, 38, 39) {
 		tileID = "dirt"
 	}
 
@@ -223,9 +260,12 @@ func expectedRookGuardStageTwoTileID(x, y int) string {
 	}
 	huts := []hut{
 		{minX: 23, maxX: 27, minY: 25, maxY: 29, door: Cell{X: 27, Y: 27}},
-		{minX: 33, maxX: 37, minY: 25, maxY: 29, door: Cell{X: 33, Y: 27}},
+		{minX: 36, maxX: 40, minY: 25, maxY: 29, door: Cell{X: 36, Y: 27}},
 		{minX: 23, maxX: 27, minY: 32, maxY: 36, door: Cell{X: 27, Y: 34}},
-		{minX: 33, maxX: 37, minY: 32, maxY: 36, door: Cell{X: 33, Y: 34}},
+		{minX: 36, maxX: 40, minY: 32, maxY: 36, door: Cell{X: 36, Y: 34}},
+		{minX: 26, maxX: 30, minY: 39, maxY: 43, door: Cell{X: 28, Y: 39}},
+		{minX: 33, maxX: 37, minY: 39, maxY: 43, door: Cell{X: 35, Y: 39}},
+		{minX: 0, maxX: 4, minY: 45, maxY: 49, door: Cell{X: 2, Y: 45}},
 	}
 	for _, hut := range huts {
 		if !inRectangle(x, y, hut.minX, hut.maxX, hut.minY, hut.maxY) {
