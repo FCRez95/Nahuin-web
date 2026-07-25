@@ -11,6 +11,7 @@ type Registry struct {
 	dialogues            *DialogueRegistry
 	informationDialogues *InformationDialogueRegistry
 	actionDialogues      *ActionDialogueRegistry
+	merchants            *MerchantRegistry
 }
 
 type contentDefinitions struct {
@@ -21,6 +22,7 @@ type contentDefinitions struct {
 	dialogueGroups       []QuestDialogueGroupDefinition
 	informationDialogues []InformationDialogueDefinition
 	actionDialogues      []ActionDialogueDefinition
+	merchants            []MerchantDefinition
 }
 
 func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
@@ -33,6 +35,7 @@ func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
 		merged.dialogueGroups = append(merged.dialogueGroups, source.dialogueGroups...)
 		merged.informationDialogues = append(merged.informationDialogues, source.informationDialogues...)
 		merged.actionDialogues = append(merged.actionDialogues, source.actionDialogues...)
+		merged.merchants = append(merged.merchants, source.merchants...)
 	}
 	return merged
 }
@@ -45,6 +48,7 @@ func NewRegistry(
 	dialogueGroupDefinitions []QuestDialogueGroupDefinition,
 	informationDialogueDefinitions []InformationDialogueDefinition,
 	actionDialogueDefinitions []ActionDialogueDefinition,
+	merchantDefinitions []MerchantDefinition,
 ) (*Registry, error) {
 	quests, err := NewQuestRegistry(questDefinitions)
 	if err != nil {
@@ -66,10 +70,15 @@ func NewRegistry(
 	if err != nil {
 		return nil, fmt.Errorf("action dialogue registry: %w", err)
 	}
+	merchants, err := NewMerchantRegistry(merchantDefinitions)
+	if err != nil {
+		return nil, fmt.Errorf("merchant registry: %w", err)
+	}
 
 	registry := &Registry{
 		quests: quests, npcs: npcs, dialogues: dialogues,
 		informationDialogues: informationDialogues, actionDialogues: actionDialogues,
+		merchants: merchants,
 	}
 	if err := registry.validateCrossReferences(); err != nil {
 		return nil, err
@@ -83,6 +92,7 @@ func NewDefaultRegistry() (*Registry, error) {
 		informationContent(),
 		instructorContent(),
 		actionContent(),
+		merchantContent(),
 	)
 	return NewRegistry(
 		definitions.quests,
@@ -92,6 +102,7 @@ func NewDefaultRegistry() (*Registry, error) {
 		definitions.dialogueGroups,
 		definitions.informationDialogues,
 		definitions.actionDialogues,
+		definitions.merchants,
 	)
 }
 
@@ -128,6 +139,13 @@ func (registry *Registry) ActionDialogues() *ActionDialogueRegistry {
 		return nil
 	}
 	return registry.actionDialogues
+}
+
+func (registry *Registry) Merchants() *MerchantRegistry {
+	if registry == nil {
+		return nil
+	}
+	return registry.merchants
 }
 
 func (registry *Registry) NPCOffersAction(npcID string, actionID NPCActionID) bool {
@@ -206,6 +224,10 @@ func (registry *Registry) validateCrossReferences() error {
 			}
 			if actionCount == 0 {
 				return fmt.Errorf("NPC %q action dialogue %q contains no actions", npc.NPCID, dialogue.ID)
+			}
+		case NPCInteractionTypeMerchant:
+			if _, ok := registry.merchants.Get(npc.InteractionContentID); !ok {
+				return fmt.Errorf("NPC %q references missing merchant %q", npc.NPCID, npc.InteractionContentID)
 			}
 		default:
 			return fmt.Errorf("NPC %q has unsupported interaction type %q", npc.NPCID, npc.InteractionType)

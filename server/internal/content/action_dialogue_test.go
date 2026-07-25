@@ -116,20 +116,20 @@ func TestActionDialogueRegistryReturnsStableDefensiveCopies(t *testing.T) {
 
 func TestRegistryRequiresDirectActionDialogueWithAnAction(t *testing.T) {
 	definitions := actionContent()
-	if _, err := NewRegistry(nil, definitions.npcs, nil, nil, nil, nil, definitions.actionDialogues); err != nil {
+	if _, err := NewRegistry(nil, definitions.npcs, nil, nil, nil, nil, definitions.actionDialogues, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	missing := actionContent()
 	missing.actionDialogues = nil
-	if _, err := NewRegistry(nil, missing.npcs, nil, nil, nil, nil, missing.actionDialogues); err == nil ||
+	if _, err := NewRegistry(nil, missing.npcs, nil, nil, nil, nil, missing.actionDialogues, nil); err == nil ||
 		!strings.Contains(err.Error(), "references missing action dialogue") {
 		t.Fatalf("missing action dialogue error = %v", err)
 	}
 
 	noAction := actionContent()
 	noAction.actionDialogues[0].Pages[0].Choices = noAction.actionDialogues[0].Pages[0].Choices[1:]
-	if _, err := NewRegistry(nil, noAction.npcs, nil, nil, nil, nil, noAction.actionDialogues); err == nil ||
+	if _, err := NewRegistry(nil, noAction.npcs, nil, nil, nil, nil, noAction.actionDialogues, nil); err == nil ||
 		!strings.Contains(err.Error(), "contains no actions") {
 		t.Fatalf("no-action error = %v", err)
 	}

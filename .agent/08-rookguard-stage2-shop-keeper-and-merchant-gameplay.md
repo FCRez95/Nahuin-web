@@ -28,7 +28,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - [x] (2026-07-25 01:55Z) Verified the baseline. All Go packages except `internal/combat` pass; the full Go sweep retains exactly the four recorded action-six weapon-lesson failures. All 13 client test files and 31 tests pass. TypeScript and the Vite production build pass with only the existing large-chunk warning. The local Supabase stack is stopped, so no database test was run during plan authoring. The worktree was clean before this plan file was created.
 - [x] (2026-07-25 01:55Z) Created this implementation-ready ExecPlan. No application code, map data, migration, database record, active documentation, or test behavior was changed.
 - [x] (2026-07-25 02:54Z) Reviewed the committed plan against the current repository and incorporated every accepted finding: both RPC-coupled pgTAP files, exact sell-stack correlation, a complete failure payload and fatal `invalid_payload` behavior, named world direction and coin-bound interfaces, shared coin-formatting and stylesheet locations, canonical `pnpm` commands, executable loopback startup commands, the clean pre-revision baseline, and the current one-file tracked amendment state. No application code changed.
-- [ ] Milestone 1: add the merchant content model, registry, interaction discriminant, and unplaced Shop Keeper content while leaving live gameplay unchanged.
+- [x] (2026-07-25 03:09Z) Milestone 1: added the merchant content model, validation, deep-copying registry, aggregate source field, interaction discriminant, cross-reference validation, exact ten-item Shop Keeper catalog, and unplaced Shop Keeper definition. Focused content, interaction, protocol, world, and questflow tests pass; runtime placement remains at seven NPCs.
 - [ ] Milestone 2: add zero-start durable coins across runtime validation, Supabase load/save, authenticated character summaries, and the Character Menu Inventory header.
 - [ ] Milestone 3: add merchant interaction payloads, atomic world transactions, requester-only WebSocket commands, the correlated Shop controller, and the responsive Shop modal while keeping the Shop Keeper unplaced in production.
 - [ ] Milestone 4: activate the Shop Keeper at `(35,41)`, add the merchant visual and current Crys information, update active documentation, pass all automated gates, and complete the authenticated gameplay walkthrough.
@@ -103,6 +103,9 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 - Observation: Local database validation was unavailable during plan authoring.
   Evidence: `supabase status` reports `No such container: supabase_db_Nahuin-web`. Implementation must start/reset the local stack before running the new pgTAP coverage; this is an environment condition, not an accepted missing validation gate.
+
+- Observation: Transport tests require loopback socket access that the managed filesystem sandbox does not grant.
+  Evidence: the Milestone 1 focused sweep compiled transport and then `httptest.NewServer` failed at `listen tcp6 [::1]:0: bind: operation not permitted`. The same suite must be rerun with the repository's approved test command outside that sandbox boundary.
 
 ## Decision Log
 
@@ -200,7 +203,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 ## Outcomes & Retrospective
 
-At plan creation, the merchant design is implementation-ready but no merchant or coin code exists. The repository remains at the completed Healer baseline: seven runtime NPCs, the empty north-east hut, no currency field, no merchant registry, and no trade protocol.
+Milestone 1 is complete. Immutable content now contains the reusable merchant registry and the canonical Shop Keeper catalog, while production runtime placement deliberately remains at seven NPCs. No coin, persistence, wire, trade, client Shop, map placement, or active documentation behavior is live yet.
 
 The intended outcome is intentionally narrower than a complete economy. It delivers a reusable content seam, private durable coins, one atomic unlimited-stock merchant, a dedicated shop interface, and observable buy/sell/save behavior. It does not settle long-term NPC identity, prices, quests, stock, replay, autosave, dynamic economics, or crash recovery. Update this section after every milestone with what was delivered, gaps discovered, and any divergence from that boundary.
 
@@ -1030,6 +1033,13 @@ Repository and validation evidence recorded during plan authoring and post-revie
     $ supabase status
     failed to inspect container health: ... No such container: supabase_db_Nahuin-web
 
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./internal/content ./internal/interaction ./internal/protocol ./internal/world ./internal/questflow
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/questflow
+
 After the requested review amendments, the tracked plan is the only local change:
 
     $ git status --short --branch
@@ -1109,3 +1119,5 @@ Keep domain direction types out of `protocol` dependencies in `world`. Keep pers
 Plan revision note (2026-07-25 01:55Z): Created the initial implementation-ready ExecPlan from the approved design: a dedicated merchant registry and `merchant` interaction, simple Shop Keeper at `(35,41)`, explicit ten-item one-coin catalog, zero-start private durable coins, save-and-leave persistence, atomic quantity buy/sell, inventory-only sales, separate responsive Shop modal, Equipment-tab coin balance, no quests or stock, and deferred replay protection. Recorded the current four-test combat baseline and stopped local Supabase condition. No application code, map data, migration, database record, active documentation, or test behavior was changed.
 
 Plan revision note (2026-07-25 02:54Z): Incorporated every accepted post-authoring review finding. The plan now updates both existing RPC-signature pgTAP files, returns the authoritative inventory instance on sell success, fully specifies failure payloads and fatal `invalid_payload` recovery, fixes the domain names `world.MerchantTradeDirection` and `world.MaxCharacterCoins`, names the shared coin formatter and stylesheet integration, uses canonical `pnpm` commands, provides executable loopback server/client startup commands, and records both the committed clean initial draft and the current one-file tracked amendment state. These changes remove implementation ambiguity and a certain database-test failure; no application code or behavior changed.
+
+Plan revision note (2026-07-25 03:09Z): Completed Milestone 1. Added the generic merchant registry and validation seam, the fifth production content source, the exact unplaced Shop Keeper definition and catalog, aggregate cross-reference enforcement, deterministic defensive-copy behavior, and focused tests. Recorded the sandbox-only loopback restriction affecting transport test execution; no runtime Shop Keeper placement or merchant behavior is active yet.

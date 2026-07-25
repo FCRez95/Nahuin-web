@@ -200,6 +200,7 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 		defaultRegistry.Dialogues().Groups(),
 		defaultRegistry.InformationDialogues().All(),
 		defaultRegistry.ActionDialogues().All(),
+		defaultRegistry.Merchants().All(),
 	)
 	if err != nil {
 		t.Fatal(err)

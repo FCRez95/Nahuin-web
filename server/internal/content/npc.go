@@ -22,12 +22,14 @@ const (
 	NPCInteractionTypeQuestDialogue       NPCInteractionType = "quest_dialogue"
 	NPCInteractionTypeActionDialogue      NPCInteractionType = "action_dialogue"
 	NPCInteractionTypeInformationDialogue NPCInteractionType = "information_dialogue"
+	NPCInteractionTypeMerchant            NPCInteractionType = "merchant"
 )
 
 func (interactionType NPCInteractionType) valid() bool {
 	return interactionType == NPCInteractionTypeQuestDialogue ||
 		interactionType == NPCInteractionTypeActionDialogue ||
-		interactionType == NPCInteractionTypeInformationDialogue
+		interactionType == NPCInteractionTypeInformationDialogue ||
+		interactionType == NPCInteractionTypeMerchant
 }
 
 type NPCRegistry struct {

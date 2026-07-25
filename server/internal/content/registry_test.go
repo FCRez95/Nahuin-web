@@ -29,8 +29,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	npcs := registry.NPCs().All()
-	if len(npcs) != 7 {
-		t.Fatalf("expected Crystal, Crys, four instructors, and Healer, got %d", len(npcs))
+	if len(npcs) != 8 {
+		t.Fatalf("expected Crystal, Crys, four instructors, Healer, and Shop Keeper, got %d", len(npcs))
 	}
 	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
 	if crystal.Name != "RookGuard Gateway Crystal" || crystal.BodyRadius != 0.35 || crystal.InteractionDistance != 6 || crystal.VisualID != NPCIDRookGuardGatewayCrystal || crystal.InteractionType != NPCInteractionTypeQuestDialogue || crystal.InteractionContentID != DialogueSetIDRookGuardGatewayCrystal {
@@ -55,6 +55,10 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		len(actionDialogue.Pages[0].Choices) != 2 || actionDialogue.Pages[1].AllowBack == nil ||
 		*actionDialogue.Pages[1].AllowBack || !registry.NPCOffersAction(NPCIDRookGuardHealer, NPCActionIDHeal) {
 		t.Fatalf("unexpected Healer action dialogue: %+v", actionDialogue)
+	}
+	merchant, ok := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
+	if !ok || merchant.Greeting != "Buy what you need, or sell what you no longer need." || len(merchant.Items) != 10 {
+		t.Fatalf("unexpected Shop Keeper merchant: %+v", merchant)
 	}
 
 	sets := registry.Dialogues().Sets()
@@ -256,6 +260,15 @@ func TestRegistriesReturnDeterministicDeepDefensiveCopies(t *testing.T) {
 	againInformation, _ := registry.InformationDialogues().Get(InformationDialogueIDRookGuardCrys)
 	if againInformation.Topics[0].Text == "mutated information" {
 		t.Fatal("information dialogue lookup leaked nested registry state")
+	}
+	merchant, _ := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
+	merchant.Items[0].ItemID = "mutated"
+	*merchant.Items[0].PlayerBuyPrice = 99
+	*merchant.Items[0].PlayerSellPrice = 99
+	againMerchant, _ := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
+	if againMerchant.Items[0].ItemID == "mutated" || *againMerchant.Items[0].PlayerBuyPrice == 99 ||
+		*againMerchant.Items[0].PlayerSellPrice == 99 {
+		t.Fatal("merchant lookup leaked nested registry state")
 	}
 	group, _ := registry.Dialogues().Group(DialogueGroupIDRookGuardMeleeWeaponsInstructor)
 	group.LessonSetIDs[0] = "mutated"
@@ -610,7 +623,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			quests, npcs, dialogues, sets := defaultParts(t)
 			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
-			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil); err == nil {
+			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
 				t.Fatal("expected cross-reference validation to fail")
 			}
 		})
@@ -618,7 +631,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 
 	quests, npcs, dialogues, sets := defaultParts(t)
 	quests[0].Requirements[0].TargetID = "missing"
-	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil); err == nil {
+	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
 		t.Fatal("every talk-to-NPC target must name a registered NPC")
 	}
 }
