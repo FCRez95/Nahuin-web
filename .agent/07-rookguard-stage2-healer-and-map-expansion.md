@@ -33,7 +33,7 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 23:55Z) Milestone 2: added locked action-time authorization and capped HP-only healing, validated success/failure wire messages, the focused WebSocket handler and zone broadcast, generic talk-fact preservation with no heal facts or persistence, the correlated client controller, action-dialogue modal adapter, local/remote vitals and positive-only floating text, and focused server/client coverage. The Healer remains unplaced.
 - [x] (2026-07-25 00:00Z) Milestone 3: deterministically generated and byte-synchronized the complete `50×50` map, proved exact terrain/order/reachability/body geometry, moved east huts/instructors and wolf crosses, added both northern huts and the isolated northwest hut, activated the Healer at `(28,41)`, added her procedural visual, passed focused server/client gates, and started the real seven-NPC/thirty-monster server with HTTP 200 health.
 - [x] (2026-07-25 00:08Z) Milestone 4 automated/documentation portion: updated the active architecture and development guides; passed formatting, vet, focused race, client test, TypeScript, production-build, map-copy, stale-coordinate, and diff-hygiene gates; and confirmed the full Go sweep retains exactly the four recorded combat failures with no new failure.
-- [ ] Milestone 4 authenticated walkthrough: the real server started with Supabase character authorization enabled and the real client rendered at `http://localhost:5173`, but the only available in-app browser had no existing authenticated Nahuin session and stopped at `Enter the world`. Do not create an account, transmit credentials, or claim persistence/manual gameplay evidence without explicit user participation.
+- [x] (2026-07-25 00:29Z) Milestone 4 authenticated walkthrough: the user entered the real world and confirmed the complete remaining checklist works perfectly, including decline, positive and full-HP healing, terminal confirmation/closure, combat-state boundaries, save-and-leave persistence, responsive presentation, expanded-map traversal, and authoritative wall collision.
 
 ## Surprises & Discoveries
 
@@ -102,6 +102,9 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 - Observation: The available local-browser session cannot complete the authenticated acceptance path without user participation.
   Evidence: the server loaded Supabase character authorization, the client rendered the real `Enter the world` login/create-account UI, and the in-app browser exposed no other or previously authenticated tab/session. Creating an account or supplying credentials is outside this implementation task, so no manual map, heal, save-and-leave, or narrow-viewport result is claimed.
+
+- Observation: User participation completed the authenticated acceptance path without sharing credentials.
+  Evidence: after entering the world, the user first confirmed successful Healer recovery, then ran the remaining explicit manual checklist and reported that every item worked perfectly. This covers local decline, repeated full-HP healing, terminal Continue/no-Back behavior, healing during combat without mana/effect mutation, save-and-leave persistence, desktop/narrow presentation, expanded-map exploration, and predicted/authoritative wall agreement.
 
 ## Decision Log
 
@@ -207,7 +210,7 @@ The implementation and every non-authenticated validation step are complete. The
 
 Stage 2 is the delivered complete, byte-identical server/client `50×50` map: 2,500 ordered cells, `stone=312`, `dirt=414`, `grass=1774`, and all 2,188 walkable cells reachable. The six-hut village, empty isolated northwest hut, seven canonical NPC placements, unchanged slime crosses, southeast wolf crosses, entrances, gaps, approaches, and lack of body overlap are independently asserted in tests. Architecture and development documentation now describe the delivered authority boundary, map, population, and Healer smoke path.
 
-Final automation passed formatting, vet, focused race testing, every non-combat Go package, 13 client test files / 31 tests, TypeScript, production build, synchronized-map comparison, stale-coordinate audit, and diff hygiene. The only red Go results remain the four pre-existing weapon-lesson action-six combat subtests. The real authorized server and client also started and rendered the login UI. The remaining acceptance gap is intentionally narrow and explicit: the available browser had no authenticated character session, so the desktop/narrow gameplay walkthrough and save-and-leave persistence observation still require the user to sign in; no account, credential, character record, database schema, or persistence API was created or changed.
+Final automation passed formatting, vet, focused race testing, every non-combat Go package, 13 client test files / 31 tests, TypeScript, production build, synchronized-map comparison, stale-coordinate audit, and diff hygiene. The only red Go results remain the four pre-existing weapon-lesson action-six combat subtests. The real authorized server and client started and rendered the login UI, after which the user entered the world and confirmed every remaining desktop/narrow gameplay, map/collision, dialogue, repeated-heal, combat-boundary, and save-and-leave persistence check works perfectly. All four milestones and the full acceptance path are complete. No account, credential, character record, database schema, or persistence API was created or changed by Codex.
 
 ## Context and Orientation
 
@@ -989,8 +992,15 @@ The real-browser checkpoint produced:
     server: Supabase character loading/authorization enabled; listening on :8080
     client: Vite served http://localhost:5173
     browser: real Enter the world login/create-account UI rendered
-    authenticated character session: unavailable
-    gameplay/persistence walkthrough: pending user sign-in
+    authenticated character session: user entered the world
+    positive heal: passed
+    decline without mutation: passed
+    full-HP repeat without +0: passed
+    terminal Continue with no Back: passed
+    combat-state/mana/effects boundaries: passed
+    desktop and narrow presentation: passed
+    expanded map and authoritative collision: passed
+    save-and-leave persistence after reconnect: passed
 
 The exact target wolf slots are:
 
@@ -1109,3 +1119,5 @@ Plan revision note (2026-07-24 23:55Z): Completed Milestone 2. Added the single-
 Plan revision note (2026-07-25 00:00Z): Completed Milestone 3. Generated the ordered complete `50×50` map from the normative rules, copied it byte-for-byte to the client, and proved exact `stone=312`, `dirt=414`, `grass=1774`, `walkable/reachable=2188`, hut/gap/door/perimeter/body geometry, and old-boundary removal. Moved Ranged and Effective to `x=38`, activated the Healer at `(28,41)` with her procedural visual, retained the slime slots, moved the wolf crosses southeast, and proved all seven NPCs and thirty lair monsters initialize without overlap. The real server started successfully and returned HTTP 200 from `/healthz`.
 
 Plan revision note (2026-07-25 00:08Z): Completed the Milestone 4 automated and documentation work. Formatting, vet, focused race, client test, TypeScript, build, synchronized-map, stale-coordinate, and diff-hygiene gates passed; the full Go sweep retained exactly the four recorded pre-existing combat failures and added none. The real Supabase-authorized server and Vite client started, and the in-app browser rendered the login UI, but no authenticated Nahuin session was available. Left only the authenticated desktop/narrow gameplay and persistence walkthrough pending instead of creating an account or handling credentials.
+
+Plan revision note (2026-07-25 00:29Z): Completed Milestone 4 and the ExecPlan after the user entered the real world and confirmed the entire remaining manual checklist works perfectly: decline, successful and repeated full-HP healing, terminal confirmation and closure, combat/mana/effect boundaries, save-and-leave persistence, responsive desktop/narrow presentation, expanded-map traversal, and authoritative wall collision. All implementation and acceptance work is complete; the only full-suite failures remain the four documented pre-existing combat-progression subtests.
