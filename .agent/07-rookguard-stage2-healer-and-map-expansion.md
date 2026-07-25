@@ -32,7 +32,8 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 - [x] (2026-07-24 23:46Z) Milestone 1: added canonical action IDs, the separate validated/defensively copied action-dialogue registry and authored Healer source, seven-field composition and cross-reference ownership, the three-way protocol/interaction discriminant, living/dead initial Healer resolution, Crys's current-services prose, separate TypeScript action-dialogue types, and focused coverage. The Healer remains unplaced and no action command exists.
 - [x] (2026-07-24 23:55Z) Milestone 2: added locked action-time authorization and capped HP-only healing, validated success/failure wire messages, the focused WebSocket handler and zone broadcast, generic talk-fact preservation with no heal facts or persistence, the correlated client controller, action-dialogue modal adapter, local/remote vitals and positive-only floating text, and focused server/client coverage. The Healer remains unplaced.
 - [x] (2026-07-25 00:00Z) Milestone 3: deterministically generated and byte-synchronized the complete `50×50` map, proved exact terrain/order/reachability/body geometry, moved east huts/instructors and wolf crosses, added both northern huts and the isolated northwest hut, activated the Healer at `(28,41)`, added her procedural visual, passed focused server/client gates, and started the real seven-NPC/thirty-monster server with HTTP 200 health.
-- [ ] Milestone 4: run final automated gates, complete the authenticated player-visible walkthrough, update this living plan, and document the delivered action-NPC and map behavior.
+- [x] (2026-07-25 00:08Z) Milestone 4 automated/documentation portion: updated the active architecture and development guides; passed formatting, vet, focused race, client test, TypeScript, production-build, map-copy, stale-coordinate, and diff-hygiene gates; and confirmed the full Go sweep retains exactly the four recorded combat failures with no new failure.
+- [ ] Milestone 4 authenticated walkthrough: the real server started with Supabase character authorization enabled and the real client rendered at `http://localhost:5173`, but the only available in-app browser had no existing authenticated Nahuin session and stopped at `Enter the world`. Do not create an account, transmit credentials, or claim persistence/manual gameplay evidence without explicit user participation.
 
 ## Surprises & Discoveries
 
@@ -95,6 +96,12 @@ A player can observe the finished behavior by entering Stage 2, walking through 
 
 - Observation: The follow-up slime-health commit did not restore a green full Go baseline.
   Evidence: `server/internal/content/monster.go` currently gives slimes 30 HP, but `go test ./...` still fails only the four `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts` weapon subtests because their shared slime dies before scripted damaging hit six. All other Go packages pass. This plan must preserve and report that exact known baseline rather than silently changing monster balance or unrelated combat tests.
+
+- Observation: Final automated validation preserved the recorded baseline exactly.
+  Evidence: `gofmt -l cmd internal` and `go vet ./...` produced no output; the five focused race packages passed; all packages outside `internal/combat` passed; and `internal/combat` retained only the axe, sword, club, and distance action-six failures under `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`. Client validation passed 13 files and 31 tests, TypeScript checking, and the Vite production build with only the known large-chunk warning.
+
+- Observation: The available local-browser session cannot complete the authenticated acceptance path without user participation.
+  Evidence: the server loaded Supabase character authorization, the client rendered the real `Enter the world` login/create-account UI, and the in-app browser exposed no other or previously authenticated tab/session. Creating an account or supplying credentials is outside this implementation task, so no manual map, heal, save-and-leave, or narrow-viewport result is claimed.
 
 ## Decision Log
 
@@ -190,13 +197,17 @@ A player can observe the finished behavior by entering Stage 2, walking through 
   Rationale: No character migration, inspection, relocation, recovery write, or deletion belongs in this content/map feature. Only the user handles disposable records outside the plan.
   Date/Author: 2026-07-24 / User and Codex.
 
+- Decision: Leave the authenticated walkthrough visibly pending rather than create an account or handle login credentials.
+  Rationale: Source implementation and automated validation do not authorize a new external account or credential transmission. The real login gate is healthy, but only the user can supply the missing authenticated session safely.
+  Date/Author: 2026-07-24 / Codex.
+
 ## Outcomes & Retrospective
 
-Research, design, and the first implementation milestone are complete. The action-dialogue authority boundary, exact Healer behavior, client completion semantics, content ownership, map geometry, village placements, isolated hut, and southeast wolf centers are fully specified below.
+The implementation and every non-authenticated validation step are complete. The default immutable catalog contains the separately modeled Healer action dialogue, and the live world contains seven NPCs including the Healer at `(28,41)`. `perform_npc_action` revalidates the bound player, NPC, offered action, zone, range, and living state under the world lock; restores HP only to the calculated maximum; calls no persistence or quest/skill fact path; broadcasts authoritative vitals within the zone; and returns correlated success or requester-only failure. The browser shares the existing conversation presentation while retaining a distinct action-dialogue discriminant, closes decline locally, renders the exact inline failure, advances only the matching requester, shows positive healing text only for a positive amount, and makes the success page terminal.
 
-Milestones 1 through 3 are complete. The default immutable catalog and live world contain the Healer and her separate action dialogue. `perform_npc_action` implements action-time authorization, capped authoritative healing, zone-visible vitals, and correlated browser progression. Stage 2 is now the specified complete `50×50` map with seven placed NPCs, unchanged slime crosses, southeast wolf crosses, and two intentionally empty new huts. Focused world, content, interaction, protocol, and transport suites pass; the client now has 13 passing files and 31 passing tests, and TypeScript checking passes. Final documentation, full/race/build/hygiene gates, and the authenticated walkthrough remain.
+Stage 2 is the delivered complete, byte-identical server/client `50×50` map: 2,500 ordered cells, `stone=312`, `dirt=414`, `grass=1774`, and all 2,188 walkable cells reachable. The six-hut village, empty isolated northwest hut, seven canonical NPC placements, unchanged slime crosses, southeast wolf crosses, entrances, gaps, approaches, and lack of body overlap are independently asserted in tests. Architecture and development documentation now describe the delivered authority boundary, map, population, and Healer smoke path.
 
-The revised geometry prototype proves the proposed layout is feasible with a complete connected map, equal inward movement of the northern huts, the two requested northern gap columns, south-facing doors, and no canonical body overlap. Its current counts are `stone=312`, `dirt=414`, `grass=1774`, and `reachable=2188`. The current automated baseline is also captured honestly: content, interaction, magic, persistence, protocol, questflow, transport, world, and all client gates pass, while four pre-existing combat-progression subtests remain red because of current slime balance. At implementation completion, replace this paragraph with the delivered behavior, exact post-change counts, action-flow evidence, manual observations, deviations, and remaining gaps.
+Final automation passed formatting, vet, focused race testing, every non-combat Go package, 13 client test files / 31 tests, TypeScript, production build, synchronized-map comparison, stale-coordinate audit, and diff hygiene. The only red Go results remain the four pre-existing weapon-lesson action-six combat subtests. The real authorized server and client also started and rendered the login UI. The remaining acceptance gap is intentionally narrow and explicit: the available browser had no authenticated character session, so the desktop/narrow gameplay walkthrough and save-and-leave persistence observation still require the user to sign in; no account, credential, character record, database schema, or persistence API was created or changed.
 
 ## Context and Orientation
 
@@ -939,6 +950,48 @@ The Milestone 3 checkpoint produced:
       Tests       31 passed (31)
       pnpm exec tsc --noEmit: exit 0
 
+The final automated checkpoint produced:
+
+    Server:
+      gofmt -l cmd internal: no output
+      go vet ./...: exit 0
+      go test -race ./internal/content ./internal/interaction ./internal/world ./internal/protocol ./internal/transport: all five packages passed
+      go test ./...: all packages outside internal/combat passed
+      internal/combat retained exactly four pre-existing action-six failures:
+        axe, sword, club, distance
+
+    Client:
+      Test Files  13 passed (13)
+      Tests       31 passed (31)
+      pnpm exec tsc --noEmit: exit 0
+      pnpm run build: exit 0 with the existing large-chunk warning
+
+    Repository:
+      server/client map comparison: exit 0
+      stale active 41×41 dimension audit: no matches
+      git diff --check: exit 0
+
+    Catalog and runtime:
+      action content sources: 1
+      action NPCs: 1
+      registered action dialogues: 1
+      canonical runtime NPCs: 7
+      canonical runtime lair monsters: 30
+
+Representative wire payloads are:
+
+    {"type":"perform_npc_action","payload":{"requestId":"request-1","npcId":"rookguard_healer","actionId":"heal"}}
+    {"type":"npc_action_succeeded","payload":{"requestId":"request-1","playerId":"player-1","npcId":"rookguard_healer","actionId":"heal","healing":{"amount":12,"currentHp":100,"maxHp":100}}}
+    {"type":"npc_action_failed","payload":{"requestId":"request-1","npcId":"rookguard_healer","actionId":"heal","reason":"player_dead"}}
+
+The real-browser checkpoint produced:
+
+    server: Supabase character loading/authorization enabled; listening on :8080
+    client: Vite served http://localhost:5173
+    browser: real Enter the world login/create-account UI rendered
+    authenticated character session: unavailable
+    gameplay/persistence walkthrough: pending user sign-in
+
 The exact target wolf slots are:
 
     rookguard_wolf_lair/wolf_west/wolf/1  (43,2)
@@ -958,8 +1011,6 @@ The exact target wolf slots are:
     rookguard_wolf_lair/wolf_north/wolf/3 (46,7)
     rookguard_wolf_lair/wolf_north/wolf/4 (45,6)
     rookguard_wolf_lair/wolf_north/wolf/5 (45,8)
-
-At implementation completion, add concise final command transcripts, catalog counts, WebSocket payload examples, map generator output, manual observations, and the known combat-baseline disposition here. Do not add screenshots to the repository.
 
 ## Interfaces and Dependencies
 
@@ -1056,3 +1107,5 @@ Plan revision note (2026-07-24 23:46Z): Completed Milestone 1. Added the distinc
 Plan revision note (2026-07-24 23:55Z): Completed Milestone 2. Added the single-lock world action operation, exact capped healing and sentinel failures, validated action messages, requester-only failures and zone-visible successes, and WebSocket coverage for malformed, forged, unbound, stale, dead, range, zone, repeat, talk-fact, no-heal-fact, and no-persistence behavior. Added client request/player/NPC/action correlation, timeout/send/invalidation/late handling, local and remote authoritative vitals, positive-only floating text, shared-modal action adaptation, terminal-page projection, and exact failure feedback coverage. The Healer remains unplaced until the target map is installed.
 
 Plan revision note (2026-07-25 00:00Z): Completed Milestone 3. Generated the ordered complete `50×50` map from the normative rules, copied it byte-for-byte to the client, and proved exact `stone=312`, `dirt=414`, `grass=1774`, `walkable/reachable=2188`, hut/gap/door/perimeter/body geometry, and old-boundary removal. Moved Ranged and Effective to `x=38`, activated the Healer at `(28,41)` with her procedural visual, retained the slime slots, moved the wolf crosses southeast, and proved all seven NPCs and thirty lair monsters initialize without overlap. The real server started successfully and returned HTTP 200 from `/healthz`.
+
+Plan revision note (2026-07-25 00:08Z): Completed the Milestone 4 automated and documentation work. Formatting, vet, focused race, client test, TypeScript, build, synchronized-map, stale-coordinate, and diff-hygiene gates passed; the full Go sweep retained exactly the four recorded pre-existing combat failures and added none. The real Supabase-authorized server and Vite client started, and the in-app browser rendered the login UI, but no authenticated Nahuin session was available. Left only the authenticated desktop/narrow gameplay and persistence walkthrough pending instead of creating an account or handling credentials.

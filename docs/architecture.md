@@ -31,8 +31,8 @@ Responsibilities:
 - Render the Pixi.js scene, terrain, players, monsters, loot, floating text, UI, and mobile controls.
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
-- Send WebSocket messages such as `enter_world`, `player_position`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
-- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
+- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
 
 The client is not trusted for combat, inventory, loot, magic results, equipment changes, or final movement validity.
@@ -51,7 +51,7 @@ Responsibilities:
 - Initialize canonical NPCs and the two RookGuard Stage 2 monster lairs after all gameplay maps load.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
-- Process authoritative NPC interaction, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
+- Process authoritative NPC interaction and action, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
 - Save one complete detached runtime snapshot through the service role only when `save_and_leave_world` succeeds.
 
@@ -86,6 +86,7 @@ Examples:
 - A client can select a target, but the server decides when attacks happen, whether range checks pass, how much damage is dealt, and whether loot drops.
 - A client can request an item pickup, but the server mutates the loot container and player inventory.
 - A client can request spell creation/casting, but the server validates magic paths, mana, cooldown, target state, effects, and progression.
+- A client can select an authored NPC action such as `heal`, but the server derives the bound player and authoritative maximum HP and revalidates the NPC, action ownership, zone, range, and living state in the same world lock that changes HP.
 - A client can send a `playerId` in some payloads, but handlers use the player bound to the WebSocket session for sensitive actions.
 
 This is important because the browser is a hostile environment in any real multiplayer game. Even in a prototype, the code demonstrates the boundary: the client may ask, but the server decides.
@@ -104,7 +105,8 @@ This is important because the browser is a hostile environment in any real multi
 | Magic | Builds UI and sends requested path | Validates path, mana, cooldown, effects |
 | Loot | Displays containers and modals | Owns drops, pickup, inventory mutation |
 | Equipment | Sends equip/unequip requests | Owns equipment mutation and stat refresh |
-| NPC interactions | Renders typed quest/information modals | Resolves authoritative content and range |
+| NPC interactions | Renders typed quest/information/action modals | Resolves authoritative content and range |
+| NPC actions | Sends request ID, NPC ID, and canonical action ID | Revalidates ownership/player/NPC/zone/range and owns the mutation |
 | Quest progression | Sends interaction/accept/complete intent only | Derives requirements, validates, and rewards in live memory |
 | Persistence | Auth, character CRUD, token/RLS reads | Token-backed load/authorization; one service-role save-and-leave snapshot |
 
@@ -127,6 +129,7 @@ Important inbound messages:
 - `advance_rookguard_stage`
 - `accept_quest`
 - `interact_npc`
+- `perform_npc_action`
 - `complete_quest`
 - `player_position`
 - `select_target`
@@ -157,11 +160,17 @@ Important outbound messages:
 - `character_level_up`
 - `skill_level_up`
 - `npc_interaction_started`
+- `npc_action_succeeded`
+- `npc_action_failed`
 - `quest_accepted`
 - `quest_completed`
 - `character_refresh_required`
 
 The client sends player position updates at most every 150 ms and only after a minimum movement distance. The server broadcasts accepted movement to other clients in the same online zone. Rejected movement produces a direct correction message to the moving client.
+
+Action dialogues are authored separately from quest dialogues even though both render through the same `ConversationModal`. Opening any NPC conversation uses `interact_npc`, performs the ordinary NPC-interaction quest fact, and resolves a typed server-authored payload. Choosing an action sends a second `perform_npc_action` intent containing only a request ID, NPC ID, and canonical action ID; it never contains a player ID, HP amount, target HP, or spell.
+
+`world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, emit quest/skill facts, or write persistence. Failures return only to the requester. Success is broadcast to the current online zone so all clients update the healed player's vitals, while request/player/NPC/action correlation permits only the originating browser conversation to advance. Save-and-leave is the existing durability boundary for the resulting current HP.
 
 ## Realtime State Synchronization
 
@@ -169,6 +178,7 @@ State sync is snapshot-plus-events:
 
 - `world_snapshot` hydrates the client with current zone, local player, visible players, and monsters.
 - Incremental messages update players, monsters, loot containers, combat effects, and level changes. Ordinary quest and non-leveling skill progress has no dedicated gameplay message.
+- Successful NPC actions publish narrow zone-visible vitals. A late action success still corrects local or remote HP but cannot advance a stale conversation.
 - The gameplay HUD is event-driven: the world snapshot initializes it, and narrow authoritative WebSocket results update it. HTTP character summaries never replace scene or HUD state.
 - Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
 - Full `monster_state` payloads are broadcast when monster movement, status effects, lair corpse removal, or lair respawn changes a zone roster. The payload is the complete server roster for that zone, so the client removes omitted server monsters while explicitly preserving its one local Stage 1 Crystal Dummy.
@@ -226,7 +236,7 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 
 ### Monster Lairs
 
-RookGuard Stage 2 has two process-owned runtime lairs: fifteen slimes in the open northern hunting ground and fifteen wolves in the open eastern hunting ground. Each lair contains three named locations, and each location owns five durable spawn slots. A slot's stable ID is also its monster ID, which makes the five-monster cap structural and keeps retries idempotent.
+RookGuard Stage 2 has two process-owned runtime lairs: fifteen slimes in the open western/northern hunting ground and fifteen wolves in the open southeast hunting ground. Each lair contains three named locations, and each location owns five durable spawn slots. A slot's stable ID is also its monster ID, which makes the five-monster cap structural and keeps retries idempotent.
 
 The 100 ms game loop performs one stable-ID lookup per slot. When it observes a dead lair monster, it removes the corpse from the authoritative roster, clears player selections of that ID, and starts that slot's independent ten-second deadline. At the deadline it recreates one full-health monster at the authored spawn point with the same ID. Runtime occupancy does not delay the due spawn; the existing movement collision rule permits already-overlapping bodies to separate. Hunting grounds are open, so current chase AI can be used to lure a monster away from its dirt spawn cross before it eventually returns toward its individual spawn position.
 
@@ -256,7 +266,7 @@ The server loads multiple gameplay maps:
 
 `rookguard_zone1` is treated as a private tutorial zone. It hides other players and ignores other-player collision. Other zones are online zones where visible player lists and movement broadcasts include other players.
 
-`rookguard_zone2` is a complete open `41×41` online map. Its southwest Crystal chamber connects through an unchanged two-tile trunk to the northeast instructor village. One-tile branches continue almost to the northern boundary for the slime ground and almost to the eastern boundary for the wolf ground. Only the outer boundary, Crystal chamber, and four instructor huts are blocked stone. This gives the first-login tutorial a controlled onboarding flow without introducing a separate tutorial server.
+`rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, four instructors, and the Healer. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut and the northeast hut is empty. A second empty hut shares the outer north and west walls. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
 
 ## Performance And Scaling Assumptions
 

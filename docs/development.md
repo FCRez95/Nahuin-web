@@ -118,9 +118,9 @@ The later `supabase/migrations/20260722130000_save_and_leave_quest_journal.sql` 
 
 The current application flow expects Supabase configuration for login, signup, character creation, character selection, and entering the game from the UI. The server still has `/dev/player` support for development state creation, but the current browser router does not expose a polished no-auth demo route.
 
-## Running Instructor Walkthrough
+## Running Instructor And Healer Walkthrough
 
-Stage 2 is a complete open `41×41` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile village road reaches Crys and four instructors in the northeast, while one-tile branches lead almost to the northern boundary for fifteen slimes and almost to the eastern boundary for fifteen wolves. The six dirt crosses each mark five stable monster spawn slots. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all seven combat lessons progress naturally alongside Running.
+Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile trunk reaches Crys and three paired village rows. The west instructor huts and instructors remain fixed; the east huts and instructors are three tiles farther east, leaving eight complete walkable columns between each instructor-row pair. The northern pair moves inward equally, has two gap columns and south-facing doors, and places the Healer at `(28,41)` while leaving `(35,41)` empty. A second empty hut shares the outer northwest walls. The fifteen slime slots are unchanged; the fifteen wolf slots form three dirt crosses in the southeast. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all seven combat lessons progress naturally alongside Running.
 
 1. Complete Stage 1 and enter Stage 2. The first movement packet is speed-validated from the server entry timestamp; rejected movement adds no quest distance or Running progress.
 2. Use the three-tile opening in the chamber's north wall, follow the two-tile road northeast to the village's northwest hut, and speak with the Essencial Skills Instructor at `(25,34)`. Inspect Running and use the explicit `Accept lesson` action. Running remains unlearned while the journal starts at Travel `0/200`, Return `0/1`.
@@ -128,6 +128,12 @@ Stage 2 is a complete open `41×41` square. Its shifted southwest chamber starts
 4. Travel completes before Return. Interact with the instructor to reach Return `1/1`, then complete the lesson. Completion awards 25 character XP and learns Running at level 1 with `0/50` skill XP. Repeating the command does not duplicate the reward or learning.
 5. After learning, each 100 accepted units awards 5 Running XP and retains excess distance. At 99 units Running is still `0/50`; crossing 100 produces `5/50` without a dedicated non-leveling progress message. An actual level crossing emits `skill_level_up` with `skillId: "running"` and the authoritative level.
 6. Use save-and-leave to make the complete state durable, then reconnect and confirm Quest History, character XP, Running, partial quest distance, and Running remainder survive. Automated tests establish the exact saved-remainder continuation `25 + 74 = 99`, then `+1` awards 5 XP and resets the remainder to zero.
+7. On desktop and a narrow viewport, walk both eight-column instructor gaps, the northern two-column gap, both south-facing northern doors, the empty northern-east hut, and the isolated northwest hut. Confirm predicted and authoritative collision agree at every wall and that the old `x=40`/`y=40` boundaries are open interior terrain where no hut wall replaces them.
+8. Take positive monster damage while remaining alive, enter the Healer's northwest hut, stand within one tile of `(28,41)`, and speak with `Healer`. The offer reads `I am the village Healer. I can restore your health. Would you like to be healed?`
+9. Choose `No, thanks` once. The browser closes the conversation locally, sends no action command, and current HP does not change.
+10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, NPC ID, and `heal`; the server restores authoritative HP to its calculated maximum and publishes the new vitals to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
+11. Press Continue to close locally, then repeat healing at full HP. The repeated action succeeds harmlessly with zero applied healing and displays no `+0`. Healing remains available during combat and does not change mana or active effects. Dead-player rejection is covered by automated transport tests rather than a destructive manual scenario.
+12. Take damage, heal again, use save-and-leave, reconnect, and confirm the healed current HP persists through the existing complete runtime snapshot. Unexpected disconnect retains the existing crash-loss behavior.
 
 Save is explicit. Unexpected disconnect or server/process crash does not save and may lose every quest, item grant, reward, skill change, and remainder since the last confirmed save-and-leave. A timed-out or connection-lost save is indeterminate: a later success cannot prove the older request will not commit afterward. Do not deliberately overlap retries when smoke testing.
 
@@ -165,7 +171,7 @@ pnpm exec tsc --noEmit
 pnpm run build
 ```
 
-The committed frontend tests cover quest-operation correlation/timeouts, progression and Running-level merging, instructor information/navigation state, instructor visuals, requirement types, and current-token summary loading. Browser layout and authenticated end-to-end persistence still require manual smoke testing.
+The committed frontend tests cover quest-operation correlation/timeouts, NPC-action correlation/timeouts/late authority/local and remote vitals, action-dialogue failure and terminal-page semantics, progression and Running-level merging, instructor information/navigation state, instructor and Healer visuals, requirement types, and current-token summary loading. Browser layout and authenticated end-to-end persistence still require manual smoke testing.
 
 ## Development Workflow Notes
 
