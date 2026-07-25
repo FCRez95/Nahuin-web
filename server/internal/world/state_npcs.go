@@ -15,6 +15,7 @@ var (
 	RookGuardSupportInstructorPosition   = Position{X: 25, Y: 34}
 	RookGuardEffectiveInstructorPosition = Position{X: 38, Y: 34}
 	RookGuardHealerPosition              = Position{X: 28, Y: 41}
+	RookGuardShopKeeperPosition          = Position{X: 35, Y: 41}
 )
 
 type npcPlacement struct {
@@ -31,6 +32,7 @@ var defaultNPCPlacements = []npcPlacement{
 	{NPCID: content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardSupportInstructorPosition},
 	{NPCID: content.NPCIDRookGuardEffectiveCombatInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardEffectiveInstructorPosition},
 	{NPCID: content.NPCIDRookGuardHealer, ZoneID: ZoneRookGuard2, Position: RookGuardHealerPosition},
+	{NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: ZoneRookGuard2, Position: RookGuardShopKeeperPosition},
 }
 
 type RuntimeNPC struct {

@@ -62,7 +62,7 @@ func TestRookGuardStageTwoMapMatchesClientCopy(t *testing.T) {
 	}
 }
 
-func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsVillageAndHealer(t *testing.T) {
+func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsVillageHealerAndShopKeeper(t *testing.T) {
 	gameMap, err := LoadGameplayMap(filepath.Join("..", "..", "data", "maps", "rookguard_zone2.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -217,9 +217,9 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsVillageAndHealer(t *te
 			t.Fatalf("target south-facing door is not walkable dirt: %+v tile=%+v", door, tile)
 		}
 	}
-	for _, emptyCenter := range []Cell{{X: 35, Y: 41}, {X: 2, Y: 47}} {
-		if tile := tiles[emptyCenter]; tile.TileID != "dirt" || !tile.Walkable {
-			t.Fatalf("empty hut center is not walkable dirt: %+v tile=%+v", emptyCenter, tile)
+	for _, hutCenter := range []Cell{{X: 35, Y: 41}, {X: 2, Y: 47}} {
+		if tile := tiles[hutCenter]; tile.TileID != "dirt" || !tile.Walkable {
+			t.Fatalf("hut center is not walkable dirt: %+v tile=%+v", hutCenter, tile)
 		}
 	}
 }

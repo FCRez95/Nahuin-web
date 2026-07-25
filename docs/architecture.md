@@ -31,11 +31,11 @@ Responsibilities:
 - Render the Pixi.js scene, terrain, players, monsters, loot, floating text, UI, and mobile controls.
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
-- Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
-- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
+- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `merchant_trade_succeeded`, `merchant_trade_failed`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
 
-The client is not trusted for combat, inventory, loot, magic results, equipment changes, or final movement validity.
+The client is not trusted for combat, inventory, coins, merchant prices or results, loot, magic results, equipment changes, or final movement validity.
 
 ### Go Game Server
 
@@ -51,7 +51,7 @@ Responsibilities:
 - Initialize canonical NPCs and the two RookGuard Stage 2 monster lairs after all gameplay maps load.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
-- Process authoritative NPC interaction and action, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
+- Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
 - Save one complete detached runtime snapshot through the service role only when `save_and_leave_world` succeeds.
 
@@ -85,6 +85,7 @@ Examples:
 - A client can request a movement update, but the server decides whether it is valid.
 - A client can select a target, but the server decides when attacks happen, whether range checks pass, how much damage is dealt, and whether loot drops.
 - A client can request an item pickup, but the server mutates the loot container and player inventory.
+- A client can request a merchant buy or sell by item identity and quantity, but the server derives the session player and immutable catalog price, revalidates the merchant and range, and mutates private coins and inventory atomically under the world lock.
 - A client can request spell creation/casting, but the server validates magic paths, mana, cooldown, target state, effects, and progression.
 - A client can select an authored NPC action such as `heal`, but the server derives the bound player and authoritative maximum HP and revalidates the NPC, action ownership, zone, range, and living state in the same world lock that changes HP.
 - A client can send a `playerId` in some payloads, but handlers use the player bound to the WebSocket session for sensitive actions.
@@ -107,6 +108,7 @@ This is important because the browser is a hostile environment in any real multi
 | Equipment | Sends equip/unequip requests | Owns equipment mutation and stat refresh |
 | NPC interactions | Renders typed quest/information/action modals | Resolves authoritative content and range |
 | NPC actions | Sends request ID, NPC ID, and canonical action ID | Revalidates ownership/player/NPC/zone/range and owns the mutation |
+| Merchant trading | Sends request ID, NPC ID, selected item identity, and quantity | Derives the player and price; atomically owns coin and inventory mutation |
 | Quest progression | Sends interaction/accept/complete intent only | Derives requirements, validates, and rewards in live memory |
 | Persistence | Auth, character CRUD, token/RLS reads | Token-backed load/authorization; one service-role save-and-leave snapshot |
 
@@ -215,6 +217,7 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 - accepted quest progress
 - equipment
 - inventory
+- private non-negative coins
 - selected target
 - magic state and specialization points
 - prepared spell
@@ -244,15 +247,15 @@ Lairs, monsters, slots, and deadlines are not protocol fields and are not persis
 
 ### Persistent State
 
-Supabase stores durable character records, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals.
+Supabase stores durable character records including non-negative coins, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals.
 
 Authenticated entry loads the character with the player's access token under RLS and records `Client.PersistenceAuthorized` only after the returned identity and accepted quest snapshots match the bound player and current immutable content registry. Legacy string-form entry can render existing development state but cannot invoke quest or character persistence.
 
 Online quest state is memory-authoritative. Acceptance snapshots every canonical requirement ID, required count, and sequence index into `RuntimePlayer.Quests`. Movement, combat, and NPC interaction produce server-only action facts; the Go quest-flow layer validates and applies them under the existing world lock. Acceptance and completion are idempotent within the live session, and completion applies its item, character-XP, and learned-skill effects to that same runtime player. None of these gameplay operations writes to Supabase.
 
-The Character Menu obtains a bearer-authorized point-in-time summary from the live `world.State` player every time it opens. This exposes current unsaved quests and skills without copying the quest journal into the browser or polling after ordinary progress. `skill_level_up` remains a lower-frequency exception: it identifies the changed skill and level, updates Running prediction immediately, and retains the existing Character/Magic summary refreshes.
+The Character Menu obtains a bearer-authorized point-in-time summary from the live `world.State` player every time it opens. This exposes current unsaved quests, skills, inventory, and coins without copying private coin balances into shared player snapshots or polling after ordinary progress. The requester-only Shop Keeper interaction and trade responses also carry the authoritative current balance and inventory. `skill_level_up` remains a lower-frequency exception: it identifies the changed skill and level, updates Running prediction immediately, and retains the existing Character/Magic summary refreshes.
 
-Save-and-leave is the only online durability boundary. The server first detaches the player so no further gameplay mutation can race the snapshot, validates the complete projection, and calls `save_runtime_character_state` once. That database transaction atomically replaces character scalars, skills, equipment, inventory, magic, every quest/requirement, fractional quest distance, and Running remainder. On a definite failure the exact detached snapshot is reattached; on success the session is released.
+Save-and-leave is the only online durability boundary. Merchant trades update only the in-memory player until that boundary. The server first detaches the player so no further gameplay mutation can race the snapshot, validates the complete projection, and calls `save_runtime_character_state` once. That database transaction atomically replaces character scalars including coins, skills, equipment, inventory, magic, every quest/requirement, fractional quest distance, and Running remainder. On a definite failure the exact detached snapshot is reattached; on success the session is released.
 
 Here, “atomic” describes the fields committed within one database transaction. It does not order overlapping requests. If a save times out or loses its connection, a later successful save does not prove the older in-flight request cannot commit stale state afterward because there is no persisted revision, compare-and-swap check, or session epoch. Unexpected disconnect and process crash do not save, so all progress since the last confirmed save-and-leave may be lost. Online checkpoints, ordered recovery, autosave, and multi-process ownership are deferred to a future **Durable Online Quest Progress and Session Recovery** ExecPlan.
 
@@ -266,7 +269,7 @@ The server loads multiple gameplay maps:
 
 `rookguard_zone1` is treated as a private tutorial zone. It hides other players and ignores other-player collision. Other zones are online zones where visible player lists and movement broadcasts include other players.
 
-`rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, four instructors, and the Healer. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut and the northeast hut is empty. A second empty hut shares the outer north and west walls. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
+`rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, four instructors, the Healer, and the Shop Keeper. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut at `(28,41)` and the Shop Keeper occupies its northeast hut at `(35,41)`. A second empty hut shares the outer north and west walls. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
 
 ## Performance And Scaling Assumptions
 

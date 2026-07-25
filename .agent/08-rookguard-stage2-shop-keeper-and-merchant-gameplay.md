@@ -31,7 +31,7 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 - [x] (2026-07-25 03:09Z) Milestone 1: added the merchant content model, validation, deep-copying registry, aggregate source field, interaction discriminant, cross-reference validation, exact ten-item Shop Keeper catalog, and unplaced Shop Keeper definition. Focused content, interaction, protocol, world, and questflow tests pass; runtime placement remains at seven NPCs.
 - [x] (2026-07-25 03:18Z) Milestone 2: added zero-start private coins with the shared PostgreSQL bound, runtime and save validation, Supabase load/save mapping, the coordinated coin migration, updated legacy pgTAP contracts, a focused 18-assertion coin contract, authenticated Character Summary projection, snapshot privacy regressions, shared client formatting, and the responsive Inventory balance. All 83 pgTAP assertions, focused Go packages, 14 client files/37 tests, TypeScript, and the production build pass.
 - [x] (2026-07-25 03:30Z) Milestone 3: added authoritative merchant interaction payloads, all-or-nothing quantity inventory removal, atomic buy/sell mutation under the world lock, requester-only WebSocket commands, exact success/failure correlation, timeout and fatal-session handling, shared view-model rules, and the responsive Shop modal. The focused race sweep passes across content, character, world, interaction, protocol, and transport; all 16 client test files/41 tests, TypeScript, and the production build pass. Production placement deliberately remains at seven NPCs.
-- [ ] Milestone 4: activate the Shop Keeper at `(35,41)`, add the merchant visual and current Crys information, update active documentation, pass all automated gates, and complete the authenticated gameplay walkthrough.
+- [x] (2026-07-25 03:47Z) Milestone 4: activated the eighth canonical NPC at `(35,41)`, added the distinct Shop Keeper visual and exact current Crys information, converted empty-hut assertions, and updated active architecture/development documentation. Formatting, vet, every non-combat package, the focused race sweep, 17 client files/42 tests, TypeScript, the 819-module build, map-copy comparison, and all 83 pgTAP assertions pass. A real server exposed healthy load/save configuration, a browser fixture proved desktop and narrow responsive Shop behavior, and a disposable authenticated local character proved zero-coin failure, sell, buy, save-and-leave, reconnect, and durable reload. The full Go sweep retains only the four documented unrelated action-six combat failures.
 
 ## Surprises & Discoveries
 
@@ -112,6 +112,12 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 - Observation: Cancelling an observer-side Coder WebSocket read closes that test connection and produces the normal `player_left` cleanup broadcast.
   Evidence: The initial requester-only trade integration test performed its absence probe mid-scenario; the observer read deadline disconnected that client and the requester then received `player_left`. Moving the bounded absence probe to the end proves requester-only trade delivery without perturbing the remainder of the scenario.
+
+- Observation: A reduced local Supabase stack can support the complete authenticated persistence smoke even though the default full stack is unhealthy.
+  Evidence: Stopping the database-only setup and starting only database, gateway, GoTrue, PostgREST, and Mailpit produced healthy local auth/API endpoints. The real server then logged both character loading/authorization and service-role saving enabled.
+
+- Observation: A migration-only local reset does not grant direct table privileges to the `authenticated` or `service_role` roles, despite the existing RLS policies.
+  Evidence: The disposable walkthrough initially received PostgreSQL `42501` for `public.characters`; temporary local-only `GRANT SELECT` for `authenticated` and `GRANT SELECT, INSERT, UPDATE, DELETE` for `service_role` allowed the unchanged application loader/saver to run. This predates merchant work and was not added to the repository; the final reset removes those smoke-only grants.
 
 ## Decision Log
 
@@ -209,7 +215,9 @@ A player can observe the finished behavior by entering Stage 2 with zero coins, 
 
 ## Outcomes & Retrospective
 
-Milestones 1 through 3 are complete. Immutable content contains the reusable merchant registry and canonical Shop Keeper catalog; characters carry private, range-checked coins through the full save-and-leave projection and owner-only Character Summary; and the Character Menu displays the separately formatted balance. The authoritative server transaction, requester-only wire contract, correlated client controller, and responsive Shop modal are implemented and tested. Production placement deliberately remains at seven NPCs until the final activation milestone.
+All four milestones are complete. RookGuard Stage 2 now initializes eight canonical NPCs, with the Shop Keeper at `(35,41)`. Immutable content owns the reusable merchant registry and exact ten-item catalog; characters carry private, range-checked coins through the complete save-and-leave projection and owner-only Character Summary; and both Character Menu and Shop render the shared formatted balance. The server transaction is atomic and authoritative, trade messages are requester-only, the client accepts only correlated results, and the Shop remains usable at desktop and narrow viewports.
+
+The final real-runtime acceptance split presentation and persistence into two focused checks. An in-browser fixture instantiated the production modal and proved all ten rows, `Coins: 1,000`, native focusable controls, modal containment, and independent scroll areas. A disposable local authenticated character, positioned at the canonical one-tile approach and seeded with one representative loot item, proved live interaction, a zero-coin rejection, sell, buy, save-and-leave, reconnect, and durable reload through the real server and Supabase RPC. The fixture was deleted. Existing monster-loot behavior remains covered by its established tests; the final walkthrough did not repeat a full live combat kill before the representative sale.
 
 The intended outcome is intentionally narrower than a complete economy. It delivers a reusable content seam, private durable coins, one atomic unlimited-stock merchant, a dedicated shop interface, and observable buy/sell/save behavior. It does not settle long-term NPC identity, prices, quests, stock, replay, autosave, dynamic economics, or crash recovery. Update this section after every milestone with what was delivered, gaps discovered, and any divergence from that boundary.
 
@@ -1078,6 +1086,51 @@ Repository and validation evidence recorded during plan authoring and post-revie
     ✓ built
     (!) Some chunks are larger than 500 kB after minification.
 
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    exit 0
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./internal/content ./internal/character ./internal/interaction ./internal/magic ./internal/persistence ./internal/protocol ./internal/questflow ./internal/transport ./internal/world
+    all packages: ok
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/character ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
+    all packages: ok
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./...
+    only TestEveryWeaponLessonCanReachCompletionThroughCombatFacts action 6:
+      rookguard_axe_fighting_initiation
+      rookguard_sword_fighting_initiation
+      rookguard_club_fighting_initiation
+      rookguard_distance_fighting_initiation
+
+    $ cd client && pnpm test
+    Test Files  17 passed (17)
+    Tests       42 passed (42)
+
+    $ cd client && pnpm exec tsc --noEmit && pnpm run build
+    ✓ 819 modules transformed.
+    ✓ built
+    (!) Some chunks are larger than 500 kB after minification.
+
+    $ cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+    exit 0
+
+    $ curl -i http://127.0.0.1:18080/healthz
+    HTTP/1.1 200 OK
+    {"status":"ok"}
+
+    real server startup:
+    supabase character loading/authorization enabled
+    supabase service-role character saving enabled
+    server listening on 127.0.0.1:18080
+
+    authenticated local smoke:
+    authenticated merchant smoke passed: zero-coin rejection, sell, buy, save-and-leave, reconnect, and durable reload
+
+    browser fixture:
+    desktop: ten catalog rows, Coins: 1,000, Buy/Sell tabs, quantity and trade controls
+    667×375: modal bottom 367.5 within 375; list/details overflow auto and scroll
+    375×667: modal bottom 653.7 within 667; all enabled buttons focusable
+
 After the requested review amendments, the tracked plan is the only local change:
 
     $ git status --short --branch
@@ -1163,3 +1216,5 @@ Plan revision note (2026-07-25 03:09Z): Completed Milestone 1. Added the generic
 Plan revision note (2026-07-25 03:18Z): Completed Milestone 2. Added private bounded coins to runtime and the save-and-leave projection, created and validated the coordinated Supabase migration, updated both older positional RPC contracts, added focused database coverage, exposed coins only through the authenticated Character Summary, proved shared snapshot privacy, and rendered a separately formatted responsive Character Menu balance. Recorded that database-only Supabase startup was sufficient after the full auxiliary stack health check failed.
 
 Plan revision note (2026-07-25 03:30Z): Completed Milestone 3. Added the authoritative merchant resolver and private opening payload, the atomic quantity-aware world transaction, closed protocol failures, requester-only buy/sell transport, and the single-pending correlated Shop controller and modal. Focused server race tests and the complete client test, type, and build gates pass; production still contains only the original seven placed NPCs.
+
+Plan revision note (2026-07-25 03:47Z): Completed Milestone 4 and the plan. Activated the Shop Keeper as the eighth Stage 2 NPC, added its visual and current guide copy, updated active documentation, passed every merchant/non-combat/client/database gate, retained only the known four-test combat baseline, and proved responsive presentation plus authenticated buy/sell/save/reconnect behavior against the real server and reduced local Supabase stack. Recorded the pre-existing missing local table grants and the focused representative-inventory walkthrough divergence; no historical ExecPlan, map JSON, combat, magic, monster, or unrelated quest content changed.
