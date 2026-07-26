@@ -24,7 +24,7 @@ A player can observe the finished result by opening the Character Menu's Equipme
 - [x] (2026-07-26 03:08Z) Before Milestone 1: added and passed the four-vector battle-stat characterization test against the pre-refactor global catalog and `hasShield` signature.
 - [x] (2026-07-26 03:13Z) Milestone 1: defined the final item model and immutable registry, installed it in `content.Registry`, moved item cross-references to aggregate validation, validated default monster loot at startup, and passed the content package and ownership audit. Downstream server callers intentionally remain for Milestone 2.
 - [x] (2026-07-26 03:23Z) Milestone 2: migrated every authoritative server consumer to the installed item registry, simplified runtime inventory and loot records, propagated projection errors, injected persistence validation, passed all listed non-combat and race suites, and retained only the four documented action-six combat baseline failures.
-- [ ] Milestone 3: migrate the TypeScript contract and shared item presentation, add descriptions, preserve current actions, update architecture documentation, and complete all regression and manual acceptance checks.
+- [x] (2026-07-26 03:29Z) Milestone 3: migrated the TypeScript contract and shared item presentation, added descriptions, preserved current actions, updated architecture documentation, passed all automated and credential-free acceptance checks, and recorded the authenticated Character/Loot/Shop/save walkthrough as pending because this environment has no Supabase credentials.
 
 ## Surprises & Discoveries
 
@@ -93,6 +93,9 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 - Observation: Focused combat fixtures that formerly passed a nil aggregate registry still resolved equipment through the removed global catalog.
   Evidence: After explicit registry injection, the armed branch of `TestUnarmedCombatIsLearnedOnlyByPositiveUnarmedDamage` initially interpreted `training_sword` as unarmed because the test passed nil content. Supplying the default aggregate registry restored the intended armed fixture while the truly unarmed branches continue to use a nil item registry and fail closed.
+
+- Observation: The real server can validate default catalog construction and serve health without Supabase, but this workspace cannot perform the authenticated persistence walkthrough.
+  Evidence: The real process constructed `NewDefaultRegistry`, loaded the maps, and returned `200 {"status":"ok"}` on port 18080 while reporting that `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` were unavailable. Per the plan, manual Character, Loot, Shop, quest-grant, and save/reconnect steps 2–10 remain pending rather than being inferred from automated tests.
 
 ## Decision Log
 
@@ -202,9 +205,13 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 ## Outcomes & Retrospective
 
-This plan is authored but not implemented. The intended outcome is a behavior-preserving content and representation refactor: ten existing equipment items under one immutable aggregate-owned registry, explicit future-facing item kinds, canonical descriptions, no redundant runtime presentation fields, and every lookup resolved through the installed catalog.
+The item-catalog foundation is implemented. The default aggregate owns exactly ten validated equipment definitions with canonical descriptions, while the model and coordinated TypeScript union can represent equipment, consumables, and ingredients. Focused tests prove constructor, `Get`, and `All` deep-copy isolation, independent same-ID registries, exact equipment-slot rules, malformed category rejection, and deterministic production content. No package-global item map or fallback lookup remains.
 
-At implementation completion, update this section with the final item count, catalog-copy evidence, exact caller migration result, loot-table validation result, protocol/client compatibility result, test transcripts, manual description/equipment/loot/shop observations, any deviations, and remaining gaps. Do not claim consumable or ingredient gameplay; those items remain the subject of the next ExecPlan.
+Every mapped authoritative caller now receives the installed item registry. Runtime inventory stores only instance ID, item ID, and quantity; loot removes duplicated name/equipment-type data; projections resolve canonical definitions and return no partial inventory on an unknown ID; and persistence validates through the injected catalog while retaining the existing item-ID/quantity database contract. Default quest, merchant, starter-equipment, and initial monster-loot references validate against the aggregate catalog. Runtime loot still defends against an unknown synthetic roll because immutable ownership of the exported loot table remains deliberately deferred.
+
+The client wire contract is coordinated with the server. Character, Loot, and Merchant presentation uses one category-aware formatter and canonical definitions for names, images, accessible labels, descriptions, quantities, and legal category details. Equipment slot selection narrows on the equipment branch; synthetic consumable and ingredient tests prove non-equipment definitions render safely and have no equip target. The Equipment tab, its three column labels, equip/unequip behavior, and the absence of a Use action remain unchanged.
+
+All listed non-combat and focused race suites pass, the four complete battle-stat vectors are unchanged, and the client finishes with 19 passing files and 48 passing tests, a clean typecheck, and an 819-module production build. The full Go sweep retains only the four action-six weapon-lesson failures documented before implementation. The real server starts with the default registry and returns a healthy response. The only incomplete acceptance evidence is the authenticated manual Character/Loot/Shop/quest-grant/save-and-reconnect walkthrough, which requires Supabase credentials and a migrated test project absent from this workspace. No production consumable or ingredient, item-use behavior, carry-weight system, database migration, or loot-table ownership refactor was added.
 
 ## Context and Orientation
 
@@ -1028,7 +1035,50 @@ Milestone 2:
       rookguard_club_fighting_initiation
       rookguard_distance_fighting_initiation
 
-The server-wide legacy lookup and redundant runtime-field audits return no matches, `git diff -- supabase` is empty, and `git diff --check` passes. Focused tests prove supplied-registry behavior for battle stats, runtime validation, inventory projection, merchant trading, loot materialization, and persistence save validation. Loot tests materialize all four existing table item IDs, reject an unknown synthetic roll, and preserve unified stack and current-instance semantics during pickup. The checked-in TypeScript client remains intentionally incompatible until Milestone 3.
+The server-wide legacy lookup and redundant runtime-field audits return no matches, `git diff -- supabase` is empty, and `git diff --check` passes. Focused tests prove supplied-registry behavior for battle stats, runtime validation, inventory projection, merchant trading, loot materialization, and persistence save validation. Loot tests materialize all four existing table item IDs, reject an unknown synthetic roll, and preserve unified stack and current-instance semantics during pickup. At this checkpoint the checked-in TypeScript client remained intentionally incompatible pending Milestone 3.
+
+Milestone 3 and final gates:
+
+    $ cd client
+    $ pnpm test
+    Test Files  19 passed (19)
+    Tests       48 passed (48)
+
+    $ pnpm exec tsc --noEmit
+    exit 0
+
+    $ pnpm run build
+    ✓ 819 modules transformed.
+    ✓ built in 3.37s
+    (!) Some chunks are larger than 500 kB after minification.
+
+    $ rg -n "twoHanded|TwoHanded" server client/src
+    no matches
+
+    $ cd server
+    $ gofmt -l $(rg --files cmd internal -g '*.go')
+    no output
+
+    $ GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    no output
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/content ./internal/character ./internal/interaction ./internal/magic ./internal/persistence ./internal/protocol ./internal/questflow ./internal/transport ./internal/world
+    all listed packages: ok
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/character ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
+    all listed packages: ok
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    only the four documented TestEveryWeaponLessonCanReachCompletionThroughCombatFacts action-six failures
+
+    $ ADDR=127.0.0.1:18080 go run ./cmd/game-server
+    server listening on 127.0.0.1:18080
+
+    $ curl -i http://127.0.0.1:18080/healthz
+    HTTP/1.1 200 OK
+    {"status":"ok"}
+
+The final legacy lookup, redundant runtime-field, two-handed-field, Supabase-diff, and whitespace audits are empty. Server startup explicitly reported missing Supabase load/save credentials, so authenticated manual walkthrough steps 2–10 were not run and remain pending.
 
 ## Interfaces and Dependencies
 
@@ -1144,3 +1194,5 @@ Plan implementation note (2026-07-26 03:08Z): Added and passed `server/internal/
 Plan implementation note (2026-07-26 03:13Z): Completed Milestone 1. The content package now owns an immutable `ItemRegistry`, composes ten exact category-aware equipment definitions from `itemContent()`, validates item shapes and deep-copy isolation, moves quest and merchant item existence checks to aggregate construction, and validates the initial exported monster-loot tables against the installed catalog. `go test ./internal/content` passes, and the content-package legacy ownership audit is empty. Downstream callers still require Milestone 2 and the repository is not deployable at this checkpoint.
 
 Plan implementation note (2026-07-26 03:23Z): Completed Milestone 2. All authoritative Go consumers now receive the aggregate-owned item registry explicitly; runtime inventory and loot no longer duplicate presentation fields; unknown inventory projection returns no partial response; prepared spells and monster effects receive the narrow item registry; and Supabase save validation is registry-injected without a schema or RPC change. Non-combat and focused race suites pass, the post-migration four-vector characterization remains exact, and the full sweep retains only the four documented action-six combat failures. The TypeScript wire contract still requires Milestone 3 before deployment.
+
+Plan implementation note (2026-07-26 03:29Z): Completed Milestone 3 and the available final acceptance checks. The client now uses a category-aware discriminated union and canonical nested definitions across Character, Loot, and Merchant views; shared pure tests cover all three kinds and non-equipment slot rejection; architecture documentation records aggregate ownership, ID-only unified stacks, injected authority, and deferred item-use/weight systems. Client tests increased from 17 files/42 tests to 19 files/48 tests, typecheck and build pass, final Go formatting/vet/non-combat/race gates pass, the full sweep retains only the four baseline weapon-lesson failures, and the real server returns `200 {"status":"ok"}`. Supabase credentials are absent, so the authenticated manual walkthrough is recorded as pending rather than claimed.
