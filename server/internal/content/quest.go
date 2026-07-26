@@ -144,9 +144,6 @@ func validateQuestDefinition(definition QuestDefinition) error {
 		if err := validateIdentifier("acceptance item ID", itemID); err != nil {
 			return fmt.Errorf("quest %q: %w", definition.QuestID, err)
 		}
-		if _, exists := ItemRegistry[itemID]; !exists {
-			return fmt.Errorf("quest %q references missing acceptance item %q", definition.QuestID, itemID)
-		}
 		if _, exists := itemIDs[itemID]; exists {
 			return fmt.Errorf("quest %q has duplicate acceptance item %q", definition.QuestID, itemID)
 		}

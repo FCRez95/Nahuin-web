@@ -1,6 +1,10 @@
 package content
 
-import "math/rand"
+import (
+	"fmt"
+	"math"
+	"math/rand"
+)
 
 type LootTableEntry struct {
 	ItemID      string
@@ -89,4 +93,34 @@ func rollQuantity(entry LootTableEntry, rng *rand.Rand) int {
 	}
 
 	return rng.Intn(maxQuantity-minQuantity+1) + minQuantity
+}
+
+func validateMonsterLootTables(tables map[string][]LootTableEntry, items *ItemRegistry) error {
+	for monsterType, table := range tables {
+		if _, ok := MonsterTypes[monsterType]; !ok {
+			return fmt.Errorf("monster %q does not exist", monsterType)
+		}
+
+		itemIDs := make(map[string]struct{}, len(table))
+		for _, entry := range table {
+			if _, ok := items.Get(entry.ItemID); !ok {
+				return fmt.Errorf("monster %q references missing item %q", monsterType, entry.ItemID)
+			}
+			if _, exists := itemIDs[entry.ItemID]; exists {
+				return fmt.Errorf("monster %q contains duplicate item %q", monsterType, entry.ItemID)
+			}
+			itemIDs[entry.ItemID] = struct{}{}
+			if math.IsNaN(entry.DropChance) || math.IsInf(entry.DropChance, 0) ||
+				entry.DropChance <= 0 || entry.DropChance > 1 {
+				return fmt.Errorf("monster %q item %q has invalid drop chance", monsterType, entry.ItemID)
+			}
+			if entry.MinQuantity <= 0 {
+				return fmt.Errorf("monster %q item %q has invalid minimum quantity", monsterType, entry.ItemID)
+			}
+			if entry.MaxQuantity < entry.MinQuantity {
+				return fmt.Errorf("monster %q item %q has invalid maximum quantity", monsterType, entry.ItemID)
+			}
+		}
+	}
+	return nil
 }

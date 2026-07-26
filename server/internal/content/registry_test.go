@@ -338,9 +338,6 @@ func TestQuestRegistryValidatesActionRequirementsAndRewards(t *testing.T) {
 	}
 
 	tests := map[string]func(*QuestDefinition){
-		"unknown acceptance item": func(value *QuestDefinition) {
-			value.AcceptanceItemIDs = []string{"missing"}
-		},
 		"duplicate acceptance item": func(value *QuestDefinition) {
 			value.AcceptanceItemIDs = []string{"training_axe", "training_axe"}
 		},
@@ -623,7 +620,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			quests, npcs, dialogues, sets := defaultParts(t)
 			quests, npcs, dialogues, sets = mutate(quests, npcs, dialogues, sets)
-			if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
+			if _, err := NewRegistry(nil, quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
 				t.Fatal("expected cross-reference validation to fail")
 			}
 		})
@@ -631,7 +628,7 @@ func TestAggregateRegistryRejectsBrokenCrossReferences(t *testing.T) {
 
 	quests, npcs, dialogues, sets := defaultParts(t)
 	quests[0].Requirements[0].TargetID = "missing"
-	if _, err := NewRegistry(quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
+	if _, err := NewRegistry(nil, quests, npcs, dialogues, sets, defaultGatewayGroups(t), mustDefaultRegistry(t).InformationDialogues().All(), nil, nil); err == nil {
 		t.Fatal("every talk-to-NPC target must name a registered NPC")
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) {
 	first := contentDefinitions{
+		items:                []ItemDefinition{{ItemID: "item_first"}},
 		quests:               []QuestDefinition{{QuestID: "quest_first"}},
 		npcs:                 []NPCDefinition{{NPCID: "npc_first"}},
 		dialogues:            []DialogueDefinition{{ID: "dialogue_first"}},
@@ -18,6 +19,7 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		merchants:            []MerchantDefinition{{ID: "merchant_first"}},
 	}
 	second := contentDefinitions{
+		items:                []ItemDefinition{{ItemID: "item_second"}},
 		quests:               []QuestDefinition{{QuestID: "quest_second"}},
 		npcs:                 []NPCDefinition{{NPCID: "npc_second"}},
 		dialogues:            []DialogueDefinition{{ID: "dialogue_second"}},
@@ -30,6 +32,9 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 
 	merged := mergeContentDefinitions(first, second)
 
+	if got, want := itemIDs(merged.items), []string{"item_first", "item_second"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("merged item order = %v, want %v", got, want)
+	}
 	if got, want := questIDs(merged.quests), []string{"quest_first", "quest_second"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("merged quest order = %v, want %v", got, want)
 	}
@@ -55,7 +60,8 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		t.Fatalf("merged merchant order = %v, want %v", got, want)
 	}
 
-	if len(first.quests) != 1 || first.quests[0].QuestID != "quest_first" ||
+	if len(first.items) != 1 || first.items[0].ItemID != "item_first" ||
+		len(first.quests) != 1 || first.quests[0].QuestID != "quest_first" ||
 		len(first.npcs) != 1 || first.npcs[0].NPCID != "npc_first" ||
 		len(first.dialogues) != 1 || first.dialogues[0].ID != "dialogue_first" ||
 		len(first.dialogueSets) != 1 || first.dialogueSets[0].ID != "set_first" ||
@@ -65,7 +71,8 @@ func TestMergeContentDefinitionsPreservesEveryFieldAndSourceOrder(t *testing.T) 
 		len(first.merchants) != 1 || first.merchants[0].ID != "merchant_first" {
 		t.Fatal("merge changed the first source")
 	}
-	if len(second.quests) != 1 || second.quests[0].QuestID != "quest_second" ||
+	if len(second.items) != 1 || second.items[0].ItemID != "item_second" ||
+		len(second.quests) != 1 || second.quests[0].QuestID != "quest_second" ||
 		len(second.npcs) != 1 || second.npcs[0].NPCID != "npc_second" ||
 		len(second.dialogues) != 1 || second.dialogues[0].ID != "dialogue_second" ||
 		len(second.dialogueSets) != 1 || second.dialogueSets[0].ID != "set_second" ||
@@ -81,37 +88,43 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	tests := []struct {
 		name        string
 		definitions contentDefinitions
-		counts      [8]int
+		counts      [9]int
 	}{
+		{
+			name:        "items",
+			definitions: itemContent(),
+			counts:      [9]int{10, 0, 0, 0, 0, 0, 0, 0, 0},
+		},
 		{
 			name:        "gateway crystal",
 			definitions: gatewayCrystalContent(),
-			counts:      [8]int{1, 1, 4, 1, 1, 0, 0, 0},
+			counts:      [9]int{0, 1, 1, 4, 1, 1, 0, 0, 0},
 		},
 		{
 			name:        "information",
 			definitions: informationContent(),
-			counts:      [8]int{0, 1, 0, 0, 0, 1, 0, 0},
+			counts:      [9]int{0, 0, 1, 0, 0, 0, 1, 0, 0},
 		},
 		{
 			name:        "instructors",
 			definitions: instructorContent(),
-			counts:      [8]int{8, 4, 31, 8, 4, 0, 0, 0},
+			counts:      [9]int{0, 8, 4, 31, 8, 4, 0, 0, 0},
 		},
 		{
 			name:        "actions",
 			definitions: actionContent(),
-			counts:      [8]int{0, 1, 0, 0, 0, 0, 1, 0},
+			counts:      [9]int{0, 0, 1, 0, 0, 0, 0, 1, 0},
 		},
 		{
 			name:        "merchants",
 			definitions: merchantContent(),
-			counts:      [8]int{0, 1, 0, 0, 0, 0, 0, 1},
+			counts:      [9]int{0, 0, 1, 0, 0, 0, 0, 0, 1},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := [8]int{
+			got := [9]int{
+				len(test.definitions.items),
 				len(test.definitions.quests),
 				len(test.definitions.npcs),
 				len(test.definitions.dialogues),
@@ -127,7 +140,12 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		})
 	}
 
-	gateway := tests[0].definitions
+	items := tests[0].definitions
+	if len(items.items) != 10 || items.items[0].ItemID != "cloth_hood" {
+		t.Fatalf("unexpected item membership: %+v", items.items)
+	}
+
+	gateway := tests[1].definitions
 	if gateway.quests[0].QuestID != QuestIDRookGuardFirstStepsBeyondStone ||
 		gateway.npcs[0].NPCID != NPCIDRookGuardGatewayCrystal ||
 		gateway.dialogueSets[0].ID != DialogueSetIDRookGuardGatewayCrystal ||
@@ -143,7 +161,7 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		t.Fatal("Gateway Crystal content must not own information dialogues")
 	}
 
-	information := tests[1].definitions
+	information := tests[2].definitions
 	if information.npcs[0].NPCID != NPCIDRookGuardCrys ||
 		information.informationDialogues[0].ID != InformationDialogueIDRookGuardCrys {
 		t.Fatalf("unexpected information membership: %+v", information)
@@ -153,26 +171,27 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		t.Fatal("information content must not own quest dialogue content")
 	}
 
-	instructors := tests[2].definitions
+	instructors := tests[3].definitions
 	if instructors.quests[0].QuestID != QuestIDRookGuardAxeFightingInitiation ||
 		instructors.npcs[0].NPCID != NPCIDRookGuardMeleeWeaponsInstructor ||
 		instructors.dialogueGroups[0].ID != DialogueGroupIDRookGuardMeleeWeaponsInstructor {
 		t.Fatalf("unexpected instructor membership: %+v", instructors)
 	}
 
-	actions := tests[3].definitions
+	actions := tests[4].definitions
 	if actions.npcs[0].NPCID != NPCIDRookGuardHealer ||
 		actions.actionDialogues[0].ID != ActionDialogueIDRookGuardHealer {
 		t.Fatalf("unexpected action membership: %+v", actions)
 	}
-	merchants := tests[4].definitions
+	merchants := tests[5].definitions
 	if merchants.npcs[0].NPCID != NPCIDRookGuardShopKeeper ||
 		merchants.merchants[0].ID != MerchantIDRookGuardShopKeeper {
 		t.Fatalf("unexpected merchant membership: %+v", merchants)
 	}
 
-	definitions := mergeContentDefinitions(gateway, information, instructors, actions, merchants)
+	definitions := mergeContentDefinitions(items, gateway, information, instructors, actions, merchants)
 	registry, err := NewRegistry(
+		definitions.items,
 		definitions.quests,
 		definitions.npcs,
 		definitions.dialogues,
@@ -185,12 +204,13 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 8 ||
+	if len(registry.Items().All()) != 10 || len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 8 ||
 		len(registry.Dialogues().All()) != 35 || len(registry.Dialogues().Sets()) != 9 ||
 		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 ||
 		len(registry.ActionDialogues().All()) != 1 || len(registry.Merchants().All()) != 1 {
 		t.Fatalf(
-			"unexpected composed catalog: quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d actions=%d merchants=%d",
+			"unexpected composed catalog: items=%d quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d actions=%d merchants=%d",
+			len(registry.Items().All()),
 			len(registry.Quests().All()),
 			len(registry.NPCs().All()),
 			len(registry.Dialogues().All()),
@@ -223,6 +243,15 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 }
 
 func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
+	itemFirst := itemContent()
+	itemFirst.items[0].Description = "mutated"
+	itemFirst.items[0].Equipment.AllowedSlots[0] = EquipmentSlotMainHand
+	itemSecond := itemContent()
+	if itemSecond.items[0].Description == "mutated" ||
+		itemSecond.items[0].Equipment.AllowedSlots[0] != EquipmentSlotHead {
+		t.Fatal("item content leaked between source calls")
+	}
+
 	gatewayFirst := gatewayCrystalContent()
 	gatewayFirst.quests[0].Requirements[0].TargetID = "mutated"
 	gatewayFirst.dialogues[0].Pages[3].Choices[0].Action.QuestID = "mutated"
@@ -270,6 +299,7 @@ func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
 
 func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 	production := mustRegistryFromDefinitions(t, mergeContentDefinitions(
+		itemContent(),
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
@@ -282,6 +312,7 @@ func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 		instructorContent(),
 		informationContent(),
 		gatewayCrystalContent(),
+		itemContent(),
 	))
 
 	comparisons := []struct {
@@ -289,6 +320,7 @@ func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 		got  any
 		want any
 	}{
+		{name: "items", got: reversed.Items().All(), want: production.Items().All()},
 		{name: "quests", got: reversed.Quests().All(), want: production.Quests().All()},
 		{name: "NPCs", got: reversed.NPCs().All(), want: production.NPCs().All()},
 		{name: "dialogues", got: reversed.Dialogues().All(), want: production.Dialogues().All()},
@@ -376,6 +408,7 @@ func TestContentCompositionRejectsMissingAndDuplicateSourceDefinitions(t *testin
 		t.Run(test.name, func(t *testing.T) {
 			definitions := test.definitions()
 			_, err := NewRegistry(
+				definitions.items,
 				definitions.quests,
 				definitions.npcs,
 				definitions.dialogues,
@@ -395,6 +428,7 @@ func TestContentCompositionRejectsMissingAndDuplicateSourceDefinitions(t *testin
 func mustRegistryFromDefinitions(t *testing.T, definitions contentDefinitions) *Registry {
 	t.Helper()
 	registry, err := NewRegistry(
+		definitions.items,
 		definitions.quests,
 		definitions.npcs,
 		definitions.dialogues,
@@ -408,6 +442,14 @@ func mustRegistryFromDefinitions(t *testing.T, definitions contentDefinitions) *
 		t.Fatal(err)
 	}
 	return registry
+}
+
+func itemIDs(definitions []ItemDefinition) []string {
+	ids := make([]string, len(definitions))
+	for index, definition := range definitions {
+		ids[index] = definition.ItemID
+	}
+	return ids
 }
 
 func questIDs(definitions []QuestDefinition) []string {

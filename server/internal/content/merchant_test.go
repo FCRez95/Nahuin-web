@@ -56,7 +56,6 @@ func TestMerchantRegistryRejectsInvalidDefinitions(t *testing.T) {
 		"spaced ID":      func(value *MerchantDefinition) { value.ID = " merchant " },
 		"blank greeting": func(value *MerchantDefinition) { value.Greeting = "" },
 		"empty items":    func(value *MerchantDefinition) { value.Items = nil },
-		"unknown item":   func(value *MerchantDefinition) { value.Items[0].ItemID = "missing" },
 		"duplicate item": func(value *MerchantDefinition) { value.Items = append(value.Items, value.Items[0]) },
 		"no direction": func(value *MerchantDefinition) {
 			value.Items[0].PlayerBuyPrice, value.Items[0].PlayerSellPrice = nil, nil
@@ -121,15 +120,16 @@ func TestDefaultShopKeeperMerchantContentIsCanonical(t *testing.T) {
 
 func TestRegistryRequiresMerchantCrossReference(t *testing.T) {
 	definitions := merchantContent()
-	if _, err := NewRegistry(nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err != nil {
+	items := itemContent().items
+	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewRegistry(nil, definitions.npcs, nil, nil, nil, nil, nil, nil); err == nil ||
+	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "references missing merchant") {
 		t.Fatalf("missing merchant error = %v", err)
 	}
 	definitions.npcs[0].InteractionContentID = "missing"
-	if _, err := NewRegistry(nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err == nil ||
+	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err == nil ||
 		!strings.Contains(err.Error(), "references missing merchant") {
 		t.Fatalf("wrong merchant error = %v", err)
 	}

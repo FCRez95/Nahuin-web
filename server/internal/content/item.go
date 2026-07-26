@@ -11,15 +11,23 @@ const (
 	EquipmentSlotOffHand  EquipmentSlot = "off_hand"
 )
 
-type ItemType string
+type ItemKind string
 
 const (
-	ItemTypeHelmet ItemType = "helmet"
-	ItemTypeChest  ItemType = "chest"
-	ItemTypeLegs   ItemType = "legs"
-	ItemTypeBoots  ItemType = "boots"
-	ItemTypeWeapon ItemType = "weapon"
-	ItemTypeShield ItemType = "shield"
+	ItemKindEquipment  ItemKind = "equipment"
+	ItemKindConsumable ItemKind = "consumable"
+	ItemKindIngredient ItemKind = "ingredient"
+)
+
+type EquipmentType string
+
+const (
+	EquipmentTypeHelmet EquipmentType = "helmet"
+	EquipmentTypeChest  EquipmentType = "chest"
+	EquipmentTypeLegs   EquipmentType = "legs"
+	EquipmentTypeBoots  EquipmentType = "boots"
+	EquipmentTypeWeapon EquipmentType = "weapon"
+	EquipmentTypeShield EquipmentType = "shield"
 )
 
 type WeaponSkillType string
@@ -48,9 +56,16 @@ type SkillBonuses struct {
 }
 
 type ItemDefinition struct {
-	ItemID           string          `json:"itemId"`
-	Name             string          `json:"name"`
-	ItemType         ItemType        `json:"itemType"`
+	ItemID      string                `json:"itemId"`
+	Name        string                `json:"name"`
+	Description string                `json:"description"`
+	ItemKind    ItemKind              `json:"itemKind"`
+	Equipment   *EquipmentDefinition  `json:"equipment,omitempty"`
+	Consumable  *ConsumableDefinition `json:"consumable,omitempty"`
+}
+
+type EquipmentDefinition struct {
+	EquipmentType    EquipmentType   `json:"equipmentType"`
 	RequiredLevel    int             `json:"requiredLevel"`
 	AllowedSlots     []EquipmentSlot `json:"allowedSlots"`
 	AttackPowerBonus int             `json:"attackPowerBonus"`
@@ -58,8 +73,11 @@ type ItemDefinition struct {
 	AttackInterval   float64         `json:"attackInterval"`
 	AttackRange      float64         `json:"attackRange"`
 	WeaponSkillType  WeaponSkillType `json:"weaponSkillType"`
-	TwoHanded        bool            `json:"twoHanded"`
 	SkillBonuses     SkillBonuses    `json:"skillBonuses"`
+}
+
+type ConsumableDefinition struct {
+	HealthRestoreAmount int `json:"healthRestoreAmount"`
 }
 
 type PlayerEquipment struct {
@@ -78,7 +96,11 @@ type EquipmentStatBonuses struct {
 }
 
 func (item ItemDefinition) CanEquipIn(slot EquipmentSlot) bool {
-	for _, allowedSlot := range item.AllowedSlots {
+	if item.ItemKind != ItemKindEquipment || item.Equipment == nil {
+		return false
+	}
+
+	for _, allowedSlot := range item.Equipment.AllowedSlots {
 		if allowedSlot == slot {
 			return true
 		}
@@ -88,11 +110,15 @@ func (item ItemDefinition) CanEquipIn(slot EquipmentSlot) bool {
 }
 
 func (item ItemDefinition) IsWeapon() bool {
-	return item.ItemType == ItemTypeWeapon
+	return item.ItemKind == ItemKindEquipment &&
+		item.Equipment != nil &&
+		item.Equipment.EquipmentType == EquipmentTypeWeapon
 }
 
 func (item ItemDefinition) IsShield() bool {
-	return item.ItemType == ItemTypeShield
+	return item.ItemKind == ItemKindEquipment &&
+		item.Equipment != nil &&
+		item.Equipment.EquipmentType == EquipmentTypeShield
 }
 
 func (equipment PlayerEquipment) ItemIDForSlot(slot EquipmentSlot) string {

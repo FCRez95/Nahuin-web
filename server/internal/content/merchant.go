@@ -80,9 +80,6 @@ func validateMerchantDefinition(definition MerchantDefinition) error {
 		if err := validateIdentifier("merchant item ID", item.ItemID); err != nil {
 			return fmt.Errorf("merchant %q: %w", definition.ID, err)
 		}
-		if _, ok := GetItemDefinition(item.ItemID); !ok {
-			return fmt.Errorf("merchant %q references unknown item %q", definition.ID, item.ItemID)
-		}
 		if _, exists := itemIDs[item.ItemID]; exists {
 			return fmt.Errorf("merchant %q contains duplicate item %q", definition.ID, item.ItemID)
 		}

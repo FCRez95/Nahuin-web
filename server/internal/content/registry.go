@@ -6,6 +6,7 @@ import (
 )
 
 type Registry struct {
+	items                *ItemRegistry
 	quests               *QuestRegistry
 	npcs                 *NPCRegistry
 	dialogues            *DialogueRegistry
@@ -15,6 +16,7 @@ type Registry struct {
 }
 
 type contentDefinitions struct {
+	items                []ItemDefinition
 	quests               []QuestDefinition
 	npcs                 []NPCDefinition
 	dialogues            []DialogueDefinition
@@ -28,6 +30,7 @@ type contentDefinitions struct {
 func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
 	var merged contentDefinitions
 	for _, source := range sources {
+		merged.items = append(merged.items, source.items...)
 		merged.quests = append(merged.quests, source.quests...)
 		merged.npcs = append(merged.npcs, source.npcs...)
 		merged.dialogues = append(merged.dialogues, source.dialogues...)
@@ -41,6 +44,7 @@ func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
 }
 
 func NewRegistry(
+	itemDefinitions []ItemDefinition,
 	questDefinitions []QuestDefinition,
 	npcDefinitions []NPCDefinition,
 	dialogueDefinitions []DialogueDefinition,
@@ -50,6 +54,10 @@ func NewRegistry(
 	actionDialogueDefinitions []ActionDialogueDefinition,
 	merchantDefinitions []MerchantDefinition,
 ) (*Registry, error) {
+	items, err := NewItemRegistry(itemDefinitions)
+	if err != nil {
+		return nil, fmt.Errorf("item registry: %w", err)
+	}
 	quests, err := NewQuestRegistry(questDefinitions)
 	if err != nil {
 		return nil, fmt.Errorf("quest registry: %w", err)
@@ -76,7 +84,7 @@ func NewRegistry(
 	}
 
 	registry := &Registry{
-		quests: quests, npcs: npcs, dialogues: dialogues,
+		items: items, quests: quests, npcs: npcs, dialogues: dialogues,
 		informationDialogues: informationDialogues, actionDialogues: actionDialogues,
 		merchants: merchants,
 	}
@@ -88,13 +96,15 @@ func NewRegistry(
 
 func NewDefaultRegistry() (*Registry, error) {
 	definitions := mergeContentDefinitions(
+		itemContent(),
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
 		actionContent(),
 		merchantContent(),
 	)
-	return NewRegistry(
+	registry, err := NewRegistry(
+		definitions.items,
 		definitions.quests,
 		definitions.npcs,
 		definitions.dialogues,
@@ -104,6 +114,20 @@ func NewDefaultRegistry() (*Registry, error) {
 		definitions.actionDialogues,
 		definitions.merchants,
 	)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateMonsterLootTables(MonsterLootTables, registry.Items()); err != nil {
+		return nil, fmt.Errorf("monster loot tables: %w", err)
+	}
+	return registry, nil
+}
+
+func (registry *Registry) Items() *ItemRegistry {
+	if registry == nil {
+		return nil
+	}
+	return registry.items
 }
 
 func (registry *Registry) Quests() *QuestRegistry {
@@ -190,6 +214,11 @@ func (registry *Registry) validateCrossReferences() error {
 				}
 			}
 		}
+		for _, itemID := range quest.AcceptanceItemIDs {
+			if _, ok := registry.items.Get(itemID); !ok {
+				return fmt.Errorf("quest %q references missing acceptance item %q", quest.QuestID, itemID)
+			}
+		}
 	}
 
 	for _, npc := range registry.npcs.All() {
@@ -231,6 +260,14 @@ func (registry *Registry) validateCrossReferences() error {
 			}
 		default:
 			return fmt.Errorf("NPC %q has unsupported interaction type %q", npc.NPCID, npc.InteractionType)
+		}
+	}
+
+	for _, merchant := range registry.merchants.All() {
+		for _, item := range merchant.Items {
+			if _, ok := registry.items.Get(item.ItemID); !ok {
+				return fmt.Errorf("merchant %q references missing item %q", merchant.ID, item.ItemID)
+			}
 		}
 	}
 

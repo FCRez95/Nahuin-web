@@ -22,7 +22,7 @@ A player can observe the finished result by opening the Character Menu's Equipme
 - [x] (2026-07-26 02:30Z) Revised the plan after review: aligned milestone audits with their migration boundaries, added an exact client proxy command and Supabase prerequisites, removed the dormant two-handed field from the target schema, restricted equipment weapons to the four currently supported item weapon skills, and explicitly deferred immutable loot-table ownership while retaining startup and runtime defenses.
 - [x] (2026-07-26 03:00Z) Revised the plan after a second review: made current slot validation exact while leaving the schema extensible for future dual wielding, narrowed prepared-spell and monster-status consumers to `*content.ItemRegistry`, made unknown inventory projection an explicit propagated error, and added exact pre-refactor battle-stat characterization vectors.
 - [x] (2026-07-26 03:08Z) Before Milestone 1: added and passed the four-vector battle-stat characterization test against the pre-refactor global catalog and `hasShield` signature.
-- [ ] Milestone 1: define the final item model and immutable registry, install it in `content.Registry`, and move cross-catalog validation to the aggregate construction boundary.
+- [x] (2026-07-26 03:13Z) Milestone 1: defined the final item model and immutable registry, installed it in `content.Registry`, moved item cross-references to aggregate validation, validated default monster loot at startup, and passed the content package and ownership audit. Downstream server callers intentionally remain for Milestone 2.
 - [ ] Milestone 2: migrate every authoritative server consumer from global lookups to the installed item registry and simplify runtime inventory and loot records.
 - [ ] Milestone 3: migrate the TypeScript contract and shared item presentation, add descriptions, preserve current actions, update architecture documentation, and complete all regression and manual acceptance checks.
 
@@ -994,6 +994,18 @@ Pre-refactor characterization checkpoint:
 
 This passing run used the original package-global item lookup and the original caller-provided `hasShield` argument. It locks the no-equipment, starter-loadout, wooden-shield-only, and training-axe-only vectors before production lookup or signature changes.
 
+Milestone 1:
+
+    $ cd server
+    $ gofmt -w internal/content/<touched files>
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/content
+    ok  	nahuin/server/internal/content	0.534s
+
+    $ rg -n "var ItemRegistry|GetItemDefinition|type ItemType|ItemTypeHelmet|ItemTypeWeapon" server/internal/content
+    no matches
+
+The focused catalog tests cover all three legal item kinds; invalid discriminator combinations; common-field limits; exact slot mappings; weapon, scalar, and skill rules; deterministic sorting; nil behavior; constructor/Get/All deep-copy isolation; the exact ten production definitions; independent same-ID registries; aggregate quest and merchant references; and valid and invalid monster-loot tables. The rest of the server is not yet deployable at this checkpoint because Milestone 2 owns its caller migration.
+
 ## Interfaces and Dependencies
 
 No new Go module, client package, database service, migration, runtime process, or external API is required. Use the existing Go standard library, TypeScript, Vitest, Pixi client, Supabase persistence model, and repository content-validation helpers. Use `pnpm` for all client commands.
@@ -1104,3 +1116,5 @@ Plan revision note (2026-07-26 02:30Z): Revised the plan after independent revie
 Plan revision note (2026-07-26 03:00Z): Revised the plan after a second independent review and user decisions. Item validation now enforces exactly one current type-specific slot and explains how the slice and rule can expand with future dual wielding. Prepared-spell and monster-status processing receive the narrow installed item registry rather than the aggregate content registry. Inventory projection now returns an identifying error and no partial summary, with propagation defined for Character, quest, and merchant paths. A new pre-refactor characterization checkpoint locks four complete `FinalBattleStats` vectors and carries them unchanged through the signature migration. No application code was changed by this revision.
 
 Plan implementation note (2026-07-26 03:08Z): Added and passed `server/internal/character/battle_stats_characterization_test.go` before changing production code. The test records all four exact `FinalBattleStats` vectors against the old global item catalog and old `hasShield` signature so Milestone 2 can prove behavior preservation after explicit registry injection.
+
+Plan implementation note (2026-07-26 03:13Z): Completed Milestone 1. The content package now owns an immutable `ItemRegistry`, composes ten exact category-aware equipment definitions from `itemContent()`, validates item shapes and deep-copy isolation, moves quest and merchant item existence checks to aggregate construction, and validates the initial exported monster-loot tables against the installed catalog. `go test ./internal/content` passes, and the content-package legacy ownership audit is empty. Downstream callers still require Milestone 2 and the repository is not deployable at this checkpoint.
