@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"nahuin/server/internal/combat"
-	"nahuin/server/internal/content"
 	"nahuin/server/internal/interaction"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
@@ -622,71 +621,6 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	if result.RemovedContainerID != "" {
 		s.BroadcastJSON(ctx, protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
 	}
-}
-
-func (s *Server) handleEquipItem(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
-	var payload protocol.EquipItemPayload
-
-	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		log.Printf("invalid equip_item payload: %v", err)
-		return
-	}
-
-	playerID := client.PlayerID
-	if playerID == "" {
-		log.Printf("equip_item before enter_world")
-		return
-	}
-
-	success := s.State.EquipItem(
-		playerID,
-		payload.InventoryItemID,
-		content.EquipmentSlot(payload.EquipmentSlot),
-		s.Content.Items(),
-	)
-
-	if success {
-		log.Printf("equip_item success. player=%s item=%s slot=%s", playerID, payload.InventoryItemID, payload.EquipmentSlot)
-
-		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
-		return
-	}
-
-	log.Printf("equip_item ignored. player=%s item=%s slot=%s", playerID, payload.InventoryItemID, payload.EquipmentSlot)
-}
-
-func (s *Server) handleUnequipItem(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
-	var payload protocol.UnequipItemPayload
-
-	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		log.Printf("invalid unequip_item payload: %v", err)
-		return
-	}
-
-	playerID := client.PlayerID
-	if playerID == "" {
-		log.Printf("unequip_item before enter_world")
-		return
-	}
-
-	success := s.State.UnequipItem(
-		playerID,
-		content.EquipmentSlot(payload.EquipmentSlot),
-		s.Content.Items(),
-	)
-
-	if success {
-		log.Printf("unequip_item success. player=%s slot=%s", playerID, payload.EquipmentSlot)
-
-		s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
-		return
-	}
-
-	log.Printf("unequip_item ignored. player=%s slot=%s", playerID, payload.EquipmentSlot)
 }
 
 func (s *Server) handleSpendMagicSpecializationPoint(

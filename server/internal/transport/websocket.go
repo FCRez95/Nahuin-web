@@ -91,10 +91,8 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			s.handleClearTarget(client, msg.Payload)
 		case "pickup_loot":
 			s.handlePickupLoot(ctx, client, msg.Payload)
-		case "equip_item":
-			s.handleEquipItem(ctx, client, msg.Payload)
-		case "unequip_item":
-			s.handleUnequipItem(ctx, client, msg.Payload)
+		case "perform_item_action":
+			err = s.handlePerformItemAction(ctx, client, msg.Payload)
 		case "spend_magic_specialization_point":
 			s.handleSpendMagicSpecializationPoint(ctx, client, msg.Payload)
 		case "create_spell":

@@ -133,14 +133,3 @@ type SelectTargetPayload struct {
 type ClearTargetPayload struct {
 	PlayerID string `json:"playerId"`
 }
-
-type EquipItemPayload struct {
-	PlayerID        string `json:"playerId"`
-	InventoryItemID string `json:"inventoryItemId"`
-	EquipmentSlot   string `json:"equipmentSlot"`
-}
-
-type UnequipItemPayload struct {
-	PlayerID      string `json:"playerId"`
-	EquipmentSlot string `json:"equipmentSlot"`
-}
