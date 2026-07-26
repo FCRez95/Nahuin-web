@@ -1,12 +1,4 @@
-import type { ItemDefinition } from "../../shared/types";
-
-export type ItemDetailInput = {
-  itemId: string;
-  name: string;
-  itemType: string;
-  quantity?: number;
-  definition?: ItemDefinition;
-};
+import type { ItemDefinition, SkillBonuses } from "../../shared/types";
 
 export type ItemDetailRow = {
   label: string;
@@ -21,46 +13,54 @@ export function appendMetadata(parent: HTMLDListElement, label: string, value: s
   parent.append(term, detail);
 }
 
-export function itemDetailRows(item: ItemDetailInput) {
-  const definition = item.definition;
+export function itemDetailRows(definition: ItemDefinition, quantity?: number) {
+  const type = definition.itemKind === "equipment"
+    ? definition.equipment.equipmentType
+    : definition.itemKind;
   const rows = [
-    detailRow("Type", formatItemType(definition?.itemType ?? item.itemType))
+    detailRow("Type", formatItemType(type)),
+    detailRow("Description", definition.description)
   ];
 
-  if (typeof item.quantity === "number") {
-    rows.push(detailRow("Quantity", String(item.quantity)));
+  if (typeof quantity === "number") {
+    rows.push(detailRow("Quantity", String(quantity)));
   }
 
-  if (!definition) {
-    rows.push(detailRow("Item ID", item.itemId));
+  if (definition.itemKind === "consumable") {
+    rows.push(
+      detailRow("Health Restore", `${definition.consumable.healthRestoreAmount} HP`),
+      detailRow("Item ID", definition.itemId)
+    );
     return rows;
   }
 
+  if (definition.itemKind === "ingredient") {
+    rows.push(detailRow("Item ID", definition.itemId));
+    return rows;
+  }
+
+  const equipment = definition.equipment;
   rows.push(
-    detailRow("Required Level", String(definition.requiredLevel)),
-    detailRow("Slot", formatList(definition.allowedSlots))
+    detailRow("Required Level", String(equipment.requiredLevel)),
+    detailRow("Slot", formatList(equipment.allowedSlots))
   );
 
-  addPositiveNumber(rows, "Attack", definition.attackPowerBonus, true);
-  addPositiveNumber(rows, "Defense", definition.defenseBonus, true);
+  addPositiveNumber(rows, "Attack", equipment.attackPowerBonus, true);
+  addPositiveNumber(rows, "Defense", equipment.defenseBonus, true);
 
-  if (definition.attackInterval > 0) {
-    rows.push(detailRow("Attack Interval", `${formatNumber(definition.attackInterval)}s`));
+  if (equipment.attackInterval > 0) {
+    rows.push(detailRow("Attack Interval", `${formatNumber(equipment.attackInterval)}s`));
   }
 
-  if (definition.attackRange > 0) {
-    rows.push(detailRow("Attack Range", formatNumber(definition.attackRange)));
+  if (equipment.attackRange > 0) {
+    rows.push(detailRow("Attack Range", formatNumber(equipment.attackRange)));
   }
 
-  if (definition.weaponSkillType && definition.weaponSkillType !== "none") {
-    rows.push(detailRow("Weapon Skill", formatItemType(definition.weaponSkillType)));
+  if (equipment.weaponSkillType && equipment.weaponSkillType !== "none") {
+    rows.push(detailRow("Weapon Skill", formatItemType(equipment.weaponSkillType)));
   }
 
-  if (definition.twoHanded) {
-    rows.push(detailRow("Hands", "Two-handed"));
-  }
-
-  for (const bonus of skillBonusRows(definition)) {
+  for (const bonus of skillBonusRows(equipment.skillBonuses)) {
     rows.push(bonus);
   }
 
@@ -88,12 +88,7 @@ export function formatPercent(value: number) {
   return `${formatNumber(value * 100)}%`;
 }
 
-function skillBonusRows(definition: ItemDefinition) {
-  const bonuses = definition.skillBonuses;
-  if (!bonuses) {
-    return [];
-  }
-
+function skillBonusRows(bonuses: SkillBonuses) {
   const rows = [
     detailRow("Running", bonuses.running),
     detailRow("Dodging", bonuses.dodging),

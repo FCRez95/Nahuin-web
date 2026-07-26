@@ -300,10 +300,18 @@ export type SkillBonuses = {
   magic: number;
 };
 
-export type ItemDefinition = {
-  itemId: string;
-  name: string;
-  itemType: string;
+export type ItemKind = "equipment" | "consumable" | "ingredient";
+
+export type EquipmentType =
+  | "helmet"
+  | "chest"
+  | "legs"
+  | "boots"
+  | "weapon"
+  | "shield";
+
+export type EquipmentDefinition = {
+  equipmentType: EquipmentType;
   requiredLevel: number;
   allowedSlots: EquipmentSlot[];
   attackPowerBonus: number;
@@ -311,17 +319,41 @@ export type ItemDefinition = {
   attackInterval: number;
   attackRange: number;
   weaponSkillType: string;
-  twoHanded: boolean;
   skillBonuses: SkillBonuses;
 };
+
+export type ConsumableDefinition = {
+  healthRestoreAmount: number;
+};
+
+type ItemDefinitionBase = {
+  itemId: string;
+  name: string;
+  description: string;
+};
+
+export type ItemDefinition =
+  | (ItemDefinitionBase & {
+      itemKind: "equipment";
+      equipment: EquipmentDefinition;
+      consumable?: never;
+    })
+  | (ItemDefinitionBase & {
+      itemKind: "consumable";
+      equipment?: never;
+      consumable: ConsumableDefinition;
+    })
+  | (ItemDefinitionBase & {
+      itemKind: "ingredient";
+      equipment?: never;
+      consumable?: never;
+    });
 
 export type LootItem = {
   instanceId: string;
   itemId: string;
-  name: string;
-  itemType: string;
   quantity: number;
-  definition?: ItemDefinition;
+  definition: ItemDefinition;
 };
 
 export type InventoryItemSummary = {

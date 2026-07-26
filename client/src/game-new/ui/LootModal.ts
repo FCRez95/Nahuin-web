@@ -145,14 +145,15 @@ export class LootModal {
   }
 
   private createSlot(item: LootItem, selected: boolean) {
+    const definition = item.definition;
     const button = document.createElement("button");
     button.type = "button";
     button.className = `game-client-loot-slot${selected ? " is-selected" : ""}`;
     button.dataset.lootInstanceId = item.instanceId;
-    button.ariaLabel = item.name;
+    button.ariaLabel = definition.name;
 
     const image = document.createElement("img");
-    image.src = itemImageUrl(item.itemId);
+    image.src = itemImageUrl(definition.itemId);
     image.alt = "";
     image.draggable = false;
 
@@ -187,11 +188,11 @@ export class LootModal {
     content.className = "game-client-loot-detail";
 
     const title = document.createElement("h3");
-    title.textContent = item.name;
+    title.textContent = item.definition.name;
 
     const metadata = document.createElement("dl");
     metadata.className = "game-client-loot-detail-meta";
-    for (const row of itemDetailRows(item)) {
+    for (const row of itemDetailRows(item.definition, item.quantity)) {
       appendMetadata(metadata, row.label, row.value);
     }
 

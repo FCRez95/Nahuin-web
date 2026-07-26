@@ -281,14 +281,20 @@ export class CharacterController {
       return;
     }
 
+    const definition = inventoryItem.definition;
+    if (definition.itemKind !== "equipment" || !definition.equipment) {
+      this.selectedEquipmentSlot = undefined;
+      return;
+    }
+
     if (
       this.selectedEquipmentSlot &&
-      inventoryItem.definition.allowedSlots.includes(this.selectedEquipmentSlot)
+      definition.equipment.allowedSlots.includes(this.selectedEquipmentSlot)
     ) {
       return;
     }
 
-    this.selectedEquipmentSlot = inventoryItem.definition.allowedSlots[0];
+    this.selectedEquipmentSlot = definition.equipment.allowedSlots[0];
   }
 
   private selectMagicCrystalMark(markId: string) {

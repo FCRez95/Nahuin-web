@@ -224,6 +224,16 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 - active effects
 - transient timestamps for attack, spell cooldown, and movement validation
 
+### Item Catalog And Inventory
+
+The aggregate `content.Registry` owns one immutable, validated item catalog. Each definition has common identity, name, description, and an `equipment`, `consumable`, or `ingredient` discriminator. Category-specific data is nested: equipment contains its equipment type, slot, level, combat values, weapon skill, and skill bonuses, while the currently modeled consumable shape contains only a fixed health-restoration amount. The default catalog still contains only the ten existing equipment definitions; consumable and ingredient production content and item-use commands are deferred.
+
+Catalog construction deep-copies authored definitions, and reads return deep copies, so callers cannot mutate the installed authority through nested pointers or allowed-slot slices. Aggregate startup validation resolves quest grants, merchant entries, starter equipment, and the initial monster-loot table against that exact catalog. Equipment, combat, movement, healing, loot materialization, merchants, protocol projection, runtime validation, and persistence save validation receive the installed item registry explicitly rather than consulting package-global defaults.
+
+Runtime inventory remains one unified stack collection for every item category. A stack stores only its current-session instance ID, canonical item ID, and positive quantity; names, descriptions, kinds, and category details are neither duplicated in memory nor persisted. Protocol projections resolve those fields from the installed catalog and fail closed if any stack references an unknown item instead of returning a partial inventory. Loot likewise carries the canonical projected definition without duplicating its name or equipment type.
+
+There is no separate equipment, consumable, or ingredient bag, and no per-item stack cap. The present Character Menu remains an Equipment-focused view: non-equipment definitions can be displayed safely but have no equip target or Use action. Contextual consumable actions, ingredient gameplay, carrying weight, and capacity enforcement are separate future systems.
+
 ### Monster State
 
 `RuntimeMonster` includes:

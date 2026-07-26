@@ -229,10 +229,7 @@ export class MerchantModal {
     const title = document.createElement("h3");
     title.textContent = definition.name;
     const metadata = document.createElement("dl");
-    for (const row of itemDetailRows({
-      itemId: definition.itemId, name: definition.name, itemType: definition.itemType,
-      quantity: inventoryItem?.quantity, definition
-    })) {
+    for (const row of itemDetailRows(definition, inventoryItem?.quantity)) {
       appendMetadata(metadata, row.label, row.value);
     }
     appendMetadata(metadata, "Unit Price", `${unitPrice} ${unitPrice === 1 ? "coin" : "coins"}`);

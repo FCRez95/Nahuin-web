@@ -11,12 +11,18 @@ import {
 } from "./merchantViewModel";
 
 const definition = (itemId: string, name: string) => ({
-  itemId, name, itemType: "boots" as const, requiredLevel: 1, allowedSlots: ["feet" as const],
-  attackPowerBonus: 0, defenseBonus: 0, attackInterval: 0, attackRange: 0,
-  twoHanded: false, weaponSkillType: "none" as const,
-  skillBonuses: {
-    running: 0, dodging: 0, blocking: 0, unarmedCombat: 0, axeFighting: 0,
-    swordFighting: 0, clubFighting: 0, distanceFighting: 0, shield: 0, magic: 0
+  itemId,
+  name,
+  description: `${name} description`,
+  itemKind: "equipment" as const,
+  equipment: {
+    equipmentType: "boots" as const, requiredLevel: 1, allowedSlots: ["feet" as const],
+    attackPowerBonus: 0, defenseBonus: 0, attackInterval: 0, attackRange: 0,
+    weaponSkillType: "none",
+    skillBonuses: {
+      running: 0, dodging: 0, blocking: 0, unarmedCombat: 0, axeFighting: 0,
+      swordFighting: 0, clubFighting: 0, distanceFighting: 0, shield: 0, magic: 0
+    }
   }
 });
 

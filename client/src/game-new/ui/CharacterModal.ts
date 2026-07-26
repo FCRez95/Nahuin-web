@@ -862,13 +862,7 @@ export class CharacterModal {
 
     const metadata = document.createElement("dl");
     metadata.className = "game-client-character-detail-meta";
-    for (const row of itemDetailRows({
-      itemId: definition.itemId,
-      name: definition.name,
-      itemType: definition.itemType,
-      quantity,
-      definition
-    })) {
+    for (const row of itemDetailRows(definition, quantity)) {
       appendMetadata(metadata, row.label, row.value);
     }
 
@@ -1014,14 +1008,19 @@ export function targetSlotForInventoryItem(
   item: InventoryItemSummary,
   preferredSlot?: EquipmentSlot
 ) {
+  if (item.definition.itemKind !== "equipment" || !item.definition.equipment) {
+    return undefined;
+  }
+
+  const allowedSlots = item.definition.equipment.allowedSlots;
   if (
     preferredSlot &&
-    item.definition.allowedSlots.includes(preferredSlot)
+    allowedSlots.includes(preferredSlot)
   ) {
     return preferredSlot;
   }
 
-  return item.definition.allowedSlots[0];
+  return allowedSlots[0];
 }
 
 function itemIdForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {

@@ -17,9 +17,15 @@ const bonuses = {
   swordFighting: 0, clubFighting: 0, distanceFighting: 0, shield: 0, magic: 0
 };
 const boots: ItemDefinition = {
-  itemId: "cloth_boots", name: "Cloth Boots", itemType: "boots", requiredLevel: 1,
-  allowedSlots: ["feet"], attackPowerBonus: 0, defenseBonus: 1, attackInterval: 0,
-  attackRange: 0, twoHanded: false, weaponSkillType: "none", skillBonuses: bonuses
+  itemId: "cloth_boots",
+  name: "Cloth Boots",
+  description: "Simple cloth boots that protect the feet without hindering movement.",
+  itemKind: "equipment",
+  equipment: {
+    equipmentType: "boots", requiredLevel: 1, allowedSlots: ["feet"],
+    attackPowerBonus: 0, defenseBonus: 1, attackInterval: 0,
+    attackRange: 0, weaponSkillType: "none", skillBonuses: bonuses
+  }
 };
 const npc: NPCSnapshot = {
   npcId: "rookguard_shop_keeper", name: "Shop Keeper", zoneId: "rookguard_zone2",
