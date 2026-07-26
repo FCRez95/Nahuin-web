@@ -112,3 +112,52 @@ func TestLootPickupPreservesUnifiedStackAndInstanceSemantics(t *testing.T) {
 		t.Fatalf("pickup changed stack or instance semantics: %+v", player.Inventory)
 	}
 }
+
+func TestLootPickupRollsBackInventoryAndContainerWhenAnyStackWouldOverflow(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	player := &RuntimePlayer{
+		PlayerID: "player", ZoneID: ZoneRookGuard2, CurrentHP: 100,
+		Position: Position{X: 1, Y: 1},
+		Inventory: []character.InventoryItem{{
+			InstanceID: "boots-stack",
+			ItemID:     "cloth_boots",
+			Quantity:   character.MaxInventoryItemQuantity,
+		}},
+	}
+	state.Players[player.PlayerID] = player
+	container := NewLootContainer(
+		"container",
+		ZoneRookGuard2,
+		"monster",
+		Position{X: 1, Y: 1},
+		[]LootRollResult{
+			{ItemID: "cloth_pants", Quantity: 1},
+			{ItemID: "cloth_boots", Quantity: 1},
+		},
+		registry.Items(),
+	)
+	state.AddLootContainer(container)
+	beforePlayer := copyRuntimePlayer(player)
+	beforeContainer := *container
+	beforeContainer.Items = append([]LootItemInstance(nil), container.Items...)
+
+	result := state.PickupLoot(player.PlayerID, container.ContainerID, "", true)
+	if result.PickedUp {
+		t.Fatalf("overflow pickup succeeded: %+v", result)
+	}
+	afterPlayer, _ := state.PlayerCopy(player.PlayerID)
+	afterContainer, ok := state.GetLootContainer(container.ContainerID)
+	if !ok || !reflect.DeepEqual(afterPlayer, beforePlayer) || !reflect.DeepEqual(*afterContainer, beforeContainer) {
+		t.Fatalf(
+			"overflow pickup mutated state:\nplayer before=%+v\nafter=%+v\ncontainer before=%+v\nafter=%+v",
+			beforePlayer,
+			afterPlayer,
+			beforeContainer,
+			afterContainer,
+		)
+	}
+}

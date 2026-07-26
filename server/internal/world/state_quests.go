@@ -108,6 +108,7 @@ func (s *State) AcceptPlayerQuest(
 	}
 
 	granted := make([]character.InventoryItem, 0, len(canonical.AcceptanceItemIDs))
+	additions := make([]character.InventoryItem, 0, len(canonical.AcceptanceItemIDs))
 	for _, itemID := range canonical.AcceptanceItemIDs {
 		if playerHasItem(player, itemID) {
 			continue
@@ -116,13 +117,19 @@ func (s *State) AcceptPlayerQuest(
 		if !ok {
 			return QuestAcceptanceResult{}, fmt.Errorf("acceptance item %q is unavailable", itemID)
 		}
-		character.AddItemDefinitionToInventory(&player.Inventory, itemDefinition, 1)
-		granted = append(granted, character.InventoryItem{
+		addition := character.InventoryItem{
 			InstanceID: itemDefinition.ItemID,
 			ItemID:     itemDefinition.ItemID,
 			Quantity:   1,
-		})
+		}
+		additions = append(additions, addition)
+		granted = append(granted, addition)
 	}
+	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
+	if err := character.AddInventoryQuantities(&candidateInventory, additions); err != nil {
+		return QuestAcceptanceResult{}, fmt.Errorf("add quest acceptance items: %w", err)
+	}
+	player.Inventory = candidateInventory
 	player.Quests = append(player.Quests, copyQuestProgress(progress))
 	return QuestAcceptanceResult{
 		Progress:      copyQuestProgress(progress),

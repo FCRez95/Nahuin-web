@@ -93,7 +93,10 @@ func validateRuntimeItems(items *content.ItemRegistry, player *RuntimePlayer) er
 	seenInventory := make(map[string]struct{}, len(player.Inventory))
 	for _, item := range player.Inventory {
 		itemID := strings.TrimSpace(item.ItemID)
-		if itemID == "" || itemID != item.ItemID || item.Quantity <= 0 {
+		instanceID := strings.TrimSpace(item.InstanceID)
+		if instanceID == "" || instanceID != item.InstanceID ||
+			itemID == "" || itemID != item.ItemID ||
+			item.Quantity <= 0 || item.Quantity > character.MaxInventoryItemQuantity {
 			return fmt.Errorf("runtime inventory row is invalid")
 		}
 		if _, ok := items.Get(itemID); !ok {

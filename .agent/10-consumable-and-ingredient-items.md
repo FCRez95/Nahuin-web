@@ -21,7 +21,7 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 - [x] (2026-07-26 04:02Z) Reconfirmed the completed ExecPlan 09 baseline: the client has 19 passing test files and 48 passing tests, TypeScript and the production build pass, and the full Go sweep retains exactly the four already-documented action-six failures in `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`.
 - [x] (2026-07-26 04:02Z) Resolved the remaining content and behavior values for this implementation-ready plan: a 25-life Weak Health Potion at the current one-coin buy/sell placeholder price, a one-unit Redvein Root wolf drop at 25 percent, full-life use rejection without consumption, and an explicit technical inventory quantity ceiling.
 - [x] (2026-07-26 04:02Z) Created this implementation-ready ExecPlan. No application code, test behavior, database schema, map content, or supplied image asset was changed.
-- [ ] Milestone 1: make inventory additions and equipment displacement atomic and quantity-safe without changing successful existing gameplay.
+- [x] (2026-07-26 04:27Z) Milestone 1: made inventory additions, loot pickup, quest acceptance grants, merchant purchases, and equipment displacement atomic and quantity-safe; aligned runtime, save, and protocol bounds; added the correlated merchant `inventory_limit` failure; and passed focused and race suites.
 - [ ] Milestone 2: add the canonical Weak Health Potion and Redvein Root definitions, Shop Keeper entry, wolf drop, tests, and content copy.
 - [ ] Milestone 3: implement the server-authoritative item action and coordinated WebSocket protocol for equip, unequip, and fixed health restoration.
 - [ ] Milestone 4: rename the Character Menu tab to Items, render contextual actions, reconcile authoritative results, and complete client, documentation, persistence, and manual acceptance.
@@ -57,6 +57,9 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 
 - Observation: the supplied images already follow the catalog's path convention.
   Evidence: `itemImageUrl("weak_health_potion")` resolves to `/assets/items/weak_health_potion.png`, and the corresponding rule holds for `redvein_root`. No image manifest or import is required.
+
+- Observation: Persistence and transport tests require local loopback listeners that the default workspace sandbox blocks.
+  Evidence: the first focused run failed in `httptest.NewServer` with `listen tcp6 [::1]:0: bind: operation not permitted`; rerunning the same named packages with local-listener permission passed, including the race suite.
 
 ## Decision Log
 
@@ -162,7 +165,7 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 
 ## Outcomes & Retrospective
 
-This plan is not implemented yet. At creation time, the aggregate catalog still contains ten equipment definitions, the Shop Keeper still lists ten equipment entries, wolf loot contains only Training Axe and Wooden Shield, the Character Menu tab is still Equipment, and equip/unequip still use uncorrelated commands plus a delayed refresh.
+Milestone 1 is complete. Inventory additions now enforce one technical quantity boundary with atomic candidate commits. Loot pickup-all cannot partially empty a container, quest acceptance cannot append progress after a failed grant, merchant purchases do not spend coins before inventory succeeds, and equipment displacement or unequip cannot change either side when a stack is full. The aggregate catalog still contains ten equipment definitions, the Shop Keeper still lists ten equipment entries, wolf loot contains only Training Axe and Wooden Shield, the Character Menu tab is still Equipment, and equip/unequip still use uncorrelated commands plus a delayed refresh pending later milestones.
 
 The implementation will be complete when the default catalog contains twelve exact mixed-category definitions, the Shop Keeper exposes Weak Health Potion, wolves can produce Redvein Root, all inventory additions respect atomic technical bounds, a living injured player can use one potion for capped authoritative healing, invalid uses cannot consume or heal, equip and unequip use the same correlated action flow, the Items tab renders all four contextual states, supplied assets load, and save/reconnect preserves the resulting inventory and life.
 
@@ -980,3 +983,5 @@ The private success contains both `PlayerSnapshot` and `CharacterSummaryResponse
 If exact helper names need a small change to match an established package convention discovered during implementation, update every occurrence in this living plan and record the reason in `Decision Log`. Do not change the wire names, content IDs, content values, failure semantics, or user-visible behavior without revising the plan first.
 
 Plan creation note (2026-07-26 04:02Z): Created the implementation-ready Consumable and Ingredient Items ExecPlan after completion and review of ExecPlan 09. The plan preserves one unified inventory, adds exact Weak Health Potion and Redvein Root content using the supplied assets, makes technical stack additions atomic, replaces legacy equipment messages with one correlated item-action protocol, implements fixed capped server-authoritative healing, renames the Character Menu tab to Items while retaining its Equipment column, and explicitly defers food recovery, carry weight, alchemy, generalized effects, and loot-registry ownership. No application code, tests, schema, maps, or image bytes were changed.
+
+Plan implementation note (2026-07-26 04:27Z): Completed Milestone 1. `character.AddInventoryQuantity` and `AddInventoryQuantities` now validate detached candidates, preserve stack order and instance identity, and reject malformed or overflowing single and batch additions without mutation. Merchant buy, quest acceptance, loot pickup, equip, and unequip commit only after their complete inventory transition succeeds. Runtime, persistence, and protocol validation share `character.MaxInventoryItemQuantity`; merchant transport and client copy distinguish `inventory_limit`. Focused character, world, persistence, protocol, and transport suites pass, their race sweep passes, and client tests increased to 49 with typechecking green.

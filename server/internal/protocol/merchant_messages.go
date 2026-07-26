@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 )
@@ -178,7 +179,7 @@ func validatedInventorySummary(
 func validateInventorySummary(summary []InventoryItemSummary) error {
 	itemIDs := make(map[string]struct{}, len(summary))
 	for _, item := range summary {
-		if !validProtocolID(item.InstanceID) || item.Quantity <= 0 || item.Quantity > world.MaxCharacterCoins ||
+		if !validProtocolID(item.InstanceID) || item.Quantity <= 0 || item.Quantity > character.MaxInventoryItemQuantity ||
 			!validProtocolID(item.Definition.ItemID) {
 			return fmt.Errorf("inventory summary is invalid")
 		}
@@ -198,7 +199,7 @@ func validMerchantFailureReason(reason string) bool {
 	switch reason {
 	case "invalid_payload", "player_not_in_world", "npc_not_found", "trade_unavailable",
 		"item_unavailable", "wrong_zone", "out_of_range", "player_dead",
-		"insufficient_coins", "insufficient_quantity", "coin_limit":
+		"insufficient_coins", "insufficient_quantity", "coin_limit", "inventory_limit":
 		return true
 	default:
 		return false

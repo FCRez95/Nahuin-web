@@ -76,6 +76,15 @@ func TestTradeWithMerchantFailuresLeavePlayerUnchanged(t *testing.T) {
 			player.Coins = MaxCharacterCoins
 			request.Direction, request.InventoryItemID = MerchantTradeDirectionSell, "loot-stack"
 		}, err: ErrMerchantCoinLimit},
+		{name: "inventory limit", mutate: func(_ *State, player *RuntimePlayer, request *MerchantTradeRequest) {
+			player.Coins = 1
+			player.Inventory = []character.InventoryItem{{
+				InstanceID: "hood-stack",
+				ItemID:     "cloth_hood",
+				Quantity:   character.MaxInventoryItemQuantity,
+			}}
+			request.Direction, request.ItemID = MerchantTradeDirectionBuy, "cloth_hood"
+		}, err: ErrMerchantInventoryLimit},
 		{name: "invalid fields", mutate: func(_ *State, _ *RuntimePlayer, request *MerchantTradeRequest) {
 			request.Direction, request.ItemID, request.InventoryItemID = MerchantTradeDirectionBuy, "cloth_hood", "loot-stack"
 		}, err: ErrMerchantInvalidRequest},

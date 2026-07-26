@@ -168,6 +168,36 @@ func TestInstructorQuestAcceptanceAndCompletionAreAtomicAndDetached(t *testing.T
 	}
 }
 
+func TestQuestAcceptanceInventoryFailureDoesNotGrantOrAppendProgress(t *testing.T) {
+	registry := worldQuestTestRegistry(t)
+	definition, _ := registry.Quests().Get("axe_lesson")
+	state := NewState()
+	player := &RuntimePlayer{
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+		Inventory: []character.InventoryItem{
+			{InstanceID: "first", ItemID: "cloth_boots", Quantity: 1},
+			{InstanceID: "second", ItemID: "cloth_boots", Quantity: 1},
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+	before, _ := state.PlayerCopy(player.PlayerID)
+
+	if _, err := state.AcceptPlayerQuest(
+		player.PlayerID,
+		registry,
+		definition,
+		time.UnixMilli(1_700_000_000_000),
+	); err == nil {
+		t.Fatal("acceptance with malformed inventory succeeded")
+	}
+	after, _ := state.PlayerCopy(player.PlayerID)
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("failed acceptance mutated player:\nbefore=%+v\nafter=%+v", before, after)
+	}
+}
+
 func worldQuestTestRegistry(t *testing.T) *content.Registry {
 	t.Helper()
 	quests := []content.QuestDefinition{

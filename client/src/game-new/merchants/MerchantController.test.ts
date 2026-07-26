@@ -130,4 +130,27 @@ describe("MerchantController", () => {
     );
     expect(timed.sendBuyFromMerchant).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps the merchant open when an inventory stack reaches its technical limit", () => {
+    vi.stubGlobal("window", {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout
+    });
+    const test = harness();
+    test.actions().onTrade();
+    test.controller.applyFailed({
+      type: "merchant_trade_failed",
+      payload: {
+        requestId: "merchant-trade-1",
+        npcId: "rookguard_shop_keeper",
+        direction: "buy",
+        reason: "inventory_limit"
+      }
+    });
+
+    expect(test.state().pending).toBe(false);
+    expect(test.state().status).toBe("That inventory stack cannot accept another item.");
+    expect(test.state().statusTone).toBe("error");
+    expect(test.closeMerchant).not.toHaveBeenCalled();
+  });
 });

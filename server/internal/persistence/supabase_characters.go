@@ -847,7 +847,10 @@ func validateSaveItems(items *content.ItemRegistry, player *world.RuntimePlayer)
 	}
 	seenItems := make(map[string]struct{}, len(player.Inventory))
 	for _, item := range player.Inventory {
-		if strings.TrimSpace(item.ItemID) == "" || item.ItemID != strings.TrimSpace(item.ItemID) || item.Quantity <= 0 {
+		if strings.TrimSpace(item.ItemID) == "" ||
+			item.ItemID != strings.TrimSpace(item.ItemID) ||
+			item.Quantity <= 0 ||
+			item.Quantity > character.MaxInventoryItemQuantity {
 			return errors.New("invalid inventory row")
 		}
 		if _, ok := items.Get(item.ItemID); !ok {

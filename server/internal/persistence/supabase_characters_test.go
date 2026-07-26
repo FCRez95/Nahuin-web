@@ -338,6 +338,11 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		"nonpositive inventory": func(player *world.RuntimePlayer) {
 			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 0}}
 		},
+		"inventory above technical maximum": func(player *world.RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{
+				ItemID: "cloth_boots", Quantity: character.MaxInventoryItemQuantity + 1,
+			}}
+		},
 		"duplicate inventory": func(player *world.RuntimePlayer) {
 			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}, {ItemID: "cloth_boots", Quantity: 1}}
 		},

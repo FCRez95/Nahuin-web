@@ -10,11 +10,17 @@ func EquipItem(
 	inventoryItemID string,
 	slot content.EquipmentSlot,
 ) bool {
-	if inventory == nil || equipment == nil {
+	if items == nil || inventory == nil || equipment == nil {
 		return false
 	}
 
-	inventoryItem, ok := TakeInventoryItem(inventory, inventoryItemID)
+	candidateInventory := append([]InventoryItem(nil), (*inventory)...)
+	if err := AddInventoryQuantities(&candidateInventory, nil); err != nil {
+		return false
+	}
+	candidateEquipment := *equipment
+
+	inventoryItem, ok := TakeInventoryItem(&candidateInventory, inventoryItemID)
 	if !ok {
 		return false
 	}
@@ -25,29 +31,31 @@ func EquipItem(
 	}
 
 	if !definition.CanEquipIn(slot) {
-		AddItemDefinitionToInventory(inventory, definition, 1)
 		return false
 	}
 
 	if characterLevel.Level < definition.Equipment.RequiredLevel {
-		AddItemDefinitionToInventory(inventory, definition, 1)
 		return false
 	}
 
-	oldItemID := equipment.ItemIDForSlot(slot)
+	oldItemID := candidateEquipment.ItemIDForSlot(slot)
 
-	if !equipment.SetItemIDForSlot(slot, definition.ItemID) {
-		AddItemDefinitionToInventory(inventory, definition, 1)
+	if !candidateEquipment.SetItemIDForSlot(slot, definition.ItemID) {
 		return false
 	}
 
 	if oldItemID != "" {
 		oldDefinition, oldExists := items.Get(oldItemID)
-		if oldExists {
-			AddItemDefinitionToInventory(inventory, oldDefinition, 1)
+		if !oldExists {
+			return false
+		}
+		if err := AddItemDefinitionToInventory(&candidateInventory, oldDefinition, 1); err != nil {
+			return false
 		}
 	}
 
+	*inventory = candidateInventory
+	*equipment = candidateEquipment
 	return true
 }
 
@@ -57,11 +65,17 @@ func UnequipItem(
 	equipment *content.PlayerEquipment,
 	slot content.EquipmentSlot,
 ) bool {
-	if inventory == nil || equipment == nil {
+	if items == nil || inventory == nil || equipment == nil {
 		return false
 	}
 
-	itemID := equipment.ItemIDForSlot(slot)
+	candidateInventory := append([]InventoryItem(nil), (*inventory)...)
+	if err := AddInventoryQuantities(&candidateInventory, nil); err != nil {
+		return false
+	}
+	candidateEquipment := *equipment
+
+	itemID := candidateEquipment.ItemIDForSlot(slot)
 	if itemID == "" {
 		return false
 	}
@@ -71,11 +85,14 @@ func UnequipItem(
 		return false
 	}
 
-	if !equipment.SetItemIDForSlot(slot, "") {
+	if err := AddItemDefinitionToInventory(&candidateInventory, definition, 1); err != nil {
+		return false
+	}
+	if !candidateEquipment.SetItemIDForSlot(slot, "") {
 		return false
 	}
 
-	AddItemDefinitionToInventory(inventory, definition, 1)
-
+	*inventory = candidateInventory
+	*equipment = candidateEquipment
 	return true
 }

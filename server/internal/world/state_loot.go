@@ -51,28 +51,45 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 	}
 
 	pickedItems := []LootItemInstance{}
+	pickedItemIndex := -1
 
 	if pickupAll {
-		pickedItems = container.TakeAllItems()
+		pickedItems = append(pickedItems, container.Items...)
 	} else {
-		item, itemExists := container.TakeItem(itemInstanceID)
-		if !itemExists {
+		for index, item := range container.Items {
+			if item.InstanceID == itemInstanceID {
+				pickedItemIndex = index
+				pickedItems = append(pickedItems, item)
+				break
+			}
+		}
+		if pickedItemIndex < 0 {
 			return LootPickupResult{}
 		}
-
-		pickedItems = append(pickedItems, item)
 	}
 
 	if len(pickedItems) == 0 {
 		return LootPickupResult{}
 	}
 
+	additions := make([]character.InventoryItem, 0, len(pickedItems))
 	for _, item := range pickedItems {
-		character.AddInventoryItem(&player.Inventory, character.InventoryItem{
+		additions = append(additions, character.InventoryItem{
 			InstanceID: item.InstanceID,
 			ItemID:     item.ItemID,
 			Quantity:   item.Quantity,
 		})
+	}
+	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
+	if err := character.AddInventoryQuantities(&candidateInventory, additions); err != nil {
+		return LootPickupResult{}
+	}
+
+	player.Inventory = candidateInventory
+	if pickupAll {
+		container.Items = nil
+	} else {
+		container.Items = append(container.Items[:pickedItemIndex], container.Items[pickedItemIndex+1:]...)
 	}
 
 	if container.IsEmpty() {

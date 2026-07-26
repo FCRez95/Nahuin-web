@@ -47,6 +47,13 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 		"duplicate item": func(player *RuntimePlayer) {
 			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}, {ItemID: "cloth_boots", Quantity: 1}}
 		},
+		"inventory above technical maximum": func(player *RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{
+				InstanceID: "boots-stack",
+				ItemID:     "cloth_boots",
+				Quantity:   character.MaxInventoryItemQuantity + 1,
+			}}
+		},
 		"unknown quest": func(player *RuntimePlayer) {
 			player.Quests = []character.QuestProgress{{QuestID: "missing"}}
 		},

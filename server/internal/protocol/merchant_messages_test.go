@@ -76,6 +76,23 @@ func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
 	if err != nil || failure.Payload.RequestID != "" {
 		t.Fatalf("invalid payload did not sanitize ID: %+v err=%v", failure, err)
 	}
+	if _, err := BuildMerchantTradeFailedMessage(
+		"request",
+		"npc",
+		MerchantTradeDirectionBuy,
+		"inventory_limit",
+	); err != nil {
+		t.Fatalf("inventory-limit failure was rejected: %v", err)
+	}
+
+	buy.Inventory[0].Quantity = character.MaxInventoryItemQuantity
+	if _, err := BuildMerchantTradeSucceededMessage(buy); err != nil {
+		t.Fatalf("exact maximum inventory quantity was rejected: %v", err)
+	}
+	buy.Inventory[0].Quantity++
+	if _, err := BuildMerchantTradeSucceededMessage(buy); err == nil {
+		t.Fatal("inventory quantity above technical maximum was accepted")
+	}
 }
 
 func TestMerchantInteractionPropagatesInventoryProjectionFailure(t *testing.T) {

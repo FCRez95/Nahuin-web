@@ -577,7 +577,8 @@ export type MerchantTradeFailureReason =
   | "player_dead"
   | "insufficient_coins"
   | "insufficient_quantity"
-  | "coin_limit";
+  | "coin_limit"
+  | "inventory_limit";
 
 export type MerchantTradeSucceededMessage = {
   type: "merchant_trade_succeeded";

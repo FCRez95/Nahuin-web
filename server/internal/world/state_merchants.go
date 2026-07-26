@@ -22,6 +22,7 @@ var (
 	ErrMerchantInsufficientCoins    = errors.New("merchant purchase has insufficient coins")
 	ErrMerchantInsufficientQuantity = errors.New("merchant sale has insufficient quantity")
 	ErrMerchantCoinLimit            = errors.New("merchant sale exceeds the coin limit")
+	ErrMerchantInventoryLimit       = errors.New("merchant purchase exceeds the inventory quantity limit")
 )
 
 type MerchantTradeDirection string
@@ -131,19 +132,16 @@ func tradeBuyLocked(
 	if player.Coins < total {
 		return MerchantTradeResult{}, ErrMerchantInsufficientCoins
 	}
-	existingQuantity := 0
-	for _, stack := range player.Inventory {
-		if stack.ItemID == definition.ItemID {
-			existingQuantity = stack.Quantity
-			break
+	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
+	if err := character.AddItemDefinitionToInventory(&candidateInventory, definition, request.Quantity); err != nil {
+		if errors.Is(err, character.ErrInventoryQuantityLimit) {
+			return MerchantTradeResult{}, ErrMerchantInventoryLimit
 		}
-	}
-	if int64(existingQuantity)+int64(request.Quantity) > int64(MaxCharacterCoins) {
-		return MerchantTradeResult{}, ErrMerchantInvalidRequest
+		return MerchantTradeResult{}, ErrMerchantTradeUnavailable
 	}
 
 	player.Coins -= total
-	character.AddItemDefinitionToInventory(&player.Inventory, definition, request.Quantity)
+	player.Inventory = candidateInventory
 	return merchantTradeResult(player, npc, merchant.ID, request.Direction, definition.ItemID, "", request.Quantity, *item.PlayerBuyPrice, total), nil
 }
 

@@ -123,6 +123,8 @@ func merchantFailureReason(err error) string {
 		return "insufficient_quantity"
 	case errors.Is(err, world.ErrMerchantCoinLimit):
 		return "coin_limit"
+	case errors.Is(err, world.ErrMerchantInventoryLimit):
+		return "inventory_limit"
 	default:
 		return "invalid_payload"
 	}

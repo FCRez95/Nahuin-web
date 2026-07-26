@@ -138,6 +138,9 @@ export class MerchantController {
       case "coin_limit":
         active.status = "This sale would exceed the maximum coin balance.";
         break;
+      case "inventory_limit":
+        active.status = "That inventory stack cannot accept another item.";
+        break;
       default:
         this.closeWithStatus("Trading is no longer available. Speak with the Shop Keeper again.");
         return;
