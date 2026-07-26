@@ -1,0 +1,184 @@
+package transport
+
+
+import (
+	"errors"
+	"sync"
+	"time"
+)
+
+var (
+    ErrOutboxClosed     = errors.New("outbox closed")
+    ErrOutboxEntryLimit = errors.New("outbox entry limit exceeded")
+    ErrOutboxByteLimit  = errors.New("outbox byte limit exceeded")
+    ErrFrameTooLarge    = errors.New("outbound frame too large")
+    ErrOutboxTooOld     = errors.New("oldest outbound frame exceeded maximum age")
+    ErrOutboxAborted    = errors.New("outbox aborted")
+)
+
+var (
+    ErrMaxEntriesTooSmall     = errors.New("max entries limit too small")
+    ErrMaxBytesTooSmall = errors.New("max bytes limit too small")
+	ErrMaxFrameBytesTooSmall = errors.New("max frame bytes limit too small")
+	ErrMaxFrameBytesTooBig   = errors.New("max frame bytes limit too big")
+    ErrMaxAgeTooSmall    = errors.New("max age too small")
+)
+
+type OutboxLimits struct {
+	MaxEntries int
+	MaxBytes int
+	MaxFrameBytes int
+	MaxAge time.Duration
+}
+
+type outboundFrame struct {
+    payload    []byte
+    enqueuedAt time.Time
+}
+
+type outboxState uint8
+
+const (
+    outboxOpen outboxState = iota
+    outboxSealed
+    outboxAborted
+)
+
+type outbox struct {
+	mu sync.Mutex
+
+	limits OutboxLimits
+	slots []outboundFrame
+
+	head int
+	count int
+	queuedBytes int
+
+	state outboxState
+	terminalErr error
+
+	wake chan struct{}
+
+	now func() time.Time
+}
+
+func validateLimits(limits OutboxLimits) error {
+    switch {
+    case limits.MaxEntries <= 0:
+        return ErrMaxEntriesTooSmall
+    case limits.MaxBytes <= 0:
+        return ErrMaxBytesTooSmall
+    case limits.MaxFrameBytes <= 0:
+        return ErrMaxFrameBytesTooSmall
+    case limits.MaxFrameBytes > limits.MaxBytes:
+        return ErrMaxFrameBytesTooBig
+    case limits.MaxAge <= 0:
+        return ErrMaxAgeTooSmall
+    default:
+        return nil
+    }
+}
+
+func newOutbox(limits OutboxLimits) (*outbox, error) {
+	if err := validateLimits(limits); err != nil {
+		return nil, err
+	}
+	return &outbox{
+		limits: limits,
+		slots: make([]outboundFrame, limits.MaxEntries),
+		wake: make(chan struct{}, 1),
+		now: time.Now,
+	}, nil
+}
+
+func (o *outbox) signalLocked() {
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (o *outbox) clearLocked() {
+	clear(o.slots)
+
+	o.head = 0
+	o.count = 0
+	o.queuedBytes = 0
+}
+
+func (o *outbox) abortLocked(cause error) error {
+	if o.state == outboxAborted {
+		if o.terminalErr != nil {
+			return o.terminalErr
+		}
+
+		return ErrOutboxAborted
+	}
+
+	o.state = outboxAborted
+
+	if cause == nil {
+		o.terminalErr = ErrOutboxAborted
+	} else {
+		o.terminalErr = errors.Join(ErrOutboxAborted, cause)
+	}
+
+	o.clearLocked()
+	o.signalLocked()
+
+	return o.terminalErr
+}
+
+func (o *outbox) TryEnqueue(payload []byte) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	
+	switch o.state {
+	case outboxSealed:
+		return ErrOutboxClosed
+	case outboxAborted:
+		if o.terminalErr != nil {
+			return o.terminalErr
+		}
+		
+		return ErrOutboxAborted
+	}
+
+	if len(payload) > o.limits.MaxFrameBytes {
+		return o.abortLocked(ErrFrameTooLarge)
+	}
+	
+	now := o.now()
+	if o.count > 0 {
+		oldest := o.slots[o.head]
+		if now.Sub(oldest.enqueuedAt) > o.limits.MaxAge {
+			return o.abortLocked(ErrOutboxTooOld)
+		} 
+	}
+
+	if o.count >= o.limits.MaxEntries {
+		return o.abortLocked(ErrOutboxEntryLimit)
+	}
+
+	if len(payload) > o.limits.MaxBytes-o.queuedBytes {
+		return o.abortLocked(ErrOutboxByteLimit)
+	}
+
+	wasEmpty := o.count == 0
+	tail := (o.head + o.count) % len(o.slots)
+
+	o.slots[tail] = outboundFrame{
+		payload: payload,
+		enqueuedAt: now,
+	}
+	o.count++
+	o.queuedBytes += len(payload)
+	
+	if wasEmpty {
+		o.signalLocked()
+	}
+	return nil
+}
+
+
+

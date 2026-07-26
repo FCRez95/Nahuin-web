@@ -1,0 +1,480 @@
+# Isolate realtime message delivery from socket latency
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds.
+
+Maintain this document in accordance with `.agent/PLANS.MD`. This plan implements only Stage 1, “Transport isolation,” from the repository-root `nahuin-message-delivery-roadmap.html`. It is self-contained: a contributor should be able to implement and validate Stage 1 from this file and the current working tree without remembering prior conversations.
+
+## Purpose / Big Picture
+
+After this work, one slow or disconnected browser cannot stall Nahuin’s authoritative game loop or delay messages to another browser. Every accepted WebSocket connection owns one bounded first-in, first-out outbox and exactly one writer goroutine. Gameplay and request handlers encode messages and attempt to place immutable bytes into that outbox without performing socket I/O or waiting for capacity. The writer alone removes frames in order, writes them with a deadline, and performs the connection’s graceful close.
+
+A human can see the change working through focused tests: a deliberately blocked writer does not delay a healthy client or the 100 ms simulation path; queue limits reject and terminate an unsafe connection instead of blocking; all current messages retain FIFO order with no coalescing; and concurrent enqueue and shutdown pass Go’s race detector. On the browser, a world snapshot that must asynchronously load a map finishes applying before any later gameplay delta is applied. Aggregate delivery metrics expose queue pressure and write failures without player IDs, connection IDs, or other high-cardinality labels.
+
+This stage does not make disconnects persistence-safe. Runtime persistence, complete reconnect baselines, authoritative revisions, semantic message classes, interest management, inbound command admission, command idempotency, and replay are future roadmap stages and are explicitly excluded here.
+
+## Progress
+
+- [x] (2026-07-26 22:23Z) Read `.agent/PLANS.MD`, the Stage 1 roadmap requirements, the current server WebSocket registration/write/broadcast/game-loop paths, the direct close path, the browser message application path, and the installed `github.com/coder/websocket` write and close behavior.
+- [x] (2026-07-26 22:23Z) Recorded the pre-implementation baseline: all `server/internal/transport` tests pass; the full Go suite retains only the four pre-existing action-six failures under `server/internal/combat`; the client has 20 passing test files and 58 passing tests; and the client production build passes with its existing large-chunk warning.
+- [x] (2026-07-26 22:23Z) Began Milestone 1 in untracked `server/internal/transport/outbox.go`: added limit and state types, fixed ring storage, limit validation, construction, nonblocking wake notification, terminal clearing, and a mutex-protected terminal `TryEnqueue`. The file compiles as part of the transport package but is not formatted, has no direct tests, is not connected to `Client`, and does not yet implement dequeue, seal, public abort, or statistics.
+- [x] (2026-07-26 22:23Z) Created this implementation-ready Stage 1 ExecPlan. No application code beyond the existing user-authored untracked outbox, no tests, and no runtime configuration were changed while authoring the plan.
+- [ ] Milestone 1: finish the bounded FIFO outbox and prove its invariants with focused and race tests.
+- [ ] Milestone 2: add delivery configuration, the sole per-connection writer, and an idempotent connection lifecycle with unit tests.
+- [ ] Milestone 3: replace every synchronous server data write with immutable pre-encoded enqueue and prove slow-client isolation.
+- [ ] Milestone 4: serialize browser message application across an asynchronous world snapshot without adding reconnect or revision semantics.
+- [ ] Milestone 5: expose aggregate delivery metrics, add graceful process connection shutdown, and complete Stage 1 audits and acceptance.
+
+## Surprises & Discoveries
+
+- Observation: The simulation currently performs synchronous socket writes.
+  Evidence: `server/internal/transport/gameloop.go::StartGameLoop` calls zone broadcasts from the 100 ms tick, and `server/internal/transport/server.go::WriteJSON` holds `Client.WriteMu` while `wsjson.Write` writes to the network. A slow connection can therefore delay the tick and every later recipient in the same broadcast loop.
+
+- Observation: Production data writes are centralized, but graceful close is not.
+  Evidence: `server/internal/transport/server.go::WriteJSON` is the only production call to `wsjson.Write`, which makes migration tractable. `server/internal/transport/websocket_handlers.go::rejectDuplicatePlayerSession` separately calls `client.Conn.Close` immediately after writing the failure. Once writes become asynchronous, that close would race the queued failure and could discard it.
+
+- Observation: A successful current `WriteJSON` means the socket write completed, while a successful Stage 1 enqueue can mean only that immutable bytes were accepted by the outbox.
+  Evidence: many handlers return the result of `WriteJSON`, and `WebsocketHandler` logs it as a write error. The API must be renamed to avoid claiming browser delivery when only queue admission is known.
+
+- Observation: The browser receives WebSocket events in order but applies a world snapshot asynchronously without awaiting it.
+  Evidence: `client/src/game-new/GameClient.ts::handleServerMessage` invokes `void this.applyWorldSnapshot(...)`, while `GameScene.applyWorldSnapshot` awaits `loadSnapshotMap`. A later `monster_state`, movement, lifecycle, combat, or loot message can be applied to the old map before the snapshot completes.
+
+- Observation: The installed WebSocket library already serializes the mechanics of a single write, but its `Close` method can occupy up to ten seconds.
+  Evidence: `github.com/coder/websocket@v1.8.14` documents a five-second close-frame timeout followed by up to five seconds waiting for the peer. A concurrent `CloseNow` cannot be relied on to interrupt a `Close` already in progress because the library serializes closure. Stage 1 therefore chooses graceful `Close` before entering it, chooses `CloseNow` immediately for a socket whose data write already failed, and gives process shutdown enough time to cover the library’s bounded handshake.
+
+- Observation: The repository has no server-side delivery metrics framework.
+  Evidence: no Prometheus, OpenTelemetry, or expvar delivery instrumentation exists in `server`; only the JSON health endpoint is present. Stage 1 should use a small server-owned atomic metrics type and an aggregate JSON endpoint instead of adding a third-party metrics dependency or per-client labels.
+
+- Observation: The user-authored outbox is intentionally untracked and not yet formatted.
+  Evidence: `git status --short` reports only `?? server/internal/transport/outbox.go`. Existing transport tests pass because the partial type compiles, but no test currently invokes it.
+
+- Observation: Local-listener tests and the default Go cache need environment allowances in this workspace.
+  Evidence: `httptest.NewServer` fails under the default sandbox with `bind: operation not permitted`, while the approved `go test` run passes. Use `GOCACHE=/tmp/nahuin-go-cache` for sandboxed compilation and local-listener permission for WebSocket integration tests.
+
+- Observation: The full Go baseline is not green for an unrelated combat characterization.
+  Evidence: `go test ./...` fails only the axe, sword, club, and distance subtests of `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`, each at action six. Stage 1 must not modify or mask those failures.
+
+## Decision Log
+
+- Decision: Implement only the roadmap’s Stage 1 transport-isolation behavior in this plan.
+  Rationale: later stages deliberately change durability, reconnect, ordering metadata, service classes, audience selection, and inbound command semantics. Mixing them into the foundational transport change would make correctness and rollback harder to prove.
+  Date/Author: 2026-07-26 / User and Codex.
+
+- Decision: Preserve every current outbound message as ordered FIFO traffic with no replacement, priority, expiry-based dropping, or semantic classification.
+  Rationale: Stage 1 must change transport isolation without changing gameplay delivery semantics. Semantic ordered/latest-state/ephemeral lanes belong to Stage 4.
+  Date/Author: 2026-07-26 / User and Codex.
+
+- Decision: Give each WebSocket connection one fixed ring outbox and one writer goroutine.
+  Rationale: a fixed ring gives O(1) enqueue and dequeue, exact entry and byte accounting, direct oldest-age inspection, predictable metadata memory, and safe clearing without linked-node allocation. Per-connection ownership prevents one slow client from blocking another.
+  Date/Author: 2026-07-26 / User and Codex.
+
+- Decision: Treat frame-size, entry-count, byte-budget, and oldest-age admission failures as terminal for that connection.
+  Rationale: every Stage 1 message is ordered. Once an attempted frame is rejected, later frames cannot be accepted without creating a silent delivery gap. The disposable per-connection outbox must abort, the connection must close, and a future connection must begin from a fresh snapshot.
+  Date/Author: 2026-07-26 / User and Codex.
+
+- Decision: Use one capacity-one `chan struct{}` only as an outbox state-change notification.
+  Rationale: the ring and lifecycle state are the source of truth. The same wake token can represent new data, seal, or abort because the writer rechecks state after waking. Coalescing wake tokens never coalesces messages.
+  Date/Author: 2026-07-26 / User and Codex.
+
+- Decision: Encode JSON before enqueue and send immutable `[]byte` text frames from the writer.
+  Rationale: serialization must not happen in the network writer, and a broadcast should marshal once and share the same immutable payload among every recipient outbox. `json.Marshal` returns a detached byte slice, and `websocket.Conn.Write` can send it as `websocket.MessageText`.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Rename synchronous write APIs to enqueue APIs instead of retaining the misleading `WriteJSON` name.
+  Rationale: successful enqueue proves only admission to volatile memory, not socket completion or browser application. Names, logs, and handler error interpretation must preserve that distinction.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Let the writer own every production call to `Conn.Write`, `Conn.Close`, and `Conn.CloseNow`.
+  Rationale: one owner eliminates write/close races and makes graceful final-message delivery testable. Other goroutines may request graceful close, abort the outbox, or cancel a writer context, but they do not touch socket output.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Do not retry a failed WebSocket write on the same connection.
+  Rationale: a write error may mean an unknown portion reached the peer. Retrying can duplicate effects and cannot repair the connection’s ordering boundary. The writer records the failure and closes.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Begin with configurable defaults of 256 queued frames, 2 MiB queued JSON, a 1 MiB maximum frame, a two-second maximum queue age, and a two-second data-write deadline.
+  Rationale: the values are conservative initial operating bounds, allow a current snapshot plus subsequent traffic, and make a slow client fail within a bounded interval. They are not protocol promises and must be load-tested and adjustable through validated environment configuration.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Expose aggregate delivery metrics through a JSON debug endpoint backed by fixed atomic counters and live aggregate outbox snapshots.
+  Rationale: the repository has no metrics dependency. Aggregate fixed fields are observable and testable without introducing player, character, connection, zone, message-type, or entity labels that multiply cardinality.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Add a bounded browser snapshot-application gate for the current connection only.
+  Rationale: the current bug is asynchronous map loading crossing later WebSocket events. The gate must preserve arrival order and terminate the connection on overflow or application failure, but it must not introduce epochs, revisions, replay, reconnect automation, complete-baseline expansion, or pending-operation invalidation from later stages.
+  Date/Author: 2026-07-26 / Codex.
+
+- Decision: Stop the game loop before draining WebSocket writers during process shutdown, but do not add runtime saving.
+  Rationale: stopping authoritative producers prevents new frames during drain. Runtime persistence is the next roadmap gate and remains absent, so the shutdown path must log and document the existing state-loss window rather than pretending Stage 1 made it durable.
+  Date/Author: 2026-07-26 / Codex.
+
+## Outcomes & Retrospective
+
+Stage 1 is not complete. At plan creation, only the initial untracked outbox construction and terminal enqueue path exist. They compile, but have no direct tests and are not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot.
+
+Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
+
+## Context and Orientation
+
+The Go server lives under `server`. `server/cmd/game-server/main.go` constructs world state, starts `Server.StartGameLoop` in a background goroutine, registers HTTP routes, and calls `http.ListenAndServe`. There is currently no signal-aware shutdown. The authoritative simulation tick is `server/internal/transport/gameloop.go::StartGameLoop`, which runs every 100 milliseconds and emits monster, combat, loot, and progression messages.
+
+The realtime transport lives in `server/internal/transport`. `websocket.go::WebsocketHandler` accepts one `github.com/coder/websocket.Conn`, registers a `Client`, writes a welcome message, and then acts as that connection’s sole reader. A “reader” here is the goroutine that receives browser commands. Stage 1 does not add an inbound queue or parallel command executor; the existing reader continues calling handlers serially.
+
+`server.go::Client` currently contains the connection, `WriteMu`, player identity, access token, and persistence authorization. `Server.WriteJSON` holds `WriteMu` across `wsjson.Write`. `BroadcastJSON`, `WriteJSONToPlayer`, and the zone broadcast methods snapshot recipient clients and then call `WriteJSON` sequentially. The game loop and request handlers therefore wait on network writes.
+
+The new `server/internal/transport/outbox.go` is an untracked partial implementation. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It currently has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, constructor, clearing, terminal abort, and `TryEnqueue`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. The file needs `gofmt`, direct tests, dequeue, seal, public abort, and a consistent statistics snapshot.
+
+A “terminal” outbox cannot recover. This is correct for Stage 1 because a failed enqueue means an ordered frame is missing. A new writer opening capacity later cannot restore that frame. Aborting clears queued references, wakes the writer, and eventually closes the associated socket.
+
+The new writer belongs in `server/internal/transport/writer.go`. One writer goroutine drains one client outbox and writes only that client connection. It creates a fresh context with the configured deadline for each data frame. It never retries a failed write. At exit it performs exactly one graceful `Close` when the data transport remains usable, or chooses `CloseNow` immediately when a data write has already failed or timed out. It does not try to interrupt an in-progress graceful close with a concurrent close. Other goroutines request closure through client lifecycle methods and outbox state; they never write or close the socket.
+
+Current messages are Go structs in `server/internal/protocol`. Stage 1 does not change their wire shapes. Direct enqueue marshals one message once. Each broadcast marshals once before iterating recipients, and every selected outbox receives a reference to the same immutable byte slice. Clearing one outbox drops only its slice reference and never modifies shared bytes.
+
+The browser client lives under `client/src/game-new`. `network/GameConnection.ts` receives WebSocket events and synchronously invokes an `onMessage` callback. `GameClient.ts::handleServerMessage` routes messages to controllers. Its snapshot branch launches `applyWorldSnapshot` without awaiting it. `GameScene.ts::applyWorldSnapshot` can await a zone-map fetch, so later messages can mutate the old scene while loading. Stage 1 adds a bounded application gate around this current connection’s arrival order; it does not add reconnect or revision semantics.
+
+“Queue age” means how long the oldest queued frame has waited since enqueue. It is distinct from the writer’s socket deadline, which bounds one in-progress network write. “Graceful seal” means reject new enqueues but drain already accepted frames before closing. “Abort” means reject new enqueues, discard queued frames, and close because delivery is no longer safe. “High-cardinality label” means a metric dimension with many possible values, such as player ID or connection ID; Stage 1 metrics use only fixed aggregate fields.
+
+## Scope Boundaries
+
+This plan includes one bounded FIFO outbox per WebSocket connection; exact entry, queued-byte, frame-size, and oldest-age enforcement; nonblocking admission; one writer and one close path; per-write deadlines; immutable pre-encoded JSON; encode-once fan-out; slow-reader isolation; safe concurrent enqueue/seal/abort; connection and process writer shutdown; aggregate queue/write metrics; and browser snapshot-before-delta application.
+
+This plan does not add autosave, dirty revisions, save coalescing, retry/backoff, compare-and-swap persistence, crash-loss guarantees, or disconnect saving. It does not expand `world_snapshot`, add loot to its baseline, add connection/world epochs, clear old-session state, invalidate pending UI operations, or claim reconnect safety. It does not add player/entity revisions, tombstones, stale-state rejection, or authoritative sequence numbers.
+
+This plan does not add delivery metadata, latest-state replacement, an ephemeral lane, TTL dropping, priority, fair scheduling, a global memory budget, or split combat state from presentation effects. It does not change zone/interest recipient selection, visibility generations, entity enter/exit barriers, or fan-out cohorts beyond encoding the already selected recipient group once.
+
+This plan does not add an inbound reader-to-executor queue, size/rate admission, command IDs, payload hashes, duplicate-result caches, replay windows, automatic retries, or reconnect automation. It never retries a failed WebSocket write. It does not describe queue admission as browser delivery or any behavior as exactly once.
+
+## Interfaces and Dependencies
+
+Use only the Go standard library and the existing `github.com/coder/websocket v1.8.14`. Do not add a server metrics dependency. Use `encoding/json` to marshal outbound messages, `websocket.Conn.Write` with `websocket.MessageText` in the sole writer, `sync` and `sync/atomic` for bounded state and aggregate counters, and contexts for cancellation and deadlines.
+
+In `server/internal/transport/outbox.go`, retain or define these core interfaces:
+
+    type OutboxLimits struct {
+        MaxEntries    int
+        MaxBytes      int
+        MaxFrameBytes int
+        MaxAge        time.Duration
+    }
+
+    type outboundFrame struct {
+        payload    []byte
+        enqueuedAt time.Time
+    }
+
+    func validateLimits(OutboxLimits) error
+    func newOutbox(OutboxLimits) (*outbox, error)
+    func (o *outbox) TryEnqueue(payload []byte) error
+    func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error)
+    func (o *outbox) Seal()
+    func (o *outbox) Abort(cause error)
+    func (o *outbox) Stats() outboxStats
+
+`Dequeue` returns the oldest frame and decrements exact entry and queued-byte accounting. When open and empty it unlocks before waiting on `wake` or `ctx.Done`. When sealed it drains accepted frames and returns `io.EOF` only when empty. When aborted it returns the terminal error immediately. It checks oldest age before returning a frame; a stale head atomically aborts the outbox even when no producer arrives. `Seal` and `Abort` are idempotent. `Stats` returns one mutex-consistent snapshot with state, entries, queued bytes, and oldest age.
+
+In `server/internal/transport/delivery_config.go`, define:
+
+    type WriterConfig struct {
+        WriteTimeout time.Duration
+    }
+
+    type DeliveryConfig struct {
+        Outbox OutboxLimits
+        Writer WriterConfig
+    }
+
+    func DefaultDeliveryConfig() DeliveryConfig
+    func DeliveryConfigFromEnv() (DeliveryConfig, error)
+
+Defaults are 256 entries, 2,097,152 queued bytes, 1,048,576 frame bytes, two seconds oldest age, and a two-second data-write deadline. Environment overrides are `NAHUIN_WS_OUTBOX_MAX_ENTRIES`, `NAHUIN_WS_OUTBOX_MAX_BYTES`, `NAHUIN_WS_MAX_FRAME_BYTES`, `NAHUIN_WS_OUTBOX_MAX_AGE`, and `NAHUIN_WS_WRITE_TIMEOUT`. Integer variables use base-ten positive integers. Durations use Go duration strings such as `750ms` or `3s`. Invalid overrides fail startup with a field-specific error; they never silently become unlimited or fall back to defaults.
+
+Preserve the existing `NewServer` helper for tests by making it use `DefaultDeliveryConfig`. Add a constructor or internal helper that accepts a validated `DeliveryConfig` for `main` and focused tests. Do not make every connection reparse environment variables.
+
+In `server/internal/transport/writer.go`, define a small test seam equivalent to:
+
+    type clientSocketWriter interface {
+        Write(context.Context, websocket.MessageType, []byte) error
+        Close(websocket.StatusCode, string) error
+        CloseNow() error
+    }
+
+The real `*websocket.Conn` satisfies it. The writer loop accepts or owns one outbox, one socket writer, one `WriterConfig`, one fixed close request, and server metrics. It is the only production caller of those socket output methods.
+
+Extend `Client` with its outbox, writer completion channel, and mutex-protected close request. Provide lifecycle operations equivalent to:
+
+    func (c *Client) RequestGracefulClose(code websocket.StatusCode, reason string)
+    func (c *Client) AbortDelivery(cause error, code websocket.StatusCode, reason string)
+    func (c *Client) WaitWriter(ctx context.Context) error
+
+Names may vary if a clearer package-local API emerges, but the behavior may not. The first graceful request records a fixed status/reason and seals. Abort may escalate a seal, records the terminal fixed reason, aborts the outbox, and causes the writer to close. Reasons are fixed strings under the WebSocket 125-byte limit. No gameplay or request goroutine calls `Conn.Write`, `Conn.Close`, or `Conn.CloseNow`.
+
+Replace `WriteJSON` with enqueue-oriented APIs:
+
+    func (s *Server) EnqueueJSON(client *Client, message any) error
+    func (s *Server) enqueueEncoded(client *Client, payload []byte) error
+
+Keep the existing recipient-selection APIs where useful, but make `BroadcastJSON`, `WriteJSONToPlayer`, `BroadcastJSONToZone`, and `BroadcastJSONToZoneExcept` marshal once per call and enqueue the same immutable bytes to all selected clients. Rename `WriteJSONToPlayer` if needed so no production API claims synchronous delivery.
+
+In `server/internal/transport/delivery_metrics.go`, define a server-owned metrics object with atomic fixed counters for enqueue attempts, accepted frames, rejection causes, write attempts, successful writes, write failures, write timeouts, and active writers. The HTTP snapshot also copies current clients, calls each outbox `Stats`, and aggregates current entries, queued bytes, and maximum current oldest age. Expose a GET-only `Server.DeliveryMetricsHandler` at `/debug/delivery-metrics`. Its JSON contains only fixed aggregate fields and no maps keyed by message, player, zone, entity, or connection identifiers.
+
+On the browser, create `client/src/game-new/network/ServerMessageApplicationGate.ts`. It accepts parsed `ServerMessage` values plus their raw UTF-8 byte size, applies ordinary messages immediately while no snapshot is pending, and buffers later arrivals only while a `world_snapshot` application promise is unresolved. The gate preserves FIFO order, has explicit limits of 256 pending messages and 2,097,152 pending raw bytes, and enters a terminal state on overflow or application failure. A terminal callback closes the current WebSocket and reports connection error. It adds no epoch, replay, or reconnect behavior.
+
+Change `GameConnectionOptions.onMessage` to return `void | Promise<void>` and route raw incoming text through the gate. Change `GameClient.handleServerMessage` so the snapshot branch returns and is awaited through `applyWorldSnapshot`; ordinary branches retain current behavior. The gate’s unit test must not require Pixi or a real WebSocket.
+
+## Plan of Work
+
+### Milestone 1: Complete and prove the bounded FIFO outbox
+
+Begin with the existing untracked `server/internal/transport/outbox.go`; do not replace it wholesale or lose the user-authored learning progress. Run `gofmt`, normalize error names, and document that methods ending in `Locked` require `o.mu`. Preserve the validated fixed ring, immutable payload reference, capacity-one wake channel, terminal limit failure, and injected clock.
+
+Implement `Dequeue`, `Seal`, `Abort`, and `Stats` according to the interfaces above. `Dequeue` must inspect state and queue while holding the mutex, remove at most one frame in O(1), zero the released slot, update head/count/bytes exactly, and unlock before waiting. It checks the head’s age using the injected clock before removal. A stale frame calls the locked abort path and returns an error for which `errors.Is(err, ErrOutboxAborted)` and `errors.Is(err, ErrOutboxTooOld)` are both true.
+
+`Seal` changes open to sealed, wakes a waiting dequeue, and preserves queued frames. It does nothing when already sealed or aborted. `Abort` changes open or sealed to aborted, preserves the first terminal cause, clears queued references and accounting, and wakes the waiter. Repeated calls never panic or replace diagnostic evidence. `Stats` returns zero oldest age for an empty queue and never exposes payloads.
+
+Create `server/internal/transport/outbox_test.go` before integrating a socket. Use tiny limits and an injected controllable clock. Prove valid and every invalid configuration, successful empty-to-nonempty wake, FIFO order, wraparound, exact count and bytes after every enqueue/dequeue, frame/entry/byte/age terminal failures, `errors.Is` behavior, context-cancelled empty dequeue, sealed drain followed by `io.EOF`, aborted immediate return and clearing, repeated seal/abort, immutable shared payload references, concurrent producers, and concurrent enqueue/seal/abort. Never use sleeps to advance queue age; advance the fake clock.
+
+At the end of this milestone, the outbox is a socket-independent, race-tested primitive. It is still not connected to `Client`, and synchronous socket behavior remains unchanged.
+
+Run from `server`:
+
+    gofmt -w internal/transport/outbox.go internal/transport/outbox_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport -run 'TestOutbox|TestValidateOutboxLimits'
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport -run 'TestOutbox|TestValidateOutboxLimits'
+
+Expect both focused commands to pass. Record the exact test names and output in `Progress` and `Artifacts and Notes`.
+
+### Milestone 2: Add configuration, the sole writer, and connection lifecycle
+
+Create `server/internal/transport/delivery_config.go` and its tests. Implement the exact defaults and environment names in `Interfaces and Dependencies`. Parse once at startup and reject invalid values. Preserve `NewServer` for existing tests with default configuration; add a validated construction path used by `server/cmd/game-server/main.go`.
+
+Create `server/internal/transport/writer.go` and focused tests with a fake `clientSocketWriter`. Extend `Client` and `RegisterClient` so every registered connection has a validated outbox, writer completion channel, and one writer started before the client becomes visible to broadcast producers or receives the welcome enqueue. There must be no state in which a registered client can accept frames without a running writer.
+
+The writer loops on `Dequeue`. For each frame, it creates a fresh `context.WithTimeout` using `WriterConfig.WriteTimeout`, calls `Write(..., websocket.MessageText, frame.payload)`, cancels the context immediately after the call, records metrics, and continues only on success. It never requeues or retries. A sealed-and-drained `io.EOF`, a deliberate backpressure abort while the socket is still writable, or a server-going-away request uses one graceful `Conn.Close` with the selected fixed status and reason. A data-write timeout or other data-write failure chooses `Conn.CloseNow` immediately because another graceful output attempt is not trustworthy. The writer closes `writerDone` exactly once and decrements active-writer metrics exactly once.
+
+Implement client close requests so the duplicate-session path can enqueue its failure, request `StatusPolicyViolation` with reason `character already online`, and let the writer drain before closing. Backpressure uses `StatusPolicyViolation` and fixed reason `client too slow`. Server shutdown uses `StatusGoingAway` and `server shutting down`. An unrecoverable writer error uses `StatusInternalError` and `delivery failed`. Do not put raw internal errors or player data in close reasons.
+
+Test successful ordered writes, a fresh deadline for every frame, no retry after a partial/unknown write failure, timeout classification, graceful sealed drain, terminal backpressure close, immediate `CloseNow` selection after a failed data write, close idempotence, completion signalling, and no goroutine leak. Use channels in the fake writer to block and release deterministically; do not use long sleeps.
+
+At the end of this milestone, one client/outbox/writer lifecycle is proven in isolation. Existing server producers may still use synchronous `WriteJSON` until Milestone 3, so do not claim slow-client isolation yet.
+
+Run from `server`:
+
+    gofmt -w internal/transport/delivery_config.go \
+      internal/transport/delivery_config_test.go \
+      internal/transport/writer.go internal/transport/writer_test.go \
+      internal/transport/server.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
+      -run 'TestDeliveryConfig|TestClientWriter|TestClientClose'
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
+      -run 'TestDeliveryConfig|TestClientWriter|TestClientClose'
+
+Expect all focused tests to pass and the race detector to report no races.
+
+### Milestone 3: Migrate server producers and prove slow-client isolation
+
+Replace `Server.WriteJSON` with `EnqueueJSON` and an encoded-payload helper. Update every direct handler return, welcome/pong/echo, private response, global broadcast, player-targeted delivery, and zone broadcast. Handler errors now mean encoding failure, terminal outbox admission failure, or closed connection; update logs so they do not call queue admission a completed write.
+
+For direct responses, call `json.Marshal` before enqueue. For broadcasts, select a detached client slice under `clientsMu`, release that lock, marshal exactly once, and enqueue the same immutable bytes to each outbox. Continue processing healthy recipients when one recipient aborts. Do not hold `clientsMu`, the world lock, or any gameplay lock while marshaling or enqueueing.
+
+Remove `Client.WriteMu` after the audit proves no caller needs it. Replace `rejectDuplicatePlayerSession`’s direct `Conn.Close` with enqueue plus a graceful close request. Ensure unregister removes the client from recipient maps before aborting or sealing so new broadcasts cannot target a departing client. Cleanup waits for writer completion with a bounded context and never closes the outbox wake channel.
+
+Add an encoder test using a value with a counting `MarshalJSON` method: a broadcast to multiple clients must invoke it once. Prove each recipient sees the same bytes in FIFO order without mutating the shared slice. Add a deterministic slow-reader integration test with two registered clients: one fake socket writer blocks, the other remains writable, repeated broadcasts return promptly, the healthy client receives a sentinel in order, the slow outbox reaches a terminal limit, and no producer waits for the slow writer. Exercise a production broadcast path used by `StartGameLoop`, not only `TryEnqueue` directly.
+
+Add a real `httptest` WebSocket integration covering welcome, enter-world snapshot, a subsequent message, and writer-owned close. Retain every existing transport behavior and message wire shape. Do not assert that enqueue success means the browser applied the frame.
+
+At the end of this milestone, the authoritative simulation and request handlers never perform socket data I/O. A slow connection cannot delay another connection or a broadcast caller, and every current accepted frame remains FIFO.
+
+Run from `server` with local-listener permission where required:
+
+    gofmt -w internal/transport/server.go \
+      internal/transport/websocket.go \
+      internal/transport/websocket_handlers.go \
+      internal/transport/gameloop.go \
+      internal/transport/writer.go \
+      internal/transport/*_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport
+
+Audit production source from the repository root:
+
+    rg -n 'wsjson\\.Write|\\.Conn\\.Write|\\.Conn\\.Close|\\.Conn\\.CloseNow' \
+      server/internal/transport server/cmd/game-server \
+      -g '!**/*_test.go'
+    rg -n 'WriteMu|WriteJSON\\(' server/internal/transport \
+      -g '!**/*_test.go'
+
+The first search may identify only the sole writer’s data write/close methods; `wsjson.Read` remains legal in the reader. The second search must return no production matches.
+
+### Milestone 4: Gate browser deltas behind snapshot application
+
+Create the pure bounded gate and tests in `client/src/game-new/network`. Keep the gate independent from Pixi and the browser WebSocket so it can be tested with synthetic messages and manually controlled promises. Ordinary messages apply immediately while no snapshot is pending. Once a `world_snapshot` begins asynchronous application, later arrivals are retained in FIFO order up to 256 entries and 2 MiB of raw UTF-8 input. When the snapshot resolves, drain retained messages in order; if another snapshot appears while draining, await it before crossing later messages.
+
+If application rejects, entry capacity is exceeded, or byte capacity is exceeded, make the gate terminal, discard pending values, close the current socket through `GameConnection`, and surface connection error. Do not continue applying deltas after an incomplete baseline. `close()` and a socket `close` event also dispose the gate so stale promises from an old connection cannot apply messages after teardown.
+
+Change `GameConnection` to measure incoming raw text bytes, parse once, and submit the parsed message and byte count to the gate. Change `GameClient.handleServerMessage` to return a promise for `world_snapshot` and await `applyWorldSnapshot`; keep ordinary handlers synchronous. If post-snapshot tutorial or analytics work can wait on unrelated I/O after the scene baseline has committed, split that post-work so the gate is released immediately after the scene and dependent controllers are coherent. Do not let an unrelated HTTP request create an unbounded inbound backlog.
+
+Tests must prove a delta arriving during a controlled snapshot promise is not applied early, multiple deltas retain arrival order, ordinary messages have no added asynchronous delay, a second snapshot is a barrier, failure and both limits terminate and clear, and dispose prevents late application. Add a focused `GameClient` or extracted-handler test proving `monster_state` cannot apply before `world_snapshot` finishes. Do not add epoch fields, revision fields, reconnect retries, or a complete loot baseline.
+
+At the end of this milestone, socket order and application order agree across asynchronous map loading for the current live connection.
+
+Run from `client`:
+
+    npm test -- --run
+    npm run build
+
+Expect every Vitest file to pass and TypeScript plus the Vite production build to succeed. Record the new exact file/test totals in `Progress`.
+
+Audit from the repository root:
+
+    rg -n 'void this\\.applyWorldSnapshot|onMessage: \\(message\\) => this\\.handleServerMessage' \
+      client/src/game-new
+
+The unsafe fire-and-forget snapshot invocation must be absent. A callback form is legal only if it returns the promise to the gate.
+
+### Milestone 5: Add aggregate observability and bounded process shutdown
+
+Create `delivery_metrics.go` and extend `http.go` with `DeliveryMetricsHandler`. Use fixed `sync/atomic` fields for cumulative counters and compute current queue gauges from a detached snapshot of registered clients plus each outbox’s consistent `Stats`. The JSON must expose active writers, current queued frames, current queued bytes, maximum current oldest age in milliseconds, enqueue attempts, accepted frames, rejections divided into the fixed causes `closed`, `frame_too_large`, `too_old`, `entry_limit`, `byte_limit`, and `aborted`, write attempts, successful writes, timeouts, and other write failures. Do not include dynamic maps or identifiers.
+
+Add GET-only handler tests proving the zero snapshot, known counter increments, live queue aggregation, method rejection, and absence of player or connection identifiers. Register `/debug/delivery-metrics` in `main.go`.
+
+Refactor `main.go` to use `signal.NotifyContext` and an explicit `http.Server`. Give `StartGameLoop` the same cancellable process context. On `SIGINT` or `SIGTERM`, stop the game loop first, stop accepting HTTP work, ask all active clients to close with `StatusGoingAway`, and wait for writer completion within a fixed fifteen-second shutdown context. This covers the two-second data-write deadline plus the library’s internally bounded close handshake. If the context expires, log the number of connections that did not report completion; no non-writer goroutine may call a socket close to force them. Do not call persistence or claim player state was saved.
+
+Add shutdown tests that race broadcast/enqueue with graceful connection shutdown, prove no send-on-closed panic, prove every writer completion channel closes, and run under `-race`. The wake channel remains open for the lifetime of the disposable outbox; lifecycle state, not closing the channel, stops dequeue.
+
+At the end of this milestone, Stage 1 is observable, bounded, race-tested, and operationally shut down without leaked writer goroutines. Runtime player mutations can still be lost on disconnect or process termination; record that limitation in logs, this plan, and the final retrospective.
+
+Run from `server`:
+
+    gofmt -w cmd/game-server/main.go \
+      internal/transport/delivery_metrics.go \
+      internal/transport/delivery_metrics_test.go \
+      internal/transport/http.go internal/transport/http_test.go \
+      internal/transport/server.go internal/transport/writer.go \
+      internal/transport/*_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport
+    GOCACHE=/tmp/nahuin-go-cache go vet ./...
+
+Run the complete server baseline:
+
+    GOCACHE=/tmp/nahuin-go-cache go test ./...
+
+At plan creation this command is expected to retain only the four documented action-six failures in `server/internal/combat`. Every transport, protocol, persistence, world, content, interaction, character, magic, and questflow package must pass. If any new package or test fails, Stage 1 is not accepted.
+
+Start the server from `server` with development-compatible environment configuration:
+
+    GOCACHE=/tmp/nahuin-go-cache go run ./cmd/game-server
+
+In another terminal:
+
+    curl -s http://localhost:8080/healthz
+    curl -s http://localhost:8080/debug/delivery-metrics
+
+Expect health JSON with status `ok` and delivery JSON containing only aggregate fixed fields. Connect a browser, observe active writer count become one and return to zero after closing, and confirm no player or connection identifier appears.
+
+## Concrete Steps
+
+Work from `/Users/fabiorezende/Documents/gihub/Nahuin-web`. Before every milestone:
+
+    git status --short
+    git diff -- server/internal/transport client/src/game-new
+
+The initial status includes the user-authored untracked `server/internal/transport/outbox.go`. Preserve unrelated user changes and stage only reviewed Stage 1 files when the user requests version-control actions.
+
+Implement and validate milestones in order. At every stopping point, update `Progress`, `Surprises & Discoveries`, `Decision Log`, `Outcomes & Retrospective`, and the revision note at the bottom. Record exact test output, configuration changes, and any deviation before continuing.
+
+After Milestone 1:
+
+    cd server
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
+      -run 'TestOutbox|TestValidateOutboxLimits'
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
+      -run 'TestOutbox|TestValidateOutboxLimits'
+
+After Milestones 2 and 3, run all transport tests and their race form with local-listener permission. After Milestone 4:
+
+    cd ../client
+    npm test -- --run
+    npm run build
+
+After Milestone 5, run every focused command in `Plan of Work`, the production source audits, and the manual health/metrics observation. Save concise evidence in this plan.
+
+## Validation and Acceptance
+
+Stage 1 is accepted only when all of the following behaviors are demonstrated.
+
+The outbox rejects invalid configuration, retains accepted frames in exact FIFO order across ring wraparound, maintains exact entry and queued-byte counts, enforces maximum frame/entry/bytes/age without blocking for capacity, seals and drains normally, aborts and clears terminally, wakes correctly from data and lifecycle changes, and passes concurrent enqueue/seal/abort under the race detector.
+
+Each registered connection owns one outbox and one writer. The writer is started before producers can target the client, writes each frame once with a fresh deadline, never retries, reports completion, and alone performs every production socket data write and close. A final queued failure is sent before a requested graceful close. A blocked writer cannot delay a healthy recipient or the game-loop broadcast caller. Queue overflow terminates only the slow connection.
+
+Every broadcast marshals once and shares immutable bytes across its current recipient cohort. All existing message types and recipient selection remain unchanged. No production `WriteMu`, `WriteJSON`, `wsjson.Write`, or direct connection close remains outside the sole writer. Handler return values and logs describe enqueue admission, not browser delivery.
+
+The browser never applies a later gameplay message while a preceding world snapshot is still loading or committing its scene baseline. The application gate is bounded and terminal on overflow or snapshot failure. It adds no reconnect, epoch, revision, replay, or complete-baseline claims.
+
+The metrics endpoint reports aggregate fixed counters and live queue gauges, contains no high-cardinality identifiers, and reflects connection, enqueue, queue, and write activity in tests and a manual connection. Graceful process shutdown stops producers, drains or bounds writer exit, and leaks no goroutines under race tests. Logs and this plan explicitly preserve the warning that Stage 1 does not save runtime state on forced disconnect.
+
+All server transport tests and their race run pass. Client tests and production build pass. The full Go suite introduces no failures beyond the four pre-existing combat action-six cases recorded in this plan. The production source audits return only the allowed writer socket calls and no unsafe browser snapshot fire-and-forget call.
+
+## Idempotence and Recovery
+
+No database migration, destructive data operation, or external service mutation is part of this plan. Tests create in-memory state, fake writers, local test servers, and cancellable goroutines; every test must close clients and wait for writer completion so repeated runs do not leak ports or goroutines.
+
+If a milestone fails, retain the last passing tests and repair the smallest layer before continuing. The outbox is independent of sockets, the writer is testable through its interface, and server migration occurs only after both pass. Do not restore synchronous socket writes as a fallback after producer migration; fix the isolated layer or temporarily keep the old path only until the same milestone’s tests are green, then remove it before claiming completion.
+
+If a slow-reader integration test hangs, cancel its context and release fake-writer channels in test cleanup before rerunning. Do not solve flakiness with long sleeps or by weakening limits. `CloseNow` is selected before closure when a data write has already failed; it is not a reliable interrupt for an already-running library `Close`. If a graceful handshake unexpectedly exceeds the fifteen-second process budget, record the unfinished writer and investigate rather than adding a second socket closer.
+
+Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
+
+The current `outbox.go` is untracked user work. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Version-control staging, commits, pushes, and pull requests are outside this plan unless the user separately requests them.
+
+## Artifacts and Notes
+
+Plan-creation server baseline:
+
+    $ cd server
+    $ go test ./internal/transport
+    ok   nahuin/server/internal/transport
+
+Plan-creation full Go exception:
+
+    --- FAIL: TestEveryWeaponLessonCanReachCompletionThroughCombatFacts
+        action 6 did not resolve as a damaging hit: []
+
+The failure occurs for exactly `rookguard_axe_fighting_initiation`, `rookguard_sword_fighting_initiation`, `rookguard_club_fighting_initiation`, and `rookguard_distance_fighting_initiation`. It predates Stage 1.
+
+Plan-creation client baseline:
+
+    Test Files  20 passed (20)
+    Tests       58 passed (58)
+    npm run build
+    ✓ built
+
+The build emits the existing warning that the main minified chunk exceeds 500 kB. Stage 1 must not treat that unrelated warning as a delivery failure or add code splitting.
+
+The current unsafe server path is:
+
+    game loop or handler
+      -> Server.WriteJSON
+      -> Client.WriteMu
+      -> wsjson.Write
+      -> socket latency
+
+The accepted Stage 1 path is:
+
+    game loop or handler
+      -> json.Marshal
+      -> nonblocking Client.outbox.TryEnqueue
+      -> sole writer Dequeue
+      -> websocket.Conn.Write with deadline
+
+The accepted browser application path is:
+
+    WebSocket event order
+      -> bounded snapshot application gate
+      -> await world_snapshot map/baseline application
+      -> apply later gameplay messages in original order
+
+## Revision Note
+
+2026-07-26 22:23Z: Created the initial complete Stage 1 ExecPlan. It records the partial untracked outbox implementation, current server/client baselines, exact Stage 1 boundaries, five independently verifiable milestones, initial runtime limits, sole-writer and close ownership, bounded browser snapshot gating, aggregate metrics, graceful shutdown, and explicit exclusions for every later roadmap stage. Revise this note whenever the plan changes and explain why.
+
+2026-07-26 22:23Z: Corrected close-path guidance after validating `github.com/coder/websocket` source. A writer now chooses graceful `Close` or immediate `CloseNow` before beginning closure; the plan no longer assumes `CloseNow` can interrupt an in-progress close handshake.
