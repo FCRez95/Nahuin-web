@@ -18,6 +18,8 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-26 22:23Z) Recorded the pre-implementation baseline: all `server/internal/transport` tests pass; the full Go suite retains only the four pre-existing action-six failures under `server/internal/combat`; the client has 20 passing test files and 58 passing tests; and the client production build passes with its existing large-chunk warning.
 - [x] (2026-07-26 22:23Z) Began Milestone 1 in untracked `server/internal/transport/outbox.go`: added limit and state types, fixed ring storage, limit validation, construction, nonblocking wake notification, terminal clearing, and a mutex-protected terminal `TryEnqueue`. The file compiles as part of the transport package but is not formatted, has no direct tests, is not connected to `Client`, and does not yet implement dequeue, seal, public abort, or statistics.
 - [x] (2026-07-26 22:23Z) Created this implementation-ready Stage 1 ExecPlan. No application code beyond the existing user-authored untracked outbox, no tests, and no runtime configuration were changed while authoring the plan.
+- [x] (2026-07-26 22:40Z) Added `server/internal/transport/outbox_test.go` for the Milestone 1 behavior that currently exists: constructor validation and initialization, fixed storage, entry/byte accounting, empty-to-non-empty wake signaling, coalesced notifications, shared immutable payload storage, the exact maximum-age boundary, terminal frame/entry/byte/age failures, clearing, sealed rejection, idempotent abort, and concurrent producers. Focused tests, their race-detector run, and the complete transport package pass. No future outbox method or production behavior was added.
+- [x] (2026-07-26 22:40Z) Recorded that the user committed the initial ExecPlan and partial production outbox as `1fcd952` (`feat: try enqueue and limits validatio for the new rig buffer`). The new tests and this living-document update remain working-tree changes for the user to review and commit.
 - [ ] Milestone 1: finish the bounded FIFO outbox and prove its invariants with focused and race tests.
 - [ ] Milestone 2: add delivery configuration, the sole per-connection writer, and an idempotent connection lifecycle with unit tests.
 - [ ] Milestone 3: replace every synchronous server data write with immutable pre-encoded enqueue and prove slow-client isolation.
@@ -44,8 +46,8 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - Observation: The repository has no server-side delivery metrics framework.
   Evidence: no Prometheus, OpenTelemetry, or expvar delivery instrumentation exists in `server`; only the JSON health endpoint is present. Stage 1 should use a small server-owned atomic metrics type and an aggregate JSON endpoint instead of adding a third-party metrics dependency or per-client labels.
 
-- Observation: The user-authored outbox is intentionally untracked and not yet formatted.
-  Evidence: `git status --short` reports only `?? server/internal/transport/outbox.go`. Existing transport tests pass because the partial type compiles, but no test currently invokes it.
+- Observation: The user committed the partial production outbox while its characterization suite was being added.
+  Evidence: commit `1fcd952` tracks `server/internal/transport/outbox.go` and the initial ExecPlan. `server/internal/transport/outbox_test.go` directly exercises construction, enqueue admission, terminal clearing, wake coalescing, and concurrent producer safety. The production file itself was not edited or formatted as part of that test-only slice.
 
 - Observation: Local-listener tests and the default Go cache need environment allowances in this workspace.
   Evidence: `httptest.NewServer` fails under the default sandbox with `bind: operation not permitted`, while the approved `go test` run passes. Use `GOCACHE=/tmp/nahuin-go-cache` for sandboxed compilation and local-listener permission for WebSocket integration tests.
@@ -107,9 +109,19 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
   Rationale: stopping authoritative producers prevents new frames during drain. Runtime persistence is the next roadmap gate and remains absent, so the shutdown path must log and document the existing state-loss window rather than pretending Stage 1 made it durable.
   Date/Author: 2026-07-26 / Codex.
 
+- Decision: Execute ExecPlan 11 as user-directed slices shared between manual work and agent work; an agent implements only the exact slice the user explicitly requests and does not automatically continue into the next method, milestone, or cleanup.
+  Rationale: the user is implementing this feature as a learning and ownership exercise and will deliberately choose which portions to write manually and which portions to delegate. The plan remains the complete destination, but it is not blanket authorization for an agent to implement unrequested work.
+  Date/Author: 2026-07-26 / User.
+
+- Decision: The user exclusively owns version-control operations for ExecPlan 11.
+  Rationale: the user requested that all commits remain theirs. Agents must not stage, commit, amend, create or switch branches, push, or open pull requests for this plan unless the user explicitly replaces this decision later.
+  Date/Author: 2026-07-26 / User.
+
 ## Outcomes & Retrospective
 
-Stage 1 is not complete. At plan creation, only the initial untracked outbox construction and terminal enqueue path exist. They compile, but have no direct tests and are not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot.
+Stage 1 is not complete. The initial outbox construction and terminal enqueue path, now tracked in commit `1fcd952`, have direct normal and race-detector tests in the working tree. Those tests demonstrate valid construction, exact admission accounting, one coalesced wake notification, shared encoded payload storage, terminal limit errors with preserved causes, immediate clearing, stable post-abort rejection, sealed-state rejection, and safe concurrent producers. They do not demonstrate FIFO dequeue, ring wraparound, seal-and-drain, a public abort API, statistics, or writer behavior because those parts do not exist yet.
+
+The partial outbox is still not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot.
 
 Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
 
@@ -121,7 +133,7 @@ The realtime transport lives in `server/internal/transport`. `websocket.go::Webs
 
 `server.go::Client` currently contains the connection, `WriteMu`, player identity, access token, and persistence authorization. `Server.WriteJSON` holds `WriteMu` across `wsjson.Write`. `BroadcastJSON`, `WriteJSONToPlayer`, and the zone broadcast methods snapshot recipient clients and then call `WriteJSON` sequentially. The game loop and request handlers therefore wait on network writes.
 
-The new `server/internal/transport/outbox.go` is an untracked partial implementation. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It currently has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, constructor, clearing, terminal abort, and `TryEnqueue`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. The file needs `gofmt`, direct tests, dequeue, seal, public abort, and a consistent statistics snapshot.
+The new `server/internal/transport/outbox.go` is a tracked partial implementation. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It currently has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, constructor, clearing, terminal abort, and `TryEnqueue`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its current behavior is covered by `server/internal/transport/outbox_test.go`. The production file still needs `gofmt`, dequeue, seal, public abort, and a consistent statistics snapshot.
 
 A “terminal” outbox cannot recover. This is correct for Stage 1 because a failed enqueue means an ordered frame is missing. A new writer opening capacity later cannot restore that frame. Aborting clears queued references, wakes the writer, and eventually closes the associated socket.
 
@@ -378,17 +390,17 @@ Work from `/Users/fabiorezende/Documents/gihub/Nahuin-web`. Before every milesto
     git status --short
     git diff -- server/internal/transport client/src/game-new
 
-The initial status includes the user-authored untracked `server/internal/transport/outbox.go`. Preserve unrelated user changes and stage only reviewed Stage 1 files when the user requests version-control actions.
+At plan creation, the status included the user-authored untracked `server/internal/transport/outbox.go`; it is now tracked in commit `1fcd952`. Preserve unrelated user changes. For ExecPlan 11, the user performs all staging, commits, branch operations, pushes, and pull requests; agents perform no version-control mutation.
 
-Implement and validate milestones in order. At every stopping point, update `Progress`, `Surprises & Discoveries`, `Decision Log`, `Outcomes & Retrospective`, and the revision note at the bottom. Record exact test output, configuration changes, and any deviation before continuing.
+The milestones describe the required implementation order, but they do not authorize automatic execution. The user may implement a slice manually or explicitly ask an agent to implement it. An agent stops after the requested slice and must not implement the next method, test group, milestone, cleanup, or refactor until the user explicitly asks. At every stopping point, update `Progress`, `Surprises & Discoveries`, `Decision Log`, `Outcomes & Retrospective`, and the revision note at the bottom. Record exact test output, configuration changes, and any deviation before continuing.
 
 After Milestone 1:
 
     cd server
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
-      -run 'TestOutbox|TestValidateOutboxLimits'
+      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Outbox)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
-      -run 'TestOutbox|TestValidateOutboxLimits'
+      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Outbox)'
 
 After Milestones 2 and 3, run all transport tests and their race form with local-listener permission. After Milestone 4:
 
@@ -424,7 +436,7 @@ If a slow-reader integration test hangs, cancel its context and release fake-wri
 
 Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
 
-The current `outbox.go` is untracked user work. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Version-control staging, commits, pushes, and pull requests are outside this plan unless the user separately requests them.
+The current `outbox.go` is user-authored work tracked in commit `1fcd952`. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. For ExecPlan 11, the user alone owns staging, commits, branch operations, pushes, and pull requests. An agent must not perform them unless the user explicitly replaces that instruction.
 
 ## Artifacts and Notes
 
@@ -449,6 +461,18 @@ Plan-creation client baseline:
     ✓ built
 
 The build emits the existing warning that the main minified chunk exceeds 500 kB. Stage 1 must not treat that unrelated warning as a delivery failure or add code splitting.
+
+Current Milestone 1 characterization evidence:
+
+    $ cd server
+    $ go test ./internal/transport -run 'Test(NewOutbox|TryEnqueue|AbortLocked)'
+    ok  	nahuin/server/internal/transport	0.677s
+    $ go test -race ./internal/transport -run 'Test(NewOutbox|TryEnqueue|AbortLocked)'
+    ok  	nahuin/server/internal/transport	1.450s
+    $ go test ./internal/transport
+    ok  	nahuin/server/internal/transport	1.032s
+
+These tests cover only behavior already present in `outbox.go`. They intentionally do not invent tests or production APIs for dequeue, ring wraparound, seal-and-drain, public abort, statistics, writer integration, client ownership, or later milestones.
 
 The current unsafe server path is:
 
@@ -478,3 +502,5 @@ The accepted browser application path is:
 2026-07-26 22:23Z: Created the initial complete Stage 1 ExecPlan. It records the partial untracked outbox implementation, current server/client baselines, exact Stage 1 boundaries, five independently verifiable milestones, initial runtime limits, sole-writer and close ownership, bounded browser snapshot gating, aggregate metrics, graceful shutdown, and explicit exclusions for every later roadmap stage. Revise this note whenever the plan changes and explain why.
 
 2026-07-26 22:23Z: Corrected close-path guidance after validating `github.com/coder/websocket` source. A writer now chooses graceful `Close` or immediate `CloseNow` before beginning closure; the plan no longer assumes `CloseNow` can interrupt an in-progress close handshake.
+
+2026-07-26 22:40Z: Added the first Milestone 1 characterization suite for only the outbox behavior currently implemented and recorded passing focused, race, and full transport-package results. Recorded commit `1fcd952` as the user-owned commit containing the initial plan and partial outbox. Also recorded the user’s execution rules for ExecPlan 11: manual and agent work may alternate, agents implement only explicitly requested slices, and all version-control operations remain exclusively user-owned.
