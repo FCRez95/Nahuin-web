@@ -71,8 +71,6 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 		character.AddInventoryItem(&player.Inventory, character.InventoryItem{
 			InstanceID: item.InstanceID,
 			ItemID:     item.ItemID,
-			Name:       item.Name,
-			ItemType:   item.ItemType,
 			Quantity:   item.Quantity,
 		})
 	}

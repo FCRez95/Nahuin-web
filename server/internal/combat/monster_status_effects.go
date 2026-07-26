@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -23,7 +24,10 @@ type MonsterStatusEffectsResult struct {
 	SpellResults []protocol.SpellResultPayload
 }
 
-func ProcessMonsterStatusEffects(state *world.State) MonsterStatusEffectsResult {
+func ProcessMonsterStatusEffects(
+	state *world.State,
+	items *content.ItemRegistry,
+) MonsterStatusEffectsResult {
 	state.Lock()
 	defer state.Unlock()
 
@@ -35,7 +39,7 @@ func ProcessMonsterStatusEffects(state *world.State) MonsterStatusEffectsResult 
 			continue
 		}
 
-		changed, outcomes, spellResults := processSingleMonsterStatusEffectsLocked(state, monster, now)
+		changed, outcomes, spellResults := processSingleMonsterStatusEffectsLocked(state, monster, now, items)
 		if changed {
 			result.StateChanged = true
 		}
@@ -113,6 +117,7 @@ func processSingleMonsterStatusEffectsLocked(
 	state *world.State,
 	monster *world.RuntimeMonster,
 	now int64,
+	items *content.ItemRegistry,
 ) (bool, []MonsterStatusEffectOutcome, []protocol.SpellResultPayload) {
 	if len(monster.ActiveEffects) == 0 {
 		return false, nil, nil
@@ -169,7 +174,7 @@ func processSingleMonsterStatusEffectsLocked(
 					&player.CharacterLevel,
 					monster.Stats.ExperienceReward,
 				)
-				createdLootContainer := createLootContainerForMonsterLocked(state, player, monster)
+				createdLootContainer := createLootContainerForMonsterLocked(state, player, monster, items)
 				outcome := outcomeForPlayer(&outcomes, killPlayerID)
 				outcome.CharacterLeveledUp = outcome.CharacterLeveledUp || characterLeveledUp
 				outcome.CreatedLootContainer = createdLootContainer

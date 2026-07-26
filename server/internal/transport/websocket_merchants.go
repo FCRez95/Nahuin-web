@@ -63,11 +63,16 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 	if !ok {
 		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
 	}
+	inventory, err := protocol.BuildInventorySummary(s.Content.Items(), result.Inventory)
+	if err != nil {
+		log.Printf("merchant trade inventory projection failed: %v", err)
+		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+	}
 	message, err := protocol.BuildMerchantTradeSucceededMessage(protocol.MerchantTradeSucceededPayload{
 		RequestID: requestID, NPCID: result.NPCID, MerchantID: result.MerchantID,
 		Direction: resultDirection, ItemID: result.ItemID, InventoryItemID: result.InventoryItemID,
 		Quantity: result.Quantity, UnitPrice: result.UnitPrice, TotalPrice: result.TotalPrice,
-		Coins: result.Coins, Inventory: protocol.BuildInventorySummary(result.Inventory),
+		Coins: result.Coins, Inventory: inventory,
 	})
 	if err != nil {
 		log.Printf("merchant trade payload invariant failed: %v", err)

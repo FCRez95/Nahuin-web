@@ -45,7 +45,7 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	state.Monsters[monster.MonsterID] = monster
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
@@ -106,7 +106,7 @@ func TestProcessPreparedSpellCastRejectsPlayerSpellCooldownWithoutConsumingSpell
 	}
 	state.Monsters[monster.MonsterID] = monster
 
-	_, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	_, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 	if casted {
 		t.Fatal("expected cast to be rejected during player spell cooldown")
 	}
@@ -149,7 +149,7 @@ func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing
 	state.AddOrUpdatePlayer(player)
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected heal spell to cast")
 	}
@@ -210,7 +210,7 @@ func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing
 	state.AddOrUpdatePlayer(player)
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected buff spell to cast")
 	}
@@ -235,7 +235,7 @@ func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing
 		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
 	}
 
-	finalStats := world.PlayerFinalBattleStats(&playerCopy, time.Now().UnixMilli())
+	finalStats := world.PlayerFinalBattleStats(&playerCopy, combatTestItems(t), time.Now().UnixMilli())
 	if finalStats.MovementSpeed <= stats.BaseMovementSpeed {
 		t.Fatalf("expected movement speed buff, got %v", finalStats.MovementSpeed)
 	}
@@ -305,7 +305,7 @@ func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
 			monster.Stats.ElementalWeaknesses = test.elementalWeaknesses
 			state.Monsters[monster.MonsterID] = monster
 
-			outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+			outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 			if !casted {
 				t.Fatal("expected spell to cast")
 			}
@@ -399,7 +399,7 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 			}
 			state.Monsters[monster.MonsterID] = monster
 
-			outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+			outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 			if !casted {
 				t.Fatal("expected spell to cast")
 			}
@@ -449,7 +449,7 @@ func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
 	}
 	state.Monsters[monster.MonsterID] = monster
 
-	outcome, casted := ProcessPreparedSpellCast(state, player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
@@ -494,7 +494,7 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	}}
 	state.Monsters[monster.MonsterID] = monster
 
-	result := ProcessMonsterStatusEffects(state)
+	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
 	if !result.StateChanged {
 		t.Fatal("expected monster state to change")
 	}
@@ -548,7 +548,7 @@ func TestProcessMonsterStatusEffectsAppliesElementalDamageModifiersToBurn(t *tes
 	}}
 	state.Monsters[monster.MonsterID] = monster
 
-	result := ProcessMonsterStatusEffects(state)
+	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
 	if !result.StateChanged {
 		t.Fatal("expected monster state to change")
 	}

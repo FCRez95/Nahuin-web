@@ -193,6 +193,7 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 		}},
 	})
 	registry, err := content.NewRegistry(
+		defaultRegistry.Items().All(),
 		quests,
 		defaultRegistry.NPCs().All(),
 		defaultRegistry.Dialogues().All(),

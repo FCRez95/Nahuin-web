@@ -55,10 +55,11 @@ func CalculatePlayerFinalBattleStats(
 	stats PlayerStats,
 	characterLevel Progress,
 	equipment content.PlayerEquipment,
-	hasShield bool,
+	items *content.ItemRegistry,
 ) FinalBattleStats {
-	equipmentBonuses := content.CalculateEquipmentStatBonuses(equipment)
-	mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(equipment)
+	equipmentBonuses := items.CalculateEquipmentStatBonuses(equipment)
+	mainHandWeapon, hasMainHandWeapon := items.GetMainHandWeapon(equipment)
+	hasShield := items.HasShieldEquipped(equipment)
 
 	levelBonus := math.Max(float64(characterLevel.Level-1), 0)
 	levelMovementBonus := math.Min(levelBonus*movementSpeedPerLevel, maxLevelMovementSpeedBonus)
@@ -74,9 +75,9 @@ func CalculatePlayerFinalBattleStats(
 	attackRange := stats.BaseAttackRange
 
 	if hasMainHandWeapon {
-		weaponSkillType = mainHandWeapon.WeaponSkillType
-		baseAttackInterval = mainHandWeapon.AttackInterval
-		attackRange = mainHandWeapon.AttackRange
+		weaponSkillType = mainHandWeapon.Equipment.WeaponSkillType
+		baseAttackInterval = mainHandWeapon.Equipment.AttackInterval
+		attackRange = mainHandWeapon.Equipment.AttackRange
 	}
 
 	attackSkillLevel := attackSkillLevelForWeapon(

@@ -61,7 +61,7 @@ func (s *State) TradeWithMerchant(request MerchantTradeRequest, registry *conten
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if registry == nil || registry.NPCs() == nil || registry.Merchants() == nil {
+	if registry == nil || registry.Items() == nil || registry.NPCs() == nil || registry.Merchants() == nil {
 		return MerchantTradeResult{}, ErrMerchantRegistryUnavailable
 	}
 	player := s.Players[request.PlayerID]
@@ -98,23 +98,29 @@ func (s *State) TradeWithMerchant(request MerchantTradeRequest, registry *conten
 		if !validMerchantRequestID(request.ItemID) || request.InventoryItemID != "" {
 			return MerchantTradeResult{}, ErrMerchantInvalidRequest
 		}
-		return tradeBuyLocked(player, npc, merchant, request)
+		return tradeBuyLocked(player, npc, merchant, request, registry.Items())
 	case MerchantTradeDirectionSell:
 		if request.ItemID != "" || !validMerchantRequestID(request.InventoryItemID) {
 			return MerchantTradeResult{}, ErrMerchantInvalidRequest
 		}
-		return tradeSellLocked(player, npc, merchant, request)
+		return tradeSellLocked(player, npc, merchant, request, registry.Items())
 	default:
 		return MerchantTradeResult{}, ErrMerchantTradeUnavailable
 	}
 }
 
-func tradeBuyLocked(player *RuntimePlayer, npc *RuntimeNPC, merchant content.MerchantDefinition, request MerchantTradeRequest) (MerchantTradeResult, error) {
+func tradeBuyLocked(
+	player *RuntimePlayer,
+	npc *RuntimeNPC,
+	merchant content.MerchantDefinition,
+	request MerchantTradeRequest,
+	items *content.ItemRegistry,
+) (MerchantTradeResult, error) {
 	item, ok := merchantItem(merchant, request.ItemID)
 	if !ok || item.PlayerBuyPrice == nil {
 		return MerchantTradeResult{}, ErrMerchantItemUnavailable
 	}
-	definition, ok := content.GetItemDefinition(item.ItemID)
+	definition, ok := items.Get(item.ItemID)
 	if !ok {
 		return MerchantTradeResult{}, ErrMerchantItemUnavailable
 	}
@@ -141,7 +147,13 @@ func tradeBuyLocked(player *RuntimePlayer, npc *RuntimeNPC, merchant content.Mer
 	return merchantTradeResult(player, npc, merchant.ID, request.Direction, definition.ItemID, "", request.Quantity, *item.PlayerBuyPrice, total), nil
 }
 
-func tradeSellLocked(player *RuntimePlayer, npc *RuntimeNPC, merchant content.MerchantDefinition, request MerchantTradeRequest) (MerchantTradeResult, error) {
+func tradeSellLocked(
+	player *RuntimePlayer,
+	npc *RuntimeNPC,
+	merchant content.MerchantDefinition,
+	request MerchantTradeRequest,
+	items *content.ItemRegistry,
+) (MerchantTradeResult, error) {
 	var stack character.InventoryItem
 	found := false
 	for _, candidate := range player.Inventory {
@@ -157,7 +169,7 @@ func tradeSellLocked(player *RuntimePlayer, npc *RuntimeNPC, merchant content.Me
 	if !ok || item.PlayerSellPrice == nil {
 		return MerchantTradeResult{}, ErrMerchantItemUnavailable
 	}
-	if _, ok := content.GetItemDefinition(stack.ItemID); !ok {
+	if _, ok := items.Get(stack.ItemID); !ok {
 		return MerchantTradeResult{}, ErrMerchantItemUnavailable
 	}
 	if stack.Quantity < request.Quantity {

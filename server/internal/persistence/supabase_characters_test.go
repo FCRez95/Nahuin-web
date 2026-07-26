@@ -138,11 +138,8 @@ func TestLoadRuntimePlayerLoadsRegisteredInventoryItems(t *testing.T) {
 	if item.ItemID != "battle_axe" {
 		t.Fatalf("expected battle_axe inventory item, got %q", item.ItemID)
 	}
-	if item.Name != "Battle Axe" {
-		t.Fatalf("expected Battle Axe inventory item name, got %q", item.Name)
-	}
-	if item.ItemType != content.ItemTypeWeapon {
-		t.Fatalf("expected weapon inventory item type, got %q", item.ItemType)
+	if item.Quantity != 1 {
+		t.Fatalf("expected quantity 1, got %d", item.Quantity)
 	}
 }
 
@@ -176,7 +173,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	stats.Skills.Magic.CurrentExperience = 15
 	stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
 
-	store := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret")
+	store := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret", persistenceTestItems(t))
 	err := store.SaveRuntimePlayer(context.Background(), &world.RuntimePlayer{
 		PlayerID:       "character-1",
 		Name:           "Noahk",
@@ -291,6 +288,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 }
 
 func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFiltering(t *testing.T) {
+	items := persistenceTestItems(t)
 	valid := &world.RuntimePlayer{
 		PlayerID:       "character-1",
 		ZoneID:         "zone_1",
@@ -300,7 +298,7 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
 		Stats:          character.NewBasePlayerStats(),
 	}
-	payload, err := buildSaveRuntimeCharacterStatePayload(valid)
+	payload, err := buildSaveRuntimeCharacterStatePayload(items, valid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +341,9 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		"duplicate inventory": func(player *world.RuntimePlayer) {
 			player.Inventory = []character.InventoryItem{{ItemID: "cloth_boots", Quantity: 1}, {ItemID: "cloth_boots", Quantity: 1}}
 		},
+		"unknown inventory": func(player *world.RuntimePlayer) {
+			player.Inventory = []character.InventoryItem{{ItemID: "missing", Quantity: 1}}
+		},
 		"incompatible equipment": func(player *world.RuntimePlayer) {
 			player.Equipment.Head = "training_axe"
 		},
@@ -357,11 +358,54 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		t.Run(name, func(t *testing.T) {
 			copy := copyPersistenceTestPlayer(valid)
 			mutate(&copy)
-			if _, err := buildSaveRuntimeCharacterStatePayload(&copy); err == nil {
+			if _, err := buildSaveRuntimeCharacterStatePayload(items, &copy); err == nil {
 				t.Fatal("expected malformed state to fail")
 			}
 		})
 	}
+	if _, err := buildSaveRuntimeCharacterStatePayload(nil, valid); err == nil {
+		t.Fatal("nil item registry must fail save projection")
+	}
+}
+
+func TestBuildSaveRuntimeCharacterStatePayloadUsesSuppliedItemRegistry(t *testing.T) {
+	defaultItems := persistenceTestItems(t)
+	customItem, _ := defaultItems.Get("cloth_boots")
+	customItem.ItemID = "custom_boots"
+	customItems, err := content.NewItemRegistry([]content.ItemDefinition{customItem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := &world.RuntimePlayer{
+		PlayerID: "character-1", ZoneID: "zone_1",
+		Position: world.Position{X: 1, Y: 2}, CurrentHP: 100, CurrentMana: 100,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+		Inventory: []character.InventoryItem{{
+			InstanceID: "custom-stack", ItemID: "custom_boots", Quantity: 2,
+		}},
+	}
+
+	payload, err := buildSaveRuntimeCharacterStatePayload(customItems, player)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Inventory) != 1 || payload.Inventory[0].ItemID != "custom_boots" ||
+		payload.Inventory[0].Quantity != 2 {
+		t.Fatalf("custom inventory payload = %+v", payload.Inventory)
+	}
+	if _, err := buildSaveRuntimeCharacterStatePayload(defaultItems, player); err == nil {
+		t.Fatal("default registry accepted a custom-only item")
+	}
+}
+
+func persistenceTestItems(t *testing.T) *content.ItemRegistry {
+	t.Helper()
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry.Items()
 }
 
 func copyPersistenceTestPlayer(player *world.RuntimePlayer) world.RuntimePlayer {

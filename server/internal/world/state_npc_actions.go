@@ -44,7 +44,7 @@ func (s *State) PerformNPCAction(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if registry == nil || registry.NPCs() == nil || registry.ActionDialogues() == nil {
+	if registry == nil || registry.Items() == nil || registry.NPCs() == nil || registry.ActionDialogues() == nil {
 		return NPCActionResult{}, ErrNPCActionRegistryUnavailable
 	}
 	player, ok := s.Players[playerID]
@@ -78,7 +78,7 @@ func (s *State) PerformNPCAction(
 	}
 	switch actionID {
 	case content.NPCActionIDHeal:
-		maxHP := PlayerFinalBattleStats(player, now.UnixMilli()).MaxHP
+		maxHP := PlayerFinalBattleStats(player, registry.Items(), now.UnixMilli()).MaxHP
 		amount := maxHP - player.CurrentHP
 		if amount < 0 {
 			amount = 0

@@ -100,7 +100,7 @@ func processPlayerAttackLocked(
 	}
 
 	now := time.Now().UnixMilli()
-	playerFinalStats := world.PlayerFinalBattleStats(player, now)
+	playerFinalStats := world.PlayerFinalBattleStats(player, registry.Items(), now)
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
 
 	attackIntervalMs := int64(playerFinalStats.AttackInterval * 1000)
@@ -144,9 +144,9 @@ func processPlayerAttackLocked(
 	weaponSkillMapped := false
 	if damage > 0 {
 		weaponSkillType := content.WeaponSkillUnarmedCombat
-		mainHandWeapon, hasMainHandWeapon := content.GetMainHandWeapon(player.Equipment)
+		mainHandWeapon, hasMainHandWeapon := registry.Items().GetMainHandWeapon(player.Equipment)
 		if hasMainHandWeapon {
-			weaponSkillType = mainHandWeapon.WeaponSkillType
+			weaponSkillType = mainHandWeapon.Equipment.WeaponSkillType
 		}
 		weaponSkillID, weaponSkillMapped = content.SkillIDForWeaponSkill(weaponSkillType)
 		if !hasMainHandWeapon && weaponSkillMapped && weaponSkillID == content.SkillIDUnarmedCombat {
@@ -170,7 +170,7 @@ func processPlayerAttackLocked(
 		xpReward := monster.Stats.ExperienceReward
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
 
-		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster)
+		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, registry.Items())
 	}
 
 	player.LastAttackUnix = now
@@ -221,6 +221,7 @@ func createLootContainerForMonsterLocked(
 	state *world.State,
 	player *world.RuntimePlayer,
 	monster *world.RuntimeMonster,
+	items *content.ItemRegistry,
 ) *world.LootContainer {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	rolls := world.RollLoot(monster.MonsterType, rng)
@@ -237,6 +238,7 @@ func createLootContainerForMonsterLocked(
 		monster.MonsterID,
 		monster.Position,
 		rolls,
+		items,
 	)
 
 	if container == nil || container.IsEmpty() {

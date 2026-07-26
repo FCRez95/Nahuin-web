@@ -3,6 +3,7 @@ package character
 import "nahuin/server/internal/content"
 
 func EquipItem(
+	items *content.ItemRegistry,
 	inventory *[]InventoryItem,
 	equipment *content.PlayerEquipment,
 	characterLevel Progress,
@@ -18,7 +19,7 @@ func EquipItem(
 		return false
 	}
 
-	definition, ok := content.GetItemDefinition(inventoryItem.ItemID)
+	definition, ok := items.Get(inventoryItem.ItemID)
 	if !ok {
 		return false
 	}
@@ -28,7 +29,7 @@ func EquipItem(
 		return false
 	}
 
-	if characterLevel.Level < definition.RequiredLevel {
+	if characterLevel.Level < definition.Equipment.RequiredLevel {
 		AddItemDefinitionToInventory(inventory, definition, 1)
 		return false
 	}
@@ -41,7 +42,7 @@ func EquipItem(
 	}
 
 	if oldItemID != "" {
-		oldDefinition, oldExists := content.GetItemDefinition(oldItemID)
+		oldDefinition, oldExists := items.Get(oldItemID)
 		if oldExists {
 			AddItemDefinitionToInventory(inventory, oldDefinition, 1)
 		}
@@ -51,6 +52,7 @@ func EquipItem(
 }
 
 func UnequipItem(
+	items *content.ItemRegistry,
 	inventory *[]InventoryItem,
 	equipment *content.PlayerEquipment,
 	slot content.EquipmentSlot,
@@ -64,7 +66,7 @@ func UnequipItem(
 		return false
 	}
 
-	definition, ok := content.GetItemDefinition(itemID)
+	definition, ok := items.Get(itemID)
 	if !ok {
 		return false
 	}

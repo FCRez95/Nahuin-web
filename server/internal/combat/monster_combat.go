@@ -70,7 +70,7 @@ func processSingleMonsterAttack(
 
 	monster.LastAttackUnix = now
 
-	playerFinalStats := world.PlayerFinalBattleStats(target, now)
+	playerFinalStats := world.PlayerFinalBattleStats(target, registry.Items(), now)
 	defensiveResult := rollDefensiveResult(playerFinalStats, rolls)
 
 	var skillLevelChange *character.SkillLevelChange

@@ -254,7 +254,11 @@ func (s *State) UpdatePlayerPosition(
 		return result
 	}
 
-	if options.ValidateSpeed && !canPlayerMoveAtRequestedSpeed(player, position, now) {
+	var items *content.ItemRegistry
+	if registry != nil {
+		items = registry.Items()
+	}
+	if options.ValidateSpeed && !canPlayerMoveAtRequestedSpeed(player, position, now, items) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionMovementTooFast
 		return result
@@ -302,7 +306,12 @@ func (s *State) UpdatePlayerPosition(
 	return result
 }
 
-func canPlayerMoveAtRequestedSpeed(player *RuntimePlayer, position Position, now int64) bool {
+func canPlayerMoveAtRequestedSpeed(
+	player *RuntimePlayer,
+	position Position,
+	now int64,
+	items *content.ItemRegistry,
+) bool {
 	if player == nil || player.LastPositionUnix <= 0 {
 		return true
 	}
@@ -312,7 +321,7 @@ func canPlayerMoveAtRequestedSpeed(player *RuntimePlayer, position Position, now
 		return false
 	}
 
-	finalStats := PlayerFinalBattleStats(player, now)
+	finalStats := PlayerFinalBattleStats(player, items, now)
 
 	allowedDistance := finalStats.MovementSpeed *
 		(elapsedSeconds + playerMovementSpeedGraceSeconds) *

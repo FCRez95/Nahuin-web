@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 	if len(snapshot.Payload.Quests.ActiveQuests) != 1 {
 		t.Fatal("self journal missing")
 	}
-	encoded, _ := json.Marshal(PlayerToSnapshot(*player))
+	encoded, _ := json.Marshal(PlayerToSnapshot(registry.Items(), *player))
 	if string(encoded) == "" || json.Valid(encoded) == false {
 		t.Fatal("invalid player snapshot")
 	}
@@ -131,11 +132,15 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 }
 
 func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
-	summary := BuildInventorySummary([]character.InventoryItem{{
+	registry := testContentRegistry(t)
+	summary, err := BuildInventorySummary(registry.Items(), []character.InventoryItem{{
 		InstanceID: "inventory-item-1",
 		ItemID:     "battle_axe",
 		Quantity:   1,
 	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(summary) != 1 {
 		t.Fatalf("expected 1 inventory summary item, got %d", len(summary))
@@ -155,7 +160,7 @@ func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
 
 func TestPlayerToSnapshotUsesLevelAdjustedMaxVitals(t *testing.T) {
 	stats := character.NewBasePlayerStats()
-	snapshot := PlayerToSnapshot(world.RuntimePlayer{
+	snapshot := PlayerToSnapshot(testContentRegistry(t).Items(), world.RuntimePlayer{
 		PlayerID:       "player-1",
 		Name:           "Noahk",
 		CharacterLevel: character.Progress{Level: 3},
@@ -188,10 +193,10 @@ func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	messages := []any{
-		PlayerToSnapshot(player),
+		PlayerToSnapshot(registry.Items(), player),
 		worldSnapshot,
-		BuildPlayerJoinedMessage(&player),
-		BuildPlayerMovedMessage(player),
+		BuildPlayerJoinedMessage(registry.Items(), &player),
+		BuildPlayerMovedMessage(registry.Items(), player),
 	}
 	for _, message := range messages {
 		encoded, err := json.Marshal(message)
@@ -202,9 +207,61 @@ func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
 			t.Fatalf("shared message leaked coins: %s", encoded)
 		}
 	}
-	summary := BuildCharacterSummaryResponse(registry, &player)
+	summary, err := BuildCharacterSummaryResponse(registry, &player)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if summary.Coins != 1_000 {
 		t.Fatalf("owner summary coins = %d", summary.Coins)
+	}
+}
+
+func TestInventoryProjectionFailsWithoutPartialResults(t *testing.T) {
+	registry := testContentRegistry(t)
+	inventory := []character.InventoryItem{
+		{InstanceID: "known", ItemID: "cloth_boots", Quantity: 1},
+		{InstanceID: "unknown", ItemID: "missing", Quantity: 1},
+	}
+
+	if summary, err := BuildInventorySummary(registry.Items(), inventory); err == nil || summary != nil {
+		t.Fatalf("unknown item projection = %+v, err=%v", summary, err)
+	}
+	if summary, err := BuildInventorySummary(nil, inventory[:1]); err == nil || summary != nil {
+		t.Fatalf("nil registry projection = %+v, err=%v", summary, err)
+	}
+
+	player := world.RuntimePlayer{
+		PlayerID: "player", CharacterLevel: character.Progress{Level: 1},
+		Stats: character.NewBasePlayerStats(), Inventory: inventory,
+	}
+	if summary, err := BuildCharacterSummaryResponse(registry, &player); err == nil ||
+		!reflect.DeepEqual(summary, CharacterSummaryResponse{}) {
+		t.Fatalf("character summary hid projection failure: %+v err=%v", summary, err)
+	}
+}
+
+func TestInventoryProjectionUsesSuppliedItemRegistry(t *testing.T) {
+	defaultRegistry := testContentRegistry(t)
+	customBoots, _ := defaultRegistry.Items().Get("cloth_boots")
+	customBoots.Name = "Custom Boots"
+	customItems, err := content.NewItemRegistry([]content.ItemDefinition{customBoots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := []character.InventoryItem{{
+		InstanceID: "stack", ItemID: "cloth_boots", Quantity: 1,
+	}}
+	defaultSummary, err := BuildInventorySummary(defaultRegistry.Items(), inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	customSummary, err := BuildInventorySummary(customItems, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaultSummary[0].Definition.Name != "Cloth Boots" ||
+		customSummary[0].Definition.Name != "Custom Boots" {
+		t.Fatalf("projection ignored supplied registry: default=%+v custom=%+v", defaultSummary, customSummary)
 	}
 }
 

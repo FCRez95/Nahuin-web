@@ -19,7 +19,11 @@ type SpellCastOutcome struct {
 	MonsterStateChanged  bool
 }
 
-func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOutcome, bool) {
+func ProcessPreparedSpellCast(
+	state *world.State,
+	items *content.ItemRegistry,
+	playerID string,
+) (SpellCastOutcome, bool) {
 	state.Lock()
 	defer state.Unlock()
 
@@ -40,7 +44,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 	}
 
 	if spell.TemplateID == magic.SpellTemplateHeal {
-		return processPreparedHealSpellCastLocked(player, spell, now), true
+		return processPreparedHealSpellCastLocked(player, spell, now, items), true
 	}
 
 	if spell.TemplateID == magic.SpellTemplateBuff {
@@ -102,7 +106,7 @@ func ProcessPreparedSpellCast(state *world.State, playerID string) (SpellCastOut
 		xpReward := monster.Stats.ExperienceReward
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
 
-		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster)
+		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, items)
 	}
 
 	return SpellCastOutcome{
@@ -129,9 +133,10 @@ func processPreparedHealSpellCastLocked(
 	player *world.RuntimePlayer,
 	spell *magic.PreparedSpell,
 	now int64,
+	items *content.ItemRegistry,
 ) SpellCastOutcome {
 	healing := rollSpellDamage(spell.HealingMin, spell.HealingMax)
-	playerMaxHP := playerMaxHP(player)
+	playerMaxHP := playerMaxHP(player, items)
 	missingHP := playerMaxHP - player.CurrentHP
 	if healing > missingHP {
 		healing = missingHP
@@ -210,7 +215,7 @@ func processPreparedBuffSpellCastLocked(
 	}
 }
 
-func playerMaxHP(player *world.RuntimePlayer) int {
+func playerMaxHP(player *world.RuntimePlayer, items *content.ItemRegistry) int {
 	if player == nil {
 		return 0
 	}
@@ -219,7 +224,7 @@ func playerMaxHP(player *world.RuntimePlayer) int {
 		player.Stats,
 		player.CharacterLevel,
 		player.Equipment,
-		content.HasShieldEquipped(player.Equipment),
+		items,
 	)
 	return finalStats.MaxHP
 }

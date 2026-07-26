@@ -50,7 +50,7 @@ func main() {
 	} else {
 		log.Printf("supabase character loading/authorization disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
 	}
-	if characterSaver, configured := persistence.NewSupabaseRuntimeCharacterSaverFromEnv(); configured {
+	if characterSaver, configured := persistence.NewSupabaseRuntimeCharacterSaverFromEnv(registry.Items()); configured {
 		server.CharacterSaver = characterSaver
 		log.Printf("supabase service-role character saving enabled")
 	} else {

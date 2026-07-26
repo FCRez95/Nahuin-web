@@ -12,7 +12,7 @@ import (
 )
 
 func ValidateRuntimePlayerSnapshot(registry *content.Registry, player *RuntimePlayer) error {
-	if registry == nil || registry.Quests() == nil {
+	if registry == nil || registry.Items() == nil || registry.Quests() == nil {
 		return fmt.Errorf("content registry is unavailable")
 	}
 	if player == nil {
@@ -51,7 +51,7 @@ func ValidateRuntimePlayerSnapshot(registry *content.Registry, player *RuntimePl
 	if !character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDRunning) && player.RunningDistanceRemainder != 0 {
 		return fmt.Errorf("unlearned Running cannot retain distance")
 	}
-	if err := validateRuntimeItems(player); err != nil {
+	if err := validateRuntimeItems(registry.Items(), player); err != nil {
 		return err
 	}
 	if err := validateRuntimeMagic(player.Magic); err != nil {
@@ -89,14 +89,14 @@ func validateProgress(label string, progress character.Progress, threshold func(
 	return nil
 }
 
-func validateRuntimeItems(player *RuntimePlayer) error {
+func validateRuntimeItems(items *content.ItemRegistry, player *RuntimePlayer) error {
 	seenInventory := make(map[string]struct{}, len(player.Inventory))
 	for _, item := range player.Inventory {
 		itemID := strings.TrimSpace(item.ItemID)
 		if itemID == "" || itemID != item.ItemID || item.Quantity <= 0 {
 			return fmt.Errorf("runtime inventory row is invalid")
 		}
-		if _, ok := content.GetItemDefinition(itemID); !ok {
+		if _, ok := items.Get(itemID); !ok {
 			return fmt.Errorf("runtime inventory references unknown item %q", itemID)
 		}
 		if _, duplicate := seenInventory[itemID]; duplicate {
@@ -116,7 +116,7 @@ func validateRuntimeItems(player *RuntimePlayer) error {
 		if itemID == "" {
 			continue
 		}
-		definition, ok := content.GetItemDefinition(itemID)
+		definition, ok := items.Get(itemID)
 		if !ok || !definition.CanEquipIn(slot) {
 			return fmt.Errorf("runtime equipment slot %q is invalid", slot)
 		}

@@ -75,7 +75,11 @@ func PlayerBuffModifiers(player *RuntimePlayer, now int64) character.StatBuffMod
 	return modifiers
 }
 
-func PlayerFinalBattleStats(player *RuntimePlayer, now int64) character.FinalBattleStats {
+func PlayerFinalBattleStats(
+	player *RuntimePlayer,
+	items *content.ItemRegistry,
+	now int64,
+) character.FinalBattleStats {
 	if player == nil {
 		return character.FinalBattleStats{}
 	}
@@ -84,7 +88,7 @@ func PlayerFinalBattleStats(player *RuntimePlayer, now int64) character.FinalBat
 		player.Stats,
 		player.CharacterLevel,
 		player.Equipment,
-		content.HasShieldEquipped(player.Equipment),
+		items,
 	)
 	return character.ApplyStatBuffModifiers(finalStats, PlayerBuffModifiers(player, now))
 }

@@ -27,7 +27,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			deltaSeconds := now.Sub(lastTick).Seconds()
 			lastTick = now
 
-			effectResult := combat.ProcessMonsterStatusEffects(s.State)
+			effectResult := combat.ProcessMonsterStatusEffects(s.State, s.Content.Items())
 			for _, spellResult := range effectResult.SpellResults {
 				s.broadcastJSONToPlayerZone(ctx, spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
 			}
@@ -124,7 +124,7 @@ func (s *Server) sendLevelUpNotifications(
 		if player, ok := s.State.PlayerCopy(playerID); ok {
 			s.WriteJSONToPlayer(ctx, playerID, protocol.CharacterLevelUpMessage{
 				Type:    "character_level_up",
-				Payload: protocol.PlayerToSnapshot(player),
+				Payload: protocol.PlayerToSnapshot(s.Content.Items(), player),
 			})
 		}
 	}

@@ -74,7 +74,11 @@ type MerchantTradeFailedMessage struct {
 	Payload MerchantTradeFailedPayload `json:"payload"`
 }
 
-func BuildMerchantInteractionPayload(merchant content.MerchantDefinition, player world.RuntimePlayer) (MerchantInteractionPayload, error) {
+func BuildMerchantInteractionPayload(
+	items *content.ItemRegistry,
+	merchant content.MerchantDefinition,
+	player world.RuntimePlayer,
+) (MerchantInteractionPayload, error) {
 	if !validProtocolID(merchant.ID) || strings.TrimSpace(merchant.Greeting) == "" ||
 		player.Coins < 0 || player.Coins > world.MaxCharacterCoins {
 		return MerchantInteractionPayload{}, fmt.Errorf("invalid merchant interaction")
@@ -86,7 +90,7 @@ func BuildMerchantInteractionPayload(merchant content.MerchantDefinition, player
 		Items:      make([]MerchantCatalogItemPayload, 0, len(merchant.Items)),
 	}
 	for _, item := range merchant.Items {
-		definition, ok := content.GetItemDefinition(item.ItemID)
+		definition, ok := items.Get(item.ItemID)
 		if !ok || (item.PlayerBuyPrice == nil && item.PlayerSellPrice == nil) {
 			return MerchantInteractionPayload{}, fmt.Errorf("merchant %q contains invalid item %q", merchant.ID, item.ItemID)
 		}
@@ -96,7 +100,7 @@ func BuildMerchantInteractionPayload(merchant content.MerchantDefinition, player
 			PlayerSellPrice: copyIntPointer(item.PlayerSellPrice),
 		})
 	}
-	inventory, err := validatedInventorySummary(player)
+	inventory, err := validatedInventorySummary(items, player)
 	if err != nil {
 		return MerchantInteractionPayload{}, err
 	}
@@ -157,10 +161,13 @@ func BuildMerchantTradeFailedMessage(requestID, npcID string, direction Merchant
 	}, nil
 }
 
-func validatedInventorySummary(player world.RuntimePlayer) ([]InventoryItemSummary, error) {
-	summary := BuildInventorySummary(player.Inventory)
-	if len(summary) != len(player.Inventory) {
-		return nil, fmt.Errorf("inventory contains an unknown item")
+func validatedInventorySummary(
+	items *content.ItemRegistry,
+	player world.RuntimePlayer,
+) ([]InventoryItemSummary, error) {
+	summary, err := BuildInventorySummary(items, player.Inventory)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateInventorySummary(summary); err != nil {
 		return nil, err

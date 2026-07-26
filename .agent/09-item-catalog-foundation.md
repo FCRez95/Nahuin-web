@@ -23,7 +23,7 @@ A player can observe the finished result by opening the Character Menu's Equipme
 - [x] (2026-07-26 03:00Z) Revised the plan after a second review: made current slot validation exact while leaving the schema extensible for future dual wielding, narrowed prepared-spell and monster-status consumers to `*content.ItemRegistry`, made unknown inventory projection an explicit propagated error, and added exact pre-refactor battle-stat characterization vectors.
 - [x] (2026-07-26 03:08Z) Before Milestone 1: added and passed the four-vector battle-stat characterization test against the pre-refactor global catalog and `hasShield` signature.
 - [x] (2026-07-26 03:13Z) Milestone 1: defined the final item model and immutable registry, installed it in `content.Registry`, moved item cross-references to aggregate validation, validated default monster loot at startup, and passed the content package and ownership audit. Downstream server callers intentionally remain for Milestone 2.
-- [ ] Milestone 2: migrate every authoritative server consumer from global lookups to the installed item registry and simplify runtime inventory and loot records.
+- [x] (2026-07-26 03:23Z) Milestone 2: migrated every authoritative server consumer to the installed item registry, simplified runtime inventory and loot records, propagated projection errors, injected persistence validation, passed all listed non-combat and race suites, and retained only the four documented action-six combat baseline failures.
 - [ ] Milestone 3: migrate the TypeScript contract and shared item presentation, add descriptions, preserve current actions, update architecture documentation, and complete all regression and manual acceptance checks.
 
 ## Surprises & Discoveries
@@ -90,6 +90,9 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 - Observation: The current baseline is intentionally not fully green.
   Evidence: `GOCACHE=/tmp/nahuin-go-cache go test ./...` fails only the axe, sword, club, and distance subtests of `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts` because action six finds the slime already dead. Every non-combat package passes. The client has 17 passing files and 42 passing tests, and its production build transforms 819 modules.
+
+- Observation: Focused combat fixtures that formerly passed a nil aggregate registry still resolved equipment through the removed global catalog.
+  Evidence: After explicit registry injection, the armed branch of `TestUnarmedCombatIsLearnedOnlyByPositiveUnarmedDamage` initially interpreted `training_sword` as unarmed because the test passed nil content. Supplying the default aggregate registry restored the intended armed fixture while the truly unarmed branches continue to use a nil item registry and fail closed.
 
 ## Decision Log
 
@@ -1006,6 +1009,27 @@ Milestone 1:
 
 The focused catalog tests cover all three legal item kinds; invalid discriminator combinations; common-field limits; exact slot mappings; weapon, scalar, and skill rules; deterministic sorting; nil behavior; constructor/Get/All deep-copy isolation; the exact ten production definitions; independent same-ID registries; aggregate quest and merchant references; and valid and invalid monster-loot tables. The rest of the server is not yet deployable at this checkpoint because Milestone 2 owns its caller migration.
 
+Milestone 2:
+
+    $ cd server
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/content ./internal/character ./internal/interaction ./internal/magic ./internal/persistence ./internal/protocol ./internal/questflow ./internal/transport ./internal/world
+    all listed packages: ok
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/content ./internal/character ./internal/world ./internal/interaction ./internal/protocol ./internal/transport
+    all listed packages: ok
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/character -run 'TestCalculatePlayerFinalBattleStats(Characterization|UsesSuppliedItemRegistry)' -count=1
+    ok  	nahuin/server/internal/character	0.248s
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    only TestEveryWeaponLessonCanReachCompletionThroughCombatFacts action 6:
+      rookguard_axe_fighting_initiation
+      rookguard_sword_fighting_initiation
+      rookguard_club_fighting_initiation
+      rookguard_distance_fighting_initiation
+
+The server-wide legacy lookup and redundant runtime-field audits return no matches, `git diff -- supabase` is empty, and `git diff --check` passes. Focused tests prove supplied-registry behavior for battle stats, runtime validation, inventory projection, merchant trading, loot materialization, and persistence save validation. Loot tests materialize all four existing table item IDs, reject an unknown synthetic roll, and preserve unified stack and current-instance semantics during pickup. The checked-in TypeScript client remains intentionally incompatible until Milestone 3.
+
 ## Interfaces and Dependencies
 
 No new Go module, client package, database service, migration, runtime process, or external API is required. Use the existing Go standard library, TypeScript, Vitest, Pixi client, Supabase persistence model, and repository content-validation helpers. Use `pnpm` for all client commands.
@@ -1118,3 +1142,5 @@ Plan revision note (2026-07-26 03:00Z): Revised the plan after a second independ
 Plan implementation note (2026-07-26 03:08Z): Added and passed `server/internal/character/battle_stats_characterization_test.go` before changing production code. The test records all four exact `FinalBattleStats` vectors against the old global item catalog and old `hasShield` signature so Milestone 2 can prove behavior preservation after explicit registry injection.
 
 Plan implementation note (2026-07-26 03:13Z): Completed Milestone 1. The content package now owns an immutable `ItemRegistry`, composes ten exact category-aware equipment definitions from `itemContent()`, validates item shapes and deep-copy isolation, moves quest and merchant item existence checks to aggregate construction, and validates the initial exported monster-loot tables against the installed catalog. `go test ./internal/content` passes, and the content-package legacy ownership audit is empty. Downstream callers still require Milestone 2 and the repository is not deployable at this checkpoint.
+
+Plan implementation note (2026-07-26 03:23Z): Completed Milestone 2. All authoritative Go consumers now receive the aggregate-owned item registry explicitly; runtime inventory and loot no longer duplicate presentation fields; unknown inventory projection returns no partial response; prepared spells and monster effects receive the narrow item registry; and Supabase save validation is registry-injected without a schema or RPC change. Non-combat and focused race suites pass, the post-migration four-vector characterization remains exact, and the full sweep retains only the four documented action-six combat failures. The TypeScript wire contract still requires Milestone 3 before deployment.

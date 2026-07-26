@@ -11,11 +11,11 @@ func TestCalculatePlayerFinalBattleStatsCharacterization(t *testing.T) {
 	t.Parallel()
 
 	level := Progress{Level: 1, ExperienceToNext: ExperienceToNextCharacterLevel(1)}
+	items := mustDefaultItemRegistry(t)
 
 	tests := []struct {
 		name      string
 		equipment content.PlayerEquipment
-		hasShield bool
 		want      FinalBattleStats
 	}{
 		{
@@ -36,7 +36,6 @@ func TestCalculatePlayerFinalBattleStatsCharacterization(t *testing.T) {
 		{
 			name:      "starter loadout",
 			equipment: content.NewStarterEquipment(),
-			hasShield: true,
 			want: FinalBattleStats{
 				MaxHP:          100,
 				MaxMana:        100,
@@ -52,7 +51,6 @@ func TestCalculatePlayerFinalBattleStatsCharacterization(t *testing.T) {
 		{
 			name:      "wooden shield only",
 			equipment: content.PlayerEquipment{OffHand: "wooden_shield"},
-			hasShield: true,
 			want: FinalBattleStats{
 				MaxHP:          100,
 				MaxMana:        100,
@@ -91,11 +89,39 @@ func TestCalculatePlayerFinalBattleStatsCharacterization(t *testing.T) {
 				NewBasePlayerStats(),
 				level,
 				test.equipment,
-				test.hasShield,
+				items,
 			)
 			assertFinalBattleStatsEqual(t, got, test.want)
 		})
 	}
+}
+
+func TestCalculatePlayerFinalBattleStatsUsesSuppliedItemRegistry(t *testing.T) {
+	defaultItems := mustDefaultItemRegistry(t)
+	axe, _ := defaultItems.Get("training_axe")
+	axe.Equipment.AttackPowerBonus = 50
+	customItems, err := content.NewItemRegistry([]content.ItemDefinition{axe})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	equipment := content.PlayerEquipment{MainHand: "training_axe"}
+	level := Progress{Level: 1, ExperienceToNext: ExperienceToNextCharacterLevel(1)}
+	defaultStats := CalculatePlayerFinalBattleStats(NewBasePlayerStats(), level, equipment, defaultItems)
+	customStats := CalculatePlayerFinalBattleStats(NewBasePlayerStats(), level, equipment, customItems)
+	if defaultStats.AttackPower != 7 || customStats.AttackPower != 51 {
+		t.Fatalf("supplied registries did not isolate battle stats: default=%+v custom=%+v", defaultStats, customStats)
+	}
+}
+
+func mustDefaultItemRegistry(t *testing.T) *content.ItemRegistry {
+	t.Helper()
+
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry.Items()
 }
 
 func assertFinalBattleStatsEqual(t *testing.T, got, want FinalBattleStats) {

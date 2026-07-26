@@ -29,6 +29,7 @@ type SupabaseCharacterStore struct {
 type SupabaseRuntimeCharacterSaver struct {
 	baseURL        string
 	serviceRoleKey string
+	items          *content.ItemRegistry
 	httpClient     *http.Client
 }
 
@@ -179,19 +180,24 @@ func NewSupabaseCharacterStore(baseURL string, anonKey string) *SupabaseCharacte
 	}
 }
 
-func NewSupabaseRuntimeCharacterSaverFromEnv() (*SupabaseRuntimeCharacterSaver, bool) {
+func NewSupabaseRuntimeCharacterSaverFromEnv(items *content.ItemRegistry) (*SupabaseRuntimeCharacterSaver, bool) {
 	baseURL := firstNonEmptyEnv("SUPABASE_URL", "VITE_SUPABASE_URL")
 	serviceRoleKey := strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY"))
 	if baseURL == "" || serviceRoleKey == "" {
 		return nil, false
 	}
-	return NewSupabaseRuntimeCharacterSaver(baseURL, serviceRoleKey), true
+	return NewSupabaseRuntimeCharacterSaver(baseURL, serviceRoleKey, items), true
 }
 
-func NewSupabaseRuntimeCharacterSaver(baseURL, serviceRoleKey string) *SupabaseRuntimeCharacterSaver {
+func NewSupabaseRuntimeCharacterSaver(
+	baseURL string,
+	serviceRoleKey string,
+	items *content.ItemRegistry,
+) *SupabaseRuntimeCharacterSaver {
 	return &SupabaseRuntimeCharacterSaver{
 		baseURL:        strings.TrimRight(baseURL, "/"),
 		serviceRoleKey: strings.TrimSpace(serviceRoleKey),
+		items:          items,
 		httpClient:     &http.Client{Timeout: 5 * time.Second},
 	}
 }
@@ -257,16 +263,11 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 
 	inventory := make([]character.InventoryItem, 0, len(inventoryRows))
 	for _, inventoryRow := range inventoryRows {
-		item := character.InventoryItem{
+		inventory = append(inventory, character.InventoryItem{
 			InstanceID: inventoryRow.ID,
 			ItemID:     inventoryRow.ItemID,
 			Quantity:   inventoryRow.Quantity,
-		}
-		if definition, ok := content.GetItemDefinition(inventoryRow.ItemID); ok {
-			item.Name = definition.Name
-			item.ItemType = definition.ItemType
-		}
-		inventory = append(inventory, item)
+		})
 	}
 
 	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, %d magic paths, and %d quests\n",
@@ -321,7 +322,7 @@ func (store *SupabaseRuntimeCharacterSaver) SaveRuntimePlayer(
 		return errors.New("missing service role key")
 	}
 
-	payload, err := buildSaveRuntimeCharacterStatePayload(player)
+	payload, err := buildSaveRuntimeCharacterStatePayload(store.items, player)
 	if err != nil {
 		return err
 	}
@@ -755,7 +756,10 @@ func buildLearnedMagicMarkSaveRows(
 	return rows
 }
 
-func buildSaveRuntimeCharacterStatePayload(player *world.RuntimePlayer) (saveRuntimeCharacterStatePayload, error) {
+func buildSaveRuntimeCharacterStatePayload(
+	items *content.ItemRegistry,
+	player *world.RuntimePlayer,
+) (saveRuntimeCharacterStatePayload, error) {
 	if player == nil {
 		return saveRuntimeCharacterStatePayload{}, errors.New("missing player")
 	}
@@ -790,7 +794,7 @@ func buildSaveRuntimeCharacterStatePayload(player *world.RuntimePlayer) (saveRun
 	if player.Stats.Skills.Running == nil && player.RunningDistanceRemainder != 0 {
 		return saveRuntimeCharacterStatePayload{}, errors.New("unlearned Running cannot retain distance")
 	}
-	if err := validateSaveItems(player); err != nil {
+	if err := validateSaveItems(items, player); err != nil {
 		return saveRuntimeCharacterStatePayload{}, err
 	}
 	if err := validateSaveMagic(player.Magic); err != nil {
@@ -837,13 +841,16 @@ func finiteNumber(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
-func validateSaveItems(player *world.RuntimePlayer) error {
+func validateSaveItems(items *content.ItemRegistry, player *world.RuntimePlayer) error {
+	if items == nil {
+		return errors.New("item registry is unavailable")
+	}
 	seenItems := make(map[string]struct{}, len(player.Inventory))
 	for _, item := range player.Inventory {
 		if strings.TrimSpace(item.ItemID) == "" || item.ItemID != strings.TrimSpace(item.ItemID) || item.Quantity <= 0 {
 			return errors.New("invalid inventory row")
 		}
-		if _, ok := content.GetItemDefinition(item.ItemID); !ok {
+		if _, ok := items.Get(item.ItemID); !ok {
 			return fmt.Errorf("unknown inventory item %q", item.ItemID)
 		}
 		if _, duplicate := seenItems[item.ItemID]; duplicate {
@@ -863,7 +870,7 @@ func validateSaveItems(player *world.RuntimePlayer) error {
 		if itemID == "" {
 			continue
 		}
-		definition, ok := content.GetItemDefinition(itemID)
+		definition, ok := items.Get(itemID)
 		if !ok || !definition.CanEquipIn(slot) {
 			return fmt.Errorf("invalid equipment row for slot %q", slot)
 		}

@@ -76,7 +76,12 @@ func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	response := protocol.BuildCharacterSummaryResponse(s.Content, &player)
+	response, err := protocol.BuildCharacterSummaryResponse(s.Content, &player)
+	if err != nil {
+		log.Printf("failed to build character summary response: %v", err)
+		http.Error(w, "character summary unavailable", http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

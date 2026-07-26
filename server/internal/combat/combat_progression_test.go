@@ -112,8 +112,9 @@ func TestUnarmedCombatIsLearnedOnlyByPositiveUnarmedDamage(t *testing.T) {
 	t.Run("armed hit does not teach its missing skill or Unarmed Combat", func(t *testing.T) {
 		state, player, _ := combatState()
 		player.Equipment.MainHand = "training_sword"
+		registry := defaultCombatRegistry(t)
 		outcomes := processPlayerAutoAttacksWithRolls(
-			state, nil, &sequenceRolls{values: []float64{0.99, 0.99, 0.99}},
+			state, registry, &sequenceRolls{values: []float64{0.99, 0.99, 0.99}},
 		)
 		if len(outcomes) != 1 || outcomes[0].AttackResult.Damage <= 0 {
 			t.Fatalf("expected damaging armed attack: %+v", outcomes)

@@ -3,11 +3,9 @@ package character
 import "nahuin/server/internal/content"
 
 type InventoryItem struct {
-	InstanceID string           `json:"instanceId"`
-	ItemID     string           `json:"itemId"`
-	Name       string           `json:"name"`
-	ItemType   content.ItemType `json:"itemType"`
-	Quantity   int              `json:"quantity"`
+	InstanceID string `json:"instanceId"`
+	ItemID     string `json:"itemId"`
+	Quantity   int    `json:"quantity"`
 }
 
 func AddInventoryItem(inventory *[]InventoryItem, item InventoryItem) {
@@ -64,8 +62,6 @@ func AddItemDefinitionToInventory(inventory *[]InventoryItem, definition content
 	AddInventoryItem(inventory, InventoryItem{
 		InstanceID: definition.ItemID,
 		ItemID:     definition.ItemID,
-		Name:       definition.Name,
-		ItemType:   definition.ItemType,
 		Quantity:   quantity,
 	})
 }

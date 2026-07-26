@@ -19,7 +19,7 @@ func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
 	player := world.RuntimePlayer{Coins: 1_000, Inventory: []character.InventoryItem{{
 		InstanceID: "stack", ItemID: "cloth_boots", Quantity: 2,
 	}}}
-	interaction, err := BuildMerchantInteractionPayload(merchant, player)
+	interaction, err := BuildMerchantInteractionPayload(registry.Items(), merchant, player)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +43,13 @@ func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
 }
 
 func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, _ := registry.Items().Get("cloth_boots")
 	inventory := []InventoryItemSummary{{
-		InstanceID: "stack", Quantity: 1, Definition: content.ItemRegistry["cloth_boots"],
+		InstanceID: "stack", Quantity: 1, Definition: definition,
 	}}
 	buy := MerchantTradeSucceededPayload{
 		RequestID: "request", NPCID: "npc", MerchantID: "merchant",
@@ -70,5 +75,19 @@ func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
 	failure, err := BuildMerchantTradeFailedMessage(strings.Repeat("x", 129), "npc", MerchantTradeDirectionBuy, "invalid_payload")
 	if err != nil || failure.Payload.RequestID != "" {
 		t.Fatalf("invalid payload did not sanitize ID: %+v err=%v", failure, err)
+	}
+}
+
+func TestMerchantInteractionPropagatesInventoryProjectionFailure(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	merchant, _ := registry.Merchants().Get(content.MerchantIDRookGuardShopKeeper)
+	player := world.RuntimePlayer{Inventory: []character.InventoryItem{{
+		InstanceID: "unknown", ItemID: "missing", Quantity: 1,
+	}}}
+	if _, err := BuildMerchantInteractionPayload(registry.Items(), merchant, player); err == nil {
+		t.Fatal("merchant interaction hid an unknown inventory item")
 	}
 }

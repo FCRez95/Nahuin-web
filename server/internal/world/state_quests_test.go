@@ -190,7 +190,11 @@ func worldQuestTestRegistry(t *testing.T) *content.Registry {
 		ID: "test_info", Title: "Test", Introduction: "Test.",
 		Topics: []content.InformationDialogueTopicDefinition{{TopicID: "test", Label: "Test", Text: "Test."}},
 	}
-	registry, err := content.NewRegistry(quests, npcs, nil, nil, nil, []content.InformationDialogueDefinition{information}, nil, nil)
+	defaultRegistry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := content.NewRegistry(defaultRegistry.Items().All(), quests, npcs, nil, nil, nil, []content.InformationDialogueDefinition{information}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

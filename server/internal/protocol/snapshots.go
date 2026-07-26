@@ -26,8 +26,8 @@ func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
 	}
 }
 
-func PlayerToSnapshot(player world.RuntimePlayer) PlayerSnapshot {
-	finalStats := world.PlayerFinalBattleStats(&player, time.Now().UnixMilli())
+func PlayerToSnapshot(items *content.ItemRegistry, player world.RuntimePlayer) PlayerSnapshot {
+	finalStats := world.PlayerFinalBattleStats(&player, items, time.Now().UnixMilli())
 	stats := player.Stats
 	stats.MaxHP = finalStats.MaxHP
 	stats.MaxMana = finalStats.MaxMana
@@ -52,8 +52,8 @@ type PlayerProgressionSnapshot struct {
 	MaxMana        int                `json:"maxMana"`
 }
 
-func PlayerToProgressionSnapshot(player world.RuntimePlayer) PlayerProgressionSnapshot {
-	finalStats := world.PlayerFinalBattleStats(&player, time.Now().UnixMilli())
+func PlayerToProgressionSnapshot(items *content.ItemRegistry, player world.RuntimePlayer) PlayerProgressionSnapshot {
+	finalStats := world.PlayerFinalBattleStats(&player, items, time.Now().UnixMilli())
 	return PlayerProgressionSnapshot{
 		CharacterLevel: player.CharacterLevel,
 		MaxHP:          finalStats.MaxHP,
@@ -77,7 +77,7 @@ func BuildWorldSnapshot(
 
 	playerSnapshots := make([]PlayerSnapshot, 0, len(players))
 	for _, otherPlayer := range players {
-		playerSnapshots = append(playerSnapshots, PlayerToSnapshot(otherPlayer))
+		playerSnapshots = append(playerSnapshots, PlayerToSnapshot(registry.Items(), otherPlayer))
 	}
 
 	npcSnapshots := make([]NPCSnapshot, 0, len(npcs))
@@ -94,7 +94,7 @@ func BuildWorldSnapshot(
 
 	var playerSnapshot *PlayerSnapshot
 	if player != nil {
-		snapshot := PlayerToSnapshot(*player)
+		snapshot := PlayerToSnapshot(registry.Items(), *player)
 		playerSnapshot = &snapshot
 	}
 
@@ -164,7 +164,7 @@ func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessa
 	}
 }
 
-func BuildPlayerJoinedMessage(player *world.RuntimePlayer) PlayerStateMessage {
+func BuildPlayerJoinedMessage(items *content.ItemRegistry, player *world.RuntimePlayer) PlayerStateMessage {
 	if player == nil {
 		return PlayerStateMessage{
 			Type: "player_joined",
@@ -173,14 +173,14 @@ func BuildPlayerJoinedMessage(player *world.RuntimePlayer) PlayerStateMessage {
 
 	return PlayerStateMessage{
 		Type:    "player_joined",
-		Payload: PlayerToSnapshot(*player),
+		Payload: PlayerToSnapshot(items, *player),
 	}
 }
 
-func BuildPlayerMovedMessage(player world.RuntimePlayer) PlayerStateMessage {
+func BuildPlayerMovedMessage(items *content.ItemRegistry, player world.RuntimePlayer) PlayerStateMessage {
 	return PlayerStateMessage{
 		Type:    "player_moved",
-		Payload: PlayerToSnapshot(player),
+		Payload: PlayerToSnapshot(items, player),
 	}
 }
 
@@ -198,8 +198,18 @@ func roundPosition(value float64) float64 {
 	return math.Round(value*100) / 100
 }
 
-func BuildCharacterSummaryResponse(registry *content.Registry, player *world.RuntimePlayer) CharacterSummaryResponse {
-	finalStats := world.PlayerFinalBattleStats(player, time.Now().UnixMilli())
+func BuildCharacterSummaryResponse(
+	registry *content.Registry,
+	player *world.RuntimePlayer,
+) (CharacterSummaryResponse, error) {
+	if registry == nil || registry.Items() == nil || player == nil {
+		return CharacterSummaryResponse{}, fmt.Errorf("character summary content is unavailable")
+	}
+	inventory, err := BuildInventorySummary(registry.Items(), player.Inventory)
+	if err != nil {
+		return CharacterSummaryResponse{}, err
+	}
+	finalStats := world.PlayerFinalBattleStats(player, registry.Items(), time.Now().UnixMilli())
 
 	return CharacterSummaryResponse{
 		PlayerID:         player.PlayerID,
@@ -214,11 +224,11 @@ func BuildCharacterSummaryResponse(registry *content.Registry, player *world.Run
 		Skills:           player.Stats.Skills,
 		FinalBattleStats: finalStats,
 		Equipment:        player.Equipment,
-		EquippedItems:    content.GetEquippedItemDefinitions(player.Equipment),
-		Inventory:        BuildInventorySummary(player.Inventory),
+		EquippedItems:    registry.Items().GetEquippedItemDefinitions(player.Equipment),
+		Inventory:        inventory,
 		Magic:            BuildCharacterMagicSummary(player.Magic, player.MagicSpecializationPoints),
 		Quests:           BuildQuestJournalSummary(registry, player.Quests),
-	}
+	}, nil
 }
 
 func BuildLootContainerSpawnedMessage(container *world.LootContainer) LootContainerSpawnedMessage {
@@ -256,13 +266,19 @@ func BuildLootContainerRemovedMessage(containerID string) LootContainerRemovedMe
 	}
 }
 
-func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSummary {
-	summary := make([]InventoryItemSummary, 0, len(items))
+func BuildInventorySummary(
+	items *content.ItemRegistry,
+	inventory []character.InventoryItem,
+) ([]InventoryItemSummary, error) {
+	if items == nil {
+		return nil, fmt.Errorf("item registry is unavailable")
+	}
+	summary := make([]InventoryItemSummary, 0, len(inventory))
 
-	for _, inventoryItem := range items {
-		definition, ok := content.GetItemDefinition(inventoryItem.ItemID)
+	for _, inventoryItem := range inventory {
+		definition, ok := items.Get(inventoryItem.ItemID)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("inventory item %q references unknown item %q", inventoryItem.InstanceID, inventoryItem.ItemID)
 		}
 
 		summary = append(summary, InventoryItemSummary{
@@ -272,7 +288,7 @@ func BuildInventorySummary(items []character.InventoryItem) []InventoryItemSumma
 		})
 	}
 
-	return summary
+	return summary, nil
 }
 
 func BuildMonsterStatusEffectSummary(effects []world.MonsterStatusEffect) []MonsterStatusEffectPayload {

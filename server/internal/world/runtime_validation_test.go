@@ -65,3 +65,35 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 		})
 	}
 }
+
+func TestValidateRuntimePlayerSnapshotUsesSuppliedItemRegistry(t *testing.T) {
+	defaultRegistry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	customItem, _ := defaultRegistry.Items().Get("cloth_boots")
+	customItem.ItemID = "custom_boots"
+	customRegistry, err := content.NewRegistry(
+		[]content.ItemDefinition{customItem},
+		nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := &RuntimePlayer{
+		PlayerID: "player", ZoneID: "zone_1", Position: Position{X: 1, Y: 2},
+		CurrentHP: 100, CurrentMana: 100,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+		Inventory: []character.InventoryItem{{
+			InstanceID: "custom-stack", ItemID: "custom_boots", Quantity: 1,
+		}},
+	}
+
+	if err := ValidateRuntimePlayerSnapshot(customRegistry, player); err != nil {
+		t.Fatalf("custom registry rejected its own item: %v", err)
+	}
+	if err := ValidateRuntimePlayerSnapshot(defaultRegistry, player); err == nil {
+		t.Fatal("default registry accepted a custom-only item")
+	}
+}

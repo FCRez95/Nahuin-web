@@ -9,8 +9,6 @@ import (
 type LootItemInstance struct {
 	InstanceID string                 `json:"instanceId"`
 	ItemID     string                 `json:"itemId"`
-	Name       string                 `json:"name"`
-	ItemType   content.ItemType       `json:"itemType"`
 	Quantity   int                    `json:"quantity"`
 	Definition content.ItemDefinition `json:"definition"`
 }
@@ -42,20 +40,19 @@ func NewLootContainer(
 	sourceMonsterID string,
 	position Position,
 	rolls []LootRollResult,
+	items *content.ItemRegistry,
 ) *LootContainer {
-	items := make([]LootItemInstance, 0, len(rolls))
+	instances := make([]LootItemInstance, 0, len(rolls))
 
 	for index, roll := range rolls {
-		item, ok := content.GetItemDefinition(roll.ItemID)
+		item, ok := items.Get(roll.ItemID)
 		if !ok {
-			continue
+			return nil
 		}
 
-		items = append(items, LootItemInstance{
+		instances = append(instances, LootItemInstance{
 			InstanceID: fmt.Sprintf("%s_item_%d", containerID, index+1),
 			ItemID:     item.ItemID,
-			Name:       item.Name,
-			ItemType:   item.ItemType,
 			Quantity:   roll.Quantity,
 			Definition: item,
 		})
@@ -66,7 +63,7 @@ func NewLootContainer(
 		ZoneID:          zoneID,
 		SourceMonsterID: sourceMonsterID,
 		Position:        position,
-		Items:           items,
+		Items:           instances,
 	}
 }
 

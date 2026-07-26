@@ -99,6 +99,59 @@ func TestTradeWithMerchantFailuresLeavePlayerUnchanged(t *testing.T) {
 	}
 }
 
+func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
+	defaultRegistry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	customItem, _ := defaultRegistry.Items().Get("cloth_hood")
+	customItem.ItemID = "custom_hood"
+	customItem.Name = "Custom Hood"
+	price := 1
+	registry, err := content.NewRegistry(
+		[]content.ItemDefinition{customItem},
+		nil,
+		[]content.NPCDefinition{{
+			NPCID: "custom_shopkeeper", Name: "Custom Shopkeeper",
+			BodyRadius: .35, InteractionDistance: 1, VisualID: "custom_shopkeeper",
+			InteractionType: content.NPCInteractionTypeMerchant, InteractionContentID: "custom_merchant",
+		}},
+		nil, nil, nil, nil, nil,
+		[]content.MerchantDefinition{{
+			ID: "custom_merchant", Greeting: "Welcome.",
+			Items: []content.MerchantItemDefinition{{
+				ItemID: "custom_hood", PlayerBuyPrice: &price, PlayerSellPrice: &price,
+			}},
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state := NewState()
+	state.NPCs["custom_shopkeeper"] = &RuntimeNPC{
+		NPCID: "custom_shopkeeper", ZoneID: ZoneRookGuard2,
+		Position: Position{X: 0, Y: 0}, BodyRadius: .35,
+	}
+	player := &RuntimePlayer{
+		PlayerID: "player", ZoneID: ZoneRookGuard2,
+		Position: Position{X: 0, Y: 1}, CurrentHP: 100, Coins: 1,
+	}
+	state.Players[player.PlayerID] = player
+
+	result, err := state.TradeWithMerchant(MerchantTradeRequest{
+		PlayerID: player.PlayerID, NPCID: "custom_shopkeeper",
+		Direction: MerchantTradeDirectionBuy, ItemID: "custom_hood", Quantity: 1,
+	}, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ItemID != "custom_hood" || len(result.Inventory) != 1 ||
+		result.Inventory[0].ItemID != "custom_hood" {
+		t.Fatalf("custom registry trade failed: %+v", result)
+	}
+}
+
 func merchantTestState(t *testing.T) (*State, *content.Registry, *RuntimePlayer) {
 	t.Helper()
 	registry, err := content.NewDefaultRegistry()
@@ -114,8 +167,7 @@ func merchantTestState(t *testing.T) (*State, *content.Registry, *RuntimePlayer)
 		PlayerID: "player", ZoneID: ZoneRookGuard2, Position: Position{X: 0, Y: 1},
 		CurrentHP: 100, Coins: 2,
 		Inventory: []character.InventoryItem{{
-			InstanceID: "loot-stack", ItemID: "cloth_boots", Name: "Cloth Boots",
-			ItemType: content.ItemTypeBoots, Quantity: 3,
+			InstanceID: "loot-stack", ItemID: "cloth_boots", Quantity: 3,
 		}},
 	}
 	state.Players[player.PlayerID] = player

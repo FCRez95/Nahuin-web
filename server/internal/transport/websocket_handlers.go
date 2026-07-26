@@ -71,10 +71,15 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if !valid {
 		return fail("invalid_quest_progress")
 	}
+	grantedItems, err := protocol.BuildInventorySummary(s.Content.Items(), result.GrantedItems)
+	if err != nil {
+		log.Printf("quest acceptance inventory projection failed: %v", err)
+		return fail("quest_unavailable")
+	}
 	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(
 		payload.RequestID,
 		summary,
-		protocol.BuildInventorySummary(result.GrantedItems),
+		grantedItems,
 		result.NewlyAccepted,
 	))
 }
@@ -209,7 +214,7 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 		result.RewardExperience,
 		result.NewlyCompleted,
 		learnedSkill,
-		protocol.PlayerToProgressionSnapshot(result.Player),
+		protocol.PlayerToProgressionSnapshot(s.Content.Items(), result.Player),
 	))
 }
 
@@ -308,7 +313,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			ctx,
 			player.ZoneID,
 			player.PlayerID,
-			protocol.BuildPlayerJoinedMessage(player),
+			protocol.BuildPlayerJoinedMessage(s.Content.Items(), player),
 		)
 	}
 	return nil
@@ -383,7 +388,7 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 			ctx,
 			result.Player.ZoneID,
 			result.Player.PlayerID,
-			protocol.BuildPlayerJoinedMessage(&result.Player),
+			protocol.BuildPlayerJoinedMessage(s.Content.Items(), &result.Player),
 		)
 	}
 
@@ -500,7 +505,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 				ctx,
 				player.ZoneID,
 				player.PlayerID,
-				protocol.BuildPlayerMovedMessage(player),
+				protocol.BuildPlayerMovedMessage(s.Content.Items(), player),
 			)
 		}
 		return
@@ -637,6 +642,7 @@ func (s *Server) handleEquipItem(ctx context.Context, client *Client, payloadByt
 		playerID,
 		payload.InventoryItemID,
 		content.EquipmentSlot(payload.EquipmentSlot),
+		s.Content.Items(),
 	)
 
 	if success {
@@ -668,6 +674,7 @@ func (s *Server) handleUnequipItem(ctx context.Context, client *Client, payloadB
 	success := s.State.UnequipItem(
 		playerID,
 		content.EquipmentSlot(payload.EquipmentSlot),
+		s.Content.Items(),
 	)
 
 	if success {
@@ -878,7 +885,7 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		return
 	}
 
-	outcome, casted := combat.ProcessPreparedSpellCast(s.State, playerID)
+	outcome, casted := combat.ProcessPreparedSpellCast(s.State, s.Content.Items(), playerID)
 	if !casted {
 		log.Printf("spell_cast ignored. player=%s", playerID)
 		return

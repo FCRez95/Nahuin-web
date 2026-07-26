@@ -56,7 +56,7 @@ func (s *State) AcceptPlayerQuest(
 	if player == nil {
 		return QuestAcceptanceResult{}, fmt.Errorf("player not found")
 	}
-	if registry == nil || registry.Quests() == nil {
+	if registry == nil || registry.Items() == nil || registry.Quests() == nil {
 		return QuestAcceptanceResult{}, fmt.Errorf("content registry is unavailable")
 	}
 	canonical, ok := registry.Quests().Get(definition.QuestID)
@@ -112,7 +112,7 @@ func (s *State) AcceptPlayerQuest(
 		if playerHasItem(player, itemID) {
 			continue
 		}
-		itemDefinition, ok := content.GetItemDefinition(itemID)
+		itemDefinition, ok := registry.Items().Get(itemID)
 		if !ok {
 			return QuestAcceptanceResult{}, fmt.Errorf("acceptance item %q is unavailable", itemID)
 		}
@@ -120,8 +120,6 @@ func (s *State) AcceptPlayerQuest(
 		granted = append(granted, character.InventoryItem{
 			InstanceID: itemDefinition.ItemID,
 			ItemID:     itemDefinition.ItemID,
-			Name:       itemDefinition.Name,
-			ItemType:   itemDefinition.ItemType,
 			Quantity:   1,
 		})
 	}

@@ -17,12 +17,13 @@ func TestEquipmentSkillBonusesRequireLearnedSkills(t *testing.T) {
 	stats := NewBasePlayerStats()
 	level := Progress{Level: 1, ExperienceToNext: ExperienceToNextCharacterLevel(1)}
 	equipment := content.PlayerEquipment{OffHand: "wooden_shield"}
-	unlearned := CalculatePlayerFinalBattleStats(stats, level, equipment, true)
+	items := mustDefaultItemRegistry(t)
+	unlearned := CalculatePlayerFinalBattleStats(stats, level, equipment, items)
 	if unlearned.Defense != 4 {
 		t.Fatalf("Wooden Shield flat defense changed: %+v", unlearned)
 	}
 	stats.Skills.Shield = NewProgressPointer(1, ExperienceToNextSkillLevel(1))
-	learned := CalculatePlayerFinalBattleStats(stats, level, equipment, true)
+	learned := CalculatePlayerFinalBattleStats(stats, level, equipment, items)
 	if learned.Defense <= unlearned.Defense {
 		t.Fatalf("learned Shield bonus was not activated: before=%v after=%v", unlearned.Defense, learned.Defense)
 	}

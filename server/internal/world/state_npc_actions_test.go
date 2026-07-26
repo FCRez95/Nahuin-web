@@ -30,7 +30,7 @@ func TestPerformNPCActionHealsOnlyMissingHP(t *testing.T) {
 	state, registry := npcActionTestState(t, player)
 
 	before := copyRuntimePlayer(player)
-	maxHP := PlayerFinalBattleStats(player, now.UnixMilli()).MaxHP
+	maxHP := PlayerFinalBattleStats(player, registry.Items(), now.UnixMilli()).MaxHP
 	result, err := state.PerformNPCAction(
 		player.PlayerID, content.NPCIDRookGuardHealer, content.NPCActionIDHeal, registry, now,
 	)
@@ -57,9 +57,9 @@ func TestPerformNPCActionFullAndAboveMaximumAreNonReducingSuccesses(t *testing.T
 	for _, offset := range []int{0, 15} {
 		t.Run(map[bool]string{true: "full", false: "above"}[offset == 0], func(t *testing.T) {
 			player := npcActionTestPlayer()
-			maxHP := PlayerFinalBattleStats(player, 0).MaxHP
-			player.CurrentHP = maxHP + offset
 			state, registry := npcActionTestState(t, player)
+			maxHP := PlayerFinalBattleStats(player, registry.Items(), 0).MaxHP
+			player.CurrentHP = maxHP + offset
 
 			result, err := state.PerformNPCAction(
 				player.PlayerID, content.NPCIDRookGuardHealer, content.NPCActionIDHeal,

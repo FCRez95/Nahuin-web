@@ -96,7 +96,7 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 		if !ok {
 			return Result{}, fmt.Errorf("NPC %q references missing merchant %q", npc.NPCID, npcDefinition.InteractionContentID)
 		}
-		merchant, err := protocol.BuildMerchantInteractionPayload(definition, player)
+		merchant, err := protocol.BuildMerchantInteractionPayload(service.Registry.Items(), definition, player)
 		if err != nil {
 			return Result{}, err
 		}

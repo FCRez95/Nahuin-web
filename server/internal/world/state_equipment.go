@@ -5,7 +5,12 @@ import (
 	"nahuin/server/internal/content"
 )
 
-func (s *State) EquipItem(playerID string, inventoryItemID string, slot content.EquipmentSlot) bool {
+func (s *State) EquipItem(
+	playerID string,
+	inventoryItemID string,
+	slot content.EquipmentSlot,
+	items *content.ItemRegistry,
+) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -15,6 +20,7 @@ func (s *State) EquipItem(playerID string, inventoryItemID string, slot content.
 	}
 
 	return character.EquipItem(
+		items,
 		&player.Inventory,
 		&player.Equipment,
 		player.CharacterLevel,
@@ -23,7 +29,11 @@ func (s *State) EquipItem(playerID string, inventoryItemID string, slot content.
 	)
 }
 
-func (s *State) UnequipItem(playerID string, slot content.EquipmentSlot) bool {
+func (s *State) UnequipItem(
+	playerID string,
+	slot content.EquipmentSlot,
+	items *content.ItemRegistry,
+) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -33,6 +43,7 @@ func (s *State) UnequipItem(playerID string, slot content.EquipmentSlot) bool {
 	}
 
 	return character.UnequipItem(
+		items,
 		&player.Inventory,
 		&player.Equipment,
 		slot,
