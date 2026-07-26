@@ -14,12 +14,14 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 ## Progress
 
-- [x] (2026-07-26 01:44Z) Read `AGENTS.md`, `.agent/PLANS.MD`, the completed content-source and merchant ExecPlans, and the current content, character, combat, world, protocol, transport, persistence, client item-view, documentation, and test paths.
+- [x] (2026-07-26 01:44Z) Read `AGENTS.md`, `.agent/PLANS.md`, the completed content-source and merchant ExecPlans, and the current content, character, combat, world, protocol, transport, persistence, client item-view, documentation, and test paths.
 - [x] (2026-07-26 01:44Z) Confirmed the approved design: one unified inventory; aggregate-owned immutable item definitions; `ItemKind` values for equipment, consumable, and ingredient; `EquipmentType` replacing the misleading equipment-only `ItemType`; common descriptions; nested equipment and consumable definitions; unchanged stack and instance-ID semantics; and no new item or item-use behavior in this plan.
 - [x] (2026-07-26 01:44Z) Mapped every current global item lookup, including the less obvious battle-stat, movement-speed, healing, spell, persistence, quest-reward, monster-loot, merchant, and protocol paths.
 - [x] (2026-07-26 01:44Z) Verified the authoring baseline. Every non-combat Go package passes. The full Go sweep retains exactly the four previously documented action-six weapon-lesson failures. All 17 client test files and 42 tests pass, TypeScript passes, and the production build transforms 819 modules with only the existing large-chunk warning. The worktree was clean before this plan file was created.
 - [x] (2026-07-26 01:44Z) Created this implementation-ready ExecPlan. No application code, test behavior, database schema, map data, item asset, or active documentation was changed.
 - [x] (2026-07-26 02:30Z) Revised the plan after review: aligned milestone audits with their migration boundaries, added an exact client proxy command and Supabase prerequisites, removed the dormant two-handed field from the target schema, restricted equipment weapons to the four currently supported item weapon skills, and explicitly deferred immutable loot-table ownership while retaining startup and runtime defenses.
+- [x] (2026-07-26 03:00Z) Revised the plan after a second review: made current slot validation exact while leaving the schema extensible for future dual wielding, narrowed prepared-spell and monster-status consumers to `*content.ItemRegistry`, made unknown inventory projection an explicit propagated error, and added exact pre-refactor battle-stat characterization vectors.
+- [ ] Before Milestone 1: add and run the pre-refactor battle-stat characterization test against the current signatures and record its passing output.
 - [ ] Milestone 1: define the final item model and immutable registry, install it in `content.Registry`, and move cross-catalog validation to the aggregate construction boundary.
 - [ ] Milestone 2: migrate every authoritative server consumer from global lookups to the installed item registry and simplify runtime inventory and loot records.
 - [ ] Milestone 3: migrate the TypeScript contract and shared item presentation, add descriptions, preserve current actions, update architecture documentation, and complete all regression and manual acceptance checks.
@@ -40,6 +42,9 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 - Observation: Equipment-derived battle statistics hide a global content dependency several layers below the server.
   Evidence: `character.CalculatePlayerFinalBattleStats` calls package-level equipment helpers, `world.PlayerFinalBattleStats` calls that function, and snapshots, movement speed, player attacks, monster attacks, healing, and spells call the world or character helper. Removing the global lookup therefore requires explicit item-registry propagation through these paths, not only edits in `content`.
+
+- Observation: `AllowedSlots` is executable authority, not presentation-only metadata.
+  Evidence: `character.EquipItem` accepts a requested slot when `ItemDefinition.CanEquipIn` finds it in `AllowedSlots`, and `PlayerEquipment.SetItemIDForSlot` then writes any recognized slot. Without exact catalog validation, a malformed helmet containing both `head` and `main_hand` would be equippable in the main hand.
 
 - Observation: Most top-level gameplay services already possess the aggregate registry.
   Evidence: `transport.Server` stores `Content *content.Registry`; world movement, NPC actions, merchants, runtime validation, quest acceptance, player auto-attacks, monster attacks, interaction, world snapshots, and character summaries already accept the aggregate registry. Prepared spells, monster status effects, equipment mutation, and several projection helpers are the principal signatures that still need the dependency added.
@@ -64,6 +69,12 @@ A player can observe the finished result by opening the Character Menu's Equipme
 
 - Observation: The protocol already sends complete item definitions in every important private item view.
   Evidence: `InventoryItemSummary`, `MerchantCatalogItemPayload`, and `LootItemInstance` include `content.ItemDefinition`; `CharacterSummaryResponse.EquippedItems` also contains definitions. Runtime inventory does not need to duplicate presentation fields for the client to render an item.
+
+- Observation: Inventory projection currently has inconsistent unknown-item handling.
+  Evidence: `protocol.BuildInventorySummary` silently skips a runtime row when the global lookup fails. Merchant projection notices the shortened result through a separate length check, while Character Summary and quest-grant projection can return a partial inventory. The final shared helper must return an error so every caller follows one no-omission rule.
+
+- Observation: Existing battle-stat tests do not characterize the complete result before the dependency refactor.
+  Evidence: `server/internal/character/battle_stats_learning_test.go` checks one exact unlearned shield defense and one relative learned-shield increase, but it does not lock the complete `FinalBattleStats` vector for the base, starter, weapon-only, or shield-only loadout.
 
 - Observation: The shared client item renderer assumes every definition is equipment.
   Evidence: `client/src/game-new/ui/itemDetails.ts` reads `itemType`, required level, allowed slots, attack values, weapon skill, the dormant `twoHanded` flag, and skill bonuses without a kind check. `CharacterController` and `targetSlotForInventoryItem` also read top-level `allowedSlots`. No production item sets `twoHanded`, and no server equipment rule gives it gameplay meaning.
@@ -137,6 +148,22 @@ A player can observe the finished result by opening the Character Menu's Equipme
 - Decision: Use one exact server/client port pairing in manual validation and distinguish credential-free checks from the authenticated persistence walkthrough.
   Rationale: The server smoke command binds port 18080 while Vite otherwise proxies to 8080. Authenticated entry and save-and-reconnect also require configured Supabase client and server credentials, so those steps cannot be claimed when only the health check and automated tests ran.
   Date/Author: 2026-07-25 / Codex.
+
+- Decision: Require exactly one currently supported slot for every equipment definition: helmet/head, chest/chest, legs/legs, boots/feet, shield/off hand, and weapon/main hand.
+  Rationale: The server trusts `AllowedSlots` when equipping, so authoring discipline alone cannot provide a validated catalog. Keeping the field as a slice preserves the model needed for future dual wielding; that feature will expand the weapon rule to off hand or both hands together with the required equip, stat, and combat behavior.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Pass `*content.ItemRegistry`, not the aggregate `*content.Registry`, to prepared-spell and monster-status processing.
+  Rationale: These combat paths need item definitions for final-stat calculation and loot materialization but do not consume quests, NPCs, dialogues, or merchants. The server remains the aggregate owner and supplies `s.Content.Items()` as the narrow explicit dependency.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Make inventory projection return and propagate an error for every unknown item rather than filtering invalid rows.
+  Rationale: Runtime validation is not performed before every projection, and a partial private inventory can conceal an authoritative-state defect. One fallible helper gives Character, quest, and merchant responses the same fail-closed behavior and identifying diagnostic.
+  Date/Author: 2026-07-25 / User and Codex.
+
+- Decision: Add exact battle-stat characterization tests before changing item lookup or function signatures.
+  Rationale: Numeric before/after assertions independently prove that explicit registry injection preserves current combat semantics; a later test written only after the refactor could accidentally encode changed behavior as the new expectation.
+  Date/Author: 2026-07-25 / User and Codex.
 
 - Decision: Remove `Name` and `ItemType` from runtime `character.InventoryItem`.
   Rationale: They are derived presentation data, are not persisted, and can disagree with canonical content. `InstanceID`, `ItemID`, and `Quantity` are the complete current runtime stack record.
@@ -295,7 +322,9 @@ Construction validates each definition, rejects duplicate item IDs, deep-copies 
 
 Common validation requires a trimmed non-empty item ID through the existing identifier helper, a required trimmed name within the existing short-content limit, a required trimmed description within the existing dialogue-text limit, and one valid item kind.
 
-Equipment validation requires a valid equipment type, required level of at least one, a non-empty set of valid unique equipment slots, finite non-negative attack/defense/timing/range values, and non-negative skill bonuses. Preserve the established slot contract: helmet to head, chest to chest, legs to legs, boots to feet, shield to off hand, and weapon to main hand. A weapon requires positive attack interval and range, and its weapon skill must be exactly `WeaponSkillAxeFighting`, `WeaponSkillSwordFighting`, `WeaponSkillClubFighting`, or `WeaponSkillDistanceFighting`. `WeaponSkillMagic` and `WeaponSkillUnarmedCombat` are known progression values but are not valid equipped-weapon skills. Non-weapons retain zero attack interval/range and the existing empty or `WeaponSkillNone` value. Remove the current unused `TwoHanded` field rather than carrying unsupported two-handed data into the new model; remove the corresponding TypeScript field and detail row as part of the coordinated wire migration.
+Equipment validation requires a valid equipment type, required level of at least one, exactly one valid equipment slot, finite non-negative attack/defense/timing/range values, and non-negative skill bonuses. Enforce `len(AllowedSlots) == 1` and these exact current mappings: helmet to `EquipmentSlotHead`, chest to `EquipmentSlotChest`, legs to `EquipmentSlotLegs`, boots to `EquipmentSlotFeet`, shield to `EquipmentSlotOffHand`, and weapon to `EquipmentSlotMainHand`. Reject both a wrong slot and an extra otherwise-valid slot. `AllowedSlots` intentionally remains a slice so a future dual-wield feature can expand the weapon rule to off hand or both hands when its equip, stat, and combat behavior exists; do not accept that unsupported state in this plan.
+
+A weapon requires positive attack interval and range, and its weapon skill must be exactly `WeaponSkillAxeFighting`, `WeaponSkillSwordFighting`, `WeaponSkillClubFighting`, or `WeaponSkillDistanceFighting`. `WeaponSkillMagic` and `WeaponSkillUnarmedCombat` are known progression values but are not valid equipped-weapon skills. Non-weapons retain zero attack interval/range and the existing empty or `WeaponSkillNone` value. Remove the current unused `TwoHanded` field rather than carrying unsupported two-handed data into the new model; remove the corresponding TypeScript field and detail row as part of the coordinated wire migration.
 
 Consumable validation requires `HealthRestoreAmount > 0`. Ingredient validation has no kind-specific scalar yet.
 
@@ -424,6 +453,30 @@ Nil or missing registries fail closed: no equipped definitions, no shield or wea
 
 Change `character.CalculatePlayerFinalBattleStats` to receive the installed `*content.ItemRegistry` and derive equipment bonuses, main-hand weapon, and shield presence from it. Remove the separate caller-authored `hasShield` argument so one registry owns all three interpretations. Change `world.PlayerFinalBattleStats` to receive the item registry as well.
 
+Before changing either function or any content lookup, add `server/internal/character/battle_stats_characterization_test.go` against the current signature. Use `character.NewBasePlayerStats()`, character level one, no learned skills, and table-driven fixtures that assert the complete `FinalBattleStats` value. Under the old signature, pass `hasShield == true` only for the starter and wooden-shield-only fixtures and `false` for the no-equipment and training-axe-only fixtures. Compare floating-point fields with a small test tolerance. Lock these exact vectors:
+
+    no equipment:
+      MaxHP 100, MaxMana 100, AttackPower 1, Defense 1,
+      DodgeChance 0.02, BlockChance 0.01,
+      AttackInterval 3.0, AttackRange 1, MovementSpeed 1
+
+    starter loadout from content.NewStarterEquipment():
+      MaxHP 100, MaxMana 100, AttackPower 7, Defense 9,
+      DodgeChance 0.01, BlockChance 0.02,
+      AttackInterval 2.7, AttackRange 1, MovementSpeed 1
+
+    wooden shield only:
+      MaxHP 100, MaxMana 100, AttackPower 1, Defense 4,
+      DodgeChance 0.01, BlockChance 0.02,
+      AttackInterval 3.0, AttackRange 1, MovementSpeed 1
+
+    training axe only:
+      MaxHP 100, MaxMana 100, AttackPower 7, Defense 1,
+      DodgeChance 0.02, BlockChance 0.01,
+      AttackInterval 2.7, AttackRange 1, MovementSpeed 1
+
+Run and record this test while it still exercises the pre-refactor global lookup and `hasShield` argument. During Milestone 2, migrate only its dependency setup and call signature to the constructed item registry. Do not change the expected vectors.
+
 Thread that explicit dependency through:
 
 - movement-speed validation in `server/internal/world/state_players.go`;
@@ -458,22 +511,25 @@ In `server/internal/world`:
 In `server/internal/combat`:
 
 - Continue using the registry already supplied to player and monster attack processing.
-- Add `*content.Registry` to `ProcessPreparedSpellCast` and `ProcessMonsterStatusEffects`.
+- Add `*content.ItemRegistry` to `ProcessPreparedSpellCast` and `ProcessMonsterStatusEffects`.
 - Pass the item registry to final-stat calculations and loot-container creation.
-- Change `createLootContainerForMonsterLocked` to receive the installed item registry or aggregate registry rather than reading defaults.
-- Update the game loop and WebSocket spell handler to pass `Server.Content`.
+- Change `createLootContainerForMonsterLocked` to receive the installed item registry rather than reading defaults.
+- Update the game loop and WebSocket spell handler to pass `s.Content.Items()`, not the aggregate registry.
 
 In `server/internal/protocol`:
 
 - `PlayerToSnapshot`, `PlayerToProgressionSnapshot`, `BuildPlayerJoinedMessage`, and `BuildPlayerMovedMessage` receive the item registry.
-- `BuildWorldSnapshot` and `BuildCharacterSummaryResponse` use `registry.Items()` internally.
-- `BuildInventorySummary` receives `*content.ItemRegistry`.
+- `BuildWorldSnapshot` uses `registry.Items()` internally.
+- `BuildCharacterSummaryResponse` continues receiving the aggregate registry because it also projects quests, but now returns `(CharacterSummaryResponse, error)` and propagates inventory projection failure.
+- `BuildInventorySummary` has the exact signature `func BuildInventorySummary(items *content.ItemRegistry, inventory []character.InventoryItem) ([]InventoryItemSummary, error)`. A nil registry or unknown item ID returns an identifying error and no partial summary.
 - `BuildMerchantInteractionPayload` receives `*content.ItemRegistry`; interaction passes `service.Registry.Items()`.
-- Merchant trade response construction resolves returned inventory with the same server registry.
+- Merchant interaction and trade response construction resolve returned inventory with the same server registry and propagate the shared projection error instead of comparing result lengths.
+- Quest acceptance projects granted items with the same helper. If projection fails, log the internal error and do not send a partial success payload.
 
 In `server/internal/transport`:
 
 - Pass `s.Content.Items()` or `s.Content` through equipment, spell, movement, summary, join/move, game-loop, quest-grant, merchant, and snapshot builders as their final signatures require.
+- Treat Character Summary inventory projection failure as an internal server error and do not encode a partial response. Preserve existing user-safe failure messages for WebSocket quest and merchant flows while logging the identifying internal projection error.
 - Do not construct a default registry in a request handler.
 - Keep current equip/unequip wire messages and `character_refresh_required` behavior unchanged.
 
@@ -593,7 +649,7 @@ Create the final `ItemKind`, `EquipmentType`, nested definition types, item vali
 
 Move quest and merchant item-existence validation to the aggregate cross-reference pass. Add default monster-loot validation against the constructed default item registry without creating a separate loot registry. Convert equipment lookup/stat helpers to item-registry methods.
 
-Create `server/internal/content/item_registry_test.go` with focused coverage. Prove valid synthetic equipment, consumable, and ingredient definitions; every invalid discriminator/pointer combination; invalid IDs/names/descriptions; invalid equipment types/slots/levels/stats/weapon rules; rejection of magic and unarmed-combat equipment weapons; non-positive consumable healing; duplicate IDs; deterministic `All`; nil behavior; exact production count/order/content; and deep isolation of constructor inputs, `Get`, and `All`, including nested pointers and the allowed-slot slice.
+Create `server/internal/content/item_registry_test.go` with focused coverage. Prove valid synthetic equipment, consumable, and ingredient definitions; every invalid discriminator/pointer combination; invalid IDs/names/descriptions; invalid equipment types/slots/levels/stats/weapon rules; exact one-slot mappings for all six equipment types; rejection of both a wrong slot and an additional otherwise-valid slot; rejection of magic and unarmed-combat equipment weapons; non-positive consumable healing; duplicate IDs; deterministic `All`; nil behavior; exact production count/order/content; and deep isolation of constructor inputs, `Get`, and `All`, including nested pointers and the allowed-slot slice.
 
 Update quest and merchant tests so their standalone registries test structural rules and aggregate registry tests prove missing item cross-references. Prove all current quest rewards, Shop Keeper entries, starter equipment IDs, equipped slots, and default monster loot IDs resolve to equipment definitions.
 
@@ -601,13 +657,13 @@ At the end of this milestone, `server/internal/content` passes with the final mo
 
 ### Milestone 2: Migrate authoritative server consumers and runtime records
 
-Thread the installed item registry through character equipment and battle-stat helpers, world equipment and final stats, movement, healing, combat, spell/status processing, loot materialization, quest grants, merchant trades, runtime validation, persistence save validation, interaction merchant projection, protocol summaries, snapshots, WebSocket handlers, and the game loop. Use the aggregate already owned by the server and services; never reconstruct defaults below startup. Add a focused loot-materialization test proving an unknown synthetic roll is rejected by the runtime guard even though the authored defaults are validated during startup.
+First migrate the already-passing battle-stat characterization test from the old signature to the constructed default item registry without changing any expected value. Then thread the installed item registry through character equipment and battle-stat helpers, world equipment and final stats, movement, healing, combat, spell/status processing, loot materialization, quest grants, merchant trades, runtime validation, persistence save validation, interaction merchant projection, protocol summaries, snapshots, WebSocket handlers, and the game loop. Use the aggregate already owned by the server and services; never reconstruct defaults below startup. Prepared-spell and monster-status processing receive only `*content.ItemRegistry`, supplied as `s.Content.Items()`. Add a focused loot-materialization test proving an unknown synthetic roll is rejected by the runtime guard even though the authored defaults are validated during startup.
 
 Remove `Name` and `ItemType` from `InventoryItem`, remove load-time hydration, simplify all inventory construction, and remove duplicated name/equipment type from `LootItemInstance`. Preserve stack/instance behavior and every current durable row.
 
-Update all Go tests for new signatures and shapes. Add regression coverage that two independently constructed aggregate registries can contain different same-ID item definitions and that projections, equipment stats, runtime validation, merchants, loot, and persistence use the explicitly supplied registry rather than a hidden default. This is the key proof that global ownership is gone.
+Update all Go tests for new signatures and shapes. Add regression coverage that two independently constructed aggregate registries can contain different same-ID item definitions and that projections, equipment stats, runtime validation, merchants, loot, and persistence use the explicitly supplied registry rather than a hidden default. Add protocol tests proving `BuildInventorySummary` returns no partial result for an unknown ID and that Character Summary, quest-grant, merchant-interaction, and trade call paths propagate that error. This is the key proof that global ownership is gone and malformed runtime inventory is never hidden.
 
-Run formatting plus the content, character, world, combat, interaction, persistence, protocol, questflow, and transport suites. Compare equipment final stats before/after for the starter loadout and representative weapon/shield configurations. Prove default loot still materializes all four existing item IDs and pickup stacks them.
+Run formatting plus the content, character, world, combat, interaction, persistence, protocol, questflow, and transport suites. The four exact battle-stat vectors recorded before refactoring must pass unchanged through the new registry-backed signatures. Prove default loot still materializes all four existing item IDs and pickup stacks them.
 
 At the end of this milestone, the Go server builds against the final catalog and the existing database schema. The checked-in TypeScript client still needs the coordinated wire update in Milestone 3 and must not be deployed against this intermediate server.
 
@@ -633,6 +689,18 @@ Expected before implementation after this plan file is created:
     ?? .agent/09-item-catalog-foundation.md
 
 If the plan is committed first, the expected output is the clean branch line only. Preserve unrelated changes that appear later.
+
+Before editing the content model or any lookup signature, add the characterization test described under Target Registry-Backed Equipment Helpers, then run:
+
+    cd /Users/fabiorezende/Documents/gihub/Nahuin-web/server
+    gofmt -w internal/character/battle_stats_characterization_test.go
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/character -run TestCalculatePlayerFinalBattleStatsCharacterization -count=1
+
+Expected:
+
+    ok   nahuin/server/internal/character
+
+Record that this passing run used the pre-refactor `CalculatePlayerFinalBattleStats` signature and global catalog. If any listed vector differs, stop and reconcile the plan with the current baseline before changing production code; do not rewrite an expected value merely to make the test pass.
 
 For Milestone 1, edit the content model, registry, sources, validation, and tests, then run:
 
@@ -788,6 +856,7 @@ Catalog acceptance:
 
 - `content.NewDefaultRegistry().Items().All()` contains exactly the ten existing definitions sorted by item ID.
 - All ten are equipment and contain the exact IDs, names, descriptions, equipment types, slots, levels, combat values, weapon skills, and skill bonuses specified here.
+- Every equipment definition has exactly one allowed slot with the current exact mapping: helmet/head, chest/chest, legs/legs, boots/feet, shield/off hand, and weapon/main hand. A wrong slot or an extra otherwise-valid slot fails registry construction.
 - The dormant `TwoHanded`/`twoHanded` field and its client detail row no longer exist; no two-handed item behavior is introduced.
 - No production consumable or ingredient exists.
 - Invalid common fields, invalid kind/nested combinations, malformed equipment, malformed consumables, and duplicate item IDs fail construction.
@@ -808,6 +877,7 @@ Cross-reference acceptance:
 Inventory and persistence acceptance:
 
 - Runtime inventory contains only instance ID, item ID, and quantity.
+- `BuildInventorySummary` returns an error and no partial summary for a nil registry or any unknown item ID; no Character, quest, or merchant projection silently omits the row.
 - Inventory remains one stack per item ID and quantity operations retain existing partial/exact behavior.
 - Current instance IDs remain unchanged during ordinary runtime operations and are still allowed to change after persistence/reconnect.
 - Supabase load uses the row UUID as current instance ID and does not hydrate derived fields.
@@ -819,9 +889,14 @@ Equipment and stat acceptance:
 
 - Every existing item can be equipped only in its current allowed slot and at its current required level.
 - Non-equipment definitions fail `CanEquipIn`, `IsWeapon`, and `IsShield`.
-- Starter equipment produces the exact pre-refactor final battle stats.
+- The pre-refactor characterization test passes before lookup changes and retains the same expectations after registry injection.
+- No equipment produces `{MaxHP:100, MaxMana:100, AttackPower:1, Defense:1, DodgeChance:0.02, BlockChance:0.01, AttackInterval:3.0, AttackRange:1, MovementSpeed:1}`.
+- Starter equipment produces `{MaxHP:100, MaxMana:100, AttackPower:7, Defense:9, DodgeChance:0.01, BlockChance:0.02, AttackInterval:2.7, AttackRange:1, MovementSpeed:1}`.
+- Wooden shield only produces `{MaxHP:100, MaxMana:100, AttackPower:1, Defense:4, DodgeChance:0.01, BlockChance:0.02, AttackInterval:3.0, AttackRange:1, MovementSpeed:1}`.
+- Training axe only produces `{MaxHP:100, MaxMana:100, AttackPower:7, Defense:1, DodgeChance:0.02, BlockChance:0.01, AttackInterval:2.7, AttackRange:1, MovementSpeed:1}`.
 - Weapon attack intervals/ranges and weapon-skill XP selection remain exact.
 - Equipment weapon definitions accept only axe, sword, club, or distance fighting; magic and unarmed combat are rejected as equipped-weapon skills.
+- `ProcessPreparedSpellCast` and `ProcessMonsterStatusEffects` receive the installed `*content.ItemRegistry`; their callers pass `s.Content.Items()` rather than the unrelated aggregate content registry.
 - Shield defense, skill bonus, dodge/block relationship, player movement speed, healing maximum, spell healing, and buffed stats remain exact.
 - Dead-player equipment rejection and current equip/unequip request/refresh behavior remain unchanged.
 
@@ -908,7 +983,7 @@ Authoring baseline:
     ✓ built in 28.31s
     (!) Some chunks are larger than 500 kB after minification.
 
-Append concise implementation evidence here after each milestone. Include item count and deep-copy tests, explicit-registry fixture proof, representative before/after final stats, loot validation, persistence no-diff evidence, client test/build output, real server health, and manual Character/Loot/Shop observations. Do not paste full noisy logs.
+Append concise implementation evidence here after each milestone. Include item count and deep-copy tests, exact-slot rejection tests, the pre-refactor and post-migration runs of the four battle-stat vectors, explicit-registry fixture proof, inventory-projection error propagation, loot validation, persistence no-diff evidence, client test/build output, real server health, and manual Character/Loot/Shop observations. Do not paste full noisy logs.
 
 ## Interfaces and Dependencies
 
@@ -963,6 +1038,29 @@ The final runtime inventory value is:
         Quantity   int
     }
 
+The final narrow combat and projection interfaces include:
+
+    combat.ProcessPreparedSpellCast(
+        state *world.State,
+        items *content.ItemRegistry,
+        playerID string,
+    ) (combat.SpellCastOutcome, bool)
+
+    combat.ProcessMonsterStatusEffects(
+        state *world.State,
+        items *content.ItemRegistry,
+    ) combat.MonsterStatusEffectsResult
+
+    protocol.BuildInventorySummary(
+        items *content.ItemRegistry,
+        inventory []character.InventoryItem,
+    ) ([]protocol.InventoryItemSummary, error)
+
+    protocol.BuildCharacterSummaryResponse(
+        registry *content.Registry,
+        player *world.RuntimePlayer,
+    ) (protocol.CharacterSummaryResponse, error)
+
 The persistence saver receives the same installed item authority:
 
     persistence.NewSupabaseRuntimeCharacterSaverFromEnv(
@@ -993,3 +1091,5 @@ Keep item prices in `MerchantDefinition`, not `ItemDefinition`. Keep item quanti
 Plan revision note (2026-07-26 01:44Z): Created the initial implementation-ready Item Catalog Foundation ExecPlan from the approved design. It aggregates an immutable item registry into `content.Registry`, introduces item kinds and nested equipment/consumable definitions, renames equipment-only `ItemType` to `EquipmentType`, adds exact descriptions to all ten existing items, removes redundant runtime inventory and loot presentation fields, explicitly migrates every authoritative lookup, validates current monster loot against the installed catalog, preserves unified stack and instance-ID semantics, and defers new items, contextual actions, equipment protocol modernization, food recovery, weight, and alchemy. No application code, tests, schema, map, asset, or active documentation changed.
 
 Plan revision note (2026-07-26 02:30Z): Revised the plan after independent review and user decisions. Milestone 1 now audits only the content package while Milestone 2 owns the repository-wide server caller audit. Manual validation now supplies matching server/client ports and states the Supabase credentials and migration prerequisite, with a clearly limited credential-free fallback. The target Go and TypeScript schemas remove the unused two-handed flag and renderer row, while equipment weapon validation names the exact supported axe, sword, club, and distance skills. The exported mutable monster loot tables remain in place by explicit deferral; startup validation is described as an initial-state check, and the runtime unknown-item guard is retained and tested rather than called unreachable. No application code was changed by this revision.
+
+Plan revision note (2026-07-26 03:00Z): Revised the plan after a second independent review and user decisions. Item validation now enforces exactly one current type-specific slot and explains how the slice and rule can expand with future dual wielding. Prepared-spell and monster-status processing receive the narrow installed item registry rather than the aggregate content registry. Inventory projection now returns an identifying error and no partial summary, with propagation defined for Character, quest, and merchant paths. A new pre-refactor characterization checkpoint locks four complete `FinalBattleStats` vectors and carries them unchanged through the signature migration. No application code was changed by this revision.
