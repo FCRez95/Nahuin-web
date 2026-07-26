@@ -266,7 +266,7 @@ func TestInteractResolvesMerchantWithPrivatePlayerState(t *testing.T) {
 	merchant := result.Interaction.Merchant
 	if result.Interaction.Type != content.NPCInteractionTypeMerchant || merchant == nil ||
 		merchant.Coins != 7 || merchant.MerchantID != content.MerchantIDRookGuardShopKeeper ||
-		len(merchant.Items) != 10 || len(merchant.Inventory) != 1 {
+		len(merchant.Items) != 11 || len(merchant.Inventory) != 1 {
 		t.Fatalf("unexpected merchant interaction: %+v", result.Interaction)
 	}
 }

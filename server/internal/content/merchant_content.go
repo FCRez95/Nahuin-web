@@ -41,6 +41,7 @@ func merchantContent() contentDefinitions {
 				item("training_club"),
 				item("training_spear"),
 				item("wooden_shield"),
+				item("weak_health_potion"),
 			},
 		}},
 	}

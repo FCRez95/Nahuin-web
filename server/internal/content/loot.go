@@ -46,6 +46,12 @@ var MonsterLootTables = map[string][]LootTableEntry{
 			MinQuantity: 1,
 			MaxQuantity: 1,
 		},
+		{
+			ItemID:      "redvein_root",
+			DropChance:  0.25,
+			MinQuantity: 1,
+			MaxQuantity: 1,
+		},
 	},
 }
 

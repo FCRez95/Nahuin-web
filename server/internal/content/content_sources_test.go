@@ -93,7 +93,7 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		{
 			name:        "items",
 			definitions: itemContent(),
-			counts:      [9]int{10, 0, 0, 0, 0, 0, 0, 0, 0},
+			counts:      [9]int{12, 0, 0, 0, 0, 0, 0, 0, 0},
 		},
 		{
 			name:        "gateway crystal",
@@ -141,7 +141,8 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	}
 
 	items := tests[0].definitions
-	if len(items.items) != 10 || items.items[0].ItemID != "cloth_hood" {
+	if len(items.items) != 12 || items.items[0].ItemID != "cloth_hood" ||
+		items.items[10].ItemID != "weak_health_potion" || items.items[11].ItemID != "redvein_root" {
 		t.Fatalf("unexpected item membership: %+v", items.items)
 	}
 
@@ -204,7 +205,7 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.Items().All()) != 10 || len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 8 ||
+	if len(registry.Items().All()) != 12 || len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 8 ||
 		len(registry.Dialogues().All()) != 35 || len(registry.Dialogues().Sets()) != 9 ||
 		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 ||
 		len(registry.ActionDialogues().All()) != 1 || len(registry.Merchants().All()) != 1 {

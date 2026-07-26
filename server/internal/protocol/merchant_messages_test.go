@@ -23,10 +23,19 @@ func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if interaction.Coins != 1_000 || len(interaction.Items) != 10 ||
+	if interaction.Coins != 1_000 || len(interaction.Items) != 11 ||
 		interaction.Items[0].Definition.ItemID != "cloth_hood" ||
 		len(interaction.Inventory) != 1 {
 		t.Fatalf("unexpected interaction: %+v", interaction)
+	}
+	potion := interaction.Items[10]
+	if potion.Definition.ItemID != "weak_health_potion" ||
+		potion.Definition.ItemKind != content.ItemKindConsumable ||
+		potion.Definition.Consumable == nil ||
+		potion.Definition.Consumable.HealthRestoreAmount != 25 ||
+		potion.PlayerBuyPrice == nil || *potion.PlayerBuyPrice != 1 ||
+		potion.PlayerSellPrice == nil || *potion.PlayerSellPrice != 1 {
+		t.Fatalf("unexpected potion projection: %+v", potion)
 	}
 	message, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{}, NPCInteractionPayload{
 		Type: content.NPCInteractionTypeMerchant, Merchant: &interaction,

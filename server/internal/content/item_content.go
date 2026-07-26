@@ -131,6 +131,17 @@ func itemContent() contentDefinitions {
 					},
 				},
 			),
+			consumableItem(
+				"weak_health_potion",
+				"Weak Health Potion",
+				"A small vial of crimson tonic that restores a modest amount of life.",
+				ConsumableDefinition{HealthRestoreAmount: 25},
+			),
+			ingredientItem(
+				"redvein_root",
+				"Redvein Root",
+				"A tough root threaded with crimson veins and valued for alchemical study.",
+			),
 		},
 	}
 }
@@ -147,5 +158,29 @@ func equipmentItem(
 		Description: description,
 		ItemKind:    ItemKindEquipment,
 		Equipment:   &equipment,
+	}
+}
+
+func consumableItem(
+	itemID string,
+	name string,
+	description string,
+	consumable ConsumableDefinition,
+) ItemDefinition {
+	return ItemDefinition{
+		ItemID:      itemID,
+		Name:        name,
+		Description: description,
+		ItemKind:    ItemKindConsumable,
+		Consumable:  &consumable,
+	}
+}
+
+func ingredientItem(itemID string, name string, description string) ItemDefinition {
+	return ItemDefinition{
+		ItemID:      itemID,
+		Name:        name,
+		Description: description,
+		ItemKind:    ItemKindIngredient,
 	}
 }

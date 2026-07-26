@@ -18,6 +18,7 @@ func TestLootMaterializationUsesSuppliedRegistryAndRejectsUnknownItems(t *testin
 		{ItemID: "cloth_pants", Quantity: 2},
 		{ItemID: "training_axe", Quantity: 1},
 		{ItemID: "wooden_shield", Quantity: 1},
+		{ItemID: "redvein_root", Quantity: 1},
 	}
 	container := NewLootContainer(
 		"container",
@@ -37,8 +38,14 @@ func TestLootMaterializationUsesSuppliedRegistryAndRejectsUnknownItems(t *testin
 			t.Fatalf("loot item %d lost canonical data: %+v", index, item)
 		}
 	}
-	if want := []string{"cloth_boots", "cloth_pants", "training_axe", "wooden_shield"}; !reflect.DeepEqual(gotIDs, want) {
+	if want := []string{"cloth_boots", "cloth_pants", "training_axe", "wooden_shield", "redvein_root"}; !reflect.DeepEqual(gotIDs, want) {
 		t.Fatalf("loot item IDs = %v, want %v", gotIDs, want)
+	}
+	root := container.Items[len(container.Items)-1]
+	if root.Definition.ItemKind != content.ItemKindIngredient ||
+		root.Definition.Name != "Redvein Root" ||
+		root.Definition.Description != "A tough root threaded with crimson veins and valued for alchemical study." {
+		t.Fatalf("ingredient loot lost its canonical definition: %+v", root)
 	}
 
 	if unknown := NewLootContainer(

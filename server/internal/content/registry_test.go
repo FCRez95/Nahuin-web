@@ -44,6 +44,10 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	if !ok || information.Title != "Crys, the Zone Guide" || len(information.Topics) != 10 || information.Topics[0].TopicID != "rookguard_gateway_crystal" || information.Topics[4].TopicID != "shops_and_equipment" {
 		t.Fatalf("unexpected Crys information: %+v", information)
 	}
+	if information.Topics[4].Label != "Shops and items" ||
+		information.Topics[4].Text != "The Shop Keeper in the north-east village hut buys and sells equipment and potions. Sell loot to earn coins, then spend those coins on any item in the current catalog. Open the Menu's Items tab to inspect your inventory and coin balance." {
+		t.Fatalf("unexpected item guidance: %+v", information.Topics[4])
+	}
 	healer, ok := registry.NPCs().Get(NPCIDRookGuardHealer)
 	if !ok || healer.Name != "Healer" || healer.BodyRadius != 0.35 || healer.InteractionDistance != 1 ||
 		healer.VisualID != NPCIDRookGuardHealer || healer.InteractionType != NPCInteractionTypeActionDialogue ||
@@ -57,7 +61,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 		t.Fatalf("unexpected Healer action dialogue: %+v", actionDialogue)
 	}
 	merchant, ok := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
-	if !ok || merchant.Greeting != "Buy what you need, or sell what you no longer need." || len(merchant.Items) != 10 {
+	if !ok || merchant.Greeting != "Buy what you need, or sell what you no longer need." || len(merchant.Items) != 11 {
 		t.Fatalf("unexpected Shop Keeper merchant: %+v", merchant)
 	}
 

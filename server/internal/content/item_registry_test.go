@@ -238,10 +238,12 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 		"cloth_hood",
 		"cloth_pants",
 		"cloth_tunic",
+		"redvein_root",
 		"training_axe",
 		"training_club",
 		"training_spear",
 		"training_sword",
+		"weak_health_potion",
 		"wooden_shield",
 	}
 	if got := itemIDs(registry.Items().All()); !reflect.DeepEqual(got, wantIDs) {
@@ -341,10 +343,34 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 		},
 	}
 	for _, item := range registry.Items().All() {
-		expected := want[item.ItemID]
-		if item.ItemKind != ItemKindEquipment || item.Equipment == nil || item.Consumable != nil ||
-			item.Name != expected.name || item.Description != expected.description ||
-			!reflect.DeepEqual(*item.Equipment, expected.equipment) {
+		expected, isEquipment := want[item.ItemID]
+		if isEquipment {
+			if item.ItemKind != ItemKindEquipment || item.Equipment == nil || item.Consumable != nil ||
+				item.Name != expected.name || item.Description != expected.description ||
+				!reflect.DeepEqual(*item.Equipment, expected.equipment) {
+				t.Fatalf("unexpected production equipment %q: %+v", item.ItemID, item)
+			}
+			continue
+		}
+		switch item.ItemID {
+		case "weak_health_potion":
+			if item.Name != "Weak Health Potion" ||
+				item.Description != "A small vial of crimson tonic that restores a modest amount of life." ||
+				item.ItemKind != ItemKindConsumable ||
+				item.Equipment != nil ||
+				item.Consumable == nil ||
+				item.Consumable.HealthRestoreAmount != 25 {
+				t.Fatalf("unexpected production consumable: %+v", item)
+			}
+		case "redvein_root":
+			if item.Name != "Redvein Root" ||
+				item.Description != "A tough root threaded with crimson veins and valued for alchemical study." ||
+				item.ItemKind != ItemKindIngredient ||
+				item.Equipment != nil ||
+				item.Consumable != nil {
+				t.Fatalf("unexpected production ingredient: %+v", item)
+			}
+		default:
 			t.Fatalf("unexpected production item %q: %+v", item.ItemID, item)
 		}
 	}
@@ -374,17 +400,43 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 	merchant, _ := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
 	for _, entry := range merchant.Items {
 		item, ok := registry.Items().Get(entry.ItemID)
-		if !ok || item.ItemKind != ItemKindEquipment {
+		if !ok {
+			t.Fatalf("merchant item %q did not resolve", entry.ItemID)
+		}
+		if entry.ItemID == "weak_health_potion" {
+			if item.ItemKind != ItemKindConsumable {
+				t.Fatalf("merchant potion resolved to %q", item.ItemKind)
+			}
+		} else if item.ItemKind != ItemKindEquipment {
 			t.Fatalf("merchant item %q did not resolve to equipment", entry.ItemID)
 		}
 	}
 	for monsterType, table := range MonsterLootTables {
 		for _, entry := range table {
 			item, ok := registry.Items().Get(entry.ItemID)
-			if !ok || item.ItemKind != ItemKindEquipment {
+			if !ok {
+				t.Fatalf("monster %q item %q did not resolve", monsterType, entry.ItemID)
+			}
+			if entry.ItemID == "redvein_root" {
+				if monsterType != "wolf" || item.ItemKind != ItemKindIngredient {
+					t.Fatalf("root loot resolved incorrectly: monster=%q item=%+v", monsterType, item)
+				}
+			} else if item.ItemKind != ItemKindEquipment {
 				t.Fatalf("monster %q item %q did not resolve to equipment", monsterType, entry.ItemID)
 			}
 		}
+	}
+	if len(MonsterLootTables["slime"]) != 2 {
+		t.Fatalf("slime loot changed: %+v", MonsterLootTables["slime"])
+	}
+	wolfLoot := MonsterLootTables["wolf"]
+	if len(wolfLoot) != 3 {
+		t.Fatalf("wolf loot count = %d, want 3", len(wolfLoot))
+	}
+	rootLoot := wolfLoot[2]
+	if rootLoot.ItemID != "redvein_root" || rootLoot.DropChance != 0.25 ||
+		rootLoot.MinQuantity != 1 || rootLoot.MaxQuantity != 1 {
+		t.Fatalf("unexpected root loot entry: %+v", rootLoot)
 	}
 }
 

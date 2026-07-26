@@ -103,6 +103,7 @@ func TestDefaultShopKeeperMerchantContentIsCanonical(t *testing.T) {
 	want := []string{
 		"cloth_hood", "cloth_tunic", "cloth_pants", "cloth_boots", "training_sword",
 		"training_axe", "battle_axe", "training_club", "training_spear", "wooden_shield",
+		"weak_health_potion",
 	}
 	if len(merchant.Items) != len(want) {
 		t.Fatalf("catalog size = %d", len(merchant.Items))
