@@ -3,6 +3,8 @@ import type {
   AttackResultMessage,
   CharacterLevelUpMessage,
   CharacterRefreshRequiredMessage,
+  ItemActionFailedMessage,
+  ItemActionSucceededMessage,
   LootContainerMessage,
   LootContainerRemovedMessage,
   MagicSpecializationPointSpendFailedMessage,
@@ -15,6 +17,7 @@ import type {
   NPCInteractionFailedMessage,
   NPCInteractionStartedMessage,
   PlayerCorrectionMessage,
+  PlayerItemEffectAppliedMessage,
   PlayerJoinedMessage,
   PlayerLeftMessage,
   PlayerMovedMessage,
@@ -300,6 +303,15 @@ export class GameClient {
       case "merchant_trade_failed":
         this.merchantController?.applyFailed(message as MerchantTradeFailedMessage);
         return;
+      case "item_action_succeeded":
+        this.applyItemActionSucceeded(message as ItemActionSucceededMessage);
+        return;
+      case "item_action_failed":
+        this.characterController?.applyItemActionFailed(message as ItemActionFailedMessage);
+        return;
+      case "player_item_effect_applied":
+        this.applyPlayerItemEffect(message as PlayerItemEffectAppliedMessage);
+        return;
       case "monster_state":
         this.scene?.applyMonsterState(message as MonsterStateMessage);
         this.targetController?.syncWithScene();
@@ -450,6 +462,38 @@ export class GameClient {
     this.magicController?.refreshCharacterSummary();
   }
 
+  private applyItemActionSucceeded(message: ItemActionSucceededMessage) {
+    const updatedPlayer = this.scene?.applyPlayerSnapshot(message.payload.player);
+    if (updatedPlayer) {
+      this.shell?.setPlayer(updatedPlayer);
+      this.magicController?.syncWithPlayer();
+      if (message.payload.action === "use" && (message.payload.healthRestored ?? 0) > 0) {
+        this.scene?.showFloatingText(
+          updatedPlayer.position,
+          `+${message.payload.healthRestored}`,
+          ITEM_HEALING_COLOR
+        );
+      }
+    }
+    this.characterController?.applyItemActionSucceeded(message);
+  }
+
+  private applyPlayerItemEffect(message: PlayerItemEffectAppliedMessage) {
+    const updatedPlayer = this.scene?.updateRemotePlayerVitals(
+      message.payload.playerId,
+      message.payload.currentHp,
+      message.payload.maxHp
+    );
+    if (!updatedPlayer) {
+      return;
+    }
+    this.scene?.showFloatingText(
+      updatedPlayer.position,
+      `+${message.payload.healthRestored}`,
+      ITEM_HEALING_COLOR
+    );
+  }
+
   private applyCharacterLevelUp(message: CharacterLevelUpMessage) {
     if (!message.payload) return;
     this.applyProgression({
@@ -567,6 +611,8 @@ export class GameClient {
     }
   }
 }
+
+const ITEM_HEALING_COLOR = 0x22c55e;
 
 function formatZoneName(zoneId: string) {
   switch (zoneId) {

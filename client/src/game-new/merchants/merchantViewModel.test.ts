@@ -25,6 +25,13 @@ const definition = (itemId: string, name: string) => ({
     }
   }
 });
+const potion = {
+  itemId: "weak_health_potion",
+  name: "Weak Health Potion",
+  description: "A small vial of crimson tonic that restores a modest amount of life.",
+  itemKind: "consumable" as const,
+  consumable: { healthRestoreAmount: 25 }
+};
 
 describe("merchant view model", () => {
   const merchant: MerchantInteraction = {
@@ -33,17 +40,26 @@ describe("merchant view model", () => {
     coins: 3,
     items: [
       { definition: definition("one", "One"), playerBuyPrice: 1 },
-      { definition: definition("two", "Two"), playerBuyPrice: 2, playerSellPrice: 1 }
+      { definition: definition("two", "Two"), playerBuyPrice: 2, playerSellPrice: 1 },
+      { definition: potion, playerBuyPrice: 1, playerSellPrice: 1 }
     ],
     inventory: [
       { instanceId: "stack-two", quantity: 4, definition: definition("two", "Two") },
+      { instanceId: "potion-stack", quantity: 2, definition: potion },
       { instanceId: "unsupported", quantity: 1, definition: definition("other", "Other") }
     ]
   };
 
-  it("preserves catalog order and filters sell rows", () => {
-    expect(merchantBuyItems(merchant).map((item) => item.definition.itemId)).toEqual(["one", "two"]);
-    expect(merchantSellItems(merchant).map((row) => row.inventoryItem.instanceId)).toEqual(["stack-two"]);
+  it("preserves mixed-category catalog order and filters sell rows by authored availability", () => {
+    expect(merchantBuyItems(merchant).map((item) => item.definition.itemId)).toEqual([
+      "one",
+      "two",
+      "weak_health_potion"
+    ]);
+    expect(merchantSellItems(merchant).map((row) => row.inventoryItem.instanceId)).toEqual([
+      "stack-two",
+      "potion-stack"
+    ]);
   });
 
   it("calculates boundaries, totals, and messages", () => {

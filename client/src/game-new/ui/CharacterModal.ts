@@ -27,14 +27,17 @@ import {
   itemImageUrl
 } from "./itemDetails";
 
-export type CharacterModalTab = "overview" | "equipment" | "magic-marks" | "quests";
+export type CharacterModalTab = "overview" | "items" | "magic-marks" | "quests";
 
 export type CharacterModalState = {
   open: boolean;
   activeTab: CharacterModalTab;
   loading?: boolean;
   error?: string;
-  pendingAction?: boolean;
+  pendingMagicAction?: boolean;
+  itemActionPending?: boolean;
+  itemActionStatus?: string;
+  itemActionStatusTone?: "default" | "error";
   summary?: CharacterSummaryResponse;
   selectedEquipmentSlot?: EquipmentSlot;
   selectedInventoryItemId?: string;
@@ -59,6 +62,7 @@ export type CharacterModalActions = {
   onSpendMagicSpecializationPoint: () => void;
   onEquipSelected: () => void;
   onUnequipSelected: () => void;
+  onUseSelected: () => void;
 };
 
 const equipmentSlots: Array<{
@@ -112,7 +116,7 @@ export class CharacterModal {
               <h2 data-character-title>Menu</h2>
               <nav class="game-client-character-tabs" aria-label="Menu sections">
                 <button type="button" data-character-tab="overview">Overview</button>
-                <button type="button" data-character-tab="equipment">Equipment</button>
+                <button type="button" data-character-tab="items">Items</button>
                 <button type="button" data-character-tab="magic-marks">Magic Marks</button>
 				<button type="button" data-character-tab="quests">Quests</button>
               </nav>
@@ -223,6 +227,11 @@ export class CharacterModal {
 
       if (target?.closest("[data-unequip-selected]")) {
         actions.onUnequipSelected();
+        return;
+      }
+
+      if (target?.closest("[data-use-selected]")) {
+        actions.onUseSelected();
       }
     };
 
@@ -304,7 +313,7 @@ export class CharacterModal {
     }
 		if (this.state.activeTab === "quests") { this.contentEl.append(this.renderQuests(this.state.summary)); return; }
 
-    this.contentEl.append(this.renderEquipment(this.state.summary));
+    this.contentEl.append(this.renderItems(this.state.summary));
   }
 
   private renderHeader() {
@@ -407,7 +416,7 @@ export class CharacterModal {
     return list;
   }
 
-  private renderEquipment(summary: CharacterSummaryResponse) {
+  private renderItems(summary: CharacterSummaryResponse) {
     const view = document.createElement("div");
     view.className = "game-client-character-equipment-view";
 
@@ -599,13 +608,13 @@ export class CharacterModal {
       selectedCrystalMarkId,
       selectedSpecialization,
       selectedPath,
-      Boolean(this.state.pendingAction)
+      Boolean(this.state.pendingMagicAction)
     );
     button.textContent = magicSpecializationActionLabel(
       magic,
       selectedSpecialization,
       selectedPath,
-      Boolean(this.state.pendingAction)
+      Boolean(this.state.pendingMagicAction)
     );
 
     action.append(button);
@@ -816,8 +825,14 @@ export class CharacterModal {
     if (inventoryItem) {
       content.append(
         this.renderItemDetails(inventoryItem.definition, inventoryItem.quantity),
-        this.renderEquipAction(inventoryItem)
+        this.renderContextualItemAction(contextualItemAction({
+          definition: inventoryItem.definition,
+          origin: "inventory",
+          preferredSlot: this.state.selectedEquipmentSlot,
+          pending: this.state.itemActionPending
+        }))
       );
+      this.appendItemActionStatus(content);
       return content;
     }
 
@@ -827,8 +842,14 @@ export class CharacterModal {
     if (selectedSlot && equippedItem) {
       content.append(
         this.renderItemDetails(equippedItem),
-        this.renderUnequipAction(selectedSlot)
+        this.renderContextualItemAction(contextualItemAction({
+          definition: equippedItem,
+          origin: "equipped",
+          equipmentSlot: selectedSlot,
+          pending: this.state.itemActionPending
+        }))
       );
+      this.appendItemActionStatus(content);
       return content;
     }
 
@@ -840,6 +861,7 @@ export class CharacterModal {
         elementWithText("p", "Empty")
       );
       content.append(empty);
+      this.appendItemActionStatus(content);
       return content;
     }
 
@@ -850,6 +872,7 @@ export class CharacterModal {
       elementWithText("p", "Tap equipment or inventory to view details.")
     );
     content.append(empty);
+    this.appendItemActionStatus(content);
     return content;
   }
 
@@ -870,27 +893,39 @@ export class CharacterModal {
     return wrapper;
   }
 
-  private renderEquipAction(item: InventoryItemSummary) {
-    const slot = targetSlotForInventoryItem(item, this.state.selectedEquipmentSlot);
+  private renderContextualItemAction(action: ContextualItemAction) {
+    if (action.kind === "none") {
+      const message = document.createElement("p");
+      message.className = "game-client-character-item-no-action";
+      message.textContent = action.message;
+      return message;
+    }
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = "game-client-character-action-button";
-    button.dataset.equipSelected = "true";
-    button.disabled = !slot || Boolean(this.state.pendingAction);
-    button.textContent = slot
-      ? `Equip to ${equipmentSlotLabel(slot)}`
-      : "Cannot Equip";
+    button.disabled = action.disabled;
+    button.textContent = action.label;
+    if (action.kind === "equip") {
+      button.dataset.equipSelected = "true";
+    } else if (action.kind === "unequip") {
+      button.dataset.unequipSelected = "true";
+    } else {
+      button.dataset.useSelected = "true";
+    }
     return button;
   }
 
-  private renderUnequipAction(slot: EquipmentSlot) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "game-client-character-action-button";
-    button.dataset.unequipSelected = "true";
-    button.disabled = Boolean(this.state.pendingAction);
-    button.textContent = `Unequip ${equipmentSlotLabel(slot)}`;
-    return button;
+  private appendItemActionStatus(content: HTMLElement) {
+    if (!this.state.itemActionStatus) {
+      return;
+    }
+    const status = document.createElement("p");
+    status.className = "game-client-character-item-action-status";
+    status.setAttribute("role", "status");
+    status.dataset.tone = this.state.itemActionStatusTone ?? "default";
+    status.textContent = this.state.itemActionStatus;
+    content.append(status);
   }
 
   private renderInventory(summary: CharacterSummaryResponse) {
@@ -1023,6 +1058,77 @@ export function targetSlotForInventoryItem(
   return allowedSlots[0];
 }
 
+export type ContextualItemAction =
+  | {
+      kind: "equip";
+      slot: EquipmentSlot;
+      label: string;
+      disabled: boolean;
+    }
+  | {
+      kind: "unequip";
+      slot: EquipmentSlot;
+      label: string;
+      disabled: boolean;
+    }
+  | {
+      kind: "use";
+      label: string;
+      disabled: boolean;
+    }
+  | {
+      kind: "none";
+      message: string;
+    };
+
+export function contextualItemAction(options: {
+  definition: ItemDefinition;
+  origin: "inventory" | "equipped";
+  preferredSlot?: EquipmentSlot;
+  equipmentSlot?: EquipmentSlot;
+  pending?: boolean;
+}): ContextualItemAction {
+  if (options.origin === "equipped" && options.equipmentSlot) {
+    return {
+      kind: "unequip",
+      slot: options.equipmentSlot,
+      label: `Unequip ${equipmentSlotLabel(options.equipmentSlot)}`,
+      disabled: Boolean(options.pending)
+    };
+  }
+
+  if (options.definition.itemKind === "equipment") {
+    const item: InventoryItemSummary = {
+      instanceId: "",
+      quantity: 1,
+      definition: options.definition
+    };
+    const slot = targetSlotForInventoryItem(item, options.preferredSlot);
+    if (!slot) {
+      return { kind: "none", message: "No action is available for this equipment." };
+    }
+    return {
+      kind: "equip",
+      slot,
+      label: `Equip to ${equipmentSlotLabel(slot)}`,
+      disabled: Boolean(options.pending)
+    };
+  }
+
+  if (options.definition.itemKind === "consumable") {
+    return {
+      kind: "use",
+      label: `Use ${options.definition.name}`,
+      disabled: Boolean(options.pending)
+    };
+  }
+
+  return {
+    kind: "none",
+    message: "No action is available for this ingredient."
+  };
+}
+
 function itemIdForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {
   switch (slot) {
     case "head":
@@ -1045,7 +1151,7 @@ function equipmentSlotLabel(slot: EquipmentSlot) {
 }
 
 function isCharacterModalTab(tab: string | undefined): tab is CharacterModalTab {
-	return tab === "overview" || tab === "equipment" || tab === "magic-marks" || tab === "quests";
+	return tab === "overview" || tab === "items" || tab === "magic-marks" || tab === "quests";
 }
 
 function selectedMagicCrystal(

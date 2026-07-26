@@ -24,7 +24,7 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 - [x] (2026-07-26 04:27Z) Milestone 1: made inventory additions, loot pickup, quest acceptance grants, merchant purchases, and equipment displacement atomic and quantity-safe; aligned runtime, save, and protocol bounds; added the correlated merchant `inventory_limit` failure; and passed focused and race suites.
 - [x] (2026-07-26 04:31Z) Milestone 2: added and validated the exact Weak Health Potion and Redvein Root definitions, the final Shop Keeper potion entry, the wolf root drop, deterministic mixed-category projections, and updated Crys item guidance; preserved both supplied PNG byte hashes.
 - [x] (2026-07-26 04:38Z) Milestone 3: implemented the server-authoritative equip, unequip, and use transaction; added correlated private success/failure and minimal same-zone healing effect messages; retired legacy equipment transport and public world entry points; and passed focused and race suites.
-- [ ] Milestone 4: rename the Character Menu tab to Items, render contextual actions, reconcile authoritative results, and complete client, documentation, persistence, and manual acceptance.
+- [x] (2026-07-26 04:56Z) Milestone 4: renamed the Character Menu tab to Items, added contextual item actions and scoped status, reconciled private and observer authority without timed retries, expanded category-neutral client tests, updated architecture, and completed every credential-free validation; authenticated walkthrough steps 1–11 remain pending because Supabase credentials are unavailable.
 
 ## Surprises & Discoveries
 
@@ -60,6 +60,12 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 
 - Observation: Persistence and transport tests require local loopback listeners that the default workspace sandbox blocks.
   Evidence: the first focused run failed in `httptest.NewServer` with `listen tcp6 [::1]:0: bind: operation not permitted`; rerunning the same named packages with local-listener permission passed, including the race suite.
+
+- Observation: the default Go build cache is also outside the writable workspace sandbox.
+  Evidence: the final `go vet ./...` first failed while opening entries under `~/Library/Caches/go-build`; rerunning with the plan's isolated `GOCACHE=/tmp/nahuin-go-cache` passed with no diagnostics.
+
+- Observation: authenticated browser persistence acceptance cannot run in the credential-free workspace.
+  Evidence: the smoke server reported both token-backed character loading and service-role saving disabled because the required Supabase variables were absent. The health endpoint, both asset endpoints, persistence unit tests, and transport tests passed, but they do not substitute for walkthrough steps 1–11.
 
 ## Decision Log
 
@@ -135,6 +141,10 @@ The player-visible inventory remains unlimited for game-design purposes. There i
   Rationale: the WebSocket client sends at most one pending item action and does not automatically retry. This matches the current merchant pattern. A request timeout triggers authoritative refresh rather than resending a command that could consume twice.
   Date/Author: 2026-07-26 / Codex.
 
+- Decision: Retain a timed-out request's generation only until a response arrives, the menu closes, or a newer item action begins.
+  Rationale: a late private success remains authoritative while no newer item action is pending. Once a newer action starts, the older response must remain ignored and retaining its correlation indefinitely would create unnecessary controller state.
+  Date/Author: 2026-07-26 / Codex.
+
 - Decision: Return a complete authoritative `CharacterSummaryResponse` and local `PlayerSnapshot` in item-action success.
   Rationale: the summary updates inventory, equipment details, final battle stats, life, mana, and coins without the current 250 ms HTTP race. The player snapshot updates the in-world local scene and HUD. Both are private to the requester.
   Date/Author: 2026-07-26 / Codex.
@@ -169,15 +179,17 @@ The player-visible inventory remains unlimited for game-design purposes. There i
 
 ## Outcomes & Retrospective
 
-Milestones 1 and 2 are complete. Inventory additions now enforce one technical quantity boundary with atomic candidate commits. Loot pickup-all cannot partially empty a container, quest acceptance cannot append progress after a failed grant, merchant purchases do not spend coins before inventory succeeds, and equipment displacement or unequip cannot change either side when a stack is full.
+ExecPlan 10 is implemented. Inventory additions share one technical quantity boundary and commit detached candidates atomically. Loot pickup-all cannot partially empty a container, quest acceptance cannot append progress after a failed grant, merchant purchases cannot spend coins before inventory succeeds, and equipment displacement or unequip cannot change either side when a stack is full.
 
-The aggregate catalog now contains twelve exact definitions: the ten unchanged equipment items, Weak Health Potion as a 25-life consumable, and Redvein Root as an inert ingredient. The Shop Keeper exposes eleven entries with the potion last at one coin in each direction, and wolves retain their two equipment entries plus the exact 25-percent one-root drop.
+The aggregate catalog contains twelve exact definitions: the ten unchanged equipment items, Weak Health Potion as a fixed 25-life consumable, and Redvein Root as an inert ingredient. The Shop Keeper exposes eleven entries with the potion last at one coin in each direction. Wolves retain both equipment entries and add the exact 25-percent one-root drop; slime loot is unchanged. Both supplied 128×128 PNGs retained their original hashes and returned HTTP 200 through Vite.
 
-The server item-action flow is complete. Equip, unequip, and use mutate candidate inventory/equipment/life values under one world lock, map stable domain errors, and return detached authority. Potion use derives 25 life from the installed registry, caps at current maximum, rejects dead or full-life players without consumption, returns a private Player Snapshot and Character Summary, and emits only a five-field public healing effect to other players in the same zone. Legacy `equip_item` and `unequip_item` handlers, payloads, switch cases, and public world methods are gone. The Character Menu tab is still Equipment and the checked-in client does not consume the new messages until Milestone 4.
+Equip, unequip, and use now pass through one authoritative `perform_item_action` transaction and return correlated private success or stable failure. Potion use derives its effect from the installed registry, caps at current maximum, rejects dead or full-life players without consumption, reconciles the local scene, HUD, Character Summary, inventory and selection directly, and sends only narrow healing state to other players in the same zone. Legacy equipment commands, payloads, handlers, public world methods, client send methods, and the 250 ms refresh guess are gone.
 
-The implementation will be complete when the default catalog contains twelve exact mixed-category definitions, the Shop Keeper exposes Weak Health Potion, wolves can produce Redvein Root, all inventory additions respect atomic technical bounds, a living injured player can use one potion for capped authoritative healing, invalid uses cannot consume or heal, equip and unequip use the same correlated action flow, the Items tab renders all four contextual states, supplied assets load, and save/reconnect preserves the resulting inventory and life.
+The Character Menu now exposes Items while retaining Equipment, Details, and Inventory columns. Its Details action is category- and origin-aware: inventory equipment equips, equipped items unequip, consumables use, and ingredients show no action. Item and magic pending state are independent. One structured item request may be pending; send failure and correlated domain failure render immediately, timeout performs an authenticated summary refresh without retry, late authority reconciles only when its generation remains valid, and closing the menu invalidates modal-only late results.
 
-At each milestone, update this section with what actually shipped, any divergence from the named interfaces, final automated test counts, the status of the four known combat failures, and whether authenticated save/reconnect was manually observed.
+Final credential-free validation passed: `gofmt -l cmd internal` was empty, `go vet ./...` passed with the isolated cache, all named non-combat packages passed, and the race sweep passed. The full Go sweep still fails only the same four documented action-six weapon-lesson subtests. The client passes 20 test files and 58 tests, TypeScript emits no errors, and the production build transforms 819 modules with only the existing large-chunk warning. The server health endpoint returned HTTP 200 with `{"status":"ok"}`, and both item assets returned HTTP 200. All four legacy-source audits and `git diff --check` are empty/clean.
+
+Authenticated walkthrough steps 1–11, including save/reconnect observation, remain pending because no Supabase URL, anonymous key, or service-role key is configured. Persistence and transport unit coverage is green, but this plan intentionally does not claim that as manual authenticated acceptance.
 
 ## Context and Orientation
 
@@ -997,3 +1009,5 @@ Plan implementation note (2026-07-26 04:27Z): Completed Milestone 1. `character.
 Plan implementation note (2026-07-26 04:31Z): Completed Milestone 2. The default item registry now has twelve sorted mixed-category definitions, the Shop Keeper has eleven authored entries with Weak Health Potion last at one-coin buy/sell prices, and the wolf table has the exact Redvein Root entry after Wooden Shield. Tests pin both new canonical definitions, nested data, merchant projection and prices, exact root chance and quantity, unchanged slime membership, and category-neutral ingredient loot materialization. Crys now directs players to the Items tab and describes equipment and potion sales. All named server packages pass. Both supplied assets remain 128×128 RGBA PNGs with their original SHA-256 hashes `532f353a…ec74` and `db45b855…4875`.
 
 Plan implementation note (2026-07-26 04:38Z): Completed Milestone 3. `world.State.PerformItemAction` now owns equip, unequip, and use under one lock and returns detached authoritative state with stable errors. Protocol builders enforce exact conditional request/success fields, closed failure reasons, player/summary identity agreement, inventory validity, and the minimal public effect. The WebSocket handler derives the bound player, ignores spoofed player/item/effect fields, writes private success only to the requester, and broadcasts potion visibility only to same-zone observers. Focused transport tests prove full/dead rollback, bound-player authority, no persistence, no inventory leakage, zone isolation, and direct equipment reconciliation without `character_refresh_required`. Character, content, world, protocol, transport, and their race suites pass; legacy equipment wire and public world audits are empty.
+
+Plan implementation note (2026-07-26 04:56Z): Completed Milestone 4 and all credential-free acceptance. The Character Menu now presents Items with contextual Equip, Unequip, Use, and ingredient no-action states. `CharacterController` uses a generation-checked, request-correlated ten-second pending record independent from magic, never retries a timed-out mutation, and applies returned Character Summary authority directly. `GameClient` applies the private Player Snapshot before modal reconciliation, displays one local green healing number, and processes the narrow observer effect only for known remote players. Client coverage increased to 20 files and 58 tests, typechecking and the 819-module build pass, all server non-combat and race suites pass, the full sweep retains only the four known combat subtest failures, `/healthz` and both assets return HTTP 200, and all legacy audits are empty. The authenticated eleven-step browser and save/reconnect walkthrough remains pending because the workspace has no configured Supabase credentials.

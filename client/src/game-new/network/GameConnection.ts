@@ -155,24 +155,16 @@ export class GameConnection {
     });
   }
 
-  sendEquipItem(playerId: string, inventoryItemId: string, equipmentSlot: EquipmentSlot) {
-    this.send({
-      type: "equip_item",
-      payload: {
-        playerId,
-        inventoryItemId,
-        equipmentSlot
-      }
-    });
-  }
-
-  sendUnequipItem(playerId: string, equipmentSlot: EquipmentSlot) {
-    this.send({
-      type: "unequip_item",
-      payload: {
-        playerId,
-        equipmentSlot
-      }
+  sendPerformItemAction(
+    requestId: string,
+    request:
+      | { action: "equip"; inventoryItemId: string; equipmentSlot: EquipmentSlot }
+      | { action: "unequip"; equipmentSlot: EquipmentSlot }
+      | { action: "use"; inventoryItemId: string }
+  ) {
+    return this.send({
+      type: "perform_item_action",
+      payload: { requestId, ...request }
     });
   }
 

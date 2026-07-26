@@ -31,8 +31,8 @@ Responsibilities:
 - Render the Pixi.js scene, terrain, players, monsters, loot, floating text, UI, and mobile controls.
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
-- Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `equip_item`, `create_spell`, and `spell_cast`.
-- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `merchant_trade_succeeded`, `merchant_trade_failed`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `perform_item_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `create_spell`, and `spell_cast`.
+- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `item_action_succeeded`, `item_action_failed`, `player_item_effect_applied`, `merchant_trade_succeeded`, `merchant_trade_failed`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
 
 The client is not trusted for combat, inventory, coins, merchant prices or results, loot, magic results, equipment changes, or final movement validity.
@@ -51,7 +51,7 @@ Responsibilities:
 - Initialize canonical NPCs and the two RookGuard Stage 2 monster lairs after all gameplay maps load.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
-- Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, equipment, magic progression, and zone-transition mutations.
+- Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
 - Save one complete detached runtime snapshot through the service role only when `save_and_leave_world` succeeds.
 
@@ -86,6 +86,7 @@ Examples:
 - A client can select a target, but the server decides when attacks happen, whether range checks pass, how much damage is dealt, and whether loot drops.
 - A client can request an item pickup, but the server mutates the loot container and player inventory.
 - A client can request a merchant buy or sell by item identity and quantity, but the server derives the session player and immutable catalog price, revalidates the merchant and range, and mutates private coins and inventory atomically under the world lock.
+- A client can request equip, unequip, or use through one correlated item action, but the server derives the bound player, canonical item category and effect, current maximum life, and every resulting inventory, equipment, and life mutation.
 - A client can request spell creation/casting, but the server validates magic paths, mana, cooldown, target state, effects, and progression.
 - A client can select an authored NPC action such as `heal`, but the server derives the bound player and authoritative maximum HP and revalidates the NPC, action ownership, zone, range, and living state in the same world lock that changes HP.
 - A client can send a `playerId` in some payloads, but handlers use the player bound to the WebSocket session for sensitive actions.
@@ -105,7 +106,7 @@ This is important because the browser is a hostile environment in any real multi
 | Combat | Shows target UI and effects | Owns attack timing, range, damage, death |
 | Magic | Builds UI and sends requested path | Validates path, mana, cooldown, effects |
 | Loot | Displays containers and modals | Owns drops, pickup, inventory mutation |
-| Equipment | Sends equip/unequip requests | Owns equipment mutation and stat refresh |
+| Items | Renders one Items tab and sends correlated equip/unequip/use intent | Owns atomic inventory, equipment, and fixed consumable effects |
 | NPC interactions | Renders typed quest/information/action modals | Resolves authoritative content and range |
 | NPC actions | Sends request ID, NPC ID, and canonical action ID | Revalidates ownership/player/NPC/zone/range and owns the mutation |
 | Merchant trading | Sends request ID, NPC ID, selected item identity, and quantity | Derives the player and price; atomically owns coin and inventory mutation |
@@ -137,8 +138,7 @@ Important inbound messages:
 - `select_target`
 - `clear_target`
 - `pickup_loot`
-- `equip_item`
-- `unequip_item`
+- `perform_item_action`
 - `spend_magic_specialization_point`
 - `create_spell`
 - `spell_cast`
@@ -164,6 +164,9 @@ Important outbound messages:
 - `npc_interaction_started`
 - `npc_action_succeeded`
 - `npc_action_failed`
+- `item_action_succeeded`
+- `item_action_failed`
+- `player_item_effect_applied`
 - `quest_accepted`
 - `quest_completed`
 - `character_refresh_required`
@@ -174,6 +177,8 @@ Action dialogues are authored separately from quest dialogues even though both r
 
 `world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, emit quest/skill facts, or write persistence. Failures return only to the requester. Success is broadcast to the current online zone so all clients update the healed player's vitals, while request/player/NPC/action correlation permits only the originating browser conversation to advance. Save-and-leave is the existing durability boundary for the resulting current HP.
 
+Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. A private `item_action_succeeded` returns both the local player snapshot and complete Character Summary for direct reconciliation; failures return a closed, correlated reason. Successful potion use additionally emits only item identity, restored life, and current/max HP to other players in the same zone through `player_item_effect_applied`. Inventory and request identity are never broadcast.
+
 ## Realtime State Synchronization
 
 State sync is snapshot-plus-events:
@@ -181,6 +186,7 @@ State sync is snapshot-plus-events:
 - `world_snapshot` hydrates the client with current zone, local player, visible players, and monsters.
 - Incremental messages update players, monsters, loot containers, combat effects, and level changes. Ordinary quest and non-leveling skill progress has no dedicated gameplay message.
 - Successful NPC actions publish narrow zone-visible vitals. A late action success still corrects local or remote HP but cannot advance a stale conversation.
+- Successful item actions reconcile the requester directly from returned authority. A lost private response causes one authenticated Character Summary refresh without retrying the mutation; a late valid response may still reconcile unless a newer item action is pending. Other players receive only the narrow healing effect.
 - The gameplay HUD is event-driven: the world snapshot initializes it, and narrow authoritative WebSocket results update it. HTTP character summaries never replace scene or HUD state.
 - Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
 - Full `monster_state` payloads are broadcast when monster movement, status effects, lair corpse removal, or lair respawn changes a zone roster. The payload is the complete server roster for that zone, so the client removes omitted server monsters while explicitly preserving its one local Stage 1 Crystal Dummy.
@@ -226,13 +232,13 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 
 ### Item Catalog And Inventory
 
-The aggregate `content.Registry` owns one immutable, validated item catalog. Each definition has common identity, name, description, and an `equipment`, `consumable`, or `ingredient` discriminator. Category-specific data is nested: equipment contains its equipment type, slot, level, combat values, weapon skill, and skill bonuses, while the currently modeled consumable shape contains only a fixed health-restoration amount. The default catalog still contains only the ten existing equipment definitions; consumable and ingredient production content and item-use commands are deferred.
+The aggregate `content.Registry` owns one immutable, validated twelve-item catalog: ten equipment definitions, Weak Health Potion, and Redvein Root. Each definition has common identity, name, description, and an `equipment`, `consumable`, or `ingredient` discriminator. Category-specific data is nested: equipment contains its equipment type, slots, level, combat values, weapon skill, and skill bonuses, while Weak Health Potion contains a fixed 25-life restoration amount. Redvein Root is deliberately inert: wolves may drop it, but it has no use, recipe, or merchant entry.
 
 Catalog construction deep-copies authored definitions, and reads return deep copies, so callers cannot mutate the installed authority through nested pointers or allowed-slot slices. Aggregate startup validation resolves quest grants, merchant entries, starter equipment, and the initial monster-loot table against that exact catalog. Equipment, combat, movement, healing, loot materialization, merchants, protocol projection, runtime validation, and persistence save validation receive the installed item registry explicitly rather than consulting package-global defaults.
 
-Runtime inventory remains one unified stack collection for every item category. A stack stores only its current-session instance ID, canonical item ID, and positive quantity; names, descriptions, kinds, and category details are neither duplicated in memory nor persisted. Protocol projections resolve those fields from the installed catalog and fail closed if any stack references an unknown item instead of returning a partial inventory. Loot likewise carries the canonical projected definition without duplicating its name or equipment type.
+Runtime inventory remains one unified stack collection for every item category. A stack stores only its current-session instance ID, canonical item ID, and positive quantity; names, descriptions, kinds, and category details are neither duplicated in memory nor persisted. Protocol projections resolve those fields from the installed catalog and fail closed if any stack references an unknown item instead of returning a partial inventory. Loot likewise carries the canonical projected definition without duplicating its name or equipment type. Additions are preflighted on detached candidates and enforce the PostgreSQL-compatible technical maximum of 2,147,483,647. Batch quest grants, purchases, loot pickup, and displaced equipment therefore either commit fully or leave all involved state unchanged.
 
-There is no separate equipment, consumable, or ingredient bag, and no per-item stack cap. The present Character Menu remains an Equipment-focused view: non-equipment definitions can be displayed safely but have no equip target or Use action. Contextual consumable actions, ingredient gameplay, carrying weight, and capacity enforcement are separate future systems.
+There is no separate equipment, consumable, or ingredient bag and no gameplay capacity or weight limit. The Character Menu's Items tab keeps Equipment, Details, and Inventory columns. Details offers Equip for inventory equipment, Unequip for equipped items, Use for consumables, and explanatory no-action copy for ingredients. Weak Health Potion use restores the lesser of 25 and missing life, consumes exactly one unit, and rejects dead or full-life players without mutation. Food recovery, carry weight, alchemy and crafting, generalized consumable effects, and immutable aggregate ownership of authored loot tables remain deferred.
 
 ### Monster State
 
@@ -261,11 +267,11 @@ Supabase stores durable character records including non-negative coins, skills, 
 
 Authenticated entry loads the character with the player's access token under RLS and records `Client.PersistenceAuthorized` only after the returned identity and accepted quest snapshots match the bound player and current immutable content registry. Legacy string-form entry can render existing development state but cannot invoke quest or character persistence.
 
-Online quest state is memory-authoritative. Acceptance snapshots every canonical requirement ID, required count, and sequence index into `RuntimePlayer.Quests`. Movement, combat, and NPC interaction produce server-only action facts; the Go quest-flow layer validates and applies them under the existing world lock. Acceptance and completion are idempotent within the live session, and completion applies its item, character-XP, and learned-skill effects to that same runtime player. None of these gameplay operations writes to Supabase.
+Online quest and item-action state is memory-authoritative. Quest acceptance snapshots every canonical requirement ID, required count, and sequence index into `RuntimePlayer.Quests`. Movement, combat, and NPC interaction produce server-only action facts; the Go quest-flow layer validates and applies them under the existing world lock. Acceptance and completion are idempotent within the live session, and completion applies its item, character-XP, and learned-skill effects to that same runtime player. Equip, unequip, potion use, loot pickup, and trading likewise change only the live runtime player. None of these gameplay operations writes to Supabase.
 
 The Character Menu obtains a bearer-authorized point-in-time summary from the live `world.State` player every time it opens. This exposes current unsaved quests, skills, inventory, and coins without copying private coin balances into shared player snapshots or polling after ordinary progress. The requester-only Shop Keeper interaction and trade responses also carry the authoritative current balance and inventory. `skill_level_up` remains a lower-frequency exception: it identifies the changed skill and level, updates Running prediction immediately, and retains the existing Character/Magic summary refreshes.
 
-Save-and-leave is the only online durability boundary. Merchant trades update only the in-memory player until that boundary. The server first detaches the player so no further gameplay mutation can race the snapshot, validates the complete projection, and calls `save_runtime_character_state` once. That database transaction atomically replaces character scalars including coins, skills, equipment, inventory, magic, every quest/requirement, fractional quest distance, and Running remainder. On a definite failure the exact detached snapshot is reattached; on success the session is released.
+Save-and-leave is the only online durability boundary. Item actions and merchant trades update only the in-memory player until that boundary. The server first detaches the player so no further gameplay mutation can race the snapshot, validates the complete projection, and calls `save_runtime_character_state` once. That database transaction atomically replaces character scalars including current life, coins, skills, equipment, inventory, magic, every quest/requirement, fractional quest distance, and Running remainder. On a definite failure the exact detached snapshot is reattached; on success the session is released.
 
 Here, “atomic” describes the fields committed within one database transaction. It does not order overlapping requests. If a save times out or loses its connection, a later successful save does not prove the older in-flight request cannot commit stale state afterward because there is no persisted revision, compare-and-swap check, or session epoch. Unexpected disconnect and process crash do not save, so all progress since the last confirmed save-and-leave may be lost. Online checkpoints, ordered recovery, autosave, and multi-process ownership are deferred to a future **Durable Online Quest Progress and Session Recovery** ExecPlan.
 
@@ -347,6 +353,7 @@ Useful future signals:
 - Message handlers: `server/internal/transport/websocket_handlers.go`
 - Game loop: `server/internal/transport/gameloop.go`
 - Runtime state: `server/internal/world/state.go`
+- Item actions: `server/internal/world/state_items.go`
 - Player movement validation: `server/internal/world/state_players.go`
 - Monster movement: `server/internal/world/monster_movement.go`
 - Monster lairs: `server/internal/world/monster_lairs.go`

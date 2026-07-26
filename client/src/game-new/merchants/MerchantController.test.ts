@@ -27,6 +27,13 @@ const boots: ItemDefinition = {
     attackRange: 0, weaponSkillType: "none", skillBonuses: bonuses
   }
 };
+const potion: ItemDefinition = {
+  itemId: "weak_health_potion",
+  name: "Weak Health Potion",
+  description: "A small vial of crimson tonic that restores a modest amount of life.",
+  itemKind: "consumable",
+  consumable: { healthRestoreAmount: 25 }
+};
 const npc: NPCSnapshot = {
   npcId: "rookguard_shop_keeper", name: "Shop Keeper", zoneId: "rookguard_zone2",
   position: { x: 35, y: 41 }, bodyRadius: .35, interactionDistance: 1,
@@ -34,8 +41,14 @@ const npc: NPCSnapshot = {
 };
 const merchant = (): MerchantInteraction => ({
   merchantId: "rookguard_shop_keeper_merchant", greeting: "Welcome", coins: 1,
-  items: [{ definition: boots, playerBuyPrice: 1, playerSellPrice: 1 }],
-  inventory: [{ instanceId: "stack", quantity: 2, definition: boots }]
+  items: [
+    { definition: boots, playerBuyPrice: 1, playerSellPrice: 1 },
+    { definition: potion, playerBuyPrice: 1, playerSellPrice: 1 }
+  ],
+  inventory: [
+    { instanceId: "stack", quantity: 2, definition: boots },
+    { instanceId: "potion-stack", quantity: 2, definition: potion }
+  ]
 });
 
 function harness(send = true) {
@@ -152,5 +165,49 @@ describe("MerchantController", () => {
     expect(test.state().status).toBe("That inventory stack cannot accept another item.");
     expect(test.state().statusTone).toBe("error");
     expect(test.closeMerchant).not.toHaveBeenCalled();
+  });
+
+  it("buys and sells consumables through the category-neutral trade flow", () => {
+    vi.stubGlobal("window", {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout
+    });
+    const test = harness();
+    test.actions().onSelectItem("weak_health_potion");
+    test.actions().onTrade();
+    expect(test.sendBuyFromMerchant).toHaveBeenCalledWith(
+      "rookguard_shop_keeper",
+      "weak_health_potion",
+      1,
+      "merchant-trade-1"
+    );
+    test.controller.applySucceeded({
+      type: "merchant_trade_succeeded",
+      payload: {
+        requestId: "merchant-trade-1",
+        npcId: "rookguard_shop_keeper",
+        merchantId: "rookguard_shop_keeper_merchant",
+        direction: "buy",
+        itemId: "weak_health_potion",
+        quantity: 1,
+        unitPrice: 1,
+        totalPrice: 1,
+        coins: 0,
+        inventory: [
+          { instanceId: "stack", quantity: 2, definition: boots },
+          { instanceId: "potion-stack", quantity: 3, definition: potion }
+        ]
+      }
+    });
+
+    test.actions().onSelectDirection("sell");
+    test.actions().onSelectItem("potion-stack");
+    test.actions().onTrade();
+    expect(test.sendSellToMerchant).toHaveBeenCalledWith(
+      "rookguard_shop_keeper",
+      "potion-stack",
+      1,
+      "merchant-trade-2"
+    );
   });
 });

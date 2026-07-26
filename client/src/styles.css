@@ -2633,7 +2633,7 @@ input:focus {
 
 .game-client-character-details {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 8px;
   min-height: 0;
 }
@@ -2694,6 +2694,19 @@ input:focus {
   font-size: 12px;
   line-height: 1.2;
   white-space: normal;
+}
+
+.game-client-character-item-no-action,
+.game-client-character-item-action-status {
+  margin: 0;
+  color: #ecd8ad;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.game-client-character-item-action-status[data-tone="error"] {
+  color: #fca5a5;
 }
 
 .game-client-character-inventory-grid {

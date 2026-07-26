@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { InventoryItemSummary, ItemDefinition, SkillBonuses } from "../../shared/types";
-import { targetSlotForInventoryItem } from "./CharacterModal";
+import { contextualItemAction, targetSlotForInventoryItem } from "./CharacterModal";
 
 const skillBonuses: SkillBonuses = {
   running: 0,
@@ -61,5 +61,81 @@ describe("targetSlotForInventoryItem", () => {
     }
   ])("returns no equip target for $itemKind definitions", (definition) => {
     expect(targetSlotForInventoryItem(inventoryItem(definition), "main_hand")).toBeUndefined();
+  });
+});
+
+describe("contextualItemAction", () => {
+  const potion: ItemDefinition = {
+    itemId: "weak_health_potion",
+    name: "Weak Health Potion",
+    description: "A small vial of crimson tonic that restores a modest amount of life.",
+    itemKind: "consumable",
+    consumable: { healthRestoreAmount: 25 }
+  };
+  const ingredient: ItemDefinition = {
+    itemId: "redvein_root",
+    name: "Redvein Root",
+    description: "A tough root threaded with crimson veins and valued for alchemical study.",
+    itemKind: "ingredient"
+  };
+  const weapon: ItemDefinition = {
+    itemId: "test_weapon",
+    name: "Test Weapon",
+    description: "Synthetic equipment used only by this test.",
+    itemKind: "equipment",
+    equipment: {
+      equipmentType: "weapon",
+      requiredLevel: 1,
+      allowedSlots: ["main_hand", "off_hand"],
+      attackPowerBonus: 1,
+      defenseBonus: 0,
+      attackInterval: 2,
+      attackRange: 1,
+      weaponSkillType: "sword_fighting",
+      skillBonuses
+    }
+  };
+
+  it("offers equip and unequip according to item origin", () => {
+    expect(contextualItemAction({
+      definition: weapon,
+      origin: "inventory",
+      preferredSlot: "off_hand"
+    })).toEqual({
+      kind: "equip",
+      slot: "off_hand",
+      label: "Equip to Off Hand",
+      disabled: false
+    });
+    expect(contextualItemAction({
+      definition: weapon,
+      origin: "equipped",
+      equipmentSlot: "main_hand",
+      pending: true
+    })).toEqual({
+      kind: "unequip",
+      slot: "main_hand",
+      label: "Unequip Main Hand",
+      disabled: true
+    });
+  });
+
+  it("offers use for a consumable and plain copy for an ingredient", () => {
+    expect(contextualItemAction({
+      definition: potion,
+      origin: "inventory",
+      pending: true
+    })).toEqual({
+      kind: "use",
+      label: "Use Weak Health Potion",
+      disabled: true
+    });
+    expect(contextualItemAction({
+      definition: ingredient,
+      origin: "inventory"
+    })).toEqual({
+      kind: "none",
+      message: "No action is available for this ingredient."
+    });
   });
 });

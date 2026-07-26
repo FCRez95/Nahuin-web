@@ -420,6 +420,52 @@ export type CharacterSummaryResponse = {
   quests: QuestJournalSummary;
 };
 
+export type ItemAction = "equip" | "unequip" | "use";
+
+export type ItemActionFailureReason =
+  | "invalid_payload"
+  | "player_not_in_world"
+  | "player_dead"
+  | "item_unavailable"
+  | "action_unavailable"
+  | "invalid_slot"
+  | "level_requirement"
+  | "inventory_limit"
+  | "health_full";
+
+export type ItemActionSucceededMessage = {
+  type: "item_action_succeeded";
+  payload: {
+    requestId: string;
+    action: ItemAction;
+    itemId: string;
+    equipmentSlot?: EquipmentSlot;
+    healthRestored?: number;
+    player: PlayerSnapshot;
+    summary: CharacterSummaryResponse;
+  };
+};
+
+export type ItemActionFailedMessage = {
+  type: "item_action_failed";
+  payload: {
+    requestId: string;
+    action?: ItemAction;
+    reason: ItemActionFailureReason;
+  };
+};
+
+export type PlayerItemEffectAppliedMessage = {
+  type: "player_item_effect_applied";
+  payload: {
+    playerId: string;
+    itemId: string;
+    healthRestored: number;
+    currentHp: number;
+    maxHp: number;
+  };
+};
+
 export type QuestStatus = "active" | "ready_to_turn_in" | "completed";
 export type QuestRequirementType =
   | "talk_to_npc"
@@ -737,6 +783,9 @@ export type ServerMessage =
   | NPCActionFailedMessage
   | MerchantTradeSucceededMessage
   | MerchantTradeFailedMessage
+  | ItemActionSucceededMessage
+  | ItemActionFailedMessage
+  | PlayerItemEffectAppliedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

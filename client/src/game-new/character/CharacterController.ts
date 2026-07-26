@@ -1,6 +1,9 @@
 import type {
   CharacterSummaryResponse,
   EquipmentSlot,
+  ItemAction,
+  ItemActionFailedMessage,
+  ItemActionSucceededMessage,
   MagicMarkSummary,
   PlayerSnapshot
 } from "../../shared/types";
@@ -21,11 +24,36 @@ import {
 import type { CharacterSummaryLoader } from "./characterSummaryApi";
 
 export type CharacterControllerOptions = {
-  shell: GameShell;
-  connection: GameConnection;
+  shell: Pick<GameShell, "bindCharacterActions" | "setCharacterState">;
+  connection: Pick<
+    GameConnection,
+    "sendPerformItemAction" | "sendSpendMagicSpecializationPoint"
+  >;
   getPlayer: () => PlayerSnapshot | undefined;
   loadCharacterSummary: CharacterSummaryLoader;
+  clock?: CharacterItemActionClock;
 };
+
+export type CharacterItemActionClock = {
+  setTimeout(callback: () => void, delayMs: number): unknown;
+  clearTimeout(handle: unknown): void;
+};
+
+type ItemActionRequest =
+  | { action: "equip"; inventoryItemId: string; equipmentSlot: EquipmentSlot }
+  | { action: "unequip"; equipmentSlot: EquipmentSlot }
+  | { action: "use"; inventoryItemId: string };
+
+type PendingItemAction = {
+  requestId: string;
+  action: ItemAction;
+  inventoryItemId?: string;
+  equipmentSlot?: EquipmentSlot;
+  generation: number;
+  timer: unknown;
+};
+
+export const CHARACTER_ITEM_ACTION_TIMEOUT_MS = 10_000;
 
 export class CharacterController {
   private activeTab: CharacterModalTab = "overview";
@@ -39,13 +67,23 @@ export class CharacterController {
   private magicActionError?: string;
   private open = false;
   private loading = false;
-  private pendingAction = false;
+  private pendingMagicAction = false;
+  private pendingItemAction?: PendingItemAction;
+  private itemActionStatus?: string;
+  private itemActionStatusTone: "default" | "error" = "default";
   private error?: string;
   private requestId = 0;
+  private itemActionRequestSequence = 0;
+  private itemActionGeneration = 0;
+  private readonly itemActionRequestGenerations = new Map<string, number>();
   private abortController?: AbortController;
-  private actionRefreshTimer?: number;
+  private readonly clock: CharacterItemActionClock;
 
   constructor(private readonly options: CharacterControllerOptions) {
+    this.clock = options.clock ?? {
+      setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      clearTimeout: (handle) => window.clearTimeout(handle as number)
+    };
     this.options.shell.bindCharacterActions({
       onOpen: () => {
         void this.openModal();
@@ -61,15 +99,17 @@ export class CharacterController {
         this.render();
       },
       onSelectEquipmentSlot: (slot) => {
-        this.activeTab = "equipment";
+        this.activeTab = "items";
         this.selectedEquipmentSlot = slot;
         this.selectedInventoryItemId = undefined;
+        this.clearItemActionStatus();
         this.render();
       },
       onSelectInventoryItem: (instanceId) => {
-        this.activeTab = "equipment";
+        this.activeTab = "items";
         this.selectedInventoryItemId = instanceId;
         this.reconcileSelectedEquipmentSlot();
+        this.clearItemActionStatus();
         this.render();
       },
       onSelectMagicCrystalMark: (markId) => {
@@ -100,6 +140,9 @@ export class CharacterController {
       },
       onUnequipSelected: () => {
         this.unequipSelected();
+      },
+      onUseSelected: () => {
+        this.useSelected();
       }
     });
   }
@@ -108,6 +151,7 @@ export class CharacterController {
     this.open = true;
     this.summary = undefined;
     this.magicActionError = undefined;
+    this.clearItemActionStatus();
     this.render();
     await this.refresh();
   }
@@ -117,7 +161,10 @@ export class CharacterController {
     this.error = undefined;
     this.magicActionError = undefined;
     this.loading = false;
-    this.pendingAction = false;
+    this.pendingMagicAction = false;
+    this.itemActionGeneration++;
+    this.clearPendingItemAction();
+    this.itemActionRequestGenerations.clear();
     this.abortController?.abort();
     this.render();
   }
@@ -131,22 +178,79 @@ export class CharacterController {
   }
 
   applyMagicSpecializationPointSpendFailed(reason: string) {
-    this.pendingAction = false;
+    this.pendingMagicAction = false;
     this.magicActionError = reason || "Could not spend specialization point";
+    this.render();
+  }
+
+  applyItemActionSucceeded(message: ItemActionSucceededMessage) {
+    const responseGeneration = this.itemActionRequestGenerations.get(message.payload.requestId);
+    if (
+      responseGeneration === undefined ||
+      responseGeneration !== this.itemActionGeneration ||
+      !this.open ||
+      message.payload.player.playerId !== message.payload.summary.playerId ||
+      message.payload.player.playerId !== this.options.getPlayer()?.playerId
+    ) {
+      this.itemActionRequestGenerations.delete(message.payload.requestId);
+      return;
+    }
+
+    const pending = this.pendingItemAction;
+    if (
+      pending &&
+      (pending.requestId !== message.payload.requestId ||
+        pending.action !== message.payload.action)
+    ) {
+      this.itemActionRequestGenerations.delete(message.payload.requestId);
+      return;
+    }
+    if (pending) {
+      this.clearPendingItemAction();
+    }
+    this.itemActionRequestGenerations.delete(message.payload.requestId);
+    this.summary = message.payload.summary;
+    this.loading = false;
+    this.error = undefined;
+    this.itemActionStatus = itemActionSuccessMessage(message);
+    this.itemActionStatusTone = "default";
+    this.ensureSelectionExists();
+    this.render();
+  }
+
+  applyItemActionFailed(message: ItemActionFailedMessage) {
+    const pending = this.pendingItemAction;
+    if (
+      !pending ||
+      pending.generation !== this.itemActionGeneration ||
+      pending.requestId !== message.payload.requestId ||
+      pending.action !== message.payload.action
+    ) {
+      return;
+    }
+
+    this.clearPendingItemAction();
+    this.itemActionRequestGenerations.delete(message.payload.requestId);
+    this.itemActionStatus = itemActionFailureMessage(message);
+    this.itemActionStatusTone = "error";
     this.render();
   }
 
   destroy() {
     this.abortController?.abort();
-    this.clearActionRefreshTimer();
+    this.itemActionGeneration++;
+    this.clearPendingItemAction();
+    this.itemActionRequestGenerations.clear();
   }
 
-  private async refresh() {
+  private async refresh(settleMagicAction = true) {
     const player = this.options.getPlayer();
     if (!player) {
       this.error = "Enter the world before opening the character sheet.";
       this.loading = false;
-      this.pendingAction = false;
+      if (settleMagicAction) {
+        this.pendingMagicAction = false;
+      }
       this.render();
       return;
     }
@@ -168,7 +272,9 @@ export class CharacterController {
 
       this.summary = summary;
       this.loading = false;
-      this.pendingAction = false;
+      if (settleMagicAction) {
+        this.pendingMagicAction = false;
+      }
       this.magicActionError = undefined;
       this.ensureSelectionExists();
       this.render();
@@ -179,7 +285,9 @@ export class CharacterController {
 
       this.error = error instanceof Error ? error.message : String(error);
       this.loading = false;
-      this.pendingAction = false;
+      if (settleMagicAction) {
+        this.pendingMagicAction = false;
+      }
       this.render();
     }
   }
@@ -196,10 +304,11 @@ export class CharacterController {
       return;
     }
 
-    this.pendingAction = true;
-    this.options.connection.sendEquipItem(player.playerId, inventoryItem.instanceId, slot);
-    this.render();
-    this.scheduleActionRefresh();
+    this.beginItemAction({
+      action: "equip",
+      inventoryItemId: inventoryItem.instanceId,
+      equipmentSlot: slot
+    });
   }
 
   private unequipSelected() {
@@ -208,22 +317,34 @@ export class CharacterController {
       return;
     }
 
-    this.pendingAction = true;
-    this.options.connection.sendUnequipItem(player.playerId, this.selectedEquipmentSlot);
-    this.render();
-    this.scheduleActionRefresh();
+    this.beginItemAction({
+      action: "unequip",
+      equipmentSlot: this.selectedEquipmentSlot
+    });
+  }
+
+  private useSelected() {
+    const player = this.options.getPlayer();
+    const inventoryItem = this.selectedInventoryItem();
+    if (!player || !inventoryItem || inventoryItem.definition.itemKind !== "consumable") {
+      return;
+    }
+    this.beginItemAction({
+      action: "use",
+      inventoryItemId: inventoryItem.instanceId
+    });
   }
 
   private spendMagicSpecializationPoint() {
     if (
-      this.pendingAction ||
+      this.pendingMagicAction ||
       !this.selectedMagicCrystalMarkId ||
       !this.selectedMagicSpecializationMarkId
     ) {
       return;
     }
 
-    this.pendingAction = true;
+    this.pendingMagicAction = true;
     this.magicActionError = undefined;
     this.options.connection.sendSpendMagicSpecializationPoint(
       this.selectedMagicCrystalMarkId,
@@ -232,19 +353,61 @@ export class CharacterController {
     this.render();
   }
 
-  private scheduleActionRefresh() {
-    this.clearActionRefreshTimer();
-    this.actionRefreshTimer = window.setTimeout(() => {
-      this.actionRefreshTimer = undefined;
-      this.refreshIfOpen();
-    }, 250);
+  private beginItemAction(request: ItemActionRequest) {
+    if (this.pendingItemAction) {
+      return;
+    }
+    this.itemActionRequestGenerations.clear();
+    const requestId = `item-action-${++this.itemActionRequestSequence}`;
+    const generation = this.itemActionGeneration;
+    const timer = this.clock.setTimeout(() => {
+      const pending = this.pendingItemAction;
+      if (
+        !pending ||
+        pending.requestId !== requestId ||
+        pending.generation !== generation
+      ) {
+        return;
+      }
+      this.pendingItemAction = undefined;
+      this.itemActionStatus = "Item action was not confirmed. Refreshing character data.";
+      this.itemActionStatusTone = "error";
+      this.render();
+      void this.refresh(false);
+    }, CHARACTER_ITEM_ACTION_TIMEOUT_MS);
+    this.pendingItemAction = {
+      requestId,
+      action: request.action,
+      inventoryItemId: "inventoryItemId" in request ? request.inventoryItemId : undefined,
+      equipmentSlot: "equipmentSlot" in request ? request.equipmentSlot : undefined,
+      generation,
+      timer
+    };
+    this.itemActionRequestGenerations.set(requestId, generation);
+    this.clearItemActionStatus();
+    this.render();
+
+    if (!this.options.connection.sendPerformItemAction(requestId, request)) {
+      this.clearPendingItemAction();
+      this.itemActionRequestGenerations.delete(requestId);
+      this.itemActionStatus = "Could not send the item action.";
+      this.itemActionStatusTone = "error";
+      this.render();
+    }
   }
 
-  private clearActionRefreshTimer() {
-    if (this.actionRefreshTimer) {
-      window.clearTimeout(this.actionRefreshTimer);
-      this.actionRefreshTimer = undefined;
+  private clearPendingItemAction() {
+    const pending = this.pendingItemAction;
+    if (!pending) {
+      return;
     }
+    this.pendingItemAction = undefined;
+    this.clock.clearTimeout(pending.timer);
+  }
+
+  private clearItemActionStatus() {
+    this.itemActionStatus = undefined;
+    this.itemActionStatusTone = "default";
   }
 
   private render() {
@@ -253,7 +416,10 @@ export class CharacterController {
       activeTab: this.activeTab,
       loading: this.loading,
       error: this.error,
-      pendingAction: this.pendingAction,
+      pendingMagicAction: this.pendingMagicAction,
+      itemActionPending: Boolean(this.pendingItemAction),
+      itemActionStatus: this.itemActionStatus,
+      itemActionStatusTone: this.itemActionStatusTone,
       summary: this.summary,
       selectedEquipmentSlot: this.selectedEquipmentSlot,
       selectedInventoryItemId: this.selectedInventoryItemId,
@@ -492,5 +658,38 @@ export class CharacterController {
         learnedMark.unlocked
       )
     );
+  }
+}
+
+function itemActionSuccessMessage(message: ItemActionSucceededMessage) {
+  switch (message.payload.action) {
+    case "equip":
+      return "Item equipped.";
+    case "unequip":
+      return "Item unequipped.";
+    case "use":
+      return `Restored ${message.payload.healthRestored ?? 0} life.`;
+  }
+}
+
+function itemActionFailureMessage(message: ItemActionFailedMessage) {
+  switch (message.payload.reason) {
+    case "health_full":
+      return "Your life is already full.";
+    case "player_dead":
+      return "Dead characters cannot use items.";
+    case "item_unavailable":
+      return "That item is no longer available.";
+    case "level_requirement":
+      return "Your level is too low to equip that item.";
+    case "inventory_limit":
+      return "That inventory stack cannot accept another item.";
+    case "invalid_slot":
+      return "That equipment slot is not available.";
+    case "player_not_in_world":
+      return "Enter the world before using items.";
+    case "invalid_payload":
+    case "action_unavailable":
+      return "That item action is not available.";
   }
 }
