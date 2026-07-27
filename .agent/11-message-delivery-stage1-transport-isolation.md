@@ -25,7 +25,10 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-27 04:46Z) Recorded the user-owned commit `d75573a` (`feat: dequeue function and tests for the ring buffer`), which contains `Dequeue`, its direct tests, and the preceding living-plan update.
 - [x] (2026-07-27 04:46Z) The user completed `outboxStats`, locked-helper documentation, idempotent `Seal`, public `Abort`, and consistent `Stats`. Added tests proving sealed FIFO drain followed by `io.EOF`, sealed enqueue rejection, seal and abort wakeups, open and sealed abort transitions, first-cause preservation, queue clearing, lifecycle-state and age snapshots, backward-clock clamping, and concurrent enqueue/seal/abort/stats. Focused tests, the complete outbox race run, 50 repeated lifecycle concurrency runs, and the full transport package pass.
 - [x] (2026-07-27 04:46Z) Milestone 1: completed the bounded FIFO outbox and proved its invariants with focused and race tests. The primitive remains socket-independent and is not yet connected to `Client`.
-- [ ] Milestone 2: add delivery configuration, the sole per-connection writer, and an idempotent connection lifecycle with unit tests.
+- [x] (2026-07-27 13:21Z) Recorded the user-owned commit `863086b` (`feat: finish outbox with public Seal and Abort functions and their tests`), which contains the final Milestone 1 lifecycle implementation, tests, and preceding plan update.
+- [x] (2026-07-27 13:21Z) Recorded the user-owned commit `253c5f9` (`feat: delivery config of outbox`), which adds exact delivery defaults, validated environment overrides, positive integer/duration parsing, writer-timeout validation, and cross-field outbox validation.
+- [x] (2026-07-27 13:21Z) Completed Milestone 2 slice 2A characterization in `delivery_config_test.go`: proved exact defaults, unset behavior, every override mapping, whitespace handling, configured-empty/malformed/zero/negative/overflow rejection, cross-field rejection, zero-value error returns, environment-name attribution, and direct wrapped validation. Focused tests, their race run, 20 repeated environment-parsing runs, and the full transport package pass.
+- [ ] Milestone 2: add delivery configuration, the sole per-connection writer, and an idempotent connection lifecycle with unit tests. Slice 2A is complete; the pure writer, client lifecycle, and registration integration remain.
 - [ ] Milestone 3: replace every synchronous server data write with immutable pre-encoded enqueue and prove slow-client isolation.
 - [ ] Milestone 4: serialize browser message application across an asynchronous world snapshot without adding reconnect or revision semantics.
 - [ ] Milestone 5: expose aggregate delivery metrics, add graceful process connection shutdown, and complete Stage 1 audits and acceptance.
@@ -58,6 +61,9 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 
 - Observation: The same deterministic waiting seam verifies lifecycle wakeups and remains stable under repetition.
   Evidence: `TestSealWakesBlockedEmptyDequeue` and `TestAbortWakesBlockedEmptyDequeue` use the context observation helper before changing lifecycle state. Those tests plus concurrent enqueue/seal/abort/stats passed 50 consecutive runs, and the complete outbox suite passed the race detector.
+
+- Observation: Configured-empty environment values must be distinguished from absent values, including in tests.
+  Evidence: production uses `os.LookupEnv`, so an empty configured override fails instead of falling back. The test helper explicitly unsets all five delivery variables and restores their previous process values during cleanup; using `t.Setenv(name, "")` for default tests would incorrectly exercise the configured-empty failure path.
 
 - Observation: Local-listener tests and the default Go cache need environment allowances in this workspace.
   Evidence: `httptest.NewServer` fails under the default sandbox with `bind: operation not permitted`, while the approved `go test` run passes. Use `GOCACHE=/tmp/nahuin-go-cache` for sandboxed compilation and local-listener permission for WebSocket integration tests.
@@ -129,9 +135,9 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 
 ## Outcomes & Retrospective
 
-Stage 1 is not complete, but Milestone 1 is complete. The initial outbox work is tracked through user-owned commit `d75573a`; the final lifecycle methods and tests are current working-tree changes. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
+Stage 1 is not complete, but Milestone 1 and Milestone 2 slice 2A are complete. The complete outbox is tracked in user-owned commit `863086b`, and the production delivery configuration is tracked in `253c5f9`; its direct test suite is a current working-tree addition. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
 
-The completed outbox is still not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot. Milestones 2 through 5 remain open.
+Configuration tests now prove exact bounded defaults and strict startup override parsing, but the configuration is not yet stored on `Server` or parsed by `main`. The completed outbox is still not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot. The remainder of Milestone 2 and Milestones 3 through 5 remain open.
 
 Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
 
@@ -143,7 +149,9 @@ The realtime transport lives in `server/internal/transport`. `websocket.go::Webs
 
 `server.go::Client` currently contains the connection, `WriteMu`, player identity, access token, and persistence authorization. `Server.WriteJSON` holds `WriteMu` across `wsjson.Write`. `BroadcastJSON`, `WriteJSONToPlayer`, and the zone broadcast methods snapshot recipient clients and then call `WriteJSON` sequentially. The game loop and request handlers therefore wait on network writes.
 
-The new `server/internal/transport/outbox.go` is a complete socket-independent Stage 1 outbox primitive with current working-tree lifecycle changes. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, construction, terminal clearing, `TryEnqueue`, blocking cancellable `Dequeue`, idempotent `Seal`, public `Abort`, and consistent `Stats`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its complete Milestone 1 behavior is covered by `server/internal/transport/outbox_test.go`.
+The new `server/internal/transport/outbox.go` is a complete socket-independent Stage 1 outbox primitive tracked in `863086b`. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, construction, terminal clearing, `TryEnqueue`, blocking cancellable `Dequeue`, idempotent `Seal`, public `Abort`, and consistent `Stats`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its complete Milestone 1 behavior is covered by `server/internal/transport/outbox_test.go`.
+
+`server/internal/transport/delivery_config.go`, tracked in `253c5f9`, defines `WriterConfig`, `DeliveryConfig`, bounded defaults, complete validation, and the five strict environment overrides. `delivery_config_test.go` is the current working-tree characterization for slice 2A. Configuration is still standalone: `Server`, `main`, and client registration do not use it yet.
 
 A “terminal” outbox cannot recover. This is correct for Stage 1 because a failed enqueue means an ordered frame is missing. A new writer opening capacity later cannot restore that frame. Aborting clears queued references, wakes the writer, and eventually closes the associated socket.
 
@@ -270,6 +278,8 @@ Expect both focused commands to pass. Record the exact test names and output in 
 
 ### Milestone 2: Add configuration, the sole writer, and connection lifecycle
 
+Milestone status: in progress. Slice 2A, standalone delivery defaults, validation, environment parsing, and focused tests, is complete as of 2026-07-27 13:21Z. The next user-directed slice is the socket-independent writer with a fake `clientSocketWriter`; server storage/startup wiring remains later in this milestone.
+
 Create `server/internal/transport/delivery_config.go` and its tests. Implement the exact defaults and environment names in `Interfaces and Dependencies`. Parse once at startup and reject invalid values. Preserve `NewServer` for existing tests with default configuration; add a validated construction path used by `server/cmd/game-server/main.go`.
 
 Create `server/internal/transport/writer.go` and focused tests with a fake `clientSocketWriter`. Extend `Client` and `RegisterClient` so every registered connection has a validated outbox, writer completion channel, and one writer started before the client becomes visible to broadcast producers or receives the welcome enqueue. There must be no state in which a registered client can accept frames without a running writer.
@@ -289,9 +299,9 @@ Run from `server`:
       internal/transport/writer.go internal/transport/writer_test.go \
       internal/transport/server.go
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
-      -run 'TestDeliveryConfig|TestClientWriter|TestClientClose'
+      -run 'Test(DefaultDeliveryConfig|DeliveryConfig|ValidateDeliveryConfig|ClientWriter|ClientClose)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
-      -run 'TestDeliveryConfig|TestClientWriter|TestClientClose'
+      -run 'Test(DefaultDeliveryConfig|DeliveryConfig|ValidateDeliveryConfig|ClientWriter|ClientClose)'
 
 Expect all focused tests to pass and the race detector to report no races.
 
@@ -450,7 +460,7 @@ If a slow-reader integration test hangs, cancel its context and release fake-wri
 
 Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
 
-The current `outbox.go` is user-authored work tracked through commit `d75573a`, with the final lifecycle methods currently present as working-tree changes. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. For ExecPlan 11, the user alone owns staging, commits, branch operations, pushes, and pull requests. An agent must not perform them unless the user explicitly replaces that instruction.
+The current `outbox.go` and its complete Milestone 1 tests are user-authored and agent-assisted work tracked through commit `863086b`. The delivery configuration implementation is tracked in `253c5f9`, while its direct tests are current working-tree changes. Never delete or overwrite these files wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. For ExecPlan 11, the user alone owns staging, commits, branch operations, pushes, and pull requests. An agent must not perform them unless the user explicitly replaces that instruction.
 
 ## Artifacts and Notes
 
@@ -538,6 +548,22 @@ Milestone 1 completion evidence:
 
 These results complete the socket-independent outbox characterization. They do not test a socket writer, client ownership, configuration, producer migration, browser gating, metrics, shutdown, or any later roadmap stage.
 
+Milestone 2 slice 2A configuration evidence:
+
+    $ cd server
+    $ go test ./internal/transport \
+        -run 'Test(DefaultDeliveryConfig|DeliveryConfig|ValidateDeliveryConfig)' -count=1
+    ok  	nahuin/server/internal/transport	0.260s
+    $ go test -race ./internal/transport \
+        -run 'Test(DefaultDeliveryConfig|DeliveryConfig|ValidateDeliveryConfig)' -count=1
+    ok  	nahuin/server/internal/transport	1.422s
+    $ go test ./internal/transport -run 'TestDeliveryConfigFromEnv' -count=20
+    ok  	nahuin/server/internal/transport	0.278s
+    $ go test ./internal/transport -count=1
+    ok  	nahuin/server/internal/transport	1.025s
+
+The configuration suite covers the standalone 2A contract only. `Server` does not yet store `DeliveryConfig`, `main` does not yet parse it, no writer exists, and registration behavior remains unchanged.
+
 The current unsafe server path is:
 
     game loop or handler
@@ -572,3 +598,5 @@ The accepted browser application path is:
 2026-07-27 04:28Z: Updated Milestone 1 after the user implemented and formatted `Dequeue`. Added direct FIFO, wraparound, accounting, cancellation, wake, and stale-head tests; recorded their focused, race, and full transport-package results; recorded the user-owned prior test commit `b25e4f8`; and narrowed the remaining outbox work to `Seal`, public `Abort`, `Stats`, and lifecycle concurrency coverage.
 
 2026-07-27 04:46Z: Marked Milestone 1 complete after the user implemented `outboxStats`, locked-helper documentation, `Seal`, public `Abort`, and `Stats`. Added lifecycle, statistics, wake, idempotence, terminal-cause, and concurrent enqueue/seal/abort/stats tests; recorded focused, race, 50-run repetition, and full transport-package evidence; recorded the user-owned Dequeue commit `d75573a`; and left Milestones 2 through 5 explicitly open.
+
+2026-07-27 13:21Z: Completed and documented Milestone 2 slice 2A. Recorded user-owned commits `863086b` for the final outbox milestone and `253c5f9` for production delivery configuration; added direct defaults, override, strict parsing, cross-field, and validation tests; recorded focused, race, 20-run repetition, and full transport-package evidence; kept Milestone 2 open; and identified the pure fake-socket-tested writer as the next user-directed slice.
