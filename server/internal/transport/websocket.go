@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -12,6 +13,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
+
+const clientWriterCleanupTimeout = 12 * time.Second
 
 func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -26,30 +29,35 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	defer func() {
 		playerID, wasActive := s.UnregisterClient(client)
-		if !wasActive {
-			return
+		if wasActive {
+			player, removed := s.State.RemovePlayer(playerID)
+			if removed && world.IsOnlinePlayerZone(player.ZoneID) {
+				s.BroadcastJSONToZone(
+					player.ZoneID,
+					protocol.BuildPlayerLeftMessage(
+						player.PlayerID,
+						player.ZoneID,
+					),
+				)
+			}
 		}
 
-		player, removed := s.State.RemovePlayer(playerID)
-		if !removed {
-			return
-		}
-
-		if world.IsOnlinePlayerZone(player.ZoneID) {
-			s.BroadcastJSONToZone(
-				ctx,
-				player.ZoneID,
-				protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
-			)
+		waitCtx, cancel := context.WithTimeout(
+			context.Background(),
+			clientWriterCleanupTimeout,
+		)
+		defer cancel()
+		if err := client.WaitWriter(waitCtx); err != nil {
+			log.Printf("client writer cleanup incomplete: %v", err)
 		}
 	}()
 
-	err = s.WriteJSON(ctx, client, protocol.Message{
+	err = s.EnqueueJSON(client, protocol.Message{
 		Type:    "welcome",
 		Payload: json.RawMessage(`"connected to Nahuin server"`),
 	})
 	if err != nil {
-		log.Printf("welcome write error: %v", err)
+		log.Printf("welcome enqueue error: %v", err)
 		return
 	}
 
@@ -64,7 +72,7 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch msg.Type {
 		case "ping":
-			err = s.WriteJSON(ctx, client, protocol.Message{Type: "pong"})
+			err = s.EnqueueJSON(client, protocol.Message{Type: "pong"})
 		case "enter_world":
 			err = s.handleEnterWorld(ctx, client, msg.Payload)
 		case "save_and_leave_world":
@@ -100,14 +108,14 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		case "spell_cast":
 			s.handleCastSpell(ctx, client, msg.Payload)
 		default:
-			err = s.WriteJSON(ctx, client, protocol.Message{
+			err = s.EnqueueJSON(client, protocol.Message{
 				Type:    "echo",
 				Payload: msg.Payload,
 			})
 		}
 
 		if err != nil {
-			log.Printf("write error: %v", err)
+			log.Printf("message enqueue error: %v", err)
 			return
 		}
 	}

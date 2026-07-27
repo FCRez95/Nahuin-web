@@ -20,17 +20,13 @@ func (s *Server) handlePerformNPCAction(
 ) error {
 	var payload protocol.PerformNPCActionPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return s.WriteJSON(ctx, client, protocol.BuildNPCActionFailedMessage("", "", "", "invalid_payload"))
+		return s.EnqueueJSON(client, protocol.BuildNPCActionFailedMessage("", "", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.NPCID = strings.TrimSpace(payload.NPCID)
 	payload.ActionID = content.NPCActionID(strings.TrimSpace(string(payload.ActionID)))
 	fail := func(reason string) error {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildNPCActionFailedMessage(payload.RequestID, payload.NPCID, payload.ActionID, reason),
-		)
+		return s.EnqueueJSON(client, protocol.BuildNPCActionFailedMessage(payload.RequestID, payload.NPCID, payload.ActionID, reason))
 	}
 	if payload.RequestID == "" || len(payload.RequestID) > 128 ||
 		payload.NPCID == "" || len(payload.NPCID) > 128 ||
@@ -83,6 +79,6 @@ func (s *Server) handlePerformNPCAction(
 		log.Printf("NPC action payload invariant failed: %v", err)
 		return fail("action_unavailable")
 	}
-	s.BroadcastJSONToZone(ctx, result.ZoneID, message)
+	s.BroadcastJSONToZone(result.ZoneID, message)
 	return nil
 }

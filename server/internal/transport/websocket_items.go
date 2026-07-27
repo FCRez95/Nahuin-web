@@ -85,7 +85,7 @@ func (s *Server) handlePerformItemAction(
 			"action_unavailable",
 		)
 	}
-	if err := s.WriteJSON(ctx, client, success); err != nil {
+	if err := s.EnqueueJSON(client, success); err != nil {
 		return err
 	}
 
@@ -103,9 +103,7 @@ func (s *Server) handlePerformItemAction(
 			log.Printf("public item effect invariant failed: %v", err)
 			return nil
 		}
-		s.BroadcastJSONToZoneExcept(
-			ctx,
-			result.Player.ZoneID,
+		s.BroadcastJSONToZoneExcept(result.Player.ZoneID,
 			result.Player.PlayerID,
 			effect,
 		)
@@ -125,7 +123,7 @@ func (s *Server) writeItemActionFailure(
 		log.Printf("item action failure invariant failed: %v", err)
 		message, _ = protocol.BuildItemActionFailedMessage("", "", "invalid_payload")
 	}
-	return s.WriteJSON(ctx, client, message)
+	return s.EnqueueJSON(client, message)
 }
 
 func itemActionFailureReason(err error) string {

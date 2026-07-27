@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 type CharacterLoader interface {
@@ -29,7 +29,6 @@ type CharacterAuthorizer interface {
 
 type Client struct {
 	Conn                  *websocket.Conn
-	WriteMu               sync.Mutex
 	PlayerID              string
 	AccessToken           string
 	PersistenceAuthorized bool
@@ -223,14 +222,49 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	return "", false
 }
 
-func (s *Server) WriteJSON(ctx context.Context, client *Client, message any) error {
-	client.WriteMu.Lock()
-	defer client.WriteMu.Unlock()
+func (s *Server) EnqueueJSON(client *Client, message any) error {
+	payload, err := json.Marshal(message)
+	if err != nil {
+		return fmt.Errorf("encode outbound message: %w", err)
+	}
 
-	return wsjson.Write(ctx, client.Conn, message)
+	return s.enqueueEncoded(client, payload)
 }
 
-func (s *Server) BroadcastJSON(ctx context.Context, message any) {
+func (s *Server) enqueueEncoded(client *Client, payload []byte) error {
+	if client == nil {
+		return ErrClientDeliveryNotInitialized
+	}
+
+	client.deliveryMu.Lock()
+	outbox := client.outbox
+	client.deliveryMu.Unlock()
+	if outbox == nil {
+		return ErrClientDeliveryNotInitialized
+	}
+
+	return outbox.TryEnqueue(payload)
+}
+
+func (s *Server) enqueueJSONToClients(
+	clients []*Client,
+	message any,
+	logDescription string,
+) {
+	payload, err := json.Marshal(message)
+	if err != nil {
+		log.Printf("%s encode error: %v", logDescription, err)
+		return
+	}
+
+	for _, client := range clients {
+		if err := s.enqueueEncoded(client, payload); err != nil {
+			log.Printf("%s enqueue rejected: %v", logDescription, err)
+		}
+	}
+}
+
+func (s *Server) BroadcastJSON(message any) {
 	s.clientsMu.RLock()
 	clients := make([]*Client, 0, len(s.clients))
 
@@ -240,11 +274,7 @@ func (s *Server) BroadcastJSON(ctx context.Context, message any) {
 
 	s.clientsMu.RUnlock()
 
-	for _, client := range clients {
-		if err := s.WriteJSON(ctx, client, message); err != nil {
-			log.Printf("broadcast write error: %v", err)
-		}
-	}
+	s.enqueueJSONToClients(clients, message, "broadcast")
 }
 
 func (s *Server) TrySetClientPlayerID(client *Client, playerID string) bool {
@@ -314,7 +344,7 @@ func (s *Server) persistenceBinding(client *Client) (string, bool) {
 	return client.PlayerID, client.PersistenceAuthorized
 }
 
-func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message any) {
+func (s *Server) EnqueueJSONToPlayer(playerID string, message any) {
 	s.clientsMu.RLock()
 
 	clients := make([]*Client, 0)
@@ -326,19 +356,14 @@ func (s *Server) WriteJSONToPlayer(ctx context.Context, playerID string, message
 
 	s.clientsMu.RUnlock()
 
-	for _, client := range clients {
-		if err := s.WriteJSON(ctx, client, message); err != nil {
-			log.Printf("player write error: %v", err)
-		}
-	}
+	s.enqueueJSONToClients(clients, message, "player delivery")
 }
 
-func (s *Server) BroadcastJSONToZone(ctx context.Context, zoneID string, message any) {
-	s.BroadcastJSONToZoneExcept(ctx, zoneID, "", message)
+func (s *Server) BroadcastJSONToZone(zoneID string, message any) {
+	s.BroadcastJSONToZoneExcept(zoneID, "", message)
 }
 
 func (s *Server) BroadcastJSONToZoneExcept(
-	ctx context.Context,
 	zoneID string,
 	excludedPlayerID string,
 	message any,
@@ -359,9 +384,5 @@ func (s *Server) BroadcastJSONToZoneExcept(
 
 	s.clientsMu.RUnlock()
 
-	for _, client := range clients {
-		if err := s.WriteJSON(ctx, client, message); err != nil {
-			log.Printf("zone broadcast write error: %v", err)
-		}
-	}
+	s.enqueueJSONToClients(clients, message, "zone broadcast")
 }

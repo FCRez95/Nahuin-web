@@ -22,13 +22,13 @@ import (
 func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var payload protocol.AcceptQuestPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptFailedMessage("", "", "invalid_payload"))
+		return s.EnqueueJSON(client, protocol.BuildQuestAcceptFailedMessage("", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.QuestID = strings.TrimSpace(payload.QuestID)
 	payload.NPCID = strings.TrimSpace(payload.NPCID)
 	fail := func(reason string) error {
-		return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptFailedMessage(payload.RequestID, payload.QuestID, reason))
+		return s.EnqueueJSON(client, protocol.BuildQuestAcceptFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
 	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
@@ -75,7 +75,7 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		log.Printf("quest acceptance inventory projection failed: %v", err)
 		return fail("quest_unavailable")
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildQuestAcceptedMessage(
+	return s.EnqueueJSON(client, protocol.BuildQuestAcceptedMessage(
 		payload.RequestID,
 		summary,
 		grantedItems,
@@ -86,12 +86,12 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var payload protocol.InteractNPCPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionFailedMessage("", "", "invalid_payload"))
+		return s.EnqueueJSON(client, protocol.BuildNPCInteractionFailedMessage("", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.NPCID = strings.TrimSpace(payload.NPCID)
 	fail := func(reason string) error {
-		return s.WriteJSON(ctx, client, protocol.BuildNPCInteractionFailedMessage(payload.RequestID, payload.NPCID, reason))
+		return s.EnqueueJSON(client, protocol.BuildNPCInteractionFailedMessage(payload.RequestID, payload.NPCID, reason))
 	}
 	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
@@ -146,19 +146,19 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 		log.Printf("NPC interaction payload invariant failed: %v", err)
 		return fail("interaction_unavailable")
 	}
-	return s.WriteJSON(ctx, client, message)
+	return s.EnqueueJSON(client, message)
 }
 
 func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var payload protocol.CompleteQuestPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return s.WriteJSON(ctx, client, protocol.BuildQuestCompleteFailedMessage("", "", "invalid_payload"))
+		return s.EnqueueJSON(client, protocol.BuildQuestCompleteFailedMessage("", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.QuestID = strings.TrimSpace(payload.QuestID)
 	payload.NPCID = strings.TrimSpace(payload.NPCID)
 	fail := func(reason string) error {
-		return s.WriteJSON(ctx, client, protocol.BuildQuestCompleteFailedMessage(payload.RequestID, payload.QuestID, reason))
+		return s.EnqueueJSON(client, protocol.BuildQuestCompleteFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
 	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
 		return fail("invalid_payload")
@@ -207,7 +207,7 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 			NewlyLearned: result.NewlyLearned,
 		}
 	}
-	return s.WriteJSON(ctx, client, protocol.BuildQuestCompletedMessage(
+	return s.EnqueueJSON(client, protocol.BuildQuestCompletedMessage(
 		payload.RequestID,
 		summary,
 		result.RewardExperience,
@@ -235,7 +235,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 
 	if err := json.Unmarshal(payloadBytes, &playerID); err == nil {
 		if !s.TrySetClientPlayerID(client, playerID) {
-			return s.rejectDuplicatePlayerSession(ctx, client)
+			return s.rejectDuplicatePlayerSession(client)
 		}
 
 		var playerSnapshot *world.RuntimePlayer
@@ -254,44 +254,44 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		snapshot, err := protocol.BuildWorldSnapshot(s.Content, zoneID, s.State.MonsterCopiesInZone(zoneID), s.State.NPCCopiesInZone(zoneID), playerSnapshot, otherPlayers)
 		if err != nil {
 			log.Printf("enter_world snapshot invariant failed: %v", err)
-			return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
 		}
-		return s.WriteJSON(ctx, client, snapshot)
+		return s.EnqueueJSON(client, snapshot)
 	}
 
 	var payload protocol.EnterWorldPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid enter_world payload: %v", err)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("invalid enter_world payload"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("invalid enter_world payload"))
 	}
 
 	if s.CharacterLoader == nil {
 		log.Printf("enter_world failed: character loader is not configured")
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
 	}
 
 	if !s.TrySetClientPlayerID(client, payload.CharacterID) {
-		return s.rejectDuplicatePlayerSession(ctx, client)
+		return s.rejectDuplicatePlayerSession(client)
 	}
 
 	player, err := s.CharacterLoader.LoadRuntimePlayer(ctx, payload.CharacterID, payload.AccessToken)
 	if err != nil {
 		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world failed. character=%s reason=%v", payload.CharacterID, err)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage(err.Error()))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage(err.Error()))
 	}
 
 	if player == nil || player.PlayerID != strings.TrimSpace(payload.CharacterID) {
 		s.ReleaseClientPlayerID(client)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character identity mismatch"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character identity mismatch"))
 	}
 	if err := world.ValidateRuntimePlayerSnapshot(s.Content, player); err != nil {
 		s.ReleaseClientPlayerID(client)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"))
 	}
 	if !s.authorizeClientPersistence(client, player.PlayerID, payload.AccessToken) {
 		s.ReleaseClientPlayerID(client)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
 	s.State.AddOrUpdatePlayer(player)
@@ -301,16 +301,14 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		_, _ = s.State.RemovePlayer(player.PlayerID)
 		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world snapshot invariant failed: %v", err)
-		return s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
 	}
-	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
+	if err := s.EnqueueJSON(client, snapshot); err != nil {
 		return err
 	}
 
 	if world.IsOnlinePlayerZone(player.ZoneID) {
-		s.BroadcastJSONToZoneExcept(
-			ctx,
-			player.ZoneID,
+		s.BroadcastJSONToZoneExcept(player.ZoneID,
 			player.PlayerID,
 			protocol.BuildPlayerJoinedMessage(s.Content.Items(), player),
 		)
@@ -329,11 +327,7 @@ func (s *Server) visiblePlayerCopiesInZone(zoneID string, excludedPlayerID strin
 func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client) error {
 	playerID := client.PlayerID
 	if playerID == "" {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildRookGuardStageTransitionFailedMessage("player not in world"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("player not in world"))
 	}
 
 	result := s.State.MovePlayerToZone(
@@ -343,24 +337,14 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 		world.RookGuardStageTwoStartPosition,
 	)
 	if !result.PlayerFound {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildRookGuardStageTransitionFailedMessage("player not found"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("player not found"))
 	}
 	if !result.Accepted {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildRookGuardStageTransitionFailedMessage(result.Reason),
-		)
+		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage(result.Reason))
 	}
 
 	if world.IsOnlinePlayerZone(result.PreviousZoneID) {
-		s.BroadcastJSONToZone(
-			ctx,
-			result.PreviousZoneID,
+		s.BroadcastJSONToZone(result.PreviousZoneID,
 			protocol.BuildPlayerLeftMessage(result.Player.PlayerID, result.PreviousZoneID),
 		)
 	}
@@ -376,16 +360,14 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 	)
 	if err != nil {
 		log.Printf("RookGuard stage transition snapshot invariant failed: %v", err)
-		return s.WriteJSON(ctx, client, protocol.BuildRookGuardStageTransitionFailedMessage("world snapshot unavailable"))
+		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("world snapshot unavailable"))
 	}
-	if err := s.WriteJSON(ctx, client, snapshot); err != nil {
+	if err := s.EnqueueJSON(client, snapshot); err != nil {
 		return err
 	}
 
 	if world.IsOnlinePlayerZone(result.Player.ZoneID) {
-		s.BroadcastJSONToZoneExcept(
-			ctx,
-			result.Player.ZoneID,
+		s.BroadcastJSONToZoneExcept(result.Player.ZoneID,
 			result.Player.PlayerID,
 			protocol.BuildPlayerJoinedMessage(s.Content.Items(), &result.Player),
 		)
@@ -397,69 +379,52 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
 	playerID, _ := s.persistenceBinding(client)
 	if playerID == "" {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage("player not in world"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("player not in world"))
 	}
 
 	if s.CharacterSaver == nil {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage("character saver is not configured"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character saver is not configured"))
 	}
 
 	if s.requirePersistenceAuthorization(client, playerID) != nil {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage("persistence is not authorized"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("persistence is not authorized"))
 	}
 
 	player, removed := s.State.RemovePlayer(playerID)
 	if !removed {
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage("player not found"),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("player not found"))
 	}
 
 	if err := s.persistRuntimePlayerSnapshot(ctx, client, player); err != nil {
 		s.State.AddOrUpdatePlayer(&player)
 		log.Printf("save_and_leave_world failed. player=%s reason=%v", playerID, err)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSaveAndLeaveWorldFailedMessage(err.Error()),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage(err.Error()))
 	}
 
 	s.ReleaseClientPlayerID(client)
 	if world.IsOnlinePlayerZone(player.ZoneID) {
-		s.BroadcastJSONToZone(
-			ctx,
-			player.ZoneID,
+		s.BroadcastJSONToZone(player.ZoneID,
 			protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
 		)
 	}
 
 	log.Printf("save_and_leave_world success. player=%s", playerID)
-	return s.WriteJSON(ctx, client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
+	return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
 }
 
-func (s *Server) rejectDuplicatePlayerSession(ctx context.Context, client *Client) error {
-	err := s.WriteJSON(ctx, client, protocol.BuildEnterWorldFailedMessage("character already online"))
-	if client.Conn != nil {
-		if closeErr := client.Conn.Close(websocket.StatusPolicyViolation, "character already online"); closeErr != nil {
-			log.Printf("duplicate player close error: %v", closeErr)
-		}
+func (s *Server) rejectDuplicatePlayerSession(client *Client) error {
+	if err := s.EnqueueJSON(
+		client,
+		protocol.BuildEnterWorldFailedMessage(duplicateSessionCloseReason),
+	); err != nil {
+		return err
 	}
-	return err
+
+	client.RequestGracefulClose(
+		websocket.StatusPolicyViolation,
+		duplicateSessionCloseReason,
+	)
+	return nil
 }
 
 func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
@@ -497,12 +462,10 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		if result.QuestProgressionError != nil {
 			log.Printf("movement quest progression failed: %v", result.QuestProgressionError)
 		}
-		s.sendLevelUpNotifications(ctx, playerID, false, result.SkillLevelChange)
+		s.sendLevelUpNotifications(playerID, false, result.SkillLevelChange)
 		player, ok := s.State.PlayerCopy(playerID)
 		if ok && world.IsOnlinePlayerZone(player.ZoneID) {
-			s.BroadcastJSONToZoneExcept(
-				ctx,
-				player.ZoneID,
+			s.BroadcastJSONToZoneExcept(player.ZoneID,
 				player.PlayerID,
 				protocol.BuildPlayerMovedMessage(s.Content.Items(), player),
 			)
@@ -518,16 +481,13 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		result.CorrectedPosition.Y,
 	)
 
-	if err := s.WriteJSON(
-		ctx,
-		client,
-		protocol.BuildPlayerPositionCorrectionMessage(
-			playerID,
-			result.CorrectedPosition,
-			result.Reason,
-		),
+	if err := s.EnqueueJSON(client, protocol.BuildPlayerPositionCorrectionMessage(
+		playerID,
+		result.CorrectedPosition,
+		result.Reason,
+	),
 	); err != nil {
-		log.Printf("player correction write error: %v", err)
+		log.Printf("player correction enqueue rejected: %v", err)
 	}
 }
 
@@ -615,11 +575,11 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	)
 
 	if result.UpdatedContainer != nil {
-		s.BroadcastJSON(ctx, protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer))
+		s.BroadcastJSON(protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer))
 	}
 
 	if result.RemovedContainerID != "" {
-		s.BroadcastJSON(ctx, protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
+		s.BroadcastJSON(protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
 	}
 }
 
@@ -632,22 +592,14 @@ func (s *Server) handleSpendMagicSpecializationPoint(
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid spend_magic_specialization_point payload: %v", err)
-		_ = s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildMagicSpecializationPointSpendFailedMessage("invalid payload"),
-		)
+		_ = s.EnqueueJSON(client, protocol.BuildMagicSpecializationPointSpendFailedMessage("invalid payload"))
 		return
 	}
 
 	playerID := client.PlayerID
 	if playerID == "" {
 		log.Printf("spend_magic_specialization_point before enter_world")
-		_ = s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildMagicSpecializationPointSpendFailedMessage("player not in world"),
-		)
+		_ = s.EnqueueJSON(client, protocol.BuildMagicSpecializationPointSpendFailedMessage("player not in world"))
 		return
 	}
 
@@ -664,11 +616,7 @@ func (s *Server) handleSpendMagicSpecializationPoint(
 			payload.SpecializationMarkID,
 			result.Reason,
 		)
-		_ = s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildMagicSpecializationPointSpendFailedMessage(result.Reason),
-		)
+		_ = s.EnqueueJSON(client, protocol.BuildMagicSpecializationPointSpendFailedMessage(result.Reason))
 		return
 	}
 
@@ -680,7 +628,7 @@ func (s *Server) handleSpendMagicSpecializationPoint(
 		result.Path.Depth,
 		result.SpecializationPoints,
 	)
-	s.WriteJSONToPlayer(ctx, playerID, protocol.Message{
+	s.EnqueueJSONToPlayer(playerID, protocol.Message{
 		Type: "character_refresh_required",
 	})
 }
@@ -690,46 +638,31 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid create_spell payload: %v", err)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload", 0, 0, 0, false),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload", 0, 0, 0, false))
 	}
 
 	playerID := client.PlayerID
 	if playerID == "" {
 		log.Printf("create_spell before enter_world")
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage("", "player not in world", 0, 0, 0, false),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "player not in world", 0, 0, 0, false))
 	}
 
 	creation := s.State.BeginPlayerSpellCreation(playerID, payload.ManaCharged)
 	if !creation.PlayerFound {
 		log.Printf("create_spell failed. player not found: %s", playerID)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false),
-		)
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false))
 	}
 	if creation.CooldownActive {
 		log.Printf("create_spell failed. player=%s reason=spell cooldown", playerID)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage(
-				playerID,
-				"spell cooldown",
-				creation.CurrentHP,
-				creation.CurrentMana,
-				0,
-				false,
-				creation.NextSpellCastUnix,
-			),
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
+			playerID,
+			"spell cooldown",
+			creation.CurrentHP,
+			creation.CurrentMana,
+			0,
+			false,
+			creation.NextSpellCastUnix,
+		),
 		)
 	}
 
@@ -749,17 +682,14 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	if err != nil {
 		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
 		log.Printf("create_spell failed. player=%s reason=%v", playerID, err)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage(
-				playerID,
-				err.Error(),
-				failure.CurrentHP,
-				failure.CurrentMana,
-				failure.BacklashDamage,
-				failure.PlayerKilled,
-			),
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
+			playerID,
+			err.Error(),
+			failure.CurrentHP,
+			failure.CurrentMana,
+			failure.BacklashDamage,
+			failure.PlayerKilled,
+		),
 		)
 	}
 
@@ -767,17 +697,14 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	if !success.PlayerFound {
 		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
 		log.Printf("create_spell failed. could not store prepared spell. player=%s", playerID)
-		return s.WriteJSON(
-			ctx,
-			client,
-			protocol.BuildSpellCreationFailedMessage(
-				playerID,
-				"could not store prepared spell",
-				failure.CurrentHP,
-				failure.CurrentMana,
-				failure.BacklashDamage,
-				failure.PlayerKilled,
-			),
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
+			playerID,
+			"could not store prepared spell",
+			failure.CurrentHP,
+			failure.CurrentMana,
+			failure.BacklashDamage,
+			failure.PlayerKilled,
+		),
 		)
 	}
 
@@ -792,16 +719,13 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		result.PreparedSpell.HealingMax,
 	)
 
-	return s.WriteJSON(
-		ctx,
-		client,
-		protocol.BuildSpellCreatedMessage(
-			playerID,
-			result.PreparedSpell,
-			success.CurrentHP,
-			success.CurrentMana,
-			success.NextSpellCastUnix,
-		),
+	return s.EnqueueJSON(client, protocol.BuildSpellCreatedMessage(
+		playerID,
+		result.PreparedSpell,
+		success.CurrentHP,
+		success.CurrentMana,
+		success.NextSpellCastUnix,
+	),
 	)
 }
 
@@ -830,30 +754,26 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		zoneID = player.ZoneID
 	}
 	if zoneID == "" {
-		s.BroadcastJSON(ctx, protocol.BuildSpellResultMessage(outcome.SpellResult))
+		s.BroadcastJSON(protocol.BuildSpellResultMessage(outcome.SpellResult))
 	} else {
-		s.BroadcastJSONToZone(ctx, zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
+		s.BroadcastJSONToZone(zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
 	}
 
 	if outcome.MonsterStateChanged {
 		if zoneID == "" {
-			s.BroadcastJSON(ctx, protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
+			s.BroadcastJSON(protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
 		} else {
-			s.BroadcastJSONToZone(ctx, zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
+			s.BroadcastJSONToZone(zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
 		}
 	}
 
 	if outcome.CreatedLootContainer != nil {
-		s.BroadcastJSONToZone(
-			ctx,
-			outcome.CreatedLootContainer.ZoneID,
+		s.BroadcastJSONToZone(outcome.CreatedLootContainer.ZoneID,
 			protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
 		)
 	}
 
-	s.sendLevelUpNotifications(
-		ctx,
-		outcome.SpellResult.PlayerID,
+	s.sendLevelUpNotifications(outcome.SpellResult.PlayerID,
 		outcome.CharacterLeveledUp,
 		outcome.SkillLevelChange,
 	)

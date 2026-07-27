@@ -78,7 +78,7 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 		log.Printf("merchant trade payload invariant failed: %v", err)
 		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
 	}
-	return s.WriteJSON(ctx, client, message)
+	return s.EnqueueJSON(client, message)
 }
 
 func (s *Server) writeMerchantFailure(ctx context.Context, client *Client, requestID, npcID string, direction protocol.MerchantTradeDirection, reason string) error {
@@ -87,7 +87,7 @@ func (s *Server) writeMerchantFailure(ctx context.Context, client *Client, reque
 		log.Printf("merchant failure payload invariant failed: %v", err)
 		message, _ = protocol.BuildMerchantTradeFailedMessage("", "", direction, "invalid_payload")
 	}
-	return s.WriteJSON(ctx, client, message)
+	return s.EnqueueJSON(client, message)
 }
 
 func protocolMerchantDirection(direction world.MerchantTradeDirection) (protocol.MerchantTradeDirection, bool) {

@@ -7,7 +7,10 @@ import (
 	"github.com/coder/websocket"
 )
 
-var ErrClientWriterNotStarted = errors.New("client writer not started")
+var (
+	ErrClientDeliveryNotInitialized = errors.New("client delivery not initialized")
+	ErrClientWriterNotStarted       = errors.New("client writer not started")
+)
 
 type clientDeliveryState uint8
 

@@ -37,7 +37,7 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-27 18:31Z) Recorded the user-owned commit `59d2c00` (`feat: implement client_delivery methods`), which contains slice 2C.2 client lifecycle ownership, its direct tests, and the preceding living-plan update.
 - [x] (2026-07-27 18:31Z) Completed Milestone 2 slice 2C.3. Registration now constructs the configured fixed outbox and completion channel, launches the client-owned writer before publishing the client in recipient maps, and retains the public `RegisterClient` signature through an internal fakeable socket seam. Unregistration removes recipient and player visibility before requesting an idempotent normal graceful close. Added deterministic tests proving exact configuration use, initialized/open completion state, configured write deadlines, FIFO drain and exactly one close, removal-before-close, binding cleanup, repeatable unregister/wait, and 32-client concurrent registration with duplicate unregister attempts. The focused tests pass 50 repeated runs and under the race detector; the combined Milestone 2 normal/race suites, full transport normal/race suites, and game-server command compilation pass. The repository-wide Go sweep retains the four previously documented action-six combat failures.
 - [x] (2026-07-27 18:31Z) Milestone 2: completed delivery configuration, the one client-owned outbox writer, and an idempotent connection lifecycle with unit and race tests. Existing producers deliberately remain synchronous until Milestone 3, so this checkpoint does not yet claim slow-client isolation or exclusive socket-write ownership.
-- [ ] Milestone 3: replace every synchronous server data write with immutable pre-encoded enqueue and prove slow-client isolation.
+- [x] (2026-07-27 19:27Z) Milestone 3: replaced every synchronous server data write with immutable pre-encoded enqueue, removed `WriteMu` and the misleading write APIs, made all broadcast forms detach recipients and marshal exactly once, moved duplicate-session close ownership to the writer, and added bounded handler cleanup waiting. Added deterministic encode-once/shared-byte/FIFO tests, a production zone-broadcast slow-reader isolation test, and a real welcome/snapshot/pong/writer-close WebSocket integration. Focused tests pass 50 repeated runs and under `-race`; the complete transport normal and race suites pass; production audits find no `WriteJSON`, `WriteMu`, `wsjson.Write`, or direct connection output outside the writer.
 - [ ] Milestone 4: serialize browser message application across an asynchronous world snapshot without adding reconnect or revision semantics.
 - [ ] Milestone 5: expose aggregate delivery metrics, add graceful process connection shutdown, and complete Stage 1 audits and acceptance.
 
@@ -165,11 +165,19 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
   Rationale: after completing the learning-oriented manual slices, the user explicitly asked Codex to finish every remaining part of ExecPlan 11 and to resume committing. This supersedes the earlier slice-by-slice and user-exclusive version-control restrictions for this plan.
   Date/Author: 2026-07-27 / User.
 
+- Decision: Remove contexts from enqueue and broadcast APIs, while retaining contexts only where handlers perform other cancellable work.
+  Rationale: outbox admission is an immediate nonblocking operation and does not perform network I/O. A context parameter would falsely imply that admission or delivery can be canceled; per-frame socket deadlines remain exclusively in the writer.
+  Date/Author: 2026-07-27 / Codex.
+
+- Decision: Bound ordinary WebSocket-handler writer cleanup at twelve seconds.
+  Rationale: the installed library can spend up to ten seconds in its graceful close path, so twelve seconds covers that bound without allowing a disconnected handler to wait forever. Process-wide shutdown retains the plan’s separate fifteen-second aggregate budget.
+  Date/Author: 2026-07-27 / Codex.
+
 ## Outcomes & Retrospective
 
-Stage 1 is not complete, but Milestones 1 and 2 are complete. The complete outbox is tracked in user-owned commit `863086b`, the production delivery configuration in `253c5f9`, its direct test suite in `9b4a9d1`, the pure writer plus fake-socket characterization in `914e9ab`, server configuration ownership/startup wiring in `09292ed`, and client delivery lifecycle ownership in `59d2c00`. Registration integration, its tests, and this plan update are current working-tree changes. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
+Stage 1 is not complete, but Milestones 1 through 3 are complete. The complete outbox is tracked in user-owned commit `863086b`, the production delivery configuration in `253c5f9`, its direct test suite in `9b4a9d1`, the pure writer plus fake-socket characterization in `914e9ab`, server configuration ownership/startup wiring in `09292ed`, client delivery lifecycle ownership in `59d2c00`, and registration integration in Codex-owned commit `856d52a`. Producer migration, isolation tests, and this plan update are current working-tree changes. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
 
-Configuration tests prove exact bounded defaults, strict startup override parsing, environment-independent test construction, and constructor-boundary validation before state mutation. `main` parses once and `Server` stores the validated value for every registration. Writer, lifecycle, and registration tests prove ordered text writes with fresh deadlines, no retries, terminal clearing, graceful versus immediate close selection, safe fixed reasons, close precedence, once-only result publication, repeatable waiting, deterministic completion, construction and writer launch before publication, removal before graceful close, and exactly one writer result under concurrent registration/unregistration. Production socket data writes remain synchronous in addition to the new outbox writer, the game loop remains exposed to slow clients, the duplicate-session close remains direct, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot. Milestones 3 through 5 remain open.
+Configuration tests prove exact bounded defaults, strict startup override parsing, environment-independent test construction, and constructor-boundary validation before state mutation. `main` parses once and `Server` stores the validated value for every registration. Writer, lifecycle, registration, and producer tests prove ordered text writes with fresh deadlines, no retries, terminal clearing, graceful versus immediate close selection, safe fixed reasons, close precedence, once-only result publication, repeatable waiting, deterministic completion, construction and writer launch before publication, removal before graceful close, exactly one writer result under concurrent registration/unregistration, one encode per broadcast, shared immutable bytes, and a blocked slow client that cannot delay a healthy recipient or zone-broadcast caller. Production handlers and the game loop now only enqueue; the duplicate-session failure drains before writer-owned close; and the source audit finds no competing socket output. Delivery metrics and process shutdown do not yet exist, and the browser can still apply a later delta before an asynchronous world snapshot. Milestones 4 and 5 remain open.
 
 Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
 
@@ -179,7 +187,7 @@ The Go server lives under `server`. `server/cmd/game-server/main.go` constructs 
 
 The realtime transport lives in `server/internal/transport`. `websocket.go::WebsocketHandler` accepts one `github.com/coder/websocket.Conn`, registers a `Client`, writes a welcome message, and then acts as that connection’s sole reader. A “reader” here is the goroutine that receives browser commands. Stage 1 does not add an inbound queue or parallel command executor; the existing reader continues calling handlers serially.
 
-`server.go::Client` currently contains the connection, `WriteMu`, player identity, access token, persistence authorization, and the Milestone 2 delivery ownership fields. `client_delivery.go` provides graceful seal, terminal abort escalation, a mutex-consistent close snapshot, client-owned writer execution, once-only completion publication, and context-bounded waiting. `RegisterClient` now constructs the configured outbox and completion channel and starts the writer before adding the client to recipient maps; `UnregisterClient` removes that visibility before sealing it. `Server.WriteJSON` still holds `WriteMu` across `wsjson.Write`; broadcasts still call it sequentially, so the game loop and request handlers continue waiting on network writes until Milestone 3.
+`server.go::Client` contains the connection, player identity, access token, persistence authorization, and the delivery ownership fields; Milestone 3 removed the obsolete `WriteMu`. `client_delivery.go` provides graceful seal, terminal abort escalation, a mutex-consistent close snapshot, client-owned writer execution, once-only completion publication, and context-bounded waiting. `RegisterClient` constructs the configured outbox and completion channel and starts the writer before adding the client to recipient maps; `UnregisterClient` removes that visibility before sealing it. `Server.EnqueueJSON` marshals one direct response and admits it without waiting for capacity, while broadcast methods detach recipients, marshal once, and enqueue the same immutable bytes to each outbox. The writer is now the only production socket-output owner.
 
 The new `server/internal/transport/outbox.go` is a complete socket-independent Stage 1 outbox primitive tracked in `863086b`. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, construction, terminal clearing, `TryEnqueue`, blocking cancellable `Dequeue`, idempotent `Seal`, public `Abort`, and consistent `Stats`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its complete Milestone 1 behavior is covered by `server/internal/transport/outbox_test.go`.
 
@@ -344,6 +352,8 @@ Expect all focused tests to pass and the race detector to report no races.
 
 ### Milestone 3: Migrate server producers and prove slow-client isolation
 
+Milestone status: complete as of 2026-07-27 19:27Z. The current working tree contains producer migration and its direct/integration tests. Milestone 4 is next and is limited to browser-side application ordering for the current connection.
+
 Replace `Server.WriteJSON` with `EnqueueJSON` and an encoded-payload helper. Update every direct handler return, welcome/pong/echo, private response, global broadcast, player-targeted delivery, and zone broadcast. Handler errors now mean encoding failure, terminal outbox admission failure, or closed connection; update logs so they do not call queue admission a completed write.
 
 For direct responses, call `json.Marshal` before enqueue. For broadcasts, select a detached client slice under `clientsMu`, release that lock, marshal exactly once, and enqueue the same immutable bytes to each outbox. Continue processing healthy recipients when one recipient aborts. Do not hold `clientsMu`, the world lock, or any gameplay lock while marshaling or enqueueing.
@@ -497,7 +507,7 @@ If a slow-reader integration test hangs, cancel its context and release fake-wri
 
 Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
 
-The current `outbox.go` and its complete Milestone 1 tests are user-authored and agent-assisted work tracked through commit `863086b`. The delivery configuration implementation is tracked in `253c5f9`, its direct tests in `9b4a9d1`, the pure writer and direct tests in `914e9ab`, 2C.1 startup/server configuration wiring in `09292ed`, and 2C.2 Client lifecycle ownership in `59d2c00`. The current working tree contains the 2C.3 registration integration, `client_registration_test.go`, and this living-plan update. Never delete or overwrite these files wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Codex is authorized to stage and commit ExecPlan 11 work from 2C.3 onward, but must not push or open a pull request unless the user asks.
+The current `outbox.go` and its complete Milestone 1 tests are user-authored and agent-assisted work tracked through commit `863086b`. The delivery configuration implementation is tracked in `253c5f9`, its direct tests in `9b4a9d1`, the pure writer and direct tests in `914e9ab`, 2C.1 startup/server configuration wiring in `09292ed`, 2C.2 Client lifecycle ownership in `59d2c00`, and 2C.3 registration integration in `856d52a`. The current working tree contains Milestone 3 producer migration, `delivery_producers_test.go`, `websocket_delivery_test.go`, and this living-plan update. Never delete or overwrite these files wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Codex is authorized to stage and commit ExecPlan 11 work from 2C.3 onward, but must not push or open a pull request unless the user asks.
 
 ## Artifacts and Notes
 
@@ -692,7 +702,30 @@ Milestone 2 slice 2C.3 registration integration evidence:
 
 The registration tests use the same mutex-protected in-memory fake socket as the pure writer suite. They prove that the exact server-owned limits and timeout reach a newly registered client, the outbox and completion channel exist in the open state, the writer is launched before recipient publication, unregistration removes both recipient maps before the writer closes, an accepted frame drains before one normal close, repeated unregister and wait are idempotent, and 32 concurrent registrations with two unregister attempts each still produce exactly one write and one close per client. The complete transport normal and race suites required local-listener access for their existing `httptest` coverage and pass with it. A repository-wide `go test ./...` still reports only the four documented action-six failures under `internal/combat`; those failures predate and are unrelated to message delivery.
 
-The current unsafe server path is:
+Milestone 3 producer migration evidence:
+
+    $ cd server
+    $ go test ./internal/transport \
+        -run 'Test(BroadcastJSON|WebsocketDelivery)' -count=1
+    ok  	nahuin/server/internal/transport	0.630s
+    $ go test -race ./internal/transport \
+        -run 'Test(BroadcastJSON|WebsocketDelivery)' -count=1
+    ok  	nahuin/server/internal/transport	1.629s
+    $ go test ./internal/transport \
+        -run 'Test(BroadcastJSON|WebsocketDelivery)' -count=50
+    ok  	nahuin/server/internal/transport	1.132s
+    $ go test ./internal/transport
+    ok  	nahuin/server/internal/transport	1.047s
+    $ go test -race ./internal/transport
+    ok  	nahuin/server/internal/transport	4.804s
+    $ rg -n 'wsjson\\.Write|\\.Conn\\.Write|\\.Conn\\.Close|\\.Conn\\.CloseNow' \
+        server/internal/transport server/cmd/game-server -g '!**/*_test.go'
+    $ rg -n 'WriteMu|WriteJSON\\(' server/internal/transport \
+        -g '!**/*_test.go'
+
+Both audits are empty. The focused suite proves two broadcasts call `MarshalJSON` once each and place the same immutable backing bytes in both recipient rings in FIFO order. Its slow-reader test blocks one production writer, fills only that client’s three-entry outbox, observes terminal entry-limit clearing and the fixed `client too slow` close, and receives all six ordered frames on the healthy writer without a broadcast call waiting. The real local WebSocket test receives welcome, world snapshot, and pong before observing a writer-owned going-away close.
+
+The pre-Milestone 3 unsafe server path was:
 
     game loop or handler
       -> Server.WriteJSON
@@ -700,7 +733,7 @@ The current unsafe server path is:
       -> wsjson.Write
       -> socket latency
 
-The accepted Stage 1 path is:
+The implemented Stage 1 server path is:
 
     game loop or handler
       -> json.Marshal
@@ -738,3 +771,5 @@ The accepted browser application path is:
 2026-07-27 18:31Z: Completed and documented Milestone 2 slice 2C.3 and therefore Milestone 2. Recorded user-owned commit `59d2c00` for 2C.2; changed registration to construct the configured fixed outbox and completion channel, launch one client-owned writer before recipient publication, and use a fakeable internal socket seam without changing the public API; changed unregister to remove recipient visibility before requesting an idempotent graceful seal. Added exact configuration/deadline, drain/close, removal ordering, binding cleanup, repeatability, and 32-client concurrent lifecycle tests; recorded focused, 50-run, focused-race, combined Milestone 2, full transport normal/race, command-compilation, and formatting evidence. Kept all producer migration explicitly in Milestone 3 and recorded that the full Go sweep retains the four pre-existing action-six combat failures.
 
 2026-07-27 19:09Z: Recorded the user’s instruction to resume normal autonomous ExecPlan execution and allow Codex to stage and commit the remaining implementation. This supersedes the earlier slice-by-slice and user-exclusive version-control decisions from 2C.3 onward; Stage 1 scope boundaries and later-roadmap exclusions remain unchanged.
+
+2026-07-27 19:27Z: Completed and documented Milestone 3. Recorded Codex-owned commit `856d52a` for 2C.3; replaced all synchronous server writes with nonblocking pre-encoded enqueue, detached recipient selection from encoding and admission, removed `WriteMu`, made the writer own duplicate-session closure, and bounded handler cleanup. Added deterministic encode-once/shared-byte/FIFO coverage, a blocked-writer production zone-broadcast isolation test, and a real welcome/snapshot/pong/writer-close integration; recorded focused, 50-run, focused-race, full transport normal/race, formatting, and empty production-output audits. Chose context-free enqueue APIs and a twelve-second ordinary handler cleanup budget while leaving browser ordering to Milestone 4.

@@ -15,8 +15,9 @@ var (
 )
 
 const (
-	clientTooSlowCloseReason  = "client too slow"
-	deliveryFailedCloseReason = "delivery failed"
+	clientTooSlowCloseReason    = "client too slow"
+	deliveryFailedCloseReason   = "delivery failed"
+	duplicateSessionCloseReason = "character already online"
 )
 
 // clientSocketWriter is the smallest part of websocket.Conn needed by the
