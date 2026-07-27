@@ -1,0 +1,163 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/coder/websocket"
+)
+
+var (
+	ErrClientWriteFailed  = errors.New("client data write failed")
+	ErrClientWriteTimeout = errors.New("client data write timed out")
+)
+
+const (
+	clientTooSlowCloseReason  = "client too slow"
+	deliveryFailedCloseReason = "delivery failed"
+)
+
+// clientSocketWriter is the smallest part of websocket.Conn needed by the
+// writer. *websocket.Conn implements this interface directly.
+//
+// Tests can provide a fake implementation without opening a real socket.
+type clientSocketWriter interface {
+	Write(context.Context, websocket.MessageType, []byte) error
+	Close(websocket.StatusCode, string) error
+	CloseNow() error
+}
+
+// writerCloseRequest describes the graceful close the connection currently
+// wants. The Client lifecycle added in the next slice will store this value
+// behind a mutex.
+type writerCloseRequest struct {
+	code   websocket.StatusCode
+	reason string
+}
+
+// runClientWriter is the sole consumer of one outbox and the sole owner of
+// socket output for that connection.
+//
+// closeRequest must return a concurrency-safe snapshot. During 2B tests it can
+// simply return a fixed value. The Client lifecycle will provide the
+// mutex-protected implementation later.
+func runClientWriter(
+	ctx context.Context,
+	socket clientSocketWriter,
+	outbox *outbox,
+	config WriterConfig,
+	closeRequest func() writerCloseRequest,
+) error {
+	for {
+		frame, err := outbox.Dequeue(ctx)
+		if err != nil {
+			return finishClientWriter(socket, closeRequest, err)
+		}
+
+		// A new deadline context is created for every individual frame.
+		writeCtx, cancel := context.WithTimeout(
+			ctx,
+			config.WriteTimeout,
+		)
+
+		writeErr := socket.Write(
+			writeCtx,
+			websocket.MessageText,
+			frame.payload,
+		)
+
+		// Capture the context result before cancel changes it to
+		// context.Canceled.
+		writeContextErr := writeCtx.Err()
+		cancel()
+
+		if writeErr == nil {
+			continue
+		}
+
+		failure := classifyClientWriteFailure(
+			writeErr,
+			writeContextErr,
+		)
+
+		// No later frame may be accepted after a socket write has failed.
+		// This also clears any frames that remained behind the failed one.
+		outbox.Abort(failure)
+
+		// Once a data write has failed, another graceful socket write is not
+		// trustworthy. Do not retry the frame and do not call Close.
+		closeErr := socket.CloseNow()
+		if closeErr != nil {
+			return errors.Join(
+				failure,
+				fmt.Errorf("close client socket immediately: %w", closeErr),
+			)
+		}
+
+		return failure
+	}
+}
+
+func classifyClientWriteFailure(
+	writeErr error,
+	writeContextErr error,
+) error {
+	if errors.Is(writeErr, context.DeadlineExceeded) ||
+		errors.Is(writeContextErr, context.DeadlineExceeded) {
+		return errors.Join(
+			ErrClientWriteFailed,
+			ErrClientWriteTimeout,
+			writeErr,
+		)
+	}
+
+	return errors.Join(
+		ErrClientWriteFailed,
+		writeErr,
+	)
+}
+
+// finishClientWriter handles termination that happened before entering or
+// while waiting in Dequeue. At this point no socket data write has failed, so
+// attempting one graceful close is still safe.
+func finishClientWriter(
+	socket clientSocketWriter,
+	closeRequest func() writerCloseRequest,
+	dequeueErr error,
+) error {
+	request := closeRequest()
+
+	switch {
+	case errors.Is(dequeueErr, ErrOutboxEntryLimit),
+		errors.Is(dequeueErr, ErrOutboxByteLimit),
+		errors.Is(dequeueErr, ErrOutboxTooOld):
+		request = writerCloseRequest{
+			code:   websocket.StatusPolicyViolation,
+			reason: clientTooSlowCloseReason,
+		}
+
+	case errors.Is(dequeueErr, ErrFrameTooLarge):
+		// This is a server-side delivery/configuration failure, not evidence
+		// that the browser was consuming too slowly.
+		request = writerCloseRequest{
+			code:   websocket.StatusInternalError,
+			reason: deliveryFailedCloseReason,
+		}
+	}
+
+	closeErr := socket.Close(request.code, request.reason)
+
+	// io.EOF is the successful sealed-and-drained outcome. It should not be
+	// reported as a writer failure.
+	if errors.Is(dequeueErr, io.EOF) {
+		dequeueErr = nil
+	}
+
+	if closeErr != nil {
+		closeErr = fmt.Errorf("gracefully close client socket: %w", closeErr)
+	}
+
+	return errors.Join(dequeueErr, closeErr)
+}
