@@ -45,6 +45,13 @@ const (
 	outboxAborted
 )
 
+type outboxStats struct {
+	state       outboxState
+	entries     int
+	queuedBytes int
+	oldestAge   time.Duration
+}
+
 type outbox struct {
 	mu sync.Mutex
 
@@ -92,6 +99,8 @@ func newOutbox(limits OutboxLimits) (*outbox, error) {
 	}, nil
 }
 
+// signalLocked notifies a waiting consumer that the outbox state may have
+// changed. The caller must hold o.mu.
 func (o *outbox) signalLocked() {
 	select {
 	case o.wake <- struct{}{}:
@@ -99,6 +108,8 @@ func (o *outbox) signalLocked() {
 	}
 }
 
+// clearLocked removes all queued frame references and resets accounting.
+// The caller must hold o.mu.
 func (o *outbox) clearLocked() {
 	clear(o.slots)
 
@@ -107,6 +118,8 @@ func (o *outbox) clearLocked() {
 	o.queuedBytes = 0
 }
 
+// abortLocked makes the outbox terminal, preserves the first failure cause,
+// clears queued frames, and wakes a waiting consumer. The caller must hold o.mu.
 func (o *outbox) abortLocked(cause error) error {
 	if o.state == outboxAborted {
 		if o.terminalErr != nil {
@@ -228,4 +241,52 @@ func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error) {
 		case <-wake:
 		}
 	}
+}
+
+func (o *outbox) Seal() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	// Sealing is idempotent. An aborted outbox cannot be returned to the
+	// sealed state.
+	if o.state != outboxOpen {
+		return
+	}
+
+	o.state = outboxSealed
+	o.signalLocked()
+}
+
+func (o *outbox) Abort(cause error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	// abortLocked preserves the first terminal error and is idempotent.
+	o.abortLocked(cause)
+}
+
+func (o *outbox) Stats() outboxStats {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	stats := outboxStats{
+		state:       o.state,
+		entries:     o.count,
+		queuedBytes: o.queuedBytes,
+	}
+
+	if o.count == 0 {
+		return stats
+	}
+
+	oldest := o.slots[o.head]
+	age := o.now().Sub(oldest.enqueuedAt)
+
+	// A test clock or wall-clock correction could move backwards. Queue age
+	// is operational elapsed time and should never be reported as negative.
+	if age > 0 {
+		stats.oldestAge = age
+	}
+
+	return stats
 }

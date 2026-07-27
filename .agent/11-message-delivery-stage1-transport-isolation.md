@@ -22,7 +22,9 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-26 22:40Z) Recorded that the user committed the initial ExecPlan and partial production outbox as `1fcd952` (`feat: try enqueue and limits validatio for the new rig buffer`). The new tests and this living-document update remain working-tree changes for the user to review and commit.
 - [x] (2026-07-27 04:28Z) Recorded the user-owned commit `b25e4f8` (`test: all tests for try equeue and limits validation`), which contains the initial outbox characterization suite and prior living-plan update.
 - [x] (2026-07-27 04:28Z) The user implemented and formatted `Dequeue` in `server/internal/transport/outbox.go`. Added five direct tests proving one-frame FIFO removal, ring wraparound, exact head/count/byte accounting and released-slot clearing, context cancellation while open and empty, deterministic wake after enqueue, and stale-head terminal abort and clearing. The direct tests, complete outbox race run, and full transport package pass. `Seal`, public `Abort`, `Stats`, and their lifecycle concurrency tests remain unimplemented.
-- [ ] Milestone 1: finish the bounded FIFO outbox and prove its invariants with focused and race tests.
+- [x] (2026-07-27 04:46Z) Recorded the user-owned commit `d75573a` (`feat: dequeue function and tests for the ring buffer`), which contains `Dequeue`, its direct tests, and the preceding living-plan update.
+- [x] (2026-07-27 04:46Z) The user completed `outboxStats`, locked-helper documentation, idempotent `Seal`, public `Abort`, and consistent `Stats`. Added tests proving sealed FIFO drain followed by `io.EOF`, sealed enqueue rejection, seal and abort wakeups, open and sealed abort transitions, first-cause preservation, queue clearing, lifecycle-state and age snapshots, backward-clock clamping, and concurrent enqueue/seal/abort/stats. Focused tests, the complete outbox race run, 50 repeated lifecycle concurrency runs, and the full transport package pass.
+- [x] (2026-07-27 04:46Z) Milestone 1: completed the bounded FIFO outbox and proved its invariants with focused and race tests. The primitive remains socket-independent and is not yet connected to `Client`.
 - [ ] Milestone 2: add delivery configuration, the sole per-connection writer, and an idempotent connection lifecycle with unit tests.
 - [ ] Milestone 3: replace every synchronous server data write with immutable pre-encoded enqueue and prove slow-client isolation.
 - [ ] Milestone 4: serialize browser message application across an asynchronous world snapshot without adding reconnect or revision semantics.
@@ -53,6 +55,9 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 
 - Observation: A blocking `Dequeue` wake can be tested deterministically without sleeping or exposing the private wake channel through a production API.
   Evidence: `TestDequeueWakesWhenFrameIsEnqueued` supplies a context wrapper whose `Done` call announces that `Dequeue` reached its unlocked `select`, then enqueues a frame and verifies the same call returns it. Timeout cases are only failure guards; queue age is advanced solely through the injected clock.
+
+- Observation: The same deterministic waiting seam verifies lifecycle wakeups and remains stable under repetition.
+  Evidence: `TestSealWakesBlockedEmptyDequeue` and `TestAbortWakesBlockedEmptyDequeue` use the context observation helper before changing lifecycle state. Those tests plus concurrent enqueue/seal/abort/stats passed 50 consecutive runs, and the complete outbox suite passed the race detector.
 
 - Observation: Local-listener tests and the default Go cache need environment allowances in this workspace.
   Evidence: `httptest.NewServer` fails under the default sandbox with `bind: operation not permitted`, while the approved `go test` run passes. Use `GOCACHE=/tmp/nahuin-go-cache` for sandboxed compilation and local-listener permission for WebSocket integration tests.
@@ -124,11 +129,9 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 
 ## Outcomes & Retrospective
 
-Stage 1 is not complete. The initial outbox construction and terminal enqueue path are tracked in commits `1fcd952` and `b25e4f8`; `Dequeue` and its direct tests are current working-tree changes. Normal and race-detector tests now demonstrate valid construction, exact admission and removal accounting, one coalesced wake notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic wake after enqueue, terminal limit errors with preserved causes, consumer-side stale-head abortion, immediate clearing, stable post-abort rejection, sealed-state enqueue rejection, and safe concurrent producers.
+Stage 1 is not complete, but Milestone 1 is complete. The initial outbox work is tracked through user-owned commit `d75573a`; the final lifecycle methods and tests are current working-tree changes. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
 
-The suite does not yet demonstrate public seal-and-drain, the public abort API, statistics snapshots, or concurrent enqueue/seal/abort because those parts do not exist yet.
-
-The partial outbox is still not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot.
+The completed outbox is still not used by a client or writer. Socket writes remain synchronous, the game loop remains exposed to slow clients, direct close remains outside a sole writer, no delivery metrics exist, process shutdown does not drain WebSockets, and the browser can still apply a later delta before an asynchronous world snapshot. Milestones 2 through 5 remain open.
 
 Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
 
@@ -140,7 +143,7 @@ The realtime transport lives in `server/internal/transport`. `websocket.go::Webs
 
 `server.go::Client` currently contains the connection, `WriteMu`, player identity, access token, and persistence authorization. `Server.WriteJSON` holds `WriteMu` across `wsjson.Write`. `BroadcastJSON`, `WriteJSONToPlayer`, and the zone broadcast methods snapshot recipient clients and then call `WriteJSON` sequentially. The game loop and request handlers therefore wait on network writes.
 
-The new `server/internal/transport/outbox.go` is a tracked partial implementation with current working-tree changes. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It currently has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, constructor, clearing, terminal abort, `TryEnqueue`, and blocking cancellable `Dequeue`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its current behavior is covered by `server/internal/transport/outbox_test.go`. The production file still needs `Seal`, public `Abort`, and a consistent statistics snapshot.
+The new `server/internal/transport/outbox.go` is a complete socket-independent Stage 1 outbox primitive with current working-tree lifecycle changes. An “outbox” is volatile per-connection memory holding already encoded WebSocket text-frame bytes until the writer sends them. It has a fixed ring, entry/byte/frame/age limits, open/sealed/aborted states, a capacity-one wake channel, limit validation, construction, terminal clearing, `TryEnqueue`, blocking cancellable `Dequeue`, idempotent `Seal`, public `Abort`, and consistent `Stats`. A “ring” is a fixed slice reused in a circle: `head` identifies the oldest occupied slot and `(head + count) % len(slots)` identifies the next tail. Its complete Milestone 1 behavior is covered by `server/internal/transport/outbox_test.go`.
 
 A “terminal” outbox cannot recover. This is correct for Stage 1 because a failed enqueue means an ordered frame is missing. A new writer opening capacity later cannot restore that frame. Aborting clears queued references, wakes the writer, and eventually closes the associated socket.
 
@@ -243,6 +246,8 @@ Change `GameConnectionOptions.onMessage` to return `void | Promise<void>` and ro
 
 ### Milestone 1: Complete and prove the bounded FIFO outbox
 
+Milestone status: complete as of 2026-07-27 04:46Z. Retain the following contract and validation as the characterization baseline while integrating the outbox into later milestones.
+
 Continue with the existing tracked `server/internal/transport/outbox.go`; do not replace it wholesale or lose the user-authored learning progress. Keep it formatted, normalize error names, and document that methods ending in `Locked` require `o.mu`. Preserve the validated fixed ring, immutable payload reference, capacity-one wake channel, terminal limit failure, injected clock, and proven `Dequeue`.
 
 Implement `Dequeue`, `Seal`, `Abort`, and `Stats` according to the interfaces above. `Dequeue` must inspect state and queue while holding the mutex, remove at most one frame in O(1), zero the released slot, update head/count/bytes exactly, and unlock before waiting. It checks the head’s age using the injected clock before removal. A stale frame calls the locked abort path and returns an error for which `errors.Is(err, ErrOutboxAborted)` and `errors.Is(err, ErrOutboxTooOld)` are both true.
@@ -257,9 +262,9 @@ Run from `server`:
 
     gofmt -w internal/transport/outbox.go internal/transport/outbox_test.go
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
-      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Dequeue|Outbox)'
+      -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
-      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Dequeue|Outbox)'
+      -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)'
 
 Expect both focused commands to pass. Record the exact test names and output in `Progress` and `Artifacts and Notes`.
 
@@ -407,9 +412,9 @@ After Milestone 1:
 
     cd server
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport \
-      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Dequeue|Outbox)'
+      -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/transport \
-      -run 'Test(NewOutbox|TryEnqueue|AbortLocked|Dequeue|Outbox)'
+      -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)'
 
 After Milestones 2 and 3, run all transport tests and their race form with local-listener permission. After Milestone 4:
 
@@ -445,7 +450,7 @@ If a slow-reader integration test hangs, cancel its context and release fake-wri
 
 Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
 
-The current `outbox.go` is user-authored work initially tracked in commit `1fcd952`, with `Dequeue` currently present as a working-tree change. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. For ExecPlan 11, the user alone owns staging, commits, branch operations, pushes, and pull requests. An agent must not perform them unless the user explicitly replaces that instruction.
+The current `outbox.go` is user-authored work tracked through commit `d75573a`, with the final lifecycle methods currently present as working-tree changes. Never delete or overwrite it wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. For ExecPlan 11, the user alone owns staging, commits, branch operations, pushes, and pull requests. An agent must not perform them unless the user explicitly replaces that instruction.
 
 ## Artifacts and Notes
 
@@ -500,7 +505,38 @@ Current Dequeue evidence:
     $ go test ./internal/transport -count=1
     ok  	nahuin/server/internal/transport	1.024s
 
-The current suite now covers dequeue and ring wraparound. It intentionally does not invent public `Seal`, public `Abort`, `Stats`, writer integration, client ownership, or later-milestone behavior before those production APIs exist.
+The Dequeue evidence above predates the final lifecycle methods. It intentionally stopped before public `Seal`, public `Abort`, and `Stats` existed.
+
+Milestone 1 completion evidence:
+
+    $ cd server
+    $ go test ./internal/transport \
+        -run 'Test(Seal|Abort|Stats|OutboxConcurrent)' -count=1 -v
+    --- PASS: TestAbortLockedWithoutCauseIsIdempotentAndSignalsOnce
+    --- PASS: TestSealPreservesFramesRejectsEnqueueAndDrainsToEOF
+    --- PASS: TestSealWakesBlockedEmptyDequeue
+    --- PASS: TestAbortFromSealedClearsAndPreservesFirstCause
+    --- PASS: TestAbortOpenWithoutCauseIsIdempotent
+    --- PASS: TestAbortWakesBlockedEmptyDequeue
+    --- PASS: TestStatsSnapshotsQueueAndLifecycleState
+    --- PASS: TestStatsClampsBackwardClockToZero
+    --- PASS: TestOutboxConcurrentEnqueueSealAbortAndStats
+    PASS
+    ok  	nahuin/server/internal/transport	0.714s
+    $ go test ./internal/transport \
+        -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)' -count=1
+    ok  	nahuin/server/internal/transport	0.398s
+    $ go test -race ./internal/transport \
+        -run 'Test(NewOutbox|TryEnqueue|Dequeue|Seal|Abort|Stats|Outbox)' -count=1
+    ok  	nahuin/server/internal/transport	1.474s
+    $ go test ./internal/transport \
+        -run 'Test(SealWakesBlockedEmptyDequeue|AbortWakesBlockedEmptyDequeue|OutboxConcurrentEnqueueSealAbortAndStats)' \
+        -count=50
+    ok  	nahuin/server/internal/transport	0.294s
+    $ go test ./internal/transport -count=1
+    ok  	nahuin/server/internal/transport	1.026s
+
+These results complete the socket-independent outbox characterization. They do not test a socket writer, client ownership, configuration, producer migration, browser gating, metrics, shutdown, or any later roadmap stage.
 
 The current unsafe server path is:
 
@@ -534,3 +570,5 @@ The accepted browser application path is:
 2026-07-26 22:40Z: Added the first Milestone 1 characterization suite for only the outbox behavior currently implemented and recorded passing focused, race, and full transport-package results. Recorded commit `1fcd952` as the user-owned commit containing the initial plan and partial outbox. Also recorded the user’s execution rules for ExecPlan 11: manual and agent work may alternate, agents implement only explicitly requested slices, and all version-control operations remain exclusively user-owned.
 
 2026-07-27 04:28Z: Updated Milestone 1 after the user implemented and formatted `Dequeue`. Added direct FIFO, wraparound, accounting, cancellation, wake, and stale-head tests; recorded their focused, race, and full transport-package results; recorded the user-owned prior test commit `b25e4f8`; and narrowed the remaining outbox work to `Seal`, public `Abort`, `Stats`, and lifecycle concurrency coverage.
+
+2026-07-27 04:46Z: Marked Milestone 1 complete after the user implemented `outboxStats`, locked-helper documentation, `Seal`, public `Abort`, and `Stats`. Added lifecycle, statistics, wake, idempotence, terminal-cause, and concurrent enqueue/seal/abort/stats tests; recorded focused, race, 50-run repetition, and full transport-package evidence; recorded the user-owned Dequeue commit `d75573a`; and left Milestones 2 through 5 explicitly open.
