@@ -271,8 +271,7 @@ export class GameClient {
   private handleServerMessage(message: ServerMessage) {
     switch (message.type) {
       case "world_snapshot":
-        void this.applyWorldSnapshot(message as WorldSnapshotMessage);
-        return;
+        return this.applyWorldSnapshot(message as WorldSnapshotMessage);
       case "quest_accepted":
         this.applyQuestAccepted(message as QuestAcceptedMessage);
         return;
@@ -570,6 +569,10 @@ export class GameClient {
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
     await this.scene?.applyWorldSnapshot(message.payload);
+    if (this.destroyed) {
+      return;
+    }
+
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();
@@ -577,14 +580,33 @@ export class GameClient {
     this.characterController?.refreshIfOpen();
 
     const playerName = message.payload.player?.name ?? "character";
-    const stageOneConversationShown = await this.rookGuardStageOneController?.applyWorldSnapshot(
-      message.payload.zoneId,
-      playerName
-    );
+    const stageOneApplication =
+      this.rookGuardStageOneController?.applyWorldSnapshot(
+        message.payload.zoneId,
+        playerName
+      ) ?? Promise.resolve(false);
     const hasFirstQuest = hasRookGuardFirstQuest(message.payload.quests);
     this.rookGuardStageTwoController?.applyWorldSnapshot(message.payload.zoneId, hasFirstQuest);
-    if (!stageOneConversationShown) {
-      this.shell?.setStatus(`${playerName} entered ${formatZoneName(message.payload.zoneId)}`);
+    void this.finishWorldSnapshotPresentation(message, playerName, stageOneApplication);
+  }
+
+  private async finishWorldSnapshotPresentation(
+    message: WorldSnapshotMessage,
+    playerName: string,
+    stageOneApplication: Promise<boolean>
+  ) {
+    try {
+      const stageOneConversationShown = await stageOneApplication;
+      if (!this.destroyed && !stageOneConversationShown) {
+        this.shell?.setStatus(`${playerName} entered ${formatZoneName(message.payload.zoneId)}`);
+      }
+    } catch (error) {
+      if (!this.destroyed) {
+        this.shell?.setStatus(
+          error instanceof Error ? error.message : String(error),
+          "error"
+        );
+      }
     }
   }
 

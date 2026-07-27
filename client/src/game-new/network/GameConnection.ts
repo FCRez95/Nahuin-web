@@ -1,5 +1,6 @@
 import type { ServerMessage } from "../../shared/types";
 import type { EquipmentSlot, NPCActionId, SpellPath, Vec2 } from "../../shared/types";
+import { ServerMessageApplicationGate } from "./ServerMessageApplicationGate";
 
 export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
 
@@ -7,22 +8,41 @@ export type GameConnectionOptions = {
   characterId: string;
   accessToken: string;
   onStatus: (status: ConnectionStatus) => void;
-  onMessage: (message: ServerMessage) => void;
+  onMessage: (message: ServerMessage) => void | Promise<void>;
 };
 
 export class GameConnection {
   private socket?: WebSocket;
+  private applicationGate?: ServerMessageApplicationGate;
 
   constructor(private readonly options: GameConnectionOptions) {}
 
   connect() {
+    this.close();
     this.options.onStatus("connecting");
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    let applicationFailed = false;
+    const applicationGate = new ServerMessageApplicationGate({
+      apply: (message) => this.options.onMessage(message),
+      onTerminal: () => {
+        if (this.socket !== socket) {
+          return;
+        }
+        applicationFailed = true;
+        this.options.onStatus("error");
+        socket.close();
+      }
+    });
+
     this.socket = socket;
+    this.applicationGate = applicationGate;
 
     socket.addEventListener("open", () => {
+      if (this.socket !== socket) {
+        return;
+      }
       this.options.onStatus("online");
       this.send({
         type: "enter_world",
@@ -34,24 +54,45 @@ export class GameConnection {
     });
 
     socket.addEventListener("message", (event) => {
-      const message = parseServerMessage(String(event.data));
+      if (this.socket !== socket) {
+        return;
+      }
+
+      const raw = String(event.data);
+      const message = parseServerMessage(raw);
       if (message) {
-        this.options.onMessage(message);
+        applicationGate.submit(message, utf8ByteLength(raw));
       }
     });
 
     socket.addEventListener("close", () => {
-      this.options.onStatus("offline");
+      applicationGate.dispose();
+      if (this.socket !== socket) {
+        return;
+      }
+
+      this.socket = undefined;
+      if (this.applicationGate === applicationGate) {
+        this.applicationGate = undefined;
+      }
+      if (!applicationFailed) {
+        this.options.onStatus("offline");
+      }
     });
 
     socket.addEventListener("error", () => {
-      this.options.onStatus("error");
+      if (this.socket === socket) {
+        this.options.onStatus("error");
+      }
     });
   }
 
   close() {
-    this.socket?.close();
+    const socket = this.socket;
     this.socket = undefined;
+    this.applicationGate?.dispose();
+    this.applicationGate = undefined;
+    socket?.close();
   }
 
   isOpen() {
@@ -216,4 +257,8 @@ function parseServerMessage(raw: string): ServerMessage | undefined {
   } catch {
     return undefined;
   }
+}
+
+function utf8ByteLength(raw: string) {
+  return new TextEncoder().encode(raw).byteLength;
 }
