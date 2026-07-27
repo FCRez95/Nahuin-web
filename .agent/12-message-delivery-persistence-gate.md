@@ -23,6 +23,7 @@ A successful manual demonstration is: connect an authenticated character, make a
 - [x] (2026-07-27 21:33Z) Captured a focused test baseline: `internal/world`, `internal/persistence`, `internal/transport`, and `internal/questflow` pass; `internal/combat` retains four pre-existing action-six lesson failures described below.
 - [x] (2026-07-27 21:33Z) Created this implementation-ready ExecPlan without changing production code.
 - [x] (2026-07-27 22:13Z) Revised the plan after architecture review to make lifecycle ownership, crash-boundary write identity, entry activation, polling, deadlines, incremental compatibility, RPC results, authentication, configuration, and documentation scope explicit.
+- [x] (2026-07-27 22:32Z) Closed the second-review gaps: online conflict quarantine, typed leave-race resolution, detachable dirty age, clean-save fast paths, durable timestamp hashing, globally unique ticket generations, atomic shutdown removal, and explicit detection-only terminal-conflict operations.
 - [ ] Implement Milestone 1: add world-owned persistence revisions and cover every durable mutation path.
 - [ ] Implement Milestone 2: add the versioned Supabase transaction, store result contract, and consistent load behavior.
 - [ ] Implement Milestone 3: implement the bounded persistence coordinator, retry policy, reservation barrier, and metrics snapshot.
@@ -47,6 +48,10 @@ The process signal context is cancelled at the start of shutdown. Persistence at
 A monotonic integer alone is not a unique snapshot identity across a process crash. An old process can have revision 11 in the database while revision 12 is still executing; a replacement process can load 11 and independently produce a different revision 12. An equality-only idempotency rule could then acknowledge the replacement snapshot without writing it. Coalescing can also leave an old process with a higher in-flight revision than the replacement process. Gate P therefore needs a per-runtime persistence lineage, the revision the writer expected to be stored, and a canonical digest in addition to the mutation revision. This is write-lineage fencing, not a client session epoch or distributed lease.
 
 The current WebSocket loop reads and handles one message synchronously with `context.Background()`. While it is blocked waiting for save-and-leave, it cannot promptly discover a peer close by reading the next frame. Gate P can add a bounded lifecycle deadline and idempotent frozen-to-detached transition when cancellation or write failure is observable. Prompt concurrent peer-close observation requires the separate reader and serial executor planned for Stage 6.
+
+A lineage or digest conflict can be returned by an ordinary online autosave, not only by leave or disconnect. Retrying the same lineage and expected base cannot resolve that conflict. Continuing to accept mutations would knowingly create non-durable progress, so Gate P must atomically remove the player from the world, retain the newest snapshot, notify and close the session, and hold the character in a terminal reservation.
+
+A context deadline and database acknowledgement can become ready simultaneously. A plain `error` return cannot tell transport whether a leave completed, was detached, remains restorable, or refers to a stale generation. The coordinator must serialize the outcome, retain a short-lived completion tombstone until transport resolves the leave ticket, and return a typed transition result.
 
 The initial sandboxed transport test could not open an `httptest` listener. The exact same package passed with local-listener permission:
 
@@ -96,11 +101,17 @@ Rationale: separate autosave, disconnect, and explicit-leave implementations wou
 
 Date/Author: 2026-07-27, project discussion.
 
-Decision: model coordinator ownership as explicit compare-and-transition states: `entry_reserved`, `online`, `leave_frozen`, `detached`, `shutdown_owned`, `terminal_reserved`, and `completed`. Every record has an internal generation. Transport retains an opaque ticket containing that generation so a stale leave or disconnect callback cannot transition a newer session. A record is reclaimed only after its required revision is covered and it has no in-flight request, pending snapshot, retry, or waiter, or when an entry reservation is aborted before world visibility.
+Decision: model coordinator ownership as explicit compare-and-transition states: `entry_reserved`, `online`, `online_conflicted`, `leave_frozen`, `detached`, `shutdown_owned`, `terminal_reserved`, and `completed`. Every record receives a nonzero generation from one coordinator-global monotonic `uint64` counter. Generations are never reused during the process lifetime, even after record reclamation; overflow fails new entry reservation closed. Transport retains an opaque ticket containing that generation so a stale leave or disconnect callback cannot transition a newer session. A record is reclaimed only after its required revision is covered and it has no in-flight request, pending snapshot, retry, waiter, or unresolved leave-result tombstone, or when an entry reservation is aborted before world visibility.
 
 Rationale: the world, session handler, shutdown path, and coordinator must never each believe another component owns the only final snapshot. An internal generation is persistence lifecycle fencing; it is not the client-visible connection/world epoch planned for Stage 2.
 
 Date/Author: 2026-07-27, architecture review.
+
+Decision: an online permanent validation, lineage, or digest conflict fails closed. The coordinator transitions `online -> online_conflicted`, stops polling and dispatch for that generation, invokes an idempotent conflict-quarantine handler outside coordinator locks, and uses the world’s atomic remove-and-snapshot operation. The resulting newest snapshot becomes `terminal_reserved`. Transport attempts one non-sensitive `persistence_conflict` lifecycle message, requests a writer-owned internal-error close regardless of enqueue success, broadcasts departure, and releases the active binding. Re-entry remains blocked by the terminal reservation.
+
+Rationale: the conflict cannot be repaired by retrying the same lineage or expected base. Atomic removal ensures a concurrent mutation is either included in the terminal snapshot or observes that the player is gone; continued online play would knowingly be non-durable.
+
+Date/Author: 2026-07-27, second architecture review.
 
 Decision: autosave is a throttle with a default period of 30 seconds per continuously dirty player, not a trailing debounce. The coordinator uses periodic per-player polling, not mutation notifications. Every active record has a deterministic staggered phase. At each due time the coordinator asks the world for persistence status and captures a snapshot only when dirty and worker capacity is available. A player that moves continuously must still be saved about every period.
 
@@ -140,7 +151,7 @@ Rationale: this permits idempotent retries and same-lineage coalescing while ens
 
 Date/Author: 2026-07-27, project discussion amended by architecture review.
 
-Decision: use a configurable save-and-leave lifecycle deadline with a default of 25 seconds. It is distinct from the five-second per-attempt timeout and from the coordinator lifecycle context. Cancelling one session waiter never cancels a shared store attempt. When a live session reaches its deadline, restore the exact frozen snapshot; when session loss or shutdown is known, transfer the frozen ticket atomically to detached or shutdown ownership.
+Decision: use a configurable save-and-leave lifecycle deadline with a default of 25 seconds. It is distinct from the five-second per-attempt timeout and from the coordinator lifecycle context. Cancelling one session waiter never cancels a shared store attempt. `WaitLeave` and the subsequent compare-and-transition return typed outcomes rather than only `error`. If timeout and acknowledgement race, the coordinator lock chooses exactly one state. A cancelled waiter leaves a bounded result tombstone until transport resolves whether to restore or detach; covered completion cannot be mistaken for stale-ticket failure.
 
 Rationale: four five-second attempts plus the default three bounded retry delays require less than 23 seconds at maximum configured jitter, so 25 seconds permits the default bounded series while still bounding a live command. The current synchronous reader cannot promise immediate peer-close detection while blocked; Stage 6’s reader/executor split will improve that later.
 
@@ -222,11 +233,13 @@ Start by putting the persistence truth next to the state it describes. Add unexp
 Add a world-level immutable snapshot type, for example:
 
     type PlayerPersistenceSnapshot struct {
-        Player   RuntimePlayer
-        Revision int64
+        Player            RuntimePlayer
+        Revision          int64
+        PersistedRevision int64
+        DirtySince        time.Time
     }
 
-The `Player` inside it must be a deep copy. Reuse and extend `copyRuntimePlayer` so maps and slices such as skills, quests, inventory, magic, equipment-backed collections, and any future reference-bearing durable fields cannot change after capture. Do not copy transient persistence metadata into the database payload.
+The `Player` inside it must be a deep copy. Reuse and extend `copyRuntimePlayer` so maps and slices such as skills, quests, inventory, magic, equipment-backed collections, and any future reference-bearing durable fields cannot change after capture. `PersistedRevision` and `DirtySince` are immutable coordinator metadata captured under the same world lock; they are not database payload fields. `DirtySince` is zero for a clean snapshot. Do not copy transient persistence metadata into the database payload.
 
 Provide narrow world APIs for initializing a loaded baseline, reporting logical dirty state, capturing a current snapshot, acknowledging a persisted revision, and atomically removing a player with a final snapshot. The exact names may follow repository conventions, but their semantics must be explicit. An acknowledgement for revision `r` sets the resident player’s persisted watermark to `max(existingPersistedRevision, min(r, currentRevision))`; it never lowers a watermark and never advances beyond a revision the world has produced. If the player has already been detached, coordinator state owns the final acknowledgement instead.
 
@@ -307,17 +320,19 @@ Add a new versioned Go store alongside the current error-only `CharacterSaver`; 
         ConflictReason    string
     }
 
-Build the canonical digest inside the persistence adapter from the exact validated complete save payload. Canonicalization includes every durable projected field, sorts every keyed collection by its stable identifier or slot, uses deterministic JSON field names and number representations, and excludes revision, expected revision, lineage, volatile timestamps, and transient runtime fields. Encode the SHA-256 result as 64 lowercase hexadecimal characters. Retries of one immutable snapshot must produce the same digest; tests with different map insertion orders must also produce the same digest.
+The store also exposes a pure `ValidateRuntimeSnapshot` method backed by the same payload builder used by `SaveRuntimeSnapshot`. It performs no HTTP request. The temporary adapter and final coordinator use it before treating a clean lifecycle snapshot as already durable.
+
+Build the canonical digest inside the persistence adapter from the exact validated complete save payload. Canonicalization includes every field that the RPC can persist, including durable elemental-mark acquisition times and quest acceptance/completion times. Sort every keyed collection by its stable identifier or slot and use deterministic JSON field names and number/time representations. Exclude only revision-fencing metadata and transient runtime fields that are absent from the RPC payload, such as attack, cooldown, and last-position timestamps. Encode the SHA-256 result as 64 lowercase hexadecimal characters. Retries of one immutable snapshot must produce the same digest; tests with different map insertion orders must also produce the same digest.
 
 Remove `Prefer: return=minimal` from the versioned RPC call. Request JSON, read no more than 8 KiB including an overflow check, require exactly one array element with all four fields, and reject unknown conflict reasons. `covered = true` may satisfy a waiter only when `persisted_revision >= requested revision`. `covered = false` becomes a typed persistence conflict and never advances a world watermark. A returned revision lower than the request while claiming coverage is a protocol error.
 
 Create typed or inspectable errors so the coordinator can distinguish retryable failures from permanent ones. Treat network errors, attempt deadline expiry, HTTP 408, HTTP 425, HTTP 429, and HTTP 5xx as retryable. Treat local validation failures and other HTTP 4xx responses as permanent unless Supabase documents a specific transient status. Bound any logged response-body excerpt and do not log access tokens or complete character state.
 
-Keep the repository buildable and runnable after Milestone 2 by retaining `CharacterSaver.SaveRuntimePlayer(ctx, *world.RuntimePlayer) error` as a temporary adapter. The adapter must capture the player’s current and persisted revisions through a world helper, use one stable process-local legacy lineage, call the new versioned method, and return nil only for `covered = true`. Do not keep the obsolete database RPC signature. Remove this adapter and the error-only transport interface in Milestone 4.
+Keep the repository buildable and runnable after Milestone 2 by retaining `CharacterSaver.SaveRuntimePlayer(ctx, *world.RuntimePlayer) error` as a temporary adapter. The adapter must capture the player’s current and persisted revisions through a world helper and validate the complete snapshot first. If current equals persisted, return success without an RPC; this is required for both migrated clean revision-zero characters and clean positive revisions. Otherwise use one stable process-local legacy lineage, call the new versioned method, and return nil only for `covered = true`. Do not keep the obsolete database RPC signature. Remove this adapter and the error-only transport interface in Milestone 4.
 
 Load `persistence_revision` with the parent row. Because the loader performs multiple HTTP reads, use a bounded revision fence: read the complete parent row and its starting revision, load all child data, then re-read only the character identity and revision. If it differs, discard every assembled object and retry the entire load. Use three total attempts with short jittered delay as the initial fixed policy, expressed by a named constant and tested without real sleeps. If the revision changes on all attempts, return a retryable load error rather than exposing a mixed snapshot. Initialize both runtime revision watermarks to the accepted database revision.
 
-Milestone 2 is complete when the entire Go repository still builds, the pre-coordinator explicit save path works through the temporary adapter, Go persistence tests cover canonical digest stability, exact bounded result parsing, error classification, covered versus conflict behavior, lower-revision protocol failure, and load fencing, and Supabase tests prove the transactional compare-and-set and crash-overlap behavior.
+Milestone 2 is complete when the entire Go repository still builds, the pre-coordinator explicit save path works through the temporary adapter, clean revision-zero and clean positive-revision leave perform validation without an RPC, Go persistence tests cover canonical digest stability including durable timestamps, exact bounded result parsing, error classification, covered versus conflict behavior, lower-revision protocol failure, and load fencing, and Supabase tests prove the transactional compare-and-set and crash-overlap behavior.
 
 ### Milestone 3: Bounded coordinator, retries, reservation, and metrics
 
@@ -337,13 +352,15 @@ Define and strictly validate environment-backed configuration with environment-i
 
 Define `MAX_ATTEMPTS` as total attempts including the first, not retries after the first. Use exponential backoff capped at the maximum and multiply by bounded 20 percent jitter. The default four five-second attempts plus maximum jittered delays fit inside the 25-second save-and-leave deadline. Permit an operator to configure a shorter lifecycle deadline, but document and test that it can cancel the waiter before the full attempt series finishes. Reject zero, negative, overflowed, or nonsensical relationships during startup. The maximum tracked-player count bounds coordinator memory, including unresolved detached reservations; if it is exhausted, reject a new persistent entry before it joins the world and emit a fixed-cardinality failure metric.
 
-Each tracked player record needs its explicit lifecycle state, monotonically increasing internal generation, random persistence lineage UUID, last acknowledged revision known to the coordinator, autosave phase and due time, at most one heap node, one in-flight immutable snapshot and its expected persisted revision, at most one pending final snapshot, retry attempt and next-eligible time, waiters keyed by required revision, and reservation state. Resident dirty-since remains world-owned; detached dirty-since is copied into the record with the final snapshot. The record must not retain an access token. It may retain the character ID internally for lookup, but metrics and normal logs must not enumerate it.
+Each tracked player record needs its explicit lifecycle state, globally allocated nonzero generation, random persistence lineage UUID, last acknowledged revision known to the coordinator, autosave phase and due time, at most one heap node, one in-flight immutable snapshot and its expected persisted revision, at most one pending final snapshot, retry attempt and next-eligible time, waiters keyed by required revision, and reservation state. Detached and terminal dirty-since comes from the immutable snapshot metadata. A leave whose waiter lost a deadline/completion race retains at most one generation-keyed result tombstone until transport resolves it. The tracked-player limit bounds tombstone count, and the session handler must call `ResolveLeave` in its normal or deferred cleanup before decrementing session lifecycle accounting. The record must not retain an access token. It may retain the character ID internally for lookup, but metrics and normal logs must not enumerate it.
 
 Implement and test only these legal transitions:
 
     entry_reserved -> online
     entry_reserved -> completed
     online -> leave_frozen
+    online -> online_conflicted
+    online_conflicted -> terminal_reserved
     leave_frozen -> online
     leave_frozen -> detached
     leave_frozen -> completed
@@ -355,9 +372,9 @@ Implement and test only these legal transitions:
     shutdown_owned -> terminal_reserved
     terminal_reserved -> detached
 
-`entry_reserved -> completed` aborts an entry that never became world-visible. `leave_frozen -> online` restores the exact player after failed or timed-out leave. `leave_frozen -> detached` handles a session known to be gone. `leave_frozen -> completed` is successful save-and-leave. `terminal_reserved -> detached` is a cooldown-controlled retry re-arm. A clean detach may pass through `detached` and immediately reach `completed` without a store call.
+`entry_reserved -> completed` aborts an entry that never became world-visible. `online -> online_conflicted` stops scheduling while the coordinator arranges atomic world removal; `online_conflicted -> terminal_reserved` stores the newest removed snapshot before session notification. `leave_frozen -> online` restores the exact player after failed or timed-out leave. `leave_frozen -> detached` handles a session known to be gone. `leave_frozen -> completed` is successful save-and-leave. `terminal_reserved -> detached` is a cooldown-controlled retry re-arm only for exhausted transient failures, never for lineage, digest, or validation conflicts. A clean leave or detach whose `Revision == PersistedRevision` validates and reaches `completed` without a store call.
 
-Return an opaque generation-bearing ticket from entry reservation and require it for every later transition. A transition using a stale generation cannot alter a newer record. Once `BeginLeave`, `DetachOnline`, or `TransferToShutdown` accepts the only frozen snapshot, coordinator ownership is unconditional: capacity pressure cannot reject it. An invariant violation must retain the snapshot in `terminal_reserved` and report an error metric rather than return ownership to a caller that has already removed the player. Reclaim a record only in `completed`, with no in-flight request, pending snapshot, retry timer, or waiter.
+Return an opaque generation-bearing ticket from entry reservation and require it for every later transition. Allocate generations from one coordinator-global `uint64`; zero is invalid, deletion never resets the counter, and reaching `math.MaxUint64` rejects every new reservation until restart. A transition using a stale generation cannot alter a newer record. Once `BeginLeave`, `DetachOnline`, or `TransferToShutdown` accepts the only frozen snapshot, coordinator ownership is unconditional: capacity pressure cannot reject it. An invariant violation must retain the snapshot in `terminal_reserved` and report an error metric rather than return ownership to a caller that has already removed the player. Reclaim a record only in `completed`, with no in-flight request, pending snapshot, retry timer, waiter, or unresolved leave tombstone.
 
 Use a min-heap ordered by `dueAt` and then a strictly increasing insertion sequence. At most one live heap node may represent a player. If an earlier trigger arrives, update or replace that node; do not append duplicates. When fewer than the configured maximum saves are active, dispatch ready players in heap order. When all slots are active, leave them ordered in the heap. A completed or timed-out attempt always releases its global slot before retry scheduling.
 
@@ -365,9 +382,55 @@ At every online record’s staggered due time, query the world persistence-statu
 
 When revision 100 is in flight and revisions 101 through 105 arrive, retain only revision 105 as pending. On a covered acknowledgement of revision 100, notify only waiters requiring revision 100 or less, acknowledge that watermark to the world if the player is still resident, and immediately schedule revision 105 subject to capacity. If the database returns a same-lineage covered watermark of revision 105 or later in response to the revision-100 call, satisfy all covered waiters and discard covered pending work. A lineage or digest conflict never satisfies a waiter even if the stored integer is greater.
 
-When an attempt fails transiently and attempts remain, increment retry metrics, calculate `nextEligibleAt`, release capacity, and reinsert the player. Prefer a newer pending snapshot for the next attempt. When retries are exhausted, a permanent failure occurs, or the database reports a lineage/digest conflict, complete blocking lifecycle waiters with that error, retain the dirty/reserved state so it is observable, and do not silently mark the character clean. For an online player, a later phase or explicit lifecycle trigger may start a fresh bounded attempt series. For a detached player with exhausted retryable failures, a later authorized `ResolveBeforeEntry` re-arms one fresh bounded series after `RECOVERY_COOLDOWN` and still returns persistence-pending until it succeeds. Validation and lineage conflicts remain `terminal_reserved` for operator intervention because Gate P cannot merge divergent complete snapshots. Bounded memory means every unresolved state counts against `MAX_TRACKED_PLAYERS`.
+When an attempt fails transiently and attempts remain, increment retry metrics, calculate `nextEligibleAt`, release capacity, and reinsert the player. Prefer a newer pending snapshot for the next attempt. When transient retries are exhausted, complete blocking lifecycle waiters with that error, retain dirty state, and do not mark the player clean. An online transient exhaustion may start a fresh bounded series at a later polling phase. A detached transient exhaustion remains reserved; a later authorized `ResolveBeforeEntry` may re-arm one series after `RECOVERY_COOLDOWN`.
 
-Provide transport with an interface that expresses those transitions. Names may follow repository conventions, but do not collapse them back into an ambiguous `Track`/`Detach` pair:
+A permanent validation or lineage/digest conflict while the record is online does not wait for a later phase. Transition to `online_conflicted`, release the worker slot, and call the required conflict-quarantine dependency outside coordinator locks. That dependency atomically removes and snapshots the player from the world. Store the returned newest snapshot as `terminal_reserved` before emitting the transport notice. If quarantine reports that the player was already removed, reconcile only through the matching generation’s leave, detach, or shutdown state; never attach the conflicted result to a newer record. Validation and lineage conflicts never re-arm automatically because Gate P cannot merge divergent complete snapshots. Every unresolved state counts against `MAX_TRACKED_PLAYERS`.
+
+After the terminal snapshot is retained, invoke a required idempotent lifecycle sink outside coordinator and world locks with the matching persistence ticket, player ID, zone ID, and low-cardinality conflict reason. The transport implementation attempts one ordered `persistence_conflict` message containing only a generic retry-later explanation, then requests an internal-error close through the Stage 1 writer control path whether or not enqueue succeeded. It broadcasts the normal player-left event and releases only the matching active binding. Sink repetition is harmless and must never expose revisions, lineage, digest, or snapshot contents to the client.
+
+Every first transition into `terminal_reserved` emits one structured error event with a generated incident ID, character ID, generation, prior lifecycle state, current/expected/stored revisions when known, and low-cardinality reason. Do not log access tokens, lineage IDs, digests, or snapshot contents. Character IDs remain prohibited from metrics and routine logs, but this bounded exceptional event is intentionally identifiable. Gate P provides detection and indefinite in-process reservation only: it has no admin endpoint, merge, discard, export, or forced-release operation. Restart clears the reservation and loses the retained losing-branch snapshot; safe branch recovery requires a separate operational feature.
+
+Use closed typed outcomes for the leave wait and its fallback transition:
+
+    type LeaveWaitOutcome string
+
+    const (
+        LeaveWaitPersisted       LeaveWaitOutcome = "persisted"
+        LeaveWaitTerminalFailure LeaveWaitOutcome = "terminal_failure"
+        LeaveWaitCancelled       LeaveWaitOutcome = "cancelled"
+        LeaveWaitDetached        LeaveWaitOutcome = "detached"
+        LeaveWaitStaleTicket     LeaveWaitOutcome = "stale_ticket"
+    )
+
+    type LeaveWaitResult struct {
+        Outcome LeaveWaitOutcome
+        Err     error
+    }
+
+    type LeaveFallback string
+
+    const (
+        LeaveFallbackRestore LeaveFallback = "restore"
+        LeaveFallbackDetach  LeaveFallback = "detach"
+    )
+
+    type LeaveResolutionOutcome string
+
+    const (
+        LeaveRestored         LeaveResolutionOutcome = "restored"
+        LeaveAlreadyCompleted LeaveResolutionOutcome = "already_completed"
+        LeaveAlreadyDetached  LeaveResolutionOutcome = "already_detached"
+        LeaveTerminalReserved LeaveResolutionOutcome = "terminal_reserved"
+        LeaveStaleTicket      LeaveResolutionOutcome = "stale_ticket"
+    )
+
+    type LeaveResolution struct {
+        Outcome      LeaveResolutionOutcome
+        OnlineTicket PersistenceTicket
+        Err          error
+    }
+
+Provide transport with an interface that expresses the lifecycle transitions. Names may follow repository conventions, but do not collapse them back into an ambiguous `Track`/`Detach` pair:
 
     type RuntimePersistenceCoordinator interface {
         ReserveEntry(playerID string, loadedRevision int64) (PersistenceTicket, error)
@@ -379,9 +442,11 @@ Provide transport with an interface that expresses those transitions. Names may 
             ticket PersistenceTicket,
             snapshot world.PlayerPersistenceSnapshot,
         ) (LeaveTicket, error)
-        WaitLeave(ctx context.Context, ticket LeaveTicket) error
-        RestoreLeave(ticket LeaveTicket) (PersistenceTicket, error)
-        DetachLeave(ticket LeaveTicket)
+        WaitLeave(ctx context.Context, ticket LeaveTicket) LeaveWaitResult
+        ResolveLeave(
+            ticket LeaveTicket,
+            fallback LeaveFallback,
+        ) LeaveResolution
 
         DetachOnline(
             ticket PersistenceTicket,
@@ -396,7 +461,11 @@ Provide transport with an interface that expresses those transitions. Names may 
         SealAndDrain(ctx context.Context) DrainResult
     }
 
-`ReserveEntry` allocates capacity, generation, lineage, baseline revision, and autosave phase before world visibility. `ActivateEntry` makes that prepared record eligible for polling. `AbortEntry` reclaims only the matching invisible reservation. `BeginLeave` freezes the online record and owns the submitted snapshot; `WaitLeave` waits until a covered database watermark reaches its revision, and caller cancellation removes only that waiter without cancelling shared store work. `RestoreLeave` atomically wins `leave_frozen -> online` before transport reattaches the player and returns the corresponding online ticket. If covered completion or detach already won, restore fails and transport must not reattach. `DetachLeave`, `DetachOnline`, and `TransferToShutdown` are idempotent ownership transfers that cannot reject an already tracked snapshot because of capacity. `ResolveBeforeEntry` is called only after authorization and the in-process claim and performs the cooldown-controlled re-arm described above. `SealAndDrain` first refuses new entry reservations and new non-shutdown transitions, then waits until every accepted record is completed or terminal and returns counts and reasons for anything unresolved.
+`ReserveEntry` allocates capacity, generation, lineage, baseline revision, and autosave phase before world visibility. `ActivateEntry` makes that prepared record eligible for polling. `AbortEntry` reclaims only the matching invisible reservation. `BeginLeave` freezes the online record and owns the submitted snapshot. A clean snapshot completes immediately without an RPC.
+
+`WaitLeave` waits until a covered database watermark reaches the required revision, a terminal attempt result occurs, the record is transferred away, or its context ends. Context cancellation removes only that waiter without cancelling shared store work. If cancellation races completion, the coordinator serializes one winner and retains a completion tombstone when needed so the next `ResolveLeave` returns `already_completed`, not `stale_ticket`.
+
+After any non-persisted wait result, transport calls `ResolveLeave` exactly once. With `restore`, a still-frozen generation transitions to online and returns `restored` plus its online ticket. With `detach`, it transitions to detached and returns `already_detached`. If completion, detach/shutdown, terminal reservation, or generation replacement already won, return the corresponding typed result without changing state. Consuming the result also permits tombstone reclamation. `DetachOnline` and `TransferToShutdown` remain idempotent ownership transfers that cannot reject an already tracked snapshot because of capacity. `ResolveBeforeEntry` is called only after authorization and the in-process claim and performs the cooldown-controlled re-arm described above. `SealAndDrain` first refuses new entry reservations and new non-shutdown transitions, then waits until every accepted record is completed or terminal and returns counts and reasons for anything unresolved.
 
 Keep the coordinator lifecycle context separate from a caller’s request and process-signal contexts. Each store attempt derives a fresh five-second timeout. Sealing prevents new work only after the transport session admission gate proves no late detach can occur.
 
@@ -413,14 +482,16 @@ Expose a fixed metrics snapshot and a GET-only JSON endpoint later wired by tran
     transientFailures
     permanentFailures
     snapshotConflicts
+    onlineConflictDisconnects
+    terminalReservations
     lifecycleInvariantFailures
     staleSnapshotsIgnored
     saveAndLeaveTimeouts
     shutdownDirtyPlayersRemaining
 
-Also include coordinator-capacity rejections if `MAX_TRACKED_PLAYERS` is enforced as designed. Define whether counters are cumulative and gauges are instantaneous in code comments and documentation. `dirtyPlayers` and oldest age combine a world aggregate read for resident players with coordinator-owned frozen/detached records. `pendingSnapshots` counts player records with unsent work, not every superseded revision. `staleSnapshotsIgnored` counts covered lower same-lineage responses; cross-lineage lower revisions count as conflicts. The endpoint must return no player IDs, queue contents, tokens, lineage IDs, digests, or snapshot data, must reject non-GET methods, and should mirror Stage 1 debug endpoint content type and method behavior.
+Also include coordinator-capacity rejections if `MAX_TRACKED_PLAYERS` is enforced as designed. Define whether counters are cumulative and gauges are instantaneous in code comments and documentation. `dirtyPlayers` and oldest age combine a world aggregate read for resident players with coordinator-owned frozen/detached/terminal records; atomic conflict and shutdown removal prevents double counting. `pendingSnapshots` counts player records with unsent work, not every superseded revision. `staleSnapshotsIgnored` counts covered lower same-lineage responses; cross-lineage lower revisions count as conflicts. `terminalReservations` is the current number of fail-closed records and `onlineConflictDisconnects` is cumulative. The endpoint must return no player IDs, queue contents, tokens, lineage IDs, digests, or snapshot data, must reject non-GET methods, and should mirror Stage 1 debug endpoint content type and method behavior.
 
-Use an injected clock/timer abstraction, UUID source, and deterministic jitter source, or small equivalent test seams, so scheduler tests do not sleep or use random identities. Use a channel-controlled fake store to prove the global limit of four, one in-flight save per player, heap ordering and stable ties, periodic polling with no mutation notifications, continuous-dirty throttling, staggered phases, newest-snapshot coalescing, retry slot release, bounded attempts, waiter coverage, caller cancellation, every legal and illegal lifecycle transition, stale-ticket rejection, unconditional detach ownership, record reclamation, conflict retention, capacity rejection, seal behavior, and clean drain. Run these tests with the race detector.
+Use an injected clock/timer abstraction, UUID source, and deterministic jitter source, or small equivalent test seams, so scheduler tests do not sleep or use random identities. Use a channel-controlled fake store, world adapter, and lifecycle sink to prove the global limit of four, one in-flight save per player, heap ordering and stable ties, periodic polling with no mutation notifications, continuous-dirty throttling, staggered phases, newest-snapshot coalescing, retry slot release, bounded attempts, clean lifecycle fast paths, every typed waiter and resolution outcome, simultaneous timeout/completion serialization, completion-tombstone reclamation, every legal and illegal lifecycle transition, process-global generation non-reuse, stale-ticket rejection after record recreation, unconditional detach ownership, online-conflict atomic quarantine and notification, record reclamation, terminal conflict retention, capacity rejection, seal behavior, and clean drain. Run these tests with the race detector.
 
 Milestone 3 is complete when the coordinator works entirely against fake world and store adapters and all timing/concurrency invariants are deterministic in tests.
 
@@ -434,17 +505,21 @@ Implement authenticated entry in one fixed order. First call `CharacterAuthorize
 
 Drive online autosaves only from the coordinator’s staggered per-player polling deadlines. Do not add mutation callbacks or scan-and-save every player on one synchronized ticker. A due record checks world status, enters the ready heap only if dirty, and captures the latest snapshot only after worker capacity is available.
 
-Replace the direct saver call in `handleSaveAndLeaveWorld` with the explicit lifecycle transitions. Remove the player under the world lock and capture its exact final snapshot and revision. Outside the world lock, call `BeginLeave` with the client’s current persistence ticket. If the transition rejects before accepting ownership, immediately reattach the exact snapshot and keep the binding. Once accepted, the coordinator owns the snapshot and returns a leave ticket. Wait through `WaitLeave` with a context bounded by `SAVE_AND_LEAVE_TIMEOUT`. Only a covered database result may transition the record to `completed`, release the character binding, and acknowledge success.
+Replace the direct saver call in `handleSaveAndLeaveWorld` with the explicit lifecycle transitions. Remove the player under the world lock and capture its exact final snapshot, current revision, persisted revision, and dirty-since. Outside the world lock, call `BeginLeave` with the client’s current persistence ticket. If the transition rejects before accepting ownership, immediately reattach the exact snapshot and keep the binding. Once accepted, the coordinator owns the snapshot and returns a leave ticket. A clean snapshot validates and completes without an RPC. Otherwise wait through `WaitLeave` with a context bounded by `SAVE_AND_LEAVE_TIMEOUT`.
 
-If leave reaches a permanent failure, conflict, exhausted series, or deadline while the session is still known active, first call `RestoreLeave` with the matching leave ticket. Only when that compare-and-transition succeeds may transport reattach the exact player. If covered completion or detach won the race, do not reattach. If world reattachment fails after restore won, call `DetachOnline` with the returned online ticket and the same final snapshot. If session loss or shutdown is already known while the record is still frozen, call the idempotent `DetachLeave`; never enqueue a second final owner. If response enqueue later discovers that the peer disappeared after successful restore, remove the restored player and call `DetachOnline`. A shared attempt that later acknowledges an older restored revision advances only the persisted watermark and cannot clear a newer mutation.
+Handle `LeaveWaitResult` and `LeaveResolution` with this fixed policy. `persisted` releases the binding and sends save success. For `terminal_failure` or `cancelled`, call `ResolveLeave` with `restore` only if the session is still known live; call it with `detach` when session loss or shutdown is known. `restored` permits reattaching the exact snapshot, retaining the binding, and sending save failure or timeout. `already_completed` never reattaches; release the binding and send success if the session is writable. `already_detached` performs no response or ownership action. `terminal_reserved` sends a generic persistence failure if possible and closes. `stale_ticket` increments the lifecycle invariant metric and changes no world, binding, or coordinator state. These outcomes, not timing guesses or a generic error, decide the behavior.
+
+If world reattachment fails after `restored`, call `DetachOnline` with the returned online ticket and the same final snapshot. If response enqueue discovers that the peer disappeared after successful restore, remove the restored player atomically and call `DetachOnline`. A shared attempt that later acknowledges an older restored revision advances only the persisted watermark and cannot clear a newer mutation. Add a deterministic test in which the waiter deadline and database acknowledgement become ready together; it must produce exactly one of `restored` or `already_completed`, never reattach after completion, and never return `stale_ticket` for that generation.
 
 Restructure unexpected-disconnect cleanup so it captures `{playerID, persistenceAuthorized, persistenceTicket}` before unregister clears client fields. Remove the authorized player with a final snapshot, release the binding, broadcast departure as today, and call `DetachOnline` outside the world lock. Because entry reserved coordinator capacity and the ticket selects the current generation, this transition is idempotent and cannot reject the only final snapshot. Development-only HTTP players and any legacy session lacking persistence authorization must never reach the database store.
+
+Wire the coordinator’s online-conflict lifecycle sink to transport. When the coordinator has already atomically removed and retained the newest conflicted snapshot, locate only the client whose stored ticket matches the event, attempt the generic `persistence_conflict` message, request writer-owned close, broadcast departure for the removed zone, and release that binding. If the client is already gone or its generation differs, perform no action on another session. Continuing gameplay after an online persistence conflict is forbidden.
 
 Make every save trigger use the coordinator. Remove `CharacterSaver`, the Milestone 2 temporary adapter, `persistRuntimePlayerSnapshot`, and any other direct-save seam so tests cannot accidentally bypass ordering. Search for `SaveRuntimePlayer`, `SaveRuntimeSnapshot`, the Supabase RPC name, and save-and-leave helper calls; the only production database caller should be the coordinator’s store worker.
 
 Mount `/debug/persistence-metrics` beside the Stage 1 delivery metrics route. Test method rejection, content type, fixed JSON shape, counter/gauge behavior, and the absence of player IDs. Update transport integration tests with a fake coordinator/store. Replace `TestUnexpectedDisconnectDoesNotSaveRuntimeState` with assertions that an authorized disconnect submits exactly one final revision and that an unauthorized development player still submits none.
 
-Add integration cases for mutation during an in-flight autosave, explicit leave while an older revision is in flight, delayed old completion after a newer database revision, both crash-overlap database orderings, reconnect attempted during a detached reservation, unauthorized entry for an active or reserved character without status disclosure, coordinator capacity failure before world visibility, mutation between world add and coordinator activation, save-and-leave timeout, session cancellation while frozen, response enqueue discovering a dead peer, stale lifecycle tickets, and exact snapshot reattachment after a terminal save failure. Retain Stage 1 assertions that the writer goroutine is the sole WebSocket writer and that outbound backpressure remains bounded.
+Add integration cases for mutation during an in-flight autosave, clean revision-zero and positive-revision leave without RPC, explicit leave while an older revision is in flight, simultaneous leave timeout and acknowledgement, delayed old completion after a newer database revision, both crash-overlap database orderings, online conflict quarantine/notification/close, reconnect attempted during a terminal reservation, unauthorized entry for an active or reserved character without status disclosure, coordinator capacity failure before world visibility, mutation between world add and coordinator activation, save-and-leave timeout, session cancellation while frozen, response enqueue discovering a dead peer, stale lifecycle tickets after record recreation, and exact snapshot reattachment after a terminal save failure. Retain Stage 1 assertions that the writer goroutine is the sole WebSocket writer and that outbound backpressure remains bounded.
 
 Milestone 4 is complete when authenticated runtime flows have no direct database saves, unexpected disconnect preserves progress, explicit leave waits for its required revision, and entry cannot load behind an unresolved final snapshot.
 
@@ -456,13 +531,13 @@ Add explicit WebSocket session lifecycle accounting. Registration of a new sessi
 
 Implement shutdown in this causal order:
 
-First stop the game loop so combat and status ticks cannot create more durable mutations. Close inbound mutation and new-session admission, then wait for already admitted mutations to leave their critical sections. Close the network listener and begin HTTP shutdown so no new requests enter. For every remaining persistence-authorized online generation, capture its final snapshot and call `TransferToShutdown` before requesting socket closure. Mark the matching client ticket as transferred so its later disconnect defer performs an idempotent no-op instead of a second detach. Exclude development-only players. Cancel session lifecycle contexts, request Stage 1 writer-owned close frames, and allow handlers to complete their generation-checked cleanup. Wait for both writers and WebSocket sessions. Once no handler can submit another snapshot, seal the coordinator and drain accepted saves.
+First stop the game loop so combat and status ticks cannot create more durable mutations. Close inbound mutation and new-session admission, then wait for already admitted mutations to leave their critical sections. Close the network listener and begin HTTP shutdown so no new requests enter. For every remaining persistence-authorized online generation, call the world’s atomic remove-and-snapshot operation; do not take a copy while leaving the player resident. Pass that final snapshot to `TransferToShutdown` before requesting socket closure. This moves ownership from world to coordinator exactly once and prevents resident and shutdown-owned dirty metrics from double-counting the player. Mark the matching client ticket as transferred so its later disconnect defer performs an idempotent no-op instead of a second detach. Exclude development-only players. Cancel session lifecycle contexts, request Stage 1 writer-owned close frames, and allow handlers to complete their generation-checked cleanup. Wait for both writers and WebSocket sessions. Once no handler can submit another snapshot, seal the coordinator and drain accepted saves.
 
 Use one clearly configured process shutdown budget, initially 30 seconds, with separate reporting for HTTP, writers, sessions, and persistence. Run socket close and persistence work concurrently where causally safe, but preserve the order above. A drain timeout must log a fixed-cardinality summary including dirty/reserved count, active saves, pending saves, and terminal failure counts. It must set `shutdownDirtyPlayersRemaining`; it must not print tokens, complete snapshots, or an unbounded player list. Exit non-zero if the project’s existing shutdown policy supports it; otherwise emit an error-level terminal event and document the operational consequence.
 
 Verify that coordinator attempt contexts remain alive after the signal context is cancelled and terminate at their own deadline or the overall shutdown deadline. Verify also that sealing happens after session completion: a late handler detach after sealing is a correctness bug, not an expected rejection.
 
-Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Remove statements that unexpected disconnect never saves or that any larger integer automatically proves the same persistence lineage. Document the 30-second default crash-loss window, lifecycle state ownership, save-and-leave deadline, database revision/expected-base/lineage/digest rules, fail-closed branch conflicts, retry limits, persistence metrics endpoint, configuration matrix and keys, single-authoritative-process assumption, synchronous-reader disconnect-detection limitation, and temporary persistence-pending reconnect behavior. Update the roadmap status only if the project convention marks gates complete there; do not mark later message-delivery stages complete.
+Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Remove statements that unexpected disconnect never saves or that any larger integer automatically proves the same persistence lineage. Document the 30-second default crash-loss window, lifecycle state ownership, online-conflict quarantine and close behavior, typed leave-race outcomes, save-and-leave deadline, database revision/expected-base/lineage/digest rules, fail-closed branch conflicts, retry limits, persistence metrics endpoint, exceptional incident logging, detection-only terminal reservation with no Gate P recovery operation, configuration matrix and keys, single-authoritative-process assumption, synchronous-reader disconnect-detection limitation, and temporary persistence-pending reconnect behavior. Update the roadmap status only if the project convention marks gates complete there; do not mark later message-delivery stages complete.
 
 Complete the code audit and run the acceptance commands below. Perform a local live observation with a fake or local Supabase service if credentials and the local database are available. Capture concise evidence in `Artifacts and Notes`, update all living sections, and write the retrospective.
 
@@ -564,11 +639,11 @@ Acceptance is behavioral. Merely adding a revision column, a ticker, or a retry 
 
 For revision correctness, tests must show that every successful durable world or combat operation advances exactly once per changed player under the world lock. Multi-field operations still advance once. Rejected commands, duplicate quest operations, full-health zero healing, target selection, cooldown changes, prepared-spell changes, and other transient-only operations do not advance. A revision at `math.MaxInt64` prevents the durable mutation and never wraps.
 
-For snapshot correctness, a captured revision and all durable data must come from the same world-lock critical section. Mutating the resident player after capture must not change the saved snapshot. Acknowledging revision 10 while the resident current revision is 11 leaves the player dirty and retains its original dirty-since time. Acknowledging 11 makes it clean and clears dirty-since. Duplicate and out-of-order acknowledgements never lower either watermark.
+For snapshot correctness, captured durable data, current revision, persisted revision, and dirty-since must come from the same world-lock critical section. Mutating the resident player after capture must not change any snapshot field. Acknowledging revision 10 while the resident current revision is 11 leaves the player dirty and retains its original dirty-since time. Acknowledging 11 makes it clean and clears dirty-since. Removing a dirty player transfers the same dirty-since into the immutable snapshot so detached and terminal age metrics continue without guessing. Duplicate and out-of-order acknowledgements never lower either watermark.
 
 For database correctness, pgTAP must prove that revision 11 applies over revision 10 when its expected base matches; the same revision and digest is idempotent without rewriting children; the same revision with another digest conflicts; lower same-lineage work is covered without writing; lower different-lineage work conflicts; and greater different-lineage work with an obsolete expected base conflicts. Run both crash-overlap orderings: old lineage wins first and replacement lineage conflicts, then replacement lineage wins first and the old higher revision conflicts. No conflict may change a parent, child, revision, lineage, or digest value. The save transaction must retain service-role-only execution and roll back atomically on invalid child data.
 
-For adapter correctness, canonical digest output must be identical across repeated encoding and different map insertion orders, while any durable field change changes the digest. The versioned PostgREST call omits `return=minimal`, accepts exactly one result row within 8 KiB, and rejects malformed, oversized, incomplete, or unknown-conflict responses. Only `covered = true` with a sufficient persisted revision can satisfy a waiter.
+For adapter correctness, canonical digest output must be identical across repeated encoding and different map insertion orders, while any RPC-persisted field change changes the digest. Explicitly change elemental-mark acquisition time and quest acceptance/completion times and prove each changes the digest; changing attack, cooldown, or last-position timestamps does not because those fields are absent from the RPC. The temporary adapter validates but sends no RPC for clean revision-zero and clean positive-revision snapshots. The versioned PostgREST call omits `return=minimal`, accepts exactly one result row within 8 KiB, and rejects malformed, oversized, incomplete, or unknown-conflict responses. Only `covered = true` with a sufficient persisted revision can satisfy a waiter.
 
 For load correctness, a stable start/end revision produces one player initialized clean at that revision. A revision change midway discards all assembled parent and child data and restarts. Exhausting the bounded attempts returns a retryable error and never installs the mixed player in the world.
 
@@ -580,19 +655,21 @@ For coalescing, if revision 100 is blocked in the store and 101 through 105 beco
 
 For retry behavior, the fake store must show four total attempts by default, capped exponential delays with deterministic bounded jitter, retry only for the defined transient classes, immediate terminal handling for permanent and lineage/digest conflicts, and no goroutine or timer leak after completion. A newer pending revision may replace the failed revision on the next attempt. A cancelled individual waiter does not cancel a shared save.
 
-For lifecycle behavior, tests must cover every legal transition and reject every illegal or stale-generation transition without changing a newer record. Entry reserves the loaded revision and lineage before world visibility; a mutation between world add and coordinator activation remains dirty. Successful leave reaches `completed` and reclaims its record. Failed live leave restores the exact generation. Session loss transfers that same frozen snapshot to `detached` without a second owner. Unexpected disconnect and shutdown ownership transfer cannot fail because of capacity after the player has been removed. An authorized abrupt disconnect submits one final snapshot without holding the world lock or waiting in the handler; an unauthorized development player submits none.
+For lifecycle behavior, tests must cover every legal transition and reject every illegal or stale-generation transition without changing a newer record. Allocate generations globally, reclaim a record, create another record for the same character, and prove the old ticket cannot match the new record. Overflow rejects new reservation. Entry reserves the loaded revision and lineage before world visibility; a mutation between world add and coordinator activation remains dirty. Clean explicit leave reaches `completed` without a store call. Successful dirty leave reaches `completed`; failed live leave restores the exact generation. Session loss transfers that same frozen snapshot to `detached` without a second owner. Unexpected disconnect and shutdown ownership transfer cannot fail because of capacity after the player has been removed. An authorized abrupt disconnect submits one final snapshot without holding the world lock or waiting in the handler; an unauthorized development player submits none.
+
+For online conflict behavior, return each permanent validation and database conflict reason from a controlled autosave. The record must transition through `online_conflicted`; polling stops; the world atomically removes and captures the newest revision; the coordinator stores it as `terminal_reserved`; transport attempts one generic conflict message, requests writer-owned close, broadcasts departure, and releases only the matching binding. A concurrent mutation is either present in the retained snapshot or observes the missing player. Reconnect remains blocked, and the session can never continue accepting durable gameplay after the conflict.
 
 For entry security and configuration, an unauthorized caller receives no active/reserved-character signal because authorization precedes claim and barrier resolution. Persistent mode requires URL, anonymous key, and service-role key together; no keys means development-only mode; every partial combination fails startup. Authenticated entry is unavailable in development-only mode.
 
-For save-and-leave timing, the default waiter deadline is 25 seconds and store attempts remain independently bounded at five seconds. Waiter timeout does not cancel shared persistence. Known session cancellation causes frozen-to-detached transfer; a live timeout restores the player. Tests must also document the current synchronous-reader limitation by proving that an otherwise unobserved peer close is bounded by the lifecycle deadline and resolved when response enqueue or the next read detects it.
+For save-and-leave timing, the default waiter deadline is 25 seconds and store attempts remain independently bounded at five seconds. Waiter timeout does not cancel shared persistence. Exercise every `LeaveWaitOutcome` and `LeaveResolutionOutcome` and assert the fixed transport action. Make deadline and database acknowledgement ready simultaneously under a deterministic clock: exactly one serialized result wins; cancellation followed by resolution yields `restored` or `already_completed`, never an unexplained stale ticket. Retain the completion tombstone until resolution, then prove it is reclaimed. Known session cancellation selects detach; a live timeout selects restore. Tests must also document the current synchronous-reader limitation by proving that an otherwise unobserved peer close is bounded by the lifecycle deadline and resolved when response enqueue or the next read detects it.
 
-For shutdown, a test must hold one gameplay mutation and one WebSocket handler open while shutdown begins. New mutations and sessions are rejected, admitted work completes, final snapshots are submitted, handler defers finish, the coordinator seals, and drain waits for the store. No call is accepted after sealing. A forced deadline produces nonzero `shutdownDirtyPlayersRemaining` and an error-level aggregate report; a healthy store produces zero.
+For shutdown, a test must hold one gameplay mutation and one WebSocket handler open while shutdown begins. New mutations and sessions are rejected, admitted work completes, each authorized player is atomically removed-and-snapshotted before `TransferToShutdown`, handler defers finish without a second detach, the coordinator seals, and drain waits for the store. During transfer the player must never be counted simultaneously as resident dirty and shutdown-owned dirty. No call is accepted after sealing. A forced deadline produces nonzero `shutdownDirtyPlayersRemaining` and an error-level aggregate report; a healthy store produces zero.
 
-For observability, `/debug/persistence-metrics` is GET-only, has a stable fixed-cardinality JSON object, reflects active, pending, resident and detached dirty state, retry, coalescing, covered stale work, conflicts, lifecycle invariant failures, timeout, and shutdown states in tests, and contains no player IDs, lineage IDs, digests, or snapshot contents. Stage 1 delivery metrics remain unchanged.
+For observability, `/debug/persistence-metrics` is GET-only, has a stable fixed-cardinality JSON object, reflects active, pending, resident/detached/terminal dirty state, retry, coalescing, covered stale work, conflicts, online-conflict disconnects, terminal reservations, lifecycle invariant failures, timeout, and shutdown states in tests, and contains no player IDs, lineage IDs, digests, or snapshot contents. The first terminal transition emits one identifiable structured incident event with only the approved fields. No retry emits a duplicate event. Stage 1 delivery metrics remain unchanged.
 
 For regression safety, all newly added focused tests pass with the race detector. The full Go suite has no new failure beyond the four exact pre-existing combat lesson cases unless those cases are independently fixed without weakening them. Supabase tests pass from a clean reset. Client checks pass with no protocol revision field added.
 
-The gate is not accepted if disconnect merely starts an unobserved goroutine, if save-and-leave treats an uncovered or conflicting revision as durable, if equal revision with different data succeeds, if an old lineage can overwrite a replacement lineage after their common loaded base changed, if database stale suppression exists only in application memory, if world visibility precedes coordinator reservation, if a queue can grow once per mutation, if retries can run forever, if shutdown seals before handler cleanup, or if a world/combat mutation updates durable data and revision in separate lock sections.
+The gate is not accepted if disconnect merely starts an unobserved goroutine, if an online conflict permits continued play, if save-and-leave treats an uncovered or conflicting revision as durable, if timeout/completion can produce an ambiguous stale result, if equal revision with different data succeeds, if an old lineage can overwrite a replacement lineage after their common loaded base changed, if database stale suppression exists only in application memory, if world visibility precedes coordinator reservation, if a queue can grow once per mutation, if retries can run forever, if shutdown copies without removing or seals before handler cleanup, or if a world/combat mutation updates durable data and revision in separate lock sections.
 
 
 ## Idempotence and Recovery
@@ -605,9 +682,9 @@ Coordinator submission is idempotent by player and revision. Re-submitting the s
 
 If the process crashes, in-memory queues and reservations are lost. The intended remaining crash-loss window is the time since the last successful autosave, approximately 30 seconds by default plus bounded queueing and attempt time. A delayed old-lineage database request can still race a replacement lineage, but the expected-base/lineage/digest transaction guarantees that at most one branch applies and the other receives an explicit conflict; it never receives false save acknowledgement. Gate P does not merge branches or introduce a durable application-side queue. Document this explicitly.
 
-If a permanent or retry-exhausted error leaves a detached character reserved, keep it visible in aggregate metrics and logs. `ResolveBeforeEntry` must re-arm one fresh bounded attempt series for a retryable exhausted failure before it returns persistence-pending, with the configured cooldown so repeated reconnects cannot create a database retry storm. A permanent validation or lineage/digest conflict remains `terminal_reserved` and requires operator intervention because there is no safe automatic merge. Neither case may silently discard the final snapshot to free memory. If product requirements later demand durable branch recovery or persistence queues across process crashes, that is a separate feature and requires a new ExecPlan.
+If a permanent or retry-exhausted error leaves a detached character reserved, keep it visible in aggregate metrics and structured incident logs. `ResolveBeforeEntry` may re-arm one fresh bounded attempt series only for retryable exhaustion and only after the configured cooldown. A permanent validation or lineage/digest conflict remains `terminal_reserved` indefinitely in that process because there is no safe automatic merge. Gate P deliberately provides no operator recovery command; restart clears the reservation and discards the retained losing-branch snapshot. Neither case may silently discard the snapshot while the process remains alive. Durable branch inspection, export, merge, or forced resolution is a separate operational feature and requires a new ExecPlan.
 
-If explicit leave reaches a permanent failure, exhausts its bounded attempt series, or reaches its lifecycle wait deadline before the character binding is released, reattach the exact frozen snapshot with its current and persisted watermarks when the session is still active. Do not reconstruct it by reloading from the older database. The coordinator may later acknowledge the older shared attempt; that acknowledgement advances only the persisted watermark and cannot clear a newer reattached mutation. If the socket has already disappeared, transition the same frozen snapshot to detached reserved handling instead of creating an unowned resident player. Make the transition idempotent so the explicit-leave path and the handler defer cannot submit competing final owners.
+If explicit leave reaches a terminal failure, exhausts its bounded attempt series, or reaches its lifecycle wait deadline before the character binding is released, use the typed resolution result. Reattach only after `restored`; treat `already_completed` as durable success; take no ownership action for `already_detached`; close on `terminal_reserved`; and treat `stale_ticket` as an invariant failure without mutating newer state. Do not reconstruct a snapshot by reloading older database data. A later acknowledgement of an older restored attempt advances only the persisted watermark and cannot clear a newer mutation.
 
 Configuration parsing fails startup without partial coordinator initialization. Tests use explicit configs and injected time; they must not depend on developer environment variables. Shutdown and repeated drain calls should be idempotent: the first call seals, later calls observe the same terminal state, and no call closes a channel twice.
 
@@ -647,8 +724,10 @@ The final names may adapt to existing style, but preserve these contracts.
 In `server/internal/world`, provide an immutable deep snapshot with its captured revision:
 
     type PlayerPersistenceSnapshot struct {
-        Player   RuntimePlayer
-        Revision int64
+        Player            RuntimePlayer
+        Revision          int64
+        PersistedRevision int64
+        DirtySince        time.Time
     }
 
 Provide world operations equivalent to:
@@ -685,6 +764,9 @@ In `server/internal/persistence`, add this result-bearing store beside the error
     }
 
     type RuntimeSnapshotStore interface {
+        ValidateRuntimeSnapshot(
+            snapshot world.PlayerPersistenceSnapshot,
+        ) error
         SaveRuntimeSnapshot(
             ctx context.Context,
             request SaveRuntimeSnapshotRequest,
@@ -706,9 +788,14 @@ Expose a coordinator through a transport-facing interface rather than its concre
             ticket PersistenceTicket,
             snapshot world.PlayerPersistenceSnapshot,
         ) (LeaveTicket, error)
-        WaitLeave(ctx context.Context, ticket LeaveTicket) error
-        RestoreLeave(ticket LeaveTicket) (PersistenceTicket, error)
-        DetachLeave(ticket LeaveTicket)
+        WaitLeave(
+            ctx context.Context,
+            ticket LeaveTicket,
+        ) LeaveWaitResult
+        ResolveLeave(
+            ticket LeaveTicket,
+            fallback LeaveFallback,
+        ) LeaveResolution
 
         DetachOnline(
             ticket PersistenceTicket,
@@ -723,18 +810,32 @@ Expose a coordinator through a transport-facing interface rather than its concre
         SealAndDrain(ctx context.Context) DrainResult
     }
 
-`PersistenceTicket` and `LeaveTicket` have unexported character identity and generation fields and can be created only by the coordinator. Transport stores but does not inspect them. The coordinator defines an internal `playerPersistenceState` enum with exactly the states and transitions listed in Milestone 3.
+`PersistenceTicket` and `LeaveTicket` have unexported character identity and generation fields and can be created only by the coordinator. Transport stores but does not inspect them. Generations come from one never-reset process-lifetime counter. `LeaveWaitResult`, `LeaveFallback`, and `LeaveResolution` are the closed types defined in Milestone 3. The coordinator defines an internal `playerPersistenceState` enum with exactly the states and transitions listed there.
 
 The coordinator requires this narrow world dependency for periodic polling, late snapshot capture, acknowledgement, and metrics:
 
     type RuntimePlayerPersistence interface {
         StatusForPersistence(playerID string) (world.PlayerPersistenceStatus, bool)
         SnapshotForPersistence(playerID string) (world.PlayerPersistenceSnapshot, bool)
+        RemoveForPersistence(playerID string) (world.PlayerPersistenceSnapshot, bool)
         AcknowledgePersistence(playerID string, revision int64)
         PersistenceStatusSummary() world.PersistenceStatusSummary
     }
 
-The coordinator must not depend on the full transport server or call WebSocket methods.
+For online conflict notification, inject this narrow lifecycle sink:
+
+    type OnlinePersistenceConflictEvent struct {
+        Ticket         PersistenceTicket
+        PlayerID       string
+        ZoneID         string
+        ConflictReason string
+    }
+
+    type RuntimePersistenceLifecycleSink interface {
+        HandleOnlinePersistenceConflict(OnlinePersistenceConflictEvent)
+    }
+
+The coordinator must not depend on the full transport server or call WebSocket methods. It removes the conflicted player through `RuntimePlayerPersistence`, retains the terminal snapshot, and only then calls the sink outside its locks. Transport implements the sink using ordinary binding, broadcast, enqueue, and writer-close control.
 
 Define `RuntimePersistenceConfig` with autosave interval, global concurrency, attempt timeout, save-and-leave timeout, maximum attempts, initial and maximum retry delay, retry-rearm cooldown, jitter fraction, maximum tracked players, and injected clock/UUID/jitter sources only in test-facing construction. Production construction reads the named environment variables once at startup.
 
@@ -761,3 +862,5 @@ Preserve `service_role` execution and revoke public/anonymous/authenticated acce
 Revision note (2026-07-27): Created the initial self-contained Gate P ExecPlan after the design discussion. It fixes the selected policies for mutation-time revisions, derived dirty state, autosave throttle, capacity and queue ordering, coalescing, retries, database stale suppression, load fencing, reconnect reservation, lifecycle saves, metrics, and shutdown ordering. No production implementation was made.
 
 Revision note (2026-07-27 22:13Z): Incorporated the architecture-review findings before implementation. The plan now defines explicit generation-fenced lifecycle states and reclamation, expected-base/lineage/digest database conflict detection across crash overlap, pre-visibility entry reservation, periodic dirty polling, a 25-second save-and-leave context contract, an incrementally compatible versioned store rollout, the exact PostgREST response contract, authorization and environment ordering, the true SQL/transport ownership boundary, and the exact documentation set. No production implementation was made.
+
+Revision note (2026-07-27 22:32Z): Incorporated the second architecture review. Online permanent conflicts now quarantine through atomic world removal and a transport close sink; leave timeout/completion races use closed typed outcomes and retained tombstones; immutable snapshots carry persisted revision and dirty age; clean saves bypass RPC; durable timestamps participate in canonical digests; ticket generations are globally monotonic; shutdown removes rather than copies; and terminal conflicts are explicitly detection-only with identifiable incident logs and no Gate P recovery command. No production implementation was made.
