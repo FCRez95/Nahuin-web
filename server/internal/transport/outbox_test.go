@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"sync"
@@ -492,6 +493,249 @@ func TestTryEnqueueConcurrentProducersAccountExactly(t *testing.T) {
 	}
 }
 
+func TestDequeueReturnsFramesFIFOAndUpdatesAccounting(t *testing.T) {
+	t.Parallel()
+
+	outbox := mustNewOutbox(t, testOutboxLimits())
+	enqueuedAt := time.Date(2026, time.July, 27, 12, 0, 0, 0, time.UTC)
+	outbox.now = func() time.Time {
+		return enqueuedAt
+	}
+
+	payloads := [][]byte{
+		[]byte("a"),
+		[]byte("bb"),
+		[]byte("ccc"),
+	}
+	remainingBytes := 0
+	for _, payload := range payloads {
+		if err := outbox.TryEnqueue(payload); err != nil {
+			t.Fatalf("TryEnqueue(%q) returned error: %v", payload, err)
+		}
+		remainingBytes += len(payload)
+	}
+
+	for i, wantPayload := range payloads {
+		releasedSlot := outbox.head
+		frame := mustDequeue(t, outbox)
+		remainingBytes -= len(wantPayload)
+
+		if string(frame.payload) != string(wantPayload) {
+			t.Fatalf("dequeue %d payload = %q, want %q", i, frame.payload, wantPayload)
+		}
+		if !frame.enqueuedAt.Equal(enqueuedAt) {
+			t.Fatalf("dequeue %d enqueuedAt = %v, want %v", i, frame.enqueuedAt, enqueuedAt)
+		}
+
+		wantHead := (releasedSlot + 1) % len(outbox.slots)
+		if outbox.head != wantHead {
+			t.Fatalf("head after dequeue %d = %d, want %d", i, outbox.head, wantHead)
+		}
+		wantCount := len(payloads) - i - 1
+		if outbox.count != wantCount {
+			t.Fatalf("count after dequeue %d = %d, want %d", i, outbox.count, wantCount)
+		}
+		if outbox.queuedBytes != remainingBytes {
+			t.Fatalf(
+				"queuedBytes after dequeue %d = %d, want %d",
+				i,
+				outbox.queuedBytes,
+				remainingBytes,
+			)
+		}
+
+		released := outbox.slots[releasedSlot]
+		if released.payload != nil {
+			t.Fatalf("released slot %d payload = %q, want nil", releasedSlot, released.payload)
+		}
+		if !released.enqueuedAt.IsZero() {
+			t.Fatalf(
+				"released slot %d enqueuedAt = %v, want zero",
+				releasedSlot,
+				released.enqueuedAt,
+			)
+		}
+	}
+}
+
+func TestDequeuePreservesFIFOAcrossRingWraparound(t *testing.T) {
+	t.Parallel()
+
+	limits := OutboxLimits{
+		MaxEntries:    3,
+		MaxBytes:      32,
+		MaxFrameBytes: 16,
+		MaxAge:        time.Minute,
+	}
+	outbox := mustNewOutbox(t, limits)
+	enqueuedAt := time.Date(2026, time.July, 27, 12, 0, 0, 0, time.UTC)
+	outbox.now = func() time.Time {
+		return enqueuedAt
+	}
+
+	for _, payload := range [][]byte{[]byte("A"), []byte("B"), []byte("C")} {
+		if err := outbox.TryEnqueue(payload); err != nil {
+			t.Fatalf("initial TryEnqueue(%q) returned error: %v", payload, err)
+		}
+	}
+
+	for _, want := range []string{"A", "B"} {
+		frame := mustDequeue(t, outbox)
+		if string(frame.payload) != want {
+			t.Fatalf("initial Dequeue() payload = %q, want %q", frame.payload, want)
+		}
+	}
+
+	for _, payload := range [][]byte{[]byte("D"), []byte("E")} {
+		if err := outbox.TryEnqueue(payload); err != nil {
+			t.Fatalf("wrapped TryEnqueue(%q) returned error: %v", payload, err)
+		}
+	}
+
+	if string(outbox.slots[2].payload) != "C" ||
+		string(outbox.slots[0].payload) != "D" ||
+		string(outbox.slots[1].payload) != "E" {
+		t.Fatalf(
+			"wrapped slots = [%q %q %q], want [D E C]",
+			outbox.slots[0].payload,
+			outbox.slots[1].payload,
+			outbox.slots[2].payload,
+		)
+	}
+
+	for _, want := range []string{"C", "D", "E"} {
+		frame := mustDequeue(t, outbox)
+		if string(frame.payload) != want {
+			t.Fatalf("wrapped Dequeue() payload = %q, want %q", frame.payload, want)
+		}
+	}
+
+	if outbox.count != 0 || outbox.queuedBytes != 0 {
+		t.Fatalf(
+			"final accounting = count:%d bytes:%d, want both zero",
+			outbox.count,
+			outbox.queuedBytes,
+		)
+	}
+}
+
+func TestDequeueOpenEmptyReturnsContextCancellation(t *testing.T) {
+	t.Parallel()
+
+	outbox := mustNewOutbox(t, testOutboxLimits())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	frame, err := outbox.Dequeue(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Dequeue() error = %v, want context.Canceled", err)
+	}
+	assertZeroOutboundFrame(t, frame)
+
+	if outbox.state != outboxOpen {
+		t.Fatalf("state = %v, want outboxOpen", outbox.state)
+	}
+	if outbox.count != 0 || outbox.queuedBytes != 0 {
+		t.Fatalf(
+			"accounting after cancellation = count:%d bytes:%d, want both zero",
+			outbox.count,
+			outbox.queuedBytes,
+		)
+	}
+}
+
+func TestDequeueWakesWhenFrameIsEnqueued(t *testing.T) {
+	t.Parallel()
+
+	outbox := mustNewOutbox(t, testOutboxLimits())
+	enqueuedAt := time.Date(2026, time.July, 27, 12, 0, 0, 0, time.UTC)
+	outbox.now = func() time.Time {
+		return enqueuedAt
+	}
+
+	baseCtx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ctx := &doneObservedContext{
+		Context:  baseCtx,
+		observed: make(chan struct{}),
+	}
+	result := make(chan dequeueResult, 1)
+
+	go func() {
+		frame, err := outbox.Dequeue(ctx)
+		result <- dequeueResult{frame: frame, err: err}
+	}()
+
+	select {
+	case <-ctx.observed:
+	case <-time.After(time.Second):
+		t.Fatal("Dequeue() did not begin waiting for a wake signal")
+	}
+
+	payload := []byte("wake me")
+	if err := outbox.TryEnqueue(payload); err != nil {
+		t.Fatalf("TryEnqueue() returned error: %v", err)
+	}
+
+	select {
+	case got := <-result:
+		if got.err != nil {
+			t.Fatalf("woken Dequeue() returned error: %v", got.err)
+		}
+		if string(got.frame.payload) != string(payload) {
+			t.Fatalf("woken Dequeue() payload = %q, want %q", got.frame.payload, payload)
+		}
+		if !got.frame.enqueuedAt.Equal(enqueuedAt) {
+			t.Fatalf("woken Dequeue() enqueuedAt = %v, want %v", got.frame.enqueuedAt, enqueuedAt)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Dequeue() did not return after TryEnqueue() signaled it")
+	}
+}
+
+func TestDequeueStaleHeadAbortsAndClears(t *testing.T) {
+	t.Parallel()
+
+	limits := testOutboxLimits()
+	outbox := mustNewOutbox(t, limits)
+	firstEnqueue := time.Date(2026, time.July, 27, 12, 0, 0, 0, time.UTC)
+	now := firstEnqueue
+	outbox.now = func() time.Time {
+		return now
+	}
+
+	for _, payload := range [][]byte{[]byte("first"), []byte("second")} {
+		if err := outbox.TryEnqueue(payload); err != nil {
+			t.Fatalf("TryEnqueue(%q) returned error: %v", payload, err)
+		}
+	}
+
+	now = firstEnqueue.Add(limits.MaxAge + time.Nanosecond)
+	frame, err := outbox.Dequeue(context.Background())
+	if !errors.Is(err, ErrOutboxAborted) {
+		t.Fatalf("Dequeue() error = %v, want ErrOutboxAborted", err)
+	}
+	if !errors.Is(err, ErrOutboxTooOld) {
+		t.Fatalf("Dequeue() error = %v, want ErrOutboxTooOld", err)
+	}
+	assertZeroOutboundFrame(t, frame)
+
+	if outbox.state != outboxAborted {
+		t.Fatalf("state = %v, want outboxAborted", outbox.state)
+	}
+	if outbox.terminalErr != err {
+		t.Fatalf("terminalErr = %v, want returned terminal error %v", outbox.terminalErr, err)
+	}
+	assertOutboxCleared(t, outbox)
+
+	againFrame, againErr := outbox.Dequeue(context.Background())
+	if againErr != err {
+		t.Fatalf("Dequeue() after abort returned %v, want original terminal error %v", againErr, err)
+	}
+	assertZeroOutboundFrame(t, againFrame)
+	assertOutboxCleared(t, outbox)
+}
+
 func testOutboxLimits() OutboxLimits {
 	return OutboxLimits{
 		MaxEntries:    4,
@@ -509,6 +753,27 @@ func mustNewOutbox(t *testing.T, limits OutboxLimits) *outbox {
 		t.Fatalf("newOutbox() returned error: %v", err)
 	}
 	return outbox
+}
+
+func mustDequeue(t *testing.T, outbox *outbox) outboundFrame {
+	t.Helper()
+
+	frame, err := outbox.Dequeue(context.Background())
+	if err != nil {
+		t.Fatalf("Dequeue() returned error: %v", err)
+	}
+	return frame
+}
+
+func assertZeroOutboundFrame(t *testing.T, frame outboundFrame) {
+	t.Helper()
+
+	if frame.payload != nil {
+		t.Fatalf("frame payload = %q, want nil", frame.payload)
+	}
+	if !frame.enqueuedAt.IsZero() {
+		t.Fatalf("frame enqueuedAt = %v, want zero", frame.enqueuedAt)
+	}
 }
 
 func assertOutboxCleared(t *testing.T, outbox *outbox) {
@@ -530,4 +795,22 @@ func assertOutboxCleared(t *testing.T, outbox *outbox) {
 			t.Fatalf("slot %d enqueuedAt = %v, want zero", i, frame.enqueuedAt)
 		}
 	}
+}
+
+type dequeueResult struct {
+	frame outboundFrame
+	err   error
+}
+
+type doneObservedContext struct {
+	context.Context
+	once     sync.Once
+	observed chan struct{}
+}
+
+func (c *doneObservedContext) Done() <-chan struct{} {
+	c.once.Do(func() {
+		close(c.observed)
+	})
+	return c.Context.Done()
 }
