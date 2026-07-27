@@ -39,7 +39,8 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-27 18:31Z) Milestone 2: completed delivery configuration, the one client-owned outbox writer, and an idempotent connection lifecycle with unit and race tests. Existing producers deliberately remain synchronous until Milestone 3, so this checkpoint does not yet claim slow-client isolation or exclusive socket-write ownership.
 - [x] (2026-07-27 19:27Z) Milestone 3: replaced every synchronous server data write with immutable pre-encoded enqueue, removed `WriteMu` and the misleading write APIs, made all broadcast forms detach recipients and marshal exactly once, moved duplicate-session close ownership to the writer, and added bounded handler cleanup waiting. Added deterministic encode-once/shared-byte/FIFO tests, a production zone-broadcast slow-reader isolation test, and a real welcome/snapshot/pong/writer-close WebSocket integration. Focused tests pass 50 repeated runs and under `-race`; the complete transport normal and race suites pass; production audits find no `WriteJSON`, `WriteMu`, `wsjson.Write`, or direct connection output outside the writer.
 - [x] (2026-07-27 19:31Z) Milestone 4: added a pure bounded `ServerMessageApplicationGate`, routed each parsed text frame and exact UTF-8 byte count through it, returned the snapshot application promise from `GameClient`, and disposed connection-local pending work on explicit or socket close. Tests prove immediate ordinary application, snapshot-before-`monster_state`, FIFO retention, a second snapshot barrier, terminal application/entry/byte failures, exact production limits, and stale-promise disposal. All 21 Vitest files and 66 tests pass; TypeScript and the Vite production build pass with only the pre-existing large-chunk warning.
-- [ ] Milestone 5: expose aggregate delivery metrics, add graceful process connection shutdown, and complete Stage 1 audits and acceptance.
+- [x] (2026-07-27 19:50Z) Milestone 5: added server-owned fixed atomic delivery counters, live aggregate outbox gauges, and the GET-only `/debug/delivery-metrics` endpoint with no identifiers. Added signal-aware process shutdown that stops the game loop, stops accepting HTTP work, requests writer-owned `StatusGoingAway` closure for a detached client snapshot, and reports writers that miss the shared fifteen-second deadline without introducing another socket closer. Focused metrics/shutdown tests pass 100 repeated runs, 20 race-detector repetitions, and the full transport normal/race suites.
+- [x] (2026-07-27 19:50Z) Completed Stage 1 acceptance. `go vet ./...` is clean; the complete Go sweep retains only the four documented pre-existing combat action-six failures; all 21 client test files and 66 tests pass; the production client build passes with only the known chunk warning; and production source audits find no synchronous server producer or unsafe browser snapshot invocation. A live local server returned aggregate zero metrics, reflected one active writer and its welcome write, returned to zero after disconnect, and delivered close code 1001 with reason `server shutting down` on SIGINT while logging the explicit unsaved-runtime-state warning.
 
 ## Surprises & Discoveries
 
@@ -93,6 +94,12 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 
 - Observation: Snapshot application included an unrelated asynchronous first-login persistence callback after the scene baseline was already coherent.
   Evidence: `GameClient.applyWorldSnapshot` previously awaited `RookGuardStageOneController.applyWorldSnapshot`, which can await `onFirstLoginSeen`, before updating the Stage 2 tutorial and returning. Milestone 4 now releases the delivery gate after the scene and dependent controllers are coherent, while presentation/first-login completion continues in a separately error-handled task.
+
+- Observation: Explicitly closing the raw listener before calling `http.Server.Shutdown` produces a harmless second-close error even though both shutdown operations otherwise complete.
+  Evidence: the first live SIGINT exercise delivered the correct WebSocket close but logged `use of closed network connection` from the HTTP shutdown. Passing an idempotent listener wrapper to `Serve` preserves the required stop-accepting-first order while letting `Shutdown` repeat `Close` cleanly; the second live SIGINT exercise emitted no HTTP shutdown warning.
+
+- Observation: Active-writer and cumulative delivery metrics can be verified without exposing a player or connection label.
+  Evidence: the live endpoint moved from zero active writers to one after a WebSocket connection, recorded one accepted welcome frame and one successful write, then returned to zero after disconnect. Its JSON remained the same fixed aggregate schema throughout.
 
 ## Decision Log
 
@@ -180,17 +187,27 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
   Rationale: ordinary `GameClient` handlers remain synchronous and therefore retain immediate behavior. General promise handling makes the pure gate robust against future accidental asynchronous application without adding protocol semantics, and naturally makes a queued second snapshot another barrier.
   Date/Author: 2026-07-27 / Codex.
 
+- Decision: Keep write instrumentation in the writer's socket path and derive current queue gauges only when the debug endpoint is read.
+  Rationale: atomic cumulative counters keep enqueue and write overhead fixed, while on-demand detached client/outbox snapshots avoid continuously maintaining cross-client gauges. Locating the metered socket decorator in `writer.go` preserves one production socket-output owner and fixed, label-free metrics.
+  Date/Author: 2026-07-27 / Codex.
+
+- Decision: Stop accepting through an idempotent listener wrapper before draining writers, then let `http.Server.Shutdown` finish ordinary HTTP cleanup with the same fifteen-second context.
+  Rationale: explicit listener closure makes shutdown ordering visible and prevents new work before client sealing. Idempotent closure avoids treating the HTTP server's expected second close as an operational error, while writer shutdown remains parallel across clients and never introduces a non-writer forced socket close.
+  Date/Author: 2026-07-27 / Codex.
+
 ## Outcomes & Retrospective
 
-Stage 1 is not complete, but Milestones 1 through 4 are complete. The complete outbox is tracked in user-owned commit `863086b`, the production delivery configuration in `253c5f9`, its direct test suite in `9b4a9d1`, the pure writer plus fake-socket characterization in `914e9ab`, server configuration ownership/startup wiring in `09292ed`, client delivery lifecycle ownership in `59d2c00`, registration integration in Codex-owned commit `856d52a`, and producer migration in `c2d040e`. The browser gate, its tests, and this plan update are current working-tree changes. Normal and race-detector tests demonstrate valid construction, exact admission and removal accounting, coalesced notification, shared encoded payload storage, FIFO removal across ring wraparound, released-slot clearing, cancellable empty waiting, deterministic data and lifecycle wakeups, terminal limit errors with preserved causes, consumer-side stale-head abortion, graceful sealed drain to `io.EOF`, public abort from open or sealed state, first-cause preservation, consistent statistics, age clamping, immediate clearing, stable terminal rejection, and safe concurrent producers and lifecycle changes.
+Stage 1 is complete. The bounded outbox, validated configuration, sole writer, client lifecycle, registration ownership, producer migration, browser application gate, aggregate observability, and bounded process shutdown are implemented and demonstrated by normal, repeated, integration, and race-detector tests. The implementation is tracked through user-owned commits `863086b`, `253c5f9`, `9b4a9d1`, `914e9ab`, `09292ed`, and `59d2c00`, followed by Codex-owned commits `856d52a`, `c2d040e`, and `98f1012`; Milestone 5 is complete in the current working tree pending its implementation commit.
 
-Configuration tests prove exact bounded defaults, strict startup override parsing, environment-independent test construction, and constructor-boundary validation before state mutation. `main` parses once and `Server` stores the validated value for every registration. Writer, lifecycle, registration, and producer tests prove ordered text writes with fresh deadlines, no retries, terminal clearing, graceful versus immediate close selection, safe fixed reasons, close precedence, once-only result publication, repeatable waiting, deterministic completion, construction and writer launch before publication, removal before graceful close, exactly one writer result under concurrent registration/unregistration, one encode per broadcast, shared immutable bytes, and a blocked slow client that cannot delay a healthy recipient or zone-broadcast caller. Production handlers and the game loop only enqueue; the duplicate-session failure drains before writer-owned close; and the source audit finds no competing socket output. The browser now preserves socket order across asynchronous snapshot application with bounded terminal failure behavior. Delivery metrics and process shutdown do not yet exist, so only Milestone 5 remains open.
+The measured behavior matches the Purpose section. A blocked writer cannot delay a healthy zone recipient or the broadcast caller; accepted frames retain FIFO order and exact accounting; every current producer only admits immutable encoded bytes; queue overflow terminates only the affected connection; and one writer owns data and close output. The browser applies no post-snapshot delta before its asynchronous baseline. Metrics expose only fixed aggregate enqueue, rejection, queue, writer, and write fields. Shutdown race tests keep wake channels open, complete every responsive writer, and report an intentionally blocked writer at the deadline; the live process delivered `StatusGoingAway` with `server shutting down` and exited without a second socket closer.
+
+The important unresolved limitation is unchanged: the outbox is volatile, and neither disconnect nor process shutdown saves runtime player mutations. A reload can reconstruct only what was already persisted, not unsaved live state. Persistence safety, reconnect baselines, revisions, delivery classes, interest management, and inbound command admission remain later roadmap stages and must not be inferred from Stage 1 completion.
 
 Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
 
 ## Context and Orientation
 
-The Go server lives under `server`. `server/cmd/game-server/main.go` constructs world state, starts `Server.StartGameLoop` in a background goroutine, registers HTTP routes, and calls `http.ListenAndServe`. There is currently no signal-aware shutdown. The authoritative simulation tick is `server/internal/transport/gameloop.go::StartGameLoop`, which runs every 100 milliseconds and emits monster, combat, loot, and progression messages.
+The Go server lives under `server`. `server/cmd/game-server/main.go` constructs world state, starts `Server.StartGameLoop` with a signal-cancelled process context, registers HTTP routes on an explicit `http.Server`, and performs bounded SIGINT/SIGTERM shutdown. The authoritative simulation tick is `server/internal/transport/gameloop.go::StartGameLoop`, which runs every 100 milliseconds and emits monster, combat, loot, and progression messages.
 
 The realtime transport lives in `server/internal/transport`. `websocket.go::WebsocketHandler` accepts one `github.com/coder/websocket.Conn`, registers a `Client`, writes a welcome message, and then acts as that connection’s sole reader. A “reader” here is the goroutine that receives browser commands. Stage 1 does not add an inbound queue or parallel command executor; the existing reader continues calling handlers serially.
 
@@ -325,7 +342,7 @@ Expect both focused commands to pass. Record the exact test names and output in 
 
 ### Milestone 2: Add configuration, the sole writer, and connection lifecycle
 
-Milestone status: complete as of 2026-07-27 18:31Z. Slice 2A is tracked through `9b4a9d1`, slice 2B through `914e9ab`, slice 2C.1 through `09292ed`, and slice 2C.2 through `59d2c00`. Slice 2C.3 is complete in the current working tree: registration initializes a validated outbox and completion channel, starts exactly one client-owned writer, and only then publishes the client. Milestone 3 is the next checkpoint and owns all producer migration; do not treat Milestone 2 completion as authorization to begin it.
+Milestone status: complete as of 2026-07-27 18:31Z. Slice 2A is tracked through `9b4a9d1`, slice 2B through `914e9ab`, slice 2C.1 through `09292ed`, slice 2C.2 through `59d2c00`, and slice 2C.3 through `856d52a`. Registration initializes a validated outbox and completion channel, starts exactly one client-owned writer, and only then publishes the client.
 
 Create `server/internal/transport/delivery_config.go` and its tests. Implement the exact defaults and environment names in `Interfaces and Dependencies`. Parse once at startup and reject invalid values. Preserve `NewServer` for existing tests with default configuration; add a validated construction path used by `server/cmd/game-server/main.go`.
 
@@ -359,7 +376,7 @@ Expect all focused tests to pass and the race detector to report no races.
 
 ### Milestone 3: Migrate server producers and prove slow-client isolation
 
-Milestone status: complete as of 2026-07-27 19:27Z. The current working tree contains producer migration and its direct/integration tests. Milestone 4 is next and is limited to browser-side application ordering for the current connection.
+Milestone status: complete as of 2026-07-27 19:27Z and tracked in `c2d040e`. Producer migration, its direct tests, and its real WebSocket integration are complete.
 
 Replace `Server.WriteJSON` with `EnqueueJSON` and an encoded-payload helper. Update every direct handler return, welcome/pong/echo, private response, global broadcast, player-targeted delivery, and zone broadcast. Handler errors now mean encoding failure, terminal outbox admission failure, or closed connection; update logs so they do not call queue admission a completed write.
 
@@ -396,7 +413,7 @@ The first search may identify only the sole writer’s data write/close methods;
 
 ### Milestone 4: Gate browser deltas behind snapshot application
 
-Milestone status: complete as of 2026-07-27 19:31Z. The current working tree contains the pure gate, connection and `GameClient` integration, focused tests, and this plan update. Milestone 5 is the final Stage 1 checkpoint.
+Milestone status: complete as of 2026-07-27 19:31Z and tracked in `98f1012`. The pure gate, connection and `GameClient` integration, and focused tests are complete.
 
 Create the pure bounded gate and tests in `client/src/game-new/network`. Keep the gate independent from Pixi and the browser WebSocket so it can be tested with synthetic messages and manually controlled promises. Ordinary messages apply immediately while no snapshot is pending. Once a `world_snapshot` begins asynchronous application, later arrivals are retained in FIFO order up to 256 entries and 2 MiB of raw UTF-8 input. When the snapshot resolves, drain retained messages in order; if another snapshot appears while draining, await it before crossing later messages.
 
@@ -423,6 +440,8 @@ Audit from the repository root:
 The unsafe fire-and-forget snapshot invocation must be absent. A callback form is legal only if it returns the promise to the gate.
 
 ### Milestone 5: Add aggregate observability and bounded process shutdown
+
+Milestone status: complete as of 2026-07-27 19:50Z. Fixed aggregate metrics, the debug handler, signal-aware process orchestration, client writer drainage, shutdown concurrency tests, full audits, and live endpoint/close observation all pass. No persistence or later-stage reconnect/inbound behavior was added.
 
 Create `delivery_metrics.go` and extend `http.go` with `DeliveryMetricsHandler`. Use fixed `sync/atomic` fields for cumulative counters and compute current queue gauges from a detached snapshot of registered clients plus each outbox’s consistent `Stats`. The JSON must expose active writers, current queued frames, current queued bytes, maximum current oldest age in milliseconds, enqueue attempts, accepted frames, rejections divided into the fixed causes `closed`, `frame_too_large`, `too_old`, `entry_limit`, `byte_limit`, and `aborted`, write attempts, successful writes, timeouts, and other write failures. Do not include dynamic maps or identifiers.
 
@@ -516,7 +535,7 @@ If a slow-reader integration test hangs, cancel its context and release fake-wri
 
 Environment override parsing is safe to repeat. Invalid values fail startup and leave no state behind. Remove an invalid variable or set a valid positive value and rerun. Use `/tmp/nahuin-go-cache` when the default Go cache is inaccessible.
 
-The current `outbox.go` and its complete Milestone 1 tests are user-authored and agent-assisted work tracked through commit `863086b`. The delivery configuration implementation is tracked in `253c5f9`, its direct tests in `9b4a9d1`, the pure writer and direct tests in `914e9ab`, 2C.1 startup/server configuration wiring in `09292ed`, 2C.2 Client lifecycle ownership in `59d2c00`, 2C.3 registration integration in `856d52a`, and Milestone 3 producer isolation in `c2d040e`. The current working tree contains Milestone 4 browser ordering, `ServerMessageApplicationGate.test.ts`, and this living-plan update. Never delete or overwrite these files wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Codex is authorized to stage and commit ExecPlan 11 work from 2C.3 onward, but must not push or open a pull request unless the user asks.
+The current `outbox.go` and its complete Milestone 1 tests are user-authored and agent-assisted work tracked through commit `863086b`. The delivery configuration implementation is tracked in `253c5f9`, its direct tests in `9b4a9d1`, the pure writer and direct tests in `914e9ab`, 2C.1 startup/server configuration wiring in `09292ed`, 2C.2 Client lifecycle ownership in `59d2c00`, 2C.3 registration integration in `856d52a`, Milestone 3 producer isolation in `c2d040e`, and Milestone 4 browser ordering in `98f1012`. The current working tree contains Milestone 5 metrics, shutdown, tests, and this living-plan update. Never delete or overwrite these files wholesale. Use incremental edits, inspect `git diff`, and preserve unrelated working-tree changes. Codex is authorized to stage and commit ExecPlan 11 work from 2C.3 onward, but must not push or open a pull request unless the user asks.
 
 ## Artifacts and Notes
 
@@ -752,6 +771,66 @@ Milestone 4 browser application evidence:
 
 The remaining audit match is the legal callback form that returns `handleServerMessage`’s snapshot promise to the gate; the unsafe `void this.applyWorldSnapshot` form is absent. The focused suite uses manually controlled promises and no Pixi or real WebSocket. It proves ordinary synchronous application, snapshot-before-monster ordering, FIFO drain, a second snapshot barrier, terminal failure and both limits, exact production defaults, and disposal against stale completion. The build retains only the previously documented large-chunk warning.
 
+Milestone 5 observability and shutdown evidence:
+
+    $ cd server
+    $ go test ./internal/transport \
+        -run 'Test(DeliveryMetrics|ShutdownClients)' -count=100
+    ok  	nahuin/server/internal/transport	3.105s
+    $ go test -race ./internal/transport \
+        -run 'Test(DeliveryMetrics|ShutdownClients)' -count=20
+    ok  	nahuin/server/internal/transport	8.810s
+    $ go test ./internal/transport -count=1
+    ok  	nahuin/server/internal/transport	1.273s
+    $ go test -race ./internal/transport -count=1
+    ok  	nahuin/server/internal/transport	5.530s
+    $ go vet ./...
+
+The empty vet output is success. Metrics tests prove the all-zero response, every fixed rejection and write outcome, live aggregate frame/byte/oldest-age gauges, GET-only behavior, identifier absence, and active-writer/write lifecycle. Shutdown tests seal and complete sixteen writers, race four broadcasters against twelve client closures while preserving every wake channel, and report an intentionally blocked writer after its caller-supplied deadline. The focused metrics/writer/shutdown suite also passed 20 normal repetitions and five race repetitions after moving the measured socket decorator into the sole writer source path.
+
+Complete server and browser evidence:
+
+    $ cd server
+    $ go test ./...
+    --- FAIL: TestEveryWeaponLessonCanReachCompletionThroughCombatFacts
+        --- FAIL: .../rookguard_axe_fighting_initiation
+        --- FAIL: .../rookguard_sword_fighting_initiation
+        --- FAIL: .../rookguard_club_fighting_initiation
+        --- FAIL: .../rookguard_distance_fighting_initiation
+    FAIL	nahuin/server/internal/combat
+    ok  	nahuin/server/internal/transport	1.286s
+
+    $ cd ../client
+    $ npm test -- --run
+    Test Files  21 passed (21)
+    Tests       66 passed (66)
+    $ npm run build
+    ✓ 820 modules transformed.
+    ✓ built in 3.74s
+
+Every Go package except the same four plan-creation combat action-six cases passes; no Stage 1 package added a failure. The browser build retains only the known main-chunk-size warning.
+
+Final source audits:
+
+    $ rg -n 'wsjson\\.Write|\\.Conn\\.Write|\\.Conn\\.Close|\\.Conn\\.CloseNow' \
+        server/internal/transport server/cmd/game-server -g '!**/*_test.go'
+    $ rg -n 'WriteMu|WriteJSON\\(' server/internal/transport \
+        -g '!**/*_test.go'
+    $ rg -n 'void this\\.applyWorldSnapshot|onMessage: \\(message\\) => this\\.handleServerMessage' \
+        client/src/game-new
+    client/src/game-new/GameClient.ts:254:      onMessage: (message) => this.handleServerMessage(message)
+
+The server audits are empty. The sole browser match is the legal promise-returning callback; the unsafe fire-and-forget snapshot form is absent. A broader socket-method audit places all production data and close calls in `writer.go`; the unrelated `http.ResponseWriter.Write` health response remains in `http.go`.
+
+Live process evidence, using development-compatible defaults on `127.0.0.1:18080`:
+
+    $ curl -s http://127.0.0.1:18080/healthz
+    {"status":"ok"}
+    $ curl -s http://127.0.0.1:18080/debug/delivery-metrics
+    {"activeWriters":0,...,"enqueueAttempts":0,"acceptedFrames":0,...}
+
+After opening one WebSocket, the same endpoint reported `activeWriters: 1`, one enqueue attempt, one accepted frame, one write attempt, and one successful write, with every rejection and failure at zero. After disconnect it returned to `activeWriters: 0`. With another connection open, SIGINT logged `stopping server; unsaved runtime player changes may be lost`; the browser observed close code 1001 and reason `server shutting down`, and the process exited without an HTTP double-close warning.
+
 The pre-Milestone 3 unsafe server path was:
 
     game loop or handler
@@ -802,3 +881,5 @@ The accepted browser application path is:
 2026-07-27 19:27Z: Completed and documented Milestone 3. Recorded Codex-owned commit `856d52a` for 2C.3; replaced all synchronous server writes with nonblocking pre-encoded enqueue, detached recipient selection from encoding and admission, removed `WriteMu`, made the writer own duplicate-session closure, and bounded handler cleanup. Added deterministic encode-once/shared-byte/FIFO coverage, a blocked-writer production zone-broadcast isolation test, and a real welcome/snapshot/pong/writer-close integration; recorded focused, 50-run, focused-race, full transport normal/race, formatting, and empty production-output audits. Chose context-free enqueue APIs and a twelve-second ordinary handler cleanup budget while leaving browser ordering to Milestone 4.
 
 2026-07-27 19:31Z: Completed and documented Milestone 4. Recorded Codex-owned commit `c2d040e` for Milestone 3; added the pure 256-entry/2-MiB application gate, exact UTF-8 measurement and parse-once connection routing, promise-returning snapshot dispatch, close/dispose invalidation, and an error-handled split for unrelated first-login presentation work. Added eight deterministic promise-controlled tests covering immediate ordinary application, snapshot/monster order, FIFO and a second barrier, rejection, entry/byte limits, defaults, and disposal; recorded all 21 files/66 tests, the successful TypeScript/Vite build, and the legal remaining callback audit match. Kept reconnect, epochs, revisions, replay, and baseline expansion excluded.
+
+2026-07-27 19:50Z: Completed and documented Milestone 5 and Stage 1. Recorded Codex-owned commit `98f1012` for Milestone 4; added atomic fixed-schema delivery counters, detached live outbox gauges, a GET-only debug endpoint, active-writer and write instrumentation in the sole writer path, signal-aware game-loop/HTTP orchestration, parallel client graceful closure, deadline reporting, and an idempotent listener close boundary. Added deterministic metrics and shutdown tests, including repeated and race-detector stress; recorded clean transport normal/race suites and vet, the unchanged four-failure combat baseline, the 21-file/66-test client pass and production build, empty server audits, the legal browser callback audit, and live metrics plus close-code/reason evidence. Restated that shutdown does not save runtime state and kept every later roadmap stage excluded.

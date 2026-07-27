@@ -18,6 +18,7 @@ const (
 	clientTooSlowCloseReason    = "client too slow"
 	deliveryFailedCloseReason   = "delivery failed"
 	duplicateSessionCloseReason = "character already online"
+	serverShutdownCloseReason   = "server shutting down"
 )
 
 // clientSocketWriter is the smallest part of websocket.Conn needed by the
@@ -28,6 +29,35 @@ type clientSocketWriter interface {
 	Write(context.Context, websocket.MessageType, []byte) error
 	Close(websocket.StatusCode, string) error
 	CloseNow() error
+}
+
+// deliveryMetricsSocket keeps write accounting in the sole writer's socket
+// path while delegating close ownership unchanged.
+type deliveryMetricsSocket struct {
+	clientSocketWriter
+	metrics *deliveryMetrics
+}
+
+func (s *deliveryMetricsSocket) Write(
+	ctx context.Context,
+	messageType websocket.MessageType,
+	payload []byte,
+) error {
+	s.metrics.writeAttempts.Add(1)
+
+	err := s.clientSocketWriter.Write(ctx, messageType, payload)
+	if err == nil {
+		s.metrics.successfulWrites.Add(1)
+		return nil
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		s.metrics.writeTimeouts.Add(1)
+	} else {
+		s.metrics.otherWriteFailures.Add(1)
+	}
+	return err
 }
 
 // writerCloseRequest describes the graceful close the connection currently

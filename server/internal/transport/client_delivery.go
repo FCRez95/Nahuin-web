@@ -93,7 +93,14 @@ func (c *Client) runWriter(
 ) {
 	c.deliveryMu.Lock()
 	outbox := c.outbox
+	metrics := c.deliveryMetrics
 	c.deliveryMu.Unlock()
+
+	if metrics != nil {
+		metrics.writerStarted()
+		defer metrics.writerFinished()
+		socket = metrics.measureSocket(socket)
+	}
 
 	err := runClientWriter(
 		ctx,
@@ -139,4 +146,55 @@ func (c *Client) WaitWriter(ctx context.Context) error {
 		c.deliveryMu.Unlock()
 		return err
 	}
+}
+
+// ShutdownClients requests one graceful server-going-away close for every
+// currently registered client and returns how many writers did not report
+// completion before ctx ended.
+func (s *Server) ShutdownClients(ctx context.Context) int {
+	clients := s.registeredClientsSnapshot()
+	for _, client := range clients {
+		client.RequestGracefulClose(
+			websocket.StatusGoingAway,
+			serverShutdownCloseReason,
+		)
+	}
+
+	completions := make(chan bool, len(clients))
+	for _, client := range clients {
+		client.deliveryMu.Lock()
+		done := client.writerDone
+		client.deliveryMu.Unlock()
+
+		go func(done <-chan struct{}) {
+			if done == nil {
+				completions <- false
+				return
+			}
+
+			// Prefer an already-published writer result even when the shutdown
+			// context expired at the same time.
+			select {
+			case <-done:
+				completions <- true
+				return
+			default:
+			}
+
+			select {
+			case <-done:
+				completions <- true
+			case <-ctx.Done():
+				completions <- false
+			}
+		}(done)
+	}
+
+	unfinished := 0
+	for range clients {
+		if completed := <-completions; !completed {
+			unfinished++
+		}
+	}
+	return unfinished
 }

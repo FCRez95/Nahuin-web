@@ -33,13 +33,14 @@ type Client struct {
 	AccessToken           string
 	PersistenceAuthorized bool
 
-	deliveryMu     sync.Mutex
-	outbox         *outbox
-	deliveryState  clientDeliveryState
-	closeRequest   writerCloseRequest
-	writerDone     chan struct{}
-	writerDoneOnce sync.Once
-	writerErr      error
+	deliveryMu      sync.Mutex
+	outbox          *outbox
+	deliveryState   clientDeliveryState
+	closeRequest    writerCloseRequest
+	writerDone      chan struct{}
+	writerDoneOnce  sync.Once
+	writerErr       error
+	deliveryMetrics *deliveryMetrics
 }
 
 type Server struct {
@@ -50,7 +51,8 @@ type Server struct {
 	CharacterAuthorizer         CharacterAuthorizer
 	ValidatePlayerMovementSpeed bool
 
-	deliveryConfig DeliveryConfig
+	deliveryConfig  DeliveryConfig
+	deliveryMetrics deliveryMetrics
 
 	clientsMu     sync.RWMutex
 	clients       map[*Client]struct{}
@@ -175,9 +177,10 @@ func (s *Server) registerClientWithSocket(
 	}
 
 	client := &Client{
-		Conn:       conn,
-		outbox:     outbox,
-		writerDone: make(chan struct{}),
+		Conn:            conn,
+		outbox:          outbox,
+		writerDone:      make(chan struct{}),
+		deliveryMetrics: &s.deliveryMetrics,
 	}
 
 	go client.runWriter(
@@ -232,18 +235,26 @@ func (s *Server) EnqueueJSON(client *Client, message any) error {
 }
 
 func (s *Server) enqueueEncoded(client *Client, payload []byte) error {
+	s.deliveryMetrics.recordEnqueueAttempt()
+
 	if client == nil {
-		return ErrClientDeliveryNotInitialized
+		err := ErrClientDeliveryNotInitialized
+		s.deliveryMetrics.recordEnqueueResult(err)
+		return err
 	}
 
 	client.deliveryMu.Lock()
 	outbox := client.outbox
 	client.deliveryMu.Unlock()
 	if outbox == nil {
-		return ErrClientDeliveryNotInitialized
+		err := ErrClientDeliveryNotInitialized
+		s.deliveryMetrics.recordEnqueueResult(err)
+		return err
 	}
 
-	return outbox.TryEnqueue(payload)
+	err := outbox.TryEnqueue(payload)
+	s.deliveryMetrics.recordEnqueueResult(err)
+	return err
 }
 
 func (s *Server) enqueueJSONToClients(
@@ -265,16 +276,19 @@ func (s *Server) enqueueJSONToClients(
 }
 
 func (s *Server) BroadcastJSON(message any) {
-	s.clientsMu.RLock()
-	clients := make([]*Client, 0, len(s.clients))
+	clients := s.registeredClientsSnapshot()
+	s.enqueueJSONToClients(clients, message, "broadcast")
+}
 
+func (s *Server) registeredClientsSnapshot() []*Client {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+
+	clients := make([]*Client, 0, len(s.clients))
 	for client := range s.clients {
 		clients = append(clients, client)
 	}
-
-	s.clientsMu.RUnlock()
-
-	s.enqueueJSONToClients(clients, message, "broadcast")
+	return clients
 }
 
 func (s *Server) TrySetClientPlayerID(client *Client, playerID string) bool {

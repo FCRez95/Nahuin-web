@@ -2,9 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
 	"nahuin/server/internal/content"
@@ -13,7 +18,32 @@ import (
 	"nahuin/server/internal/world"
 )
 
+const processShutdownTimeout = 15 * time.Second
+
+// idempotentCloseListener lets the process stop accepting before draining
+// clients while still handing the listener to http.Server.Shutdown for normal
+// HTTP handler cleanup.
+type idempotentCloseListener struct {
+	net.Listener
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (l *idempotentCloseListener) Close() error {
+	l.closeOnce.Do(func() {
+		l.closeErr = l.Listener.Close()
+	})
+	return l.closeErr
+}
+
 func main() {
+	processCtx, stopProcess := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stopProcess()
+
 	deliveryConfig, err := transport.DeliveryConfigFromEnv()
 	if err != nil {
 		log.Fatalf(
@@ -83,10 +113,15 @@ func main() {
 
 	log.Printf("player speed validation enabled: %t", server.ValidatePlayerMovementSpeed)
 
-	go server.StartGameLoop(context.Background())
+	gameLoopDone := make(chan struct{})
+	go func() {
+		defer close(gameLoopDone)
+		server.StartGameLoop(processCtx)
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", server.HealthzHandler)
+	mux.HandleFunc("/debug/delivery-metrics", server.DeliveryMetricsHandler)
 	mux.HandleFunc("/ws", server.WebsocketHandler)
 	mux.HandleFunc("/dev/player", server.DevPlayerHandler)
 	mux.HandleFunc("/dev/player/character-summary", server.CharacterSummaryHandler)
@@ -96,9 +131,73 @@ func main() {
 		addr = "0.0.0.0:8080"
 	}
 
+	rawListener, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("listen on %s: %v", addr, err)
+	}
+	listener := &idempotentCloseListener{Listener: rawListener}
 	log.Printf("server listening on %s", addr)
 
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatal(err)
+	httpServer := &http.Server{
+		Addr:    addr,
+		Handler: mux,
+	}
+	serveResult := make(chan error, 1)
+	go func() {
+		serveResult <- httpServer.Serve(listener)
+	}()
+
+	var unexpectedServeErr error
+	select {
+	case <-processCtx.Done():
+		log.Printf("shutdown signal received")
+	case serveErr := <-serveResult:
+		if serveErr != nil &&
+			!errors.Is(serveErr, http.ErrServerClosed) &&
+			!errors.Is(serveErr, net.ErrClosed) {
+			unexpectedServeErr = serveErr
+		}
+		stopProcess()
+	}
+
+	// The transport shutdown deliberately does not persist runtime player
+	// state. The persistence checkpoint after Stage 1 owns that guarantee.
+	log.Printf(
+		"stopping server; unsaved runtime player changes may be lost",
+	)
+
+	// Canceling processCtx stops authoritative producers. Wait for that loop
+	// before preventing new HTTP/WebSocket work and sealing client outboxes.
+	<-gameLoopDone
+	if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Printf("stop accepting HTTP connections: %v", err)
+	}
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(
+		context.Background(),
+		processShutdownTimeout,
+	)
+	defer cancelShutdown()
+
+	httpShutdownResult := make(chan error, 1)
+	go func() {
+		httpShutdownResult <- httpServer.Shutdown(shutdownCtx)
+	}()
+
+	unfinishedWriters := server.ShutdownClients(shutdownCtx)
+	if unfinishedWriters > 0 {
+		log.Printf(
+			"delivery shutdown deadline reached with %d writer(s) unfinished",
+			unfinishedWriters,
+		)
+	}
+
+	if shutdownErr := <-httpShutdownResult; shutdownErr != nil &&
+		!errors.Is(shutdownErr, context.DeadlineExceeded) {
+		log.Printf("HTTP shutdown error: %v", shutdownErr)
+	}
+
+	if unexpectedServeErr != nil {
+		log.Fatalf("HTTP server stopped unexpectedly: %v", unexpectedServeErr)
 	}
 }
