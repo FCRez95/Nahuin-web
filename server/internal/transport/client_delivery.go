@@ -1,0 +1,139 @@
+package transport
+
+import (
+	"context"
+	"errors"
+
+	"github.com/coder/websocket"
+)
+
+var ErrClientWriterNotStarted = errors.New("client writer not started")
+
+type clientDeliveryState uint8
+
+const (
+	clientDeliveryOpen clientDeliveryState = iota
+	clientDeliverySealing
+	clientDeliveryAborted
+)
+
+// RequestGracefulClose records the first graceful close request and seals the
+// outbox. Sealing rejects new frames while preserving frames already accepted
+// for the writer to drain.
+func (c *Client) RequestGracefulClose(
+	code websocket.StatusCode,
+	reason string,
+) {
+	c.deliveryMu.Lock()
+	if c.deliveryState != clientDeliveryOpen {
+		c.deliveryMu.Unlock()
+		return
+	}
+
+	c.deliveryState = clientDeliverySealing
+	c.closeRequest = writerCloseRequest{
+		code:   code,
+		reason: reason,
+	}
+	outbox := c.outbox
+	c.deliveryMu.Unlock()
+
+	outbox.Seal()
+}
+
+// AbortDelivery records the first terminal close request, escalates an open or
+// gracefully sealing client to aborted, and discards queued frames. Once
+// aborted, later close requests cannot replace the first abort decision.
+func (c *Client) AbortDelivery(
+	cause error,
+	code websocket.StatusCode,
+	reason string,
+) {
+	c.deliveryMu.Lock()
+	if c.deliveryState == clientDeliveryAborted {
+		c.deliveryMu.Unlock()
+		return
+	}
+
+	c.deliveryState = clientDeliveryAborted
+	c.closeRequest = writerCloseRequest{
+		code:   code,
+		reason: reason,
+	}
+	outbox := c.outbox
+	c.deliveryMu.Unlock()
+
+	outbox.Abort(cause)
+}
+
+// closeRequestSnapshot returns the writer's current fixed graceful-close
+// request. Before a lifecycle request, normal closure is the safe default.
+func (c *Client) closeRequestSnapshot() writerCloseRequest {
+	c.deliveryMu.Lock()
+	defer c.deliveryMu.Unlock()
+
+	if c.deliveryState == clientDeliveryOpen {
+		return writerCloseRequest{
+			code: websocket.StatusNormalClosure,
+		}
+	}
+
+	return c.closeRequest
+}
+
+// runWriter connects the pure writer to Client-owned completion state. The
+// caller is responsible for starting this method exactly once in a goroutine.
+func (c *Client) runWriter(
+	ctx context.Context,
+	socket clientSocketWriter,
+	config WriterConfig,
+) {
+	c.deliveryMu.Lock()
+	outbox := c.outbox
+	c.deliveryMu.Unlock()
+
+	err := runClientWriter(
+		ctx,
+		socket,
+		outbox,
+		config,
+		c.closeRequestSnapshot,
+	)
+	c.completeWriter(err)
+}
+
+// completeWriter publishes the first writer result and closes writerDone
+// exactly once. The result is stored before channel closure so WaitWriter
+// observes it after receiving completion.
+func (c *Client) completeWriter(err error) {
+	c.writerDoneOnce.Do(func() {
+		c.deliveryMu.Lock()
+		c.writerErr = err
+		done := c.writerDone
+		c.deliveryMu.Unlock()
+
+		close(done)
+	})
+}
+
+// WaitWriter waits until the client's sole writer completes or the caller's
+// context ends.
+func (c *Client) WaitWriter(ctx context.Context) error {
+	c.deliveryMu.Lock()
+	done := c.writerDone
+	c.deliveryMu.Unlock()
+
+	if done == nil {
+		return ErrClientWriterNotStarted
+	}
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		c.deliveryMu.Lock()
+		err := c.writerErr
+		c.deliveryMu.Unlock()
+		return err
+	}
+}

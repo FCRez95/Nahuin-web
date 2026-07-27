@@ -33,6 +33,14 @@ type Client struct {
 	PlayerID              string
 	AccessToken           string
 	PersistenceAuthorized bool
+
+	deliveryMu     sync.Mutex
+	outbox         *outbox
+	deliveryState  clientDeliveryState
+	closeRequest   writerCloseRequest
+	writerDone     chan struct{}
+	writerDoneOnce sync.Once
+	writerErr      error
 }
 
 type Server struct {

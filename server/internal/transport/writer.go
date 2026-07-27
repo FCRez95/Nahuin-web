@@ -30,8 +30,7 @@ type clientSocketWriter interface {
 }
 
 // writerCloseRequest describes the graceful close the connection currently
-// wants. The Client lifecycle added in the next slice will store this value
-// behind a mutex.
+// wants. Client stores this value behind its delivery mutex.
 type writerCloseRequest struct {
 	code   websocket.StatusCode
 	reason string
@@ -40,9 +39,9 @@ type writerCloseRequest struct {
 // runClientWriter is the sole consumer of one outbox and the sole owner of
 // socket output for that connection.
 //
-// closeRequest must return a concurrency-safe snapshot. During 2B tests it can
-// simply return a fixed value. The Client lifecycle will provide the
-// mutex-protected implementation later.
+// closeRequest must return a concurrency-safe snapshot. Client provides the
+// production mutex-protected implementation; focused writer tests can return a
+// fixed value.
 func runClientWriter(
 	ctx context.Context,
 	socket clientSocketWriter,
