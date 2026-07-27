@@ -42,37 +42,91 @@ type Server struct {
 	CharacterSaver              CharacterSaver
 	CharacterAuthorizer         CharacterAuthorizer
 	ValidatePlayerMovementSpeed bool
-	clientsMu                   sync.RWMutex
-	clients                     map[*Client]struct{}
-	playerClients               map[string]*Client
+
+	deliveryConfig DeliveryConfig
+
+	clientsMu     sync.RWMutex
+	clients       map[*Client]struct{}
+	playerClients map[string]*Client
 }
 
-func NewServer(state *world.State, registries ...*content.Registry) *Server {
-	registry := func() *content.Registry {
-		if len(registries) > 0 && registries[0] != nil {
-			return registries[0]
-		}
-		defaultRegistry, err := content.NewDefaultRegistry()
-		if err != nil {
-			panic("construct default content registry: " + err.Error())
-		}
-		return defaultRegistry
-	}()
+// NewServer preserves the existing convenient constructor used throughout
+// tests. It always uses the validated default delivery configuration.
+func NewServer(
+	state *world.State,
+	registries ...*content.Registry,
+) *Server {
+	server, err := NewServerWithDeliveryConfig(
+		state,
+		DefaultDeliveryConfig(),
+		registries...,
+	)
+	if err != nil {
+		panic("construct server: " + err.Error())
+	}
+
+	return server
+}
+
+// NewServerWithDeliveryConfig constructs a Server with an explicit delivery
+// configuration. It validates at this boundary because callers can construct
+// DeliveryConfig values without using DeliveryConfigFromEnv.
+func NewServerWithDeliveryConfig(
+	state *world.State,
+	deliveryConfig DeliveryConfig,
+	registries ...*content.Registry,
+) (*Server, error) {
+	if err := validateDeliveryConfig(deliveryConfig); err != nil {
+		return nil, fmt.Errorf(
+			"invalid delivery configuration: %w",
+			err,
+		)
+	}
+
+	registry, err := resolveServerRegistry(registries...)
+	if err != nil {
+		return nil, err
+	}
+
 	if state == nil {
 		state = world.NewState()
 	}
+
 	if len(state.NPCCopies()) == 0 {
 		if err := state.InitializeNPCs(registry); err != nil {
-			panic("initialize runtime NPCs: " + err.Error())
+			return nil, fmt.Errorf(
+				"initialize runtime NPCs: %w",
+				err,
+			)
 		}
 	}
+
 	return &Server{
 		State:                       state,
 		Content:                     registry,
 		ValidatePlayerMovementSpeed: envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
+		deliveryConfig:              deliveryConfig,
 		clients:                     map[*Client]struct{}{},
 		playerClients:               map[string]*Client{},
+	}, nil
+}
+
+func resolveServerRegistry(
+	registries ...*content.Registry,
+) (*content.Registry, error) {
+	if len(registries) > 0 && registries[0] != nil {
+		return registries[0], nil
 	}
+
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"construct default content registry: %w",
+			err,
+		)
+	}
+
+	return registry, nil
 }
 
 func envBool(name string, defaultValue bool) bool {

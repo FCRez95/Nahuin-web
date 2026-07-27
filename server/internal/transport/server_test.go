@@ -3,11 +3,126 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+	"time"
 
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 )
+
+func TestNewServerUsesDefaultDeliveryConfigWithoutReadingEnvironment(t *testing.T) {
+	t.Setenv(envOutboxMaxEntries, "not-a-number")
+	t.Setenv(envWriteTimeout, "not-a-duration")
+
+	server := NewServer(newTestWorldState(t))
+
+	want := DefaultDeliveryConfig()
+	if server.deliveryConfig != want {
+		t.Fatalf(
+			"deliveryConfig = %#v, want defaults %#v",
+			server.deliveryConfig,
+			want,
+		)
+	}
+}
+
+func TestNewServerWithDeliveryConfigStoresExplicitConfigurationAndDependencies(t *testing.T) {
+	state := newTestWorldState(t)
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatalf("construct test content registry: %v", err)
+	}
+	config := DeliveryConfig{
+		Outbox: OutboxLimits{
+			MaxEntries:    17,
+			MaxBytes:      4096,
+			MaxFrameBytes: 1024,
+			MaxAge:        3 * time.Second,
+		},
+		Writer: WriterConfig{
+			WriteTimeout: 750 * time.Millisecond,
+		},
+	}
+
+	server, err := NewServerWithDeliveryConfig(state, config, registry)
+	if err != nil {
+		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)
+	}
+
+	if server.State != state {
+		t.Fatal("Server.State does not reference the supplied world state")
+	}
+	if server.Content != registry {
+		t.Fatal("Server.Content does not reference the supplied registry")
+	}
+	if server.deliveryConfig != config {
+		t.Fatalf(
+			"deliveryConfig = %#v, want explicit config %#v",
+			server.deliveryConfig,
+			config,
+		)
+	}
+	if server.clients == nil {
+		t.Fatal("clients map is nil")
+	}
+	if server.playerClients == nil {
+		t.Fatal("playerClients map is nil")
+	}
+}
+
+func TestNewServerWithDeliveryConfigRejectsInvalidConfigurationBeforeStateMutation(
+	t *testing.T,
+) {
+	tests := []struct {
+		name    string
+		change  func(*DeliveryConfig)
+		wantErr error
+	}{
+		{
+			name: "invalid outbox limits",
+			change: func(config *DeliveryConfig) {
+				config.Outbox.MaxEntries = 0
+			},
+			wantErr: ErrMaxEntriesTooSmall,
+		},
+		{
+			name: "invalid writer timeout",
+			change: func(config *DeliveryConfig) {
+				config.Writer.WriteTimeout = 0
+			},
+			wantErr: ErrWriteTimeoutTooSmall,
+		},
+	}
+
+	for _, test := range tests {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			state := world.NewState()
+			config := DefaultDeliveryConfig()
+			test.change(&config)
+
+			server, err := NewServerWithDeliveryConfig(state, config)
+			if server != nil {
+				t.Fatalf(
+					"NewServerWithDeliveryConfig() = %#v, want nil after validation failure",
+					server,
+				)
+			}
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf(
+					"NewServerWithDeliveryConfig() error = %v, want %v",
+					err,
+					test.wantErr,
+				)
+			}
+			if len(state.NPCCopies()) != 0 {
+				t.Fatal("invalid configuration mutated the supplied world state")
+			}
+		})
+	}
+}
 
 func TestTrySetClientPlayerIDRejectsDuplicateActiveSession(t *testing.T) {
 	server := newTestServer(t)
