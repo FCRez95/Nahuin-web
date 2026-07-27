@@ -152,9 +152,40 @@ func envBool(name string, defaultValue bool) bool {
 }
 
 func (s *Server) RegisterClient(conn *websocket.Conn) *Client {
-	client := &Client{
-		Conn: conn,
+	return s.registerClientWithSocket(
+		context.Background(),
+		conn,
+		conn,
+	)
+}
+
+// registerClientWithSocket is the fakeable registration seam. It constructs
+// every delivery dependency and launches the writer before the client becomes
+// visible to recipient selection.
+func (s *Server) registerClientWithSocket(
+	writerCtx context.Context,
+	conn *websocket.Conn,
+	socket clientSocketWriter,
+) *Client {
+	outbox, err := newOutbox(s.deliveryConfig.Outbox)
+	if err != nil {
+		panic(
+			"construct client outbox from validated delivery configuration: " +
+				err.Error(),
+		)
 	}
+
+	client := &Client{
+		Conn:       conn,
+		outbox:     outbox,
+		writerDone: make(chan struct{}),
+	}
+
+	go client.runWriter(
+		writerCtx,
+		socket,
+		s.deliveryConfig.Writer,
+	)
 
 	s.clientsMu.Lock()
 	s.clients[client] = struct{}{}
@@ -167,15 +198,28 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	s.clientsMu.Lock()
 	playerID := client.PlayerID
 	delete(s.clients, client)
+
+	wasActive := false
 	if playerID != "" && s.playerClients[playerID] == client {
 		delete(s.playerClients, playerID)
-		clearClientPersistenceBinding(client)
-		s.clientsMu.Unlock()
-		return playerID, true
+		wasActive = true
 	}
+
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
 
+	// Recipient visibility is removed before sealing, so no later producer can
+	// discover this client through the server maps.
+	client.deliveryMu.Lock()
+	hasDelivery := client.outbox != nil
+	client.deliveryMu.Unlock()
+	if hasDelivery {
+		client.RequestGracefulClose(websocket.StatusNormalClosure, "")
+	}
+
+	if wasActive {
+		return playerID, true
+	}
 	return "", false
 }
 
