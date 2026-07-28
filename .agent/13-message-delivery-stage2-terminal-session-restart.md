@@ -27,7 +27,7 @@ A human can see the result by entering the world, causing an abrupt connection c
 - [x] (2026-07-28 18:54Z) Milestone 2: added deterministic deeply detached zone loot to world snapshots and replace-all client rendering/selection reconciliation; focused Go tests pass normally and under `-race`, and all 26 client test files / 82 tests plus the production build pass.
 - [x] (2026-07-28 19:22Z) Milestone 3: added one-lock aggregate snapshot cuts, explicit route state and monotonic generations, publication-aware active/bootstrap fan-out, one aggregate outbox/bootstrap budget with transferable reservations, reader-only cancellation, timeout abort, and fail-closed zone classification; focused and full Go suites pass normally and under `-race`.
 - [x] (2026-07-28 19:43Z) Milestone 4: enforced one entry attempt per server WebSocket, terminal response-before-close plus immediate reader stop, exact typed Gate P pending classification, successful-save terminal close, nonterminal restored leave, and fresh A/B/C re-entry ownership; focused normal/race Go tests, all 27 client test files / 87 tests, and the production build pass.
-- [ ] Milestone 5: complete documentation, audits, regression validation, and live acceptance.
+- [x] (2026-07-28 19:59Z) Milestone 5: updated all required architecture/development/production docs, completed the source audits, fixed save/restore publication atomicity exposed by the audit, passed `go vet`, full normal/race Go suites, all 27 client files / 87 tests and production build, and completed the local destroy/modal/manual-fresh-entry browser exercise.
 
 
 ## Surprises & Discoveries
@@ -106,6 +106,9 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 - Observation: Publishing the authenticated join from the resident `player` pointer reintroduced a read outside the world lock after the snapshot cut.
   Evidence: the first full `go test -race ./...` run reported `BuildPlayerJoinedMessage` reading the player while existing transport tests mutated the same resident player under the world lock. Publishing from the detached `copies.Player` captured by `SnapshotCopiesInZone` removed the race; the second full race run passed every package.
+
+- Observation: The final publication audit found that save-and-leave removed the player before waiting on Gate P, but a failed leave could restore that player without a compensating route publication.
+  Evidence: a concurrent entrant could take a snapshot during the wait that omitted the leaving player; if Gate P then restored the exact snapshot, that entrant had no `player_joined` frame. Removal plus `player_left` now occurs under one shared publication interval after `BeginLeave` succeeds, and Gate P restoration plus `player_joined` occurs under another. A focused observer test proves `left` then `joined` ordering while the restored leaving session remains live.
 
 
 ## Decision Log
@@ -225,7 +228,7 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, the completed Milestone 1 terminal browser lifecycle, Milestone 2 loot-complete replace-all snapshots, Milestone 3 exact snapshot cuts with bounded connection-owned bootstrap routing, and Milestone 4 disposable server entry/leave sessions plus typed persistence-pending re-entry refusal. Documentation, final source audits, complete validation, and the local acceptance exercise remain in Milestone 5.
+Implementation is complete. Stage 2 now combines the Stage 1 bounded sole-writer transport and browser application gate with disposable one-shot browser/server sessions, loot-complete replace-all snapshots, exact initial/transition cuts, bounded connection-owned bootstrap routing, immediate terminal reader stop with independent writer drain, and Gate P’s exactly typed temporary re-entry refusal. The required docs, audits, complete test/race/build validation, and local browser acceptance exercise are complete.
 
 Milestone 1 is complete. A browser `GameConnection` now owns at most one WebSocket lifetime and reports exactly one typed termination for unexpected socket close, socket error, malformed JSON, or application-gate failure. The page-level lifecycle destroys the complete old `GameClient` before mounting a standalone, non-dismissible `alertdialog` whose only action returns to character selection. Expected route cleanup remains silent and idempotent. Typed persistence-pending presentation is wired on the client ahead of the server-side Milestone 4 protocol change.
 
@@ -235,7 +238,9 @@ Milestone 3 is complete. World membership no longer activates delivery. Each reg
 
 Milestone 4 is complete. A server `Client` accepts exactly one entry attempt. Every ordinary entry refusal admits a fixed response before requesting a writer-owned close and stopping only the reader; successful save-and-leave uses the same response-first terminal sequence, while a failed leave restored by Gate P remains active. Only `ErrPersistencePending` receives the optional `persistence_pending` code; sealed and unknown coordinator errors remain generic. A controlled transport integration proves the full A/B/C story: A’s abrupt disconnect transfers exactly one immutable final mutation, B is refused and closed without loading or adding a player, and C later receives the saved mutation and current loot through fresh client, outbox, writer channel, route owner, and persistence ticket identities. A stale conflict callback carrying A’s ticket cannot affect C.
 
-At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, snapshot-cut and bootstrap-drain evidence, reader-stop evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 client-visible revisions, Stage 4 semantic coalescing, automatic reconnect, and cross-process ownership leases.
+Milestone 5 is complete. Production-source audits found no snapshot call that bypasses loot, gameplay recipient selection through `PlayerIDsInZone`, raw production outbox admission, second socket creation on a `GameConnection`, terminal modal save/reconnect action, or socket write/close owner outside the sole writer. The audit did expose and fix one save/restore snapshot-cut gap: online observers now receive removal and restoration publications on the same side of their corresponding cuts. The local browser exercise entered the real game through the development legacy adapter, showed the complete old shell replaced by the focused `alertdialog` after server termination, returned through the only action, then created a second real socket and re-entered successfully.
+
+Final validation passes: `go vet ./...`; every Go package normally and under `go test -race ./...`; 27 client test files with 87 tests; and the production client build with 824 transformed modules. The existing npm `store-dir` warning and Vite large-chunk advisory remain. Stage 2 deliberately does not add Stage 3 client-visible entity revisions/tombstones, Stage 4 semantic coalescing/zone purge, automatic reconnect or replay, Stage 6 inbound admission/command idempotency, distributed ownership leases, or durable recovery of a losing Gate P conflict branch.
 
 
 ## Context and Orientation
@@ -931,6 +936,34 @@ Milestone 4 terminal-session evidence:
 
 The controlled re-entry store blocks A’s final save, exposes the exact detached snapshot, and makes the accepted snapshot the next versioned loader result. Tests prove response-before-close for pending entry and successful leave, exact-code presentation, generic sealed-coordinator behavior, no load during B, fresh A/B/C ownership, stale-ticket callback rejection, immutable mutation recovery, loot-complete C baseline, repeated-entry and post-authoritative-add reader stop before a pipelined move, asynchronous conflict reader stop while its writer is blocked, and continued ping handling after a restored live leave.
 
+Milestone 5 final evidence:
+
+    $ cd server
+    $ gofmt -l $(rg --files -g '*.go')
+    # no output
+
+    $ GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    # success
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    all Go packages passed
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./...
+    all Go packages passed
+
+    $ cd ../client
+    $ npm test -- --run
+    Test Files  27 passed (27)
+    Tests       87 passed (87)
+
+    $ npm run build
+    ✓ 824 modules transformed.
+    ✓ built in 2.93s
+
+The source audits cover every production snapshot builder, loot replacement path, route selector, aggregate admission owner, socket write/close call, terminal entry outcome, browser connection constructor, and terminal action. They found one restore-publication gap in save-and-leave, which was fixed and covered by observer ordering plus live-session continuation.
+
+For the local browser exercise, a temporary untracked development harness imported the real `createGameClientPage` and translated only its object-form entry envelope to the existing legacy development player. On a fresh local Vite port, the real game entered Zone 1 with one canvas. Stopping the server replaced the complete game shell with a focused `alertdialog` titled “Connection ended” and one “Return to character selection” button. The action returned without save/reconnect; restarting the server and choosing “Enter again” rebuilt the game successfully. Returning after a second terminal close reported `Game sockets created: 2`. The temporary harness and local processes were removed/stopped after the exercise. The controlled Go A/B/C integration remains the acceptance evidence for loot and the live Gate P pending interval, which development-only browser mode cannot exercise without server persistence credentials.
+
 
 ## Interfaces and Dependencies
 
@@ -1213,3 +1246,5 @@ Revision note (2026-07-28 18:54Z): Completed Milestone 2. Added deeply detached 
 Revision note (2026-07-28 19:22Z): Completed Milestone 3. Added the one-lock aggregate zone cut, explicit fail-closed zone visibility, publication gate, inactive/bootstrapping/active connection routes, strictly monotonic generations, bounded writer-invisible bootstrap FIFO, snapshot-first transfer and activation, shared outbox/bootstrap reservation accounting, original admission-time preservation, route-aware gameplay fan-out, reader-only cancellation, and cleanup-timeout abort. Recorded focused and complete Go success under normal and race execution, including the detached-player fix discovered by the first full race run.
 
 Revision note (2026-07-28 19:43Z): Completed Milestone 4. Added one-attempt server entry state, centralized terminal response/close/reader-stop ordering, generic versus exactly typed entry failures, successful-leave terminal closure, asynchronous persistence-conflict reader cancellation, fixed non-sensitive close reasons, exact entry-failure browser presentation, and fresh-page lifecycle coverage. Added a channel-controlled A/B/C Gate P integration plus pipeline, blocked-writer, save-success, restored-leave, sealed-coordinator, and stale-callback tests. Recorded focused Go success normally and under the race detector, 27 passing client files with 87 tests, and a successful production build.
+
+Revision note (2026-07-28 19:59Z): Completed Milestone 5 and ExecPlan 13. Updated README and all required architecture, decision, development, and productionization documents. Completed snapshot, route, aggregate admission, socket-owner, disposable-entry, and browser-action audits. Fixed the audit-discovered save/restore publication gap by pairing player removal/restoration with left/join publication under the route gate. Recorded clean formatting, `go vet`, full normal and race Go success, 27 client files with 87 tests, a successful production build, and a local browser exercise proving destroy-before-modal, the one-action return, and a second fresh socket/session.

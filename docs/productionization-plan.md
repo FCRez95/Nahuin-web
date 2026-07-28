@@ -13,7 +13,9 @@ Implemented:
 - WebSocket message handling for entering the world, movement, targeting, loot, equipment, magic, combat, and save-and-leave.
 - Server movement validation for walkability, monster collision, player collision in online zones, speed, and dead-player state.
 - Server-ticked monster movement, attacks, status effects, and player auto attacks.
-- Zone-scoped snapshots and broadcasts.
+- Loot-complete replace-all zone snapshots with snapshot-first bootstrapping and route-aware broadcasts.
+- Bounded per-connection outbox/bootstrap delivery with a sole writer, slow-client termination, and cleanup-timeout abort.
+- Disposable one-shot game sessions with blocking terminal presentation, manual fresh entry, and typed Gate P refusal while a disconnect snapshot is pending.
 - Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
 - Tests for many core Go systems.
 
@@ -35,9 +37,9 @@ Not production-ready:
 - CI pipeline for Go tests, client build, migration checks, and static analysis.
 - Browser automation for critical gameplay flows.
 - Load tests for movement, combat ticks, monster broadcasts, and persistence.
-- Reconnect and session resume after tab refresh, network drop, or server restart.
+- Automatic reconnect, replay, and session resume after tab refresh, network drop, or server restart. The current safe behavior is terminal teardown followed by a manual fresh entry.
 - Durable recovery and operator tooling for terminal persistence conflicts.
-- User-facing error recovery for failed saves, failed reconnects, and stale sessions.
+- Broader user-facing recovery for failed saves, repeated manual-entry failure, and stale sessions. The current terminal flow covers unsafe realtime failure and exact persistence-pending refusal only.
 - Content tooling for maps, monsters, loot tables, items, and magic graph changes.
 - Admin tooling for inspecting live sessions and character state.
 - Schema/type generation or validation for the WebSocket protocol.
@@ -51,12 +53,13 @@ Not production-ready:
 - Permanent snapshot conflicts retain only an in-process terminal reservation; restart loses the retained losing branch because branch recovery tooling does not yet exist.
 - Persistence fencing assumes one authoritative game-server process and is not a distributed ownership lease.
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
-- Slow clients and failed writes are logged, but there is no backpressure or client eviction strategy.
+- Slow clients and failed writes terminate through bounded per-connection FIFO pressure and write deadlines, but there is no semantic coalescing, process-wide delivery budget, or load-shedding policy.
 - Full-zone monster-state broadcasts can become expensive as zone complexity grows.
 
 Production work:
 
 - Define reconnect semantics and session recovery windows.
+- Add session epochs, replay/resnapshot rules, client-visible entity revisions, and command idempotency before reusing any live session automatically.
 - Add durable inspection/export/merge policy for terminal conflicting branches.
 - Add distributed character ownership before running multiple authoritative game-server processes.
 
@@ -104,7 +107,9 @@ Current state:
 
 - Basic logs.
 - `/healthz`.
-- No metrics, traces, dashboards, or frontend error reporting.
+- Fixed-cardinality `/debug/persistence-metrics`.
+- In-process transport delivery counters used by tests.
+- No production metrics exporter, traces, dashboards, or frontend error reporting.
 
 Needed signals:
 
@@ -150,6 +155,7 @@ Risks:
 - The global state lock can become a bottleneck.
 - Monster movement and combat loops scale with active players and monsters.
 - Full monster-state broadcasts scale poorly with zone size.
+- FIFO outboxes bound one connection, but volatile duplicate state is not coalesced and total process delivery memory is not globally budgeted.
 - Multiple server instances would need sticky routing or zone ownership.
 - Cross-instance player visibility and zone transfer are not designed.
 - A mass disconnect can build persistence backlog and dirty age even though active database writes remain capped.
@@ -161,6 +167,7 @@ Production options:
 - Add sticky routing for WebSocket sessions.
 - Use a broker only for cross-zone/global events, not per-frame gameplay.
 - Replace full-state broadcasts with deltas and interest management.
+- Add semantic latest-state/coalescing lanes, explicit zone purge, and a process-wide memory policy before raising per-connection bounds.
 - Add binary or compressed protocol only after measuring message pressure.
 - Load test before choosing infrastructure.
 

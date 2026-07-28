@@ -33,6 +33,8 @@ Responsibilities:
 - Move the local player optimistically for responsive feel.
 - Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `perform_item_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `create_spell`, and `spell_cast`.
 - Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `item_action_succeeded`, `item_action_failed`, `player_item_effect_applied`, `merchant_trade_succeeded`, `merchant_trade_failed`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Treat one `GameClient` and one `GameConnection` as disposable, one-shot objects. An unexpected close, socket error, invalid server JSON, or failed ordered message application destroys the complete game object graph before a standalone blocking terminal dialog is mounted.
+- Offer exactly one terminal action: return to character selection without attempting save-and-leave or automatic reconnect. Normal route cleanup and successful navigation are expected closes and do not show that dialog.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
 
 The client is not trusted for combat, inventory, coins, merchant prices or results, loot, magic results, equipment changes, or final movement validity.
@@ -44,7 +46,7 @@ The server lives under `server/`.
 Responsibilities:
 
 - Accept WebSocket connections on `/ws`.
-- Bind each connection to one character after `enter_world`.
+- Accept exactly one `enter_world` attempt per connection and bind a successful connection to one character.
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
@@ -53,6 +55,8 @@ Responsibilities:
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
+- Keep gameplay delivery eligibility separate from world membership through inactive, bootstrapping, and active per-connection routes.
+- Admit all direct and gameplay frames through one bounded connection-owned entry/byte budget and one sole writer.
 - Advance a world-locked persistence revision for every accepted durable player mutation.
 - Persist dirty players through one bounded coordinator for autosave, explicit leave, abrupt disconnect, online-conflict quarantine, and graceful shutdown.
 
@@ -123,8 +127,16 @@ Connection flow:
 1. Client opens `/ws`.
 2. Server sends `welcome`.
 3. Client sends `enter_world`.
-4. Server binds the WebSocket to the character, loads runtime character state if configured, and sends `world_snapshot`. Global NPC and lair populations were initialized once during process startup; entry and reconnection do not create or reset monsters.
-5. Client applies the snapshot and starts normal gameplay message exchange.
+4. Server authorizes, binds, loads, and reserves persistence ownership, then takes an exact detached zone cut. Global NPC and lair populations were initialized once during process startup; entry does not create or reset monsters.
+5. The connection becomes bootstrapping. The server admits the complete `world_snapshot` first, drains every matching post-cut frame behind it in FIFO order, and only then marks that exact route generation active.
+6. Client applies the snapshot as a baseline and the bounded application gate applies later messages in order.
+7. Any entry failure is terminal for that socket: the server admits `enter_world_failed`, requests a writer-owned close, and stops the reader. A manual retry starts again at step 1 with fresh browser and server objects.
+
+Each server `Client` owns a strictly monotonic route generation, but that number is only a connection-local bootstrap-attempt identifier. It is not a gameplay/entity revision, is not sent on the wire, and may equal a generation used by another disposable client. Safety also verifies the exact client identity, registration, binding, zone, and route state.
+
+Terminal response handling separates reads from writes. A terminal handler stops its reader immediately so a pipelined command cannot be dispatched, while the independent sole writer drains already admitted responses before closing. Deferred cleanup has a bounded grace period; if the writer does not finish, cleanup aborts delivery and releases the remaining reservations without claiming the final response reached the browser.
+
+Inbound handling is still one synchronous reader loop. There is no per-message inbound queue, command ID, replay-safe response journal, or rate-based admission policy; those remain later message-delivery work.
 
 Important inbound messages:
 
@@ -146,6 +158,7 @@ Important inbound messages:
 
 Important outbound messages:
 
+- `enter_world_failed`
 - `world_snapshot`
 - `player_joined`
 - `player_moved`
@@ -184,7 +197,8 @@ Equip, unequip, and use share `perform_item_action`, with one request ID and an 
 
 State sync is snapshot-plus-events:
 
-- `world_snapshot` hydrates the client with current zone, local player, visible players, and monsters.
+- `world_snapshot` replaces the current zone baseline with the local player, visible players, monsters, NPCs, quest journal, and every current nonempty loot container in that exact zone.
+- Snapshot loot is deeply detached and replace-all. The browser validates duplicate container IDs before any snapshot mutation, replaces rendered containers, and reconciles the selected container, selected item, and open loot modal before later incremental loot messages continue.
 - Incremental messages update players, monsters, loot containers, combat effects, and level changes. Ordinary quest and non-leveling skill progress has no dedicated gameplay message.
 - Successful NPC actions publish narrow zone-visible vitals. A late action success still corrects local or remote HP but cannot advance a stale conversation.
 - Successful item actions reconcile the requester directly from returned authority. A lost private response causes one authenticated Character Summary refresh without retrying the mutation; a late valid response may still reconcile unless a newer item action is pending. Other players receive only the narrow healing effect.
@@ -193,6 +207,10 @@ State sync is snapshot-plus-events:
 - Full `monster_state` payloads are broadcast when monster movement, status effects, lair corpse removal, or lair respawn changes a zone roster. The payload is the complete server roster for that zone, so the client removes omitted server monsters while explicitly preserving its one local Stage 1 Crystal Dummy.
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
+
+An exact initial or transition baseline is created under a short exclusive publication gate. Mutations that already publish gameplay frames use the shared side for their mutation and publication. State committed before the cut is represented in the detached snapshot; matching frames actually published after the cut are retained in a writer-invisible bootstrap FIFO. The snapshot is admitted to the normal outbox first, already-reserved bootstrap frames transfer behind it without resetting age or accounting, and activation occurs only after that generation is empty.
+
+The bootstrap FIFO and writer outbox share one per-connection ceiling for entries and bytes, including direct lifecycle traffic. Each immutable frame reserves once, retains its original admission timestamp when transferred, and releases exactly once on dequeue, abort, failed admission, or route invalidation. This is bounded FIFO delivery, not a client-visible revision protocol or semantic coalescing system.
 
 There is no event replay log, deterministic rollback, delta compression, binary protocol, or server reconciliation history yet. Those are productionization topics, not current implementation.
 
@@ -272,7 +290,9 @@ Online quest and item-action state is memory-authoritative. Quest acceptance sna
 
 The Character Menu obtains a bearer-authorized point-in-time summary from the live `world.State` player every time it opens. This exposes current unsaved quests, skills, inventory, and coins without copying private coin balances into shared player snapshots or polling after ordinary progress. The requester-only Shop Keeper interaction and trade responses also carry the authoritative current balance and inventory. `skill_level_up` remains a lower-frequency exception: it identifies the changed skill and level, updates Running prediction immediately, and retains the existing Character/Magic summary refreshes.
 
-The persistence coordinator polls online revision status on staggered 30-second phases, allows one in-flight save per player and four globally by default, coalesces to the newest complete snapshot, and retries transient failures with bounded exponential backoff and jitter. Explicit leave atomically removes the player and waits up to 25 seconds for its required revision; a live transient failure restores the exact snapshot. Abrupt disconnect and graceful shutdown transfer the atomically removed final snapshot to the same coordinator.
+The persistence coordinator polls online revision status on staggered 30-second phases, allows one in-flight save per player and four globally by default, coalesces to the newest complete snapshot, and retries transient failures with bounded exponential backoff and jitter. Explicit leave atomically removes the player and waits up to 25 seconds for its required revision; a live transient failure restores the exact snapshot and keeps the session active. Durable leave success admits its success response and then terminally closes the socket. Abrupt disconnect and graceful shutdown transfer the atomically removed final snapshot to the same coordinator.
+
+If a fresh manual entry arrives while an abrupt-disconnect snapshot is still owned by Gate P, `ResolveBeforeEntry` refuses immediately. Only `ErrPersistencePending` maps to the optional stable wire code `persistence_pending`; a sealed or unavailable coordinator remains a generic terminal entry failure. The browser shows fixed “still saving” copy and returns to character selection without polling. Once the save is covered and the reservation reclaimed, a later manual attempt allocates a fresh `GameClient`, `GameConnection`, WebSocket, server `Client`, outbox, writer, route, and persistence ticket and loads the saved state.
 
 Each save carries the immutable revision, the coordinator's expected database revision, a runtime-generation lineage UUID, and a SHA-256 digest of every persisted field, including durable quest and elemental-mark timestamps. PostgreSQL locks the character row and either applies, idempotently covers, or explicitly conflicts the snapshot. A delayed request therefore cannot overwrite a newer accepted revision. A permanent online conflict removes the player, closes the session, and retains a terminal in-process reservation rather than permitting knowingly non-durable play.
 
@@ -286,7 +306,7 @@ The server loads multiple gameplay maps:
 - `rookguard_zone1`
 - `rookguard_zone2`
 
-`rookguard_zone1` is treated as a private tutorial zone. It hides other players and ignores other-player collision. Other zones are online zones where visible player lists and movement broadcasts include other players.
+Player visibility is classified explicitly and fails closed. `rookguard_zone1` is private/offline and hides other players and other-player collision. `rookguard_zone2` and `zone_1` are online and include visible players, collision, and movement broadcasts. An unknown zone does not silently become multiplayer-visible. Private-zone clients still receive their own monster, combat, and loot route after activation.
 
 `rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, four instructors, the Healer, and the Shop Keeper. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut at `(28,41)` and the Shop Keeper occupies its northeast hut at `(35,41)`. A second empty hut shares the outer north and west walls. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
 
@@ -307,7 +327,7 @@ Scaling risks:
 - One process cannot horizontally scale shared zones without partitioning, sticky routing, or shared state infrastructure.
 - A single state lock will become a bottleneck as player and monster counts grow.
 - Full monster-state broadcasts waste bandwidth as zone populations and monster counts grow.
-- There is no backpressure model for slow clients.
+- Per-connection outbox/bootstrap pressure is bounded and slow clients are terminally disconnected, but there is no semantic coalescing, process-wide delivery budget, or load shedding policy.
 - There is no load shedding or per-client rate limiting.
 - In-memory world state is lost on process crash.
 
@@ -335,7 +355,7 @@ Known security gaps:
 
 ## Observability
 
-Current observability is mostly plain logs and `/healthz`.
+Current observability is mostly plain logs, `/healthz`, transport delivery counters in process, and the fixed-cardinality `/debug/persistence-metrics` endpoint. There are no production dashboards, traces, or frontend error reports.
 
 Useful future signals:
 

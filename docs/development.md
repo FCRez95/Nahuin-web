@@ -36,6 +36,7 @@ Notes:
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 - Persistence defaults are a 30-second autosave interval, four concurrent saves, a five-second attempt timeout, four total attempts, a 25-second save-and-leave deadline, and 4096 tracked players. Override them with the `NAHUIN_PERSISTENCE_*` variables defined in `server/internal/persistence/runtime_config.go`.
+- WebSocket delivery defaults to 256 pending frames, 2 MiB pending bytes, a 1 MiB maximum frame, a two-second maximum age, and a two-second write timeout. Override these with `NAHUIN_WS_OUTBOX_MAX_ENTRIES`, `NAHUIN_WS_OUTBOX_MAX_BYTES`, `NAHUIN_WS_MAX_FRAME_BYTES`, `NAHUIN_WS_OUTBOX_MAX_AGE`, and `NAHUIN_WS_WRITE_TIMEOUT`. The entry/byte ceiling is one aggregate per connection across both the writer outbox and snapshot-bootstrap buffer.
 
 ### Client
 
@@ -123,6 +124,18 @@ Inspect fixed-cardinality runtime persistence health at `GET /debug/persistence-
 
 The current application flow expects Supabase configuration for login, signup, character creation, character selection, and entering the game from the UI. The server still has `/dev/player` support for development state creation, but the current browser router does not expose a polished no-auth demo route.
 
+## Terminal Session And Re-entry Smoke Test
+
+Each visit to the game route creates a disposable `GameClient`, `GameConnection`, browser WebSocket, server client, outbox/writer, route, and persistence ticket. There is no automatic reconnect and a server WebSocket accepts only one entry attempt.
+
+1. Select a character, enter the world, and confirm the initial scene includes any pre-existing nonempty loot in the zone.
+2. Terminate the server or abruptly close the game socket. Confirm the old scene/input/UI are destroyed before a blocking terminal dialog appears.
+3. Confirm the dialog has one action, returns to character selection, and does not issue save-and-leave.
+4. Start the server if needed and select the character again. Confirm a new socket is created and a complete snapshot rebuilds the local player, visible players, monsters, NPCs, quests, and loot.
+5. To exercise Gate P’s saving interval deterministically, run `TestPersistencePendingReentryUsesFreshDisposableSessions`. It blocks the disconnect-owned store call, proves a second connection receives exactly `persistence_pending` and closes without loading, then releases the store and proves a third fresh connection loads the saved mutation and current loot.
+
+Expected route cleanup or navigation remains silent. Unexpected socket close/error, malformed server JSON, and ordered-application failure are terminal. On the server, a terminal response is admitted before the reader stops; the sole writer drains independently and cleanup aborts only if its bounded grace period expires.
+
 ## Running Instructor, Healer, And Shop Keeper Walkthrough
 
 Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile trunk reaches Crys and three paired village rows. The west instructor huts and instructors remain fixed; the east huts and instructors are three tiles farther east, leaving eight complete walkable columns between each instructor-row pair. The northern pair moves inward equally, has two gap columns and south-facing doors, and places the Healer at `(28,41)` and Shop Keeper at `(35,41)`. A second empty hut shares the outer northwest walls. The fifteen slime slots are unchanged; the fifteen wolf slots form three dirt crosses in the southeast. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all seven combat lessons progress naturally alongside Running and provide loot that can be sold for coins.
@@ -132,26 +145,26 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 3. Follow valid paths for 200 accepted world units. Open the Character Menu at checkpoints to fetch the latest live summary. Ordinary movement sends no dedicated quest-progress message and does not trigger a summary request.
 4. Travel completes before Return. Interact with the instructor to reach Return `1/1`, then complete the lesson. Completion awards 25 character XP and learns Running at level 1 with `0/50` skill XP. Repeating the command does not duplicate the reward or learning.
 5. After learning, each 100 accepted units awards 5 Running XP and retains excess distance. At 99 units Running is still `0/50`; crossing 100 produces `5/50` without a dedicated non-leveling progress message. An actual level crossing emits `skill_level_up` with `skillId: "running"` and the authoritative level.
-6. Use save-and-leave to make the complete state durable, then reconnect and confirm Quest History, character XP, Running, partial quest distance, and Running remainder survive. Automated tests establish the exact saved-remainder continuation `25 + 74 = 99`, then `+1` awards 5 XP and resets the remainder to zero.
+6. Use save-and-leave to make the complete state durable, then enter again from character selection and confirm Quest History, character XP, Running, partial quest distance, and Running remainder survive. Automated tests establish the exact saved-remainder continuation `25 + 74 = 99`, then `+1` awards 5 XP and resets the remainder to zero.
 7. On desktop and a narrow viewport, walk both eight-column instructor gaps, the northern two-column gap, both south-facing northern doors, the Shop Keeper's northeast hut, and the isolated empty northwest hut. Confirm predicted and authoritative collision agree at every wall and that the old `x=40`/`y=40` boundaries are open interior terrain where no hut wall replaces them.
 8. Take positive monster damage while remaining alive, enter the Healer's northwest hut, stand within one tile of `(28,41)`, and speak with `Healer`. The offer reads `I am the village Healer. I can restore your health. Would you like to be healed?`
 9. Choose `No, thanks` once. The browser closes the conversation locally, sends no action command, and current HP does not change.
 10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, NPC ID, and `heal`; the server restores authoritative HP to its calculated maximum and publishes the new vitals to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
 11. Press Continue to close locally, then repeat healing at full HP. The repeated action succeeds harmlessly with zero applied healing and displays no `+0`. Healing remains available during combat and does not change mana or active effects. Dead-player rejection is covered by automated transport tests rather than a destructive manual scenario.
-12. Take damage, heal again, use save-and-leave, reconnect, and confirm the healed current HP persists through the complete runtime snapshot. Repeat with an abrupt WebSocket close and confirm the disconnect-owned final snapshot persists.
+12. Take damage, heal again, use save-and-leave, enter again from character selection, and confirm the healed current HP persists through the complete runtime snapshot. Repeat with an abrupt WebSocket close and confirm the disconnect-owned final snapshot persists after a later manual entry.
 13. Open Menu → Equipment and confirm the `Inventory` heading has a separate balance beginning at `Coins: 0`.
 14. Enter the northeast hut through `(35,39)`, stand at the one-tile approach `(35,40)`, and speak with `Shop Keeper` at `(35,41)`. Confirm the blocking Shop shows all ten current items, one-coin buy/sell prices, and the authoritative zero balance.
 15. Attempt to buy an item with zero coins. Confirm no coin or inventory mutation and a clear insufficient-coins result.
 16. Kill and loot a slime or wolf, return to the Shop Keeper, select the inventory stack on the Sell tab, and sell quantity one. Confirm the stack decrements or disappears and the balance becomes one.
 17. Switch to Buy and buy a different catalog item. Confirm the balance returns to zero and the authoritative inventory contains the purchase. The browser request must never author a player ID or price.
 18. Close the Shop and reopen Menu → Equipment. Confirm its inventory and coin balance match the Shop. On desktop and a narrow rotated viewport, confirm the Shop remains scrollable, focusable, and blocks scene interaction without clipping.
-19. Use save-and-leave, reconnect, then reopen both Menu and the Shop Keeper. Confirm coins and inventory match the last confirmed save. A thousand-coin separator is covered by the formatter test if ordinary play does not reach `Coins: 1,000`.
+19. Use save-and-leave, enter again from character selection, then reopen both Menu and the Shop Keeper. Confirm coins and inventory match the last confirmed save. A thousand-coin separator is covered by the formatter test if ordinary play does not reach `Coins: 1,000`.
 
 Autosave checkpoints a continuously dirty player about every configured interval. Explicit save-and-leave waits for its required revision; abrupt disconnect submits the atomically removed final snapshot; graceful shutdown drains transferred snapshots. A hard process or host crash can still lose changes since the last successful checkpoint. Version, lineage, expected-base, and digest checks make overlapping retries explicit covered results or conflicts instead of allowing a late request to overwrite newer data.
 
-Runtime lairs are independent of character persistence. Server restart reconstructs all thirty Stage 2 monsters and their ten-second timers from authored slots. Entering, reconnecting, and transitioning zones do not add monsters or reset those timers. Legacy `zone_1` and `/dev/player` currently have no monsters.
+Runtime lairs are independent of character persistence. Server restart reconstructs all thirty Stage 2 monsters and their ten-second timers from authored slots. Entering again with a fresh session and transitioning zones do not add monsters or reset those timers. Legacy `zone_1` and `/dev/player` currently have no monsters.
 
-Later message-delivery stages still own client-visible message revisions, resumable sessions, replay, complete baselines, session epochs, and command idempotency. Gate P deliberately does not add distributed character ownership or durable recovery tooling for a losing conflict branch. A separate protocol/performance cleanup should narrow broad world/join/move/character-level player snapshots and remove the existing `skill_level_up` summary refreshes. Exact duplicate-response presentation ownership is also deferred; the quest command controller remains correlation/timeout state, not a journal.
+Later message-delivery stages still own client-visible entity revisions, tombstones and same-ID reappearance, semantic coalescing and zone purge, resumable sessions, replay, session epochs, inbound admission, and command idempotency. Current snapshots are complete baselines, but their route generation is deliberately not an entity revision. Gate P does not add distributed character ownership or durable recovery tooling for a losing conflict branch. A separate protocol/performance cleanup should narrow broad world/join/move/character-level player snapshots and remove the existing `skill_level_up` summary refreshes. Exact duplicate-response presentation ownership is also deferred; the quest command controller remains correlation/timeout state, not a journal.
 
 ## Useful Endpoints
 
@@ -171,7 +184,7 @@ cd server
 gofmt -l $(rg --files -g '*.go')
 go vet ./...
 go test ./...
-go test -race ./internal/questflow ./internal/world ./internal/combat ./internal/transport
+go test -race ./...
 ```
 
 Run client tests, type checking, and the production build:
@@ -183,7 +196,7 @@ pnpm exec tsc --noEmit
 pnpm run build
 ```
 
-The committed frontend tests cover quest-operation correlation/timeouts, NPC-action correlation/timeouts/late authority/local and remote vitals, action-dialogue failure and terminal-page semantics, progression and Running-level merging, instructor information/navigation state, instructor and Healer visuals, requirement types, and current-token summary loading. Browser layout and authenticated end-to-end persistence still require manual smoke testing.
+The committed frontend tests cover one-shot connection termination, destroy-before-modal page ownership, exact persistence-pending presentation, fresh page reconstruction, bounded ordered application, complete loot replacement and selection reconciliation, quest-operation correlation/timeouts, NPC-action correlation/timeouts/late authority/local and remote vitals, progression and Running-level merging, instructor information/navigation state, instructor and Healer visuals, requirement types, and current-token summary loading. Browser layout and authenticated Supabase end-to-end persistence still require manual smoke testing.
 
 ## Development Workflow Notes
 
@@ -212,6 +225,7 @@ The committed frontend tests cover quest-operation correlation/timeouts, NPC-act
 - Confirm the selected character belongs to the signed-in Supabase user.
 - Check server logs for `enter_world failed`.
 - Make sure only one browser tab/session is using the same character.
+- If the terminal dialog says the character is still saving, return to selection and retry manually after the disconnect-owned final snapshot completes. The failed socket is intentionally not reusable and the browser does not poll.
 
 ### Map Load Fails On Server Start
 

@@ -635,19 +635,24 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("persistence is not authorized"))
 	}
 
+	s.routePublicationMu.RLock()
 	persistenceSnapshot, removed := s.State.RemovePlayerForPersistence(playerID)
 	if !removed {
+		s.routePublicationMu.RUnlock()
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("player not found"))
 	}
 
 	if s.PersistenceCoordinator == nil {
 		_ = s.State.RestorePlayerFromPersistence(persistenceSnapshot)
+		s.routePublicationMu.RUnlock()
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
 
 	leaveTicket, err := s.PersistenceCoordinator.BeginLeave(ticket, persistenceSnapshot)
 	if err != nil {
-		if restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot); restoreErr != nil {
+		restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot)
+		s.routePublicationMu.RUnlock()
+		if restoreErr != nil {
 			_ = s.PersistenceCoordinator.DetachOnline(ticket, persistenceSnapshot)
 			s.ReleaseClientPlayerID(client)
 			return s.stopClientAfterDrain(
@@ -658,6 +663,17 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		}
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
+	if world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
+		s.broadcastJSONToZoneExceptAlreadyHeld(
+			persistenceSnapshot.Player.ZoneID,
+			playerID,
+			protocol.BuildPlayerLeftMessage(
+				playerID,
+				persistenceSnapshot.Player.ZoneID,
+			),
+		)
+	}
+	s.routePublicationMu.RUnlock()
 	waitTimeout := s.PersistenceSaveAndLeaveTimeout
 	if waitTimeout <= 0 {
 		waitTimeout = persistence.DefaultRuntimePersistenceConfig().SaveAndLeaveTimeout
@@ -680,10 +696,23 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		if s.shuttingDown.Load() || ctx.Err() != nil {
 			fallback = persistence.LeaveFallbackDetach
 		}
+		s.routePublicationMu.RLock()
 		resolution := s.PersistenceCoordinator.ResolveLeave(
 			leaveTicket,
 			fallback,
 		)
+		if resolution.Outcome == persistence.LeaveRestored &&
+			world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
+			s.broadcastJSONToZoneExceptAlreadyHeld(
+				persistenceSnapshot.Player.ZoneID,
+				playerID,
+				protocol.BuildPlayerJoinedMessage(
+					s.Content.Items(),
+					&persistenceSnapshot.Player,
+				),
+			)
+		}
+		s.routePublicationMu.RUnlock()
 		switch resolution.Outcome {
 		case persistence.LeaveRestored:
 			return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
@@ -718,12 +747,6 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 	}
 
 	s.ReleaseClientPlayerID(client)
-	if world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
-		s.BroadcastJSONToZone(
-			persistenceSnapshot.Player.ZoneID,
-			protocol.BuildPlayerLeftMessage(playerID, persistenceSnapshot.Player.ZoneID),
-		)
-	}
 	log.Printf("save_and_leave_world success. player=%s", playerID)
 	return s.enqueueTerminalResponse(
 		client,

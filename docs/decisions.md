@@ -58,17 +58,17 @@ This document records the important technical choices in the current Nahuin prot
 
 ## 5. Zone-Scoped Broadcasting
 
-**Decision:** Broadcast most world events only to clients in the affected zone.
+**Decision:** Route most world events only to active connections in the affected zone; world membership alone does not make a connection a recipient.
 
 **Why:** Even in a small prototype, clients should not receive irrelevant movement, monster, or combat updates from zones they cannot see.
 
 **Tradeoffs:**
 
-- The server must track zone membership correctly.
+- The server must track both explicit zone visibility and per-connection inactive/bootstrapping/active route state correctly.
 - Zone transitions require leave/join messaging.
 - The current approach still sends full monster state for a zone when monsters change.
 
-**Production direction:** Add more selective deltas, interest management, and bandwidth metrics.
+**Production direction:** Add client-visible entity revisions, selective deltas, semantic coalescing, interest management, and bandwidth metrics.
 
 ## 6. Supabase For Accounts And Character Persistence
 
@@ -146,3 +146,25 @@ This document records the important technical choices in the current Nahuin prot
 The database transaction compares the incoming revision, expected stored revision, process lineage, and canonical snapshot digest. Equal identical work and lower same-lineage work are covered without rewriting; divergent or stale cross-lineage work conflicts. An online permanent conflict quarantines the player rather than allowing non-durable gameplay.
 
 **Tradeoffs:** Gate P is intentionally process-local. A restart clears terminal reservations and cannot recover a retained losing branch. Distributed ownership, resumable sessions, and branch-recovery tooling remain separate roadmap work.
+
+## 12. Disposable One-Shot Game Sessions
+
+**Decision:** One browser game page owns one `GameClient`, one `GameConnection`, and at most one WebSocket lifetime. The server accepts one `enter_world` attempt per WebSocket. Unexpected transport/protocol/application failure destroys the old game before showing one blocking return-to-characters action; it never reconnects or saves through the failed stream.
+
+Server terminal handlers admit their final response before requesting the sole writer’s close, stop the reader immediately, and let the writer drain independently. Successful save-and-leave is terminal after its success response. A failed leave restored by Gate P remains live. Cleanup aborts a writer that exceeds its bounded grace period.
+
+**Tradeoffs:** A transient network failure returns the player to selection and reconstructs the scene on manual entry instead of hiding the interruption. This intentionally avoids stale controllers, promises, queues, routes, and persistence tickets. Automatic reconnect and resume require later session epochs, replay, and idempotency work.
+
+## 13. Complete Snapshot Before Route Activation
+
+**Decision:** Initial entry and zone transition capture one detached baseline containing the local player, visible players, monsters, NPCs, quests, and all nonempty zone loot. The connection is bootstrapping until that snapshot is admitted first and every matching post-cut published frame is transferred behind it; only then is its route active.
+
+A short publication gate divides state represented by the snapshot from frames published afterward. The writer-invisible bootstrap FIFO and normal outbox share one per-connection entry/byte budget and preserve each frame’s original admission timestamp and single reservation ownership. Loot is replace-all on the browser, including selected-container/item/modal reconciliation.
+
+**Tradeoffs:** The connection-local route generation is only a strictly monotonic bootstrap-attempt identifier, not a client-visible entity revision. Current FIFO delivery does not provide semantic coalescing, tombstones, replay, same-ID reappearance rules, or automatic replication for mutations that publish no frame.
+
+## 14. Typed Gate P Early Re-entry Refusal
+
+**Decision:** Reuse Gate P’s immediate `ResolveBeforeEntry` barrier. Only `ErrPersistencePending` receives the stable optional `persistence_pending` wire code; sealed and unknown coordinator errors stay generic. The failed socket closes after the response drains, and the browser returns to character selection without polling.
+
+**Tradeoffs:** The player must retry manually. A later attempt allocates fresh browser/server session objects and reloads the covered snapshot, which is safer than waiting on or reusing a socket that never established a valid world route.

@@ -13,7 +13,7 @@ Nahuin currently implements a small online RPG loop:
 3. The player moves around a tile-based Pixi.js world.
 4. The server validates movement against map walkability, monsters, players, death state, and speed limits.
 5. The player selects monsters, auto-attacks, compose and casts spells, receives combat results, earns XP, and can collect loot.
-6. Equipment, inventory, skills, character level, magic state, zone, HP, mana, and position can be persisted to Supabase on explicit save-and-leave.
+6. Equipment, inventory, skills, character level, magic state, zone, HP, mana, and position are checkpointed to Supabase by autosave and final disconnect/leave snapshots.
 
 The playable surface is intentionally small. The deeper proof is in the client/server split, realtime state model, and prototype-to-production thinking.
 
@@ -21,13 +21,14 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 
 - Create or select a character.
 - Enter the world over a WebSocket session.
-- Receive an initial `world_snapshot` for the current zone.
+- Receive a replace-all `world_snapshot` containing the local player, visible players, monsters, NPCs, quests, and current nonempty zone loot.
 - Move locally for responsiveness while sending position updates to the server.
 - Accept server corrections when movement violates world rules.
 - Select a target, let server-side combat ticks resolve attacks, and receive combat result messages.
 - Cast magic built from elemental and specialization marks.
 - Pick up loot, equip items, and refresh character state.
 - Save runtime character state before returning to the character screen.
+- If the realtime session becomes unsafe, return through a blocking terminal dialog; a later manual entry constructs a completely new game session rather than reconnecting the old one.
 
 ## Tech Stack
 
@@ -55,8 +56,9 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 ## What Is Implemented
 
 - Supabase-backed account login, character creation, character deletion, and first-login tracking.
-- WebSocket entry into the game world with one active session per character.
-- Zone-aware world snapshots and broadcasts.
+- Disposable WebSocket game sessions with one entry attempt per connection and one active session per character.
+- Loot-complete zone snapshots, exact snapshot-before-event routing, and bounded per-connection delivery.
+- Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
 - Tile-map loading on both client and server.
 - Server-side movement validation for walkability, collisions, living/dead state, and speed.
@@ -66,13 +68,14 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Spell preparation and casting for the currently implemented magic slice.
 - Loot container creation, pickup, inventory, equipment, character refresh, XP, skill level, and character level events.
 - Revisioned Supabase persistence with staggered autosave, bounded retries, abrupt-disconnect snapshots, save-and-leave acknowledgement, and graceful shutdown draining.
+- Typed temporary refusal while an abrupt-disconnect snapshot is still being saved; a later manual attempt loads the covered state through fresh browser and server objects.
 - Go tests around transport/session behavior, world state rules, map validation, persistence mapping, protocol snapshots, combat, and magic progression.
 
 ## What Is Planned Or Incomplete
 
 - A production deployment pipeline.
 - Durable world state beyond character save data.
-- Reconnect/resume support.
+- Automatic reconnect, replay, and resumable sessions.
 - Durable recovery of a terminal conflicting branch after process restart.
 - Load testing and capacity targets.
 - Horizontal scaling or multi-zone sharding.
@@ -156,6 +159,6 @@ There are currently no browser automation tests or load tests.
 
 ## Known Limitations
 
-This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
 
 Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.

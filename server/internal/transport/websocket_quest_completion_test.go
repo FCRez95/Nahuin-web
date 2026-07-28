@@ -215,10 +215,24 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
 	configureTestPersistence(t, server, saver)
+	observer := validTransportPlayer(
+		"observer",
+		world.ZoneRookGuard2,
+		world.Position{X: 2, Y: 2},
+	)
+	server.State.AddOrUpdatePlayer(observer)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
+	observerConn := dialLegacyAndEnter(t, httpServer.URL, observer.PlayerID)
+	defer observerConn.CloseNow()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()
+	var initialJoin protocol.PlayerStateMessage
+	readJSON(t, observerConn, &initialJoin)
+	if initialJoin.Type != "player_joined" ||
+		initialJoin.Payload.PlayerID != player.PlayerID {
+		t.Fatalf("initial observer event = %+v", initialJoin)
+	}
 	markTestPlayerDirty(server, "player")
 
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{Type: "save_and_leave_world"}); err != nil {
@@ -228,6 +242,17 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	readJSON(t, conn, &failed)
 	if failed.Type != "save_and_leave_world_failed" {
 		t.Fatalf("unexpected failure: %+v", failed)
+	}
+	var left protocol.PlayerLeftMessage
+	readJSON(t, observerConn, &left)
+	if left.Type != "player_left" || left.Payload.PlayerID != player.PlayerID {
+		t.Fatalf("save removal event = %+v", left)
+	}
+	var restored protocol.PlayerStateMessage
+	readJSON(t, observerConn, &restored)
+	if restored.Type != "player_joined" ||
+		restored.Payload.PlayerID != player.PlayerID {
+		t.Fatalf("save restoration event = %+v", restored)
 	}
 	reattached, found := server.State.PlayerCopy("player")
 	if !found || len(reattached.Quests) != 1 || reattached.Quests[0].AcceptedAtUnix != active.AcceptedAtUnix {
