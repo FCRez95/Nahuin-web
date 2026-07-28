@@ -321,6 +321,9 @@ func TestEveryWeaponLessonCanReachCompletionThroughCombatFacts(t *testing.T) {
 				}
 				if action < 5 {
 					monster.CurrentHP = 1
+				} else if action == 5 {
+					monster.Stats.MaxHP = 1000
+					monster.CurrentHP = 1000
 				}
 				player.SelectedTargetID = monster.MonsterID
 				player.LastAttackUnix = 0
