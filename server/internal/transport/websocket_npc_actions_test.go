@@ -116,7 +116,7 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	installTestHealer(server.State)
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
 		"requester": validTransportPlayer("requester", world.ZoneRookGuard2, world.Position{X: 10, Y: 9}),
 		"observer":  validTransportPlayer("observer", world.ZoneRookGuard2, world.Position{X: 11, Y: 10}),

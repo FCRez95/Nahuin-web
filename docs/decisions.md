@@ -50,11 +50,11 @@ This document records the important technical choices in the current Nahuin prot
 
 **Tradeoffs:**
 
-- Process crashes lose unsaved runtime state.
+- Process crashes can lose runtime changes accepted since the last acknowledged autosave.
 - Horizontal scaling is not possible for a shared zone without a new partitioning model.
 - A single lock will eventually constrain throughput.
 
-**Production direction:** Partition by zone/instance, introduce ownership routing, persist checkpoints, and add load tests before choosing a distributed architecture.
+**Production direction:** Partition by zone/instance, introduce distributed ownership routing, add durable conflict-branch recovery, and load test before choosing a distributed architecture.
 
 ## 5. Zone-Scoped Broadcasting
 
@@ -79,12 +79,12 @@ This document records the important technical choices in the current Nahuin prot
 **Tradeoffs:**
 
 - The server depends on Supabase availability for authenticated enter/save flows.
-- Runtime state is only as durable as the explicit save path.
+- Runtime state is checkpointed by autosave and final lifecycle snapshots, but a hard crash can still lose changes since the last acknowledged revision.
 - Some character CRUD happens directly from the client, while runtime saves happen through the server.
 
-**Production direction:** Make save semantics crash-safe, add retries/queues, and define stronger ownership around which mutations are client-direct versus server-only.
+**Production direction:** Add durable conflict-branch recovery and stronger distributed ownership before multi-process authority.
 
-## 7. Explicit Save-And-Leave
+## 7. Explicit Save-And-Leave (Superseded By The Persistence Gate)
 
 **Decision:** Save runtime character state when the player intentionally leaves the world.
 
@@ -92,11 +92,11 @@ This document records the important technical choices in the current Nahuin prot
 
 **Tradeoffs:**
 
-- A crash or disconnect before save can lose progress.
-- There is no periodic checkpoint or graceful shutdown drain.
+- Before Gate P, a crash or disconnect before save could lose progress.
+- Before Gate P, there was no periodic checkpoint or graceful shutdown drain.
 - The player experience depends on the save response.
 
-**Production direction:** Add periodic autosave, disconnect handling, shutdown draining, idempotent saves, and conflict-safe persistence.
+**Current direction:** The Persistence Gate now provides periodic autosave, disconnect handling, shutdown draining, idempotent saves, and conflict-safe database fencing. Explicit leave remains the synchronous user-visible durability barrier.
 
 ## 8. RookGuard As An Isolated First-Login Zone
 
@@ -138,3 +138,11 @@ This document records the important technical choices in the current Nahuin prot
 - There are no production-grade indicators for tick health, message volume, save failures, or correction rates.
 
 **Production direction:** Add structured logs, metrics, traces, frontend error reporting, and dashboards before any public production launch.
+
+## 11. Revisioned Runtime Persistence Gate
+
+**Decision:** Advance a signed 64-bit revision once per successful durable mutation under the world lock, derive dirty state from current versus persisted watermarks, and route every save trigger through one bounded per-player coordinator.
+
+The database transaction compares the incoming revision, expected stored revision, process lineage, and canonical snapshot digest. Equal identical work and lower same-lineage work are covered without rewriting; divergent or stale cross-lineage work conflicts. An online permanent conflict quarantines the player rather than allowing non-durable gameplay.
+
+**Tradeoffs:** Gate P is intentionally process-local. A restart clears terminal reservations and cannot recover a retained losing branch. Distributed ownership, resumable sessions, and branch-recovery tooling remain separate roadmap work.

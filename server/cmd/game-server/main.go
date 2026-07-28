@@ -18,7 +18,7 @@ import (
 	"nahuin/server/internal/world"
 )
 
-const processShutdownTimeout = 15 * time.Second
+const processShutdownTimeout = 30 * time.Second
 
 // idempotentCloseListener lets the process stop accepting before draining
 // clients while still handing the listener to http.Server.Shutdown for normal
@@ -50,6 +50,10 @@ func main() {
 			"failed to load message delivery configuration: %v",
 			err,
 		)
+	}
+	persistenceConfig, err := persistence.RuntimePersistenceConfigFromEnv()
+	if err != nil {
+		log.Fatalf("failed to load persistence configuration: %v", err)
 	}
 
 	registry, err := content.NewDefaultRegistry()
@@ -96,19 +100,28 @@ func main() {
 		log.Fatalf("failed to initialize monster lairs: %v", err)
 	}
 
-	if characterStore, configured := persistence.NewSupabaseCharacterStoreFromEnv(); configured {
-		server.CharacterLoader = characterStore
-		server.CharacterAuthorizer = characterStore
-		log.Printf("supabase character loading/authorization enabled")
-	} else {
-		log.Printf("supabase character loading/authorization disabled: missing SUPABASE_URL/SUPABASE_ANON_KEY")
+	runtimeEnvironment, err := persistence.RuntimeEnvironmentFromEnv(registry.Items())
+	if err != nil {
+		log.Fatalf("failed to configure persistence environment: %v", err)
 	}
-
-	if characterSaver, configured := persistence.NewSupabaseRuntimeCharacterSaverFromEnv(registry.Items()); configured {
-		server.CharacterSaver = characterSaver
-		log.Printf("supabase service-role character saving enabled")
+	var persistenceCoordinator *persistence.Coordinator
+	if runtimeEnvironment.Mode == persistence.RuntimeEnvironmentPersistent {
+		server.CharacterLoader = runtimeEnvironment.Loader
+		server.CharacterAuthorizer = runtimeEnvironment.Loader
+		persistenceCoordinator, err = persistence.NewRuntimePersistenceCoordinator(
+			persistenceConfig,
+			runtimeEnvironment.Store,
+			state,
+			server,
+		)
+		if err != nil {
+			log.Fatalf("failed to construct persistence coordinator: %v", err)
+		}
+		server.PersistenceCoordinator = persistenceCoordinator
+		server.PersistenceSaveAndLeaveTimeout = persistenceConfig.SaveAndLeaveTimeout
+		log.Printf("persistent authenticated gameplay enabled")
 	} else {
-		log.Printf("supabase service-role character saving disabled: missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY")
+		log.Printf("development-only mode: authenticated gameplay persistence is disabled")
 	}
 
 	log.Printf("player speed validation enabled: %t", server.ValidatePlayerMovementSpeed)
@@ -122,6 +135,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", server.HealthzHandler)
 	mux.HandleFunc("/debug/delivery-metrics", server.DeliveryMetricsHandler)
+	mux.HandleFunc("/debug/persistence-metrics", server.PersistenceMetricsHandler)
 	mux.HandleFunc("/ws", server.WebsocketHandler)
 	mux.HandleFunc("/dev/player", server.DevPlayerHandler)
 	mux.HandleFunc("/dev/player/character-summary", server.CharacterSummaryHandler)
@@ -160,24 +174,22 @@ func main() {
 		stopProcess()
 	}
 
-	// The transport shutdown deliberately does not persist runtime player
-	// state. The persistence checkpoint after Stage 1 owns that guarantee.
-	log.Printf(
-		"stopping server; unsaved runtime player changes may be lost",
-	)
-
 	// Canceling processCtx stops authoritative producers. Wait for that loop
 	// before preventing new HTTP/WebSocket work and sealing client outboxes.
 	<-gameLoopDone
-	if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		log.Printf("stop accepting HTTP connections: %v", err)
-	}
-
 	shutdownCtx, cancelShutdown := context.WithTimeout(
 		context.Background(),
 		processShutdownTimeout,
 	)
 	defer cancelShutdown()
+
+	transferredPlayers := server.BeginPersistenceShutdown()
+	if transferredPlayers > 0 {
+		log.Printf("transferred %d player snapshot(s) to persistence shutdown", transferredPlayers)
+	}
+	if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Printf("stop accepting HTTP connections: %v", err)
+	}
 
 	httpShutdownResult := make(chan error, 1)
 	go func() {
@@ -195,6 +207,24 @@ func main() {
 	if shutdownErr := <-httpShutdownResult; shutdownErr != nil &&
 		!errors.Is(shutdownErr, context.DeadlineExceeded) {
 		log.Printf("HTTP shutdown error: %v", shutdownErr)
+	}
+	if err := server.WaitSessions(shutdownCtx); err != nil {
+		log.Printf("session shutdown incomplete: %v", err)
+	}
+	if persistenceCoordinator != nil {
+		remaining, drainErr := persistenceCoordinator.SealAndDrain(shutdownCtx)
+		if drainErr != nil || remaining > 0 {
+			metrics := persistenceCoordinator.MetricsSnapshot()
+			log.Printf(
+				"persistence_shutdown_incomplete dirty_players_remaining=%d active_saves=%d pending_snapshots=%d terminal_reservations=%d permanent_failures=%d error=%v",
+				remaining,
+				metrics.ActiveSaves,
+				metrics.PendingSnapshots,
+				metrics.TerminalReservations,
+				metrics.PermanentFailures,
+				drainErr,
+			)
+		}
 	}
 
 	if unexpectedServeErr != nil {

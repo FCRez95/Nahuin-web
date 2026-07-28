@@ -19,7 +19,7 @@ func TestMerchantHandlersUseBoundPlayerAndReturnRequesterOnlyAuthority(t *testin
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	installTestMerchant(server.State)
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	requesterPlayer := validTransportPlayer("requester", world.ZoneRookGuard2, world.Position{X: 10, Y: 9})
 	requesterPlayer.Coins = 2
 	requesterPlayer.Inventory = []character.InventoryItem{{

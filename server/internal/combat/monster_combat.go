@@ -33,7 +33,7 @@ func processMonsterAttacksWithRolls(
 	now := time.Now().UnixMilli()
 
 	for _, monster := range state.Monsters {
-		result, didAttack := processSingleMonsterAttack(monster, state.Players, now, registry, rolls)
+		result, didAttack := processSingleMonsterAttack(state, monster, now, registry, rolls)
 		if didAttack {
 			results = append(results, result)
 		}
@@ -43,8 +43,8 @@ func processMonsterAttacksWithRolls(
 }
 
 func processSingleMonsterAttack(
+	state *world.State,
 	monster *world.RuntimeMonster,
-	players map[string]*world.RuntimePlayer,
 	now int64,
 	registry *content.Registry,
 	rolls RollSource,
@@ -54,7 +54,7 @@ func processSingleMonsterAttack(
 	}
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
 
-	target, distance, found := findNearestAttackablePlayer(monster, players, monsterFinalStats.AttackRange)
+	target, distance, found := findNearestAttackablePlayer(monster, state.Players, monsterFinalStats.AttackRange)
 	if !found {
 		return MonsterAttackOutcome{}, false
 	}
@@ -75,6 +75,10 @@ func processSingleMonsterAttack(
 
 	var skillLevelChange *character.SkillLevelChange
 	if defensiveResult.Dodged {
+		durableChanged := character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDDodging)
+		if durableChanged || len(target.Quests) > 0 {
+			state.EnsurePlayerPersistenceRevisionAvailableLocked(target)
+		}
 		skillLevelChange = character.AwardDodgingXP(&target.Stats.Skills)
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
@@ -86,12 +90,20 @@ func processSingleMonsterAttack(
 			Dodged:          defensiveResult.Dodged,
 			Blocked:         defensiveResult.Blocked,
 		}
-		return withMonsterQuestFact(MonsterAttackOutcome{
+		outcome := withMonsterQuestFact(MonsterAttackOutcome{
 			AttackResult:     attackResult,
 			SkillLevelChange: skillLevelChange,
-		}, target, registry, questflow.ActionFactSuccessfulDodge), true
+		}, target, registry, questflow.ActionFactSuccessfulDodge)
+		if durableChanged || len(outcome.QuestApplications) > 0 {
+			state.AdvancePlayerPersistenceRevisionLocked(target)
+		}
+		return outcome, true
 	}
 	if defensiveResult.Blocked {
+		durableChanged := character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDBlocking)
+		if durableChanged || len(target.Quests) > 0 {
+			state.EnsurePlayerPersistenceRevisionAvailableLocked(target)
+		}
 		skillLevelChange = character.AwardBlockingXP(&target.Stats.Skills)
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
@@ -103,13 +115,22 @@ func processSingleMonsterAttack(
 			Dodged:          defensiveResult.Dodged,
 			Blocked:         defensiveResult.Blocked,
 		}
-		return withMonsterQuestFact(MonsterAttackOutcome{
+		outcome := withMonsterQuestFact(MonsterAttackOutcome{
 			AttackResult:     attackResult,
 			SkillLevelChange: skillLevelChange,
-		}, target, registry, questflow.ActionFactSuccessfulBlock), true
+		}, target, registry, questflow.ActionFactSuccessfulBlock)
+		if durableChanged || len(outcome.QuestApplications) > 0 {
+			state.AdvancePlayerPersistenceRevisionLocked(target)
+		}
+		return outcome, true
 	}
 
 	damage := calculateRolledDamage(monsterFinalStats, playerFinalStats, rolls)
+	if damage > 0 ||
+		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
+		len(target.Quests) > 0 {
+		state.EnsurePlayerPersistenceRevisionAvailableLocked(target)
+	}
 	target.CurrentHP -= damage
 
 	if target.CurrentHP < 0 {
@@ -128,12 +149,18 @@ func processSingleMonsterAttack(
 		Blocked:         false,
 	}
 
-	return withMonsterQuestFact(
+	outcome := withMonsterQuestFact(
 		MonsterAttackOutcome{AttackResult: attackResult, SkillLevelChange: skillLevelChange},
 		target,
 		registry,
 		questflow.ActionFactIncomingHit,
-	), true
+	)
+	if damage > 0 ||
+		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
+		len(outcome.QuestApplications) > 0 {
+		state.AdvancePlayerPersistenceRevisionLocked(target)
+	}
+	return outcome, true
 }
 
 func withMonsterQuestFact(

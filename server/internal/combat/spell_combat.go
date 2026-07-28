@@ -44,11 +44,27 @@ func ProcessPreparedSpellCast(
 	}
 
 	if spell.TemplateID == magic.SpellTemplateHeal {
-		return processPreparedHealSpellCastLocked(player, spell, now, items), true
+		if player.CurrentHP < playerMaxHP(player, items) {
+			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		}
+		outcome := processPreparedHealSpellCastLocked(player, spell, now, items)
+		if outcome.SpellResult.Healing > 0 {
+			state.AdvancePlayerPersistenceRevisionLocked(player)
+		}
+		return outcome, true
 	}
 
 	if spell.TemplateID == magic.SpellTemplateBuff {
-		return processPreparedBuffSpellCastLocked(player, spell, now), true
+		if spell.BuffEffect != nil &&
+			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
+			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		}
+		outcome := processPreparedBuffSpellCastLocked(player, spell, now)
+		if spell.BuffEffect != nil &&
+			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
+			state.AdvancePlayerPersistenceRevisionLocked(player)
+		}
+		return outcome, true
 	}
 
 	if player.SelectedTargetID == "" {
@@ -79,6 +95,10 @@ func ProcessPreparedSpellCast(
 	damage := rollSpellDamage(spell.DamageMin, spell.DamageMax)
 	damage = applyPreparedSpellElementalDamageModifier(damage, spell, monster)
 	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
+	if (damage > 0 && character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
+		(monster.CurrentHP-damage <= 0 && monster.Stats.ExperienceReward > 0) {
+		state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
 
 	player.NextSpellCastUnix = nextSpellCastUnix
 	player.PreparedSpell = nil
@@ -107,6 +127,10 @@ func ProcessPreparedSpellCast(
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
 
 		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, items)
+	}
+	if (damage > 0 && character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
+		(monster.State == world.MonsterStateDead && monster.Stats.ExperienceReward > 0) {
+		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
 	return SpellCastOutcome{

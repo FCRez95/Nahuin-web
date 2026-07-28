@@ -93,21 +93,31 @@ func (s *State) TradeWithMerchant(request MerchantTradeRequest, registry *conten
 	if request.Quantity <= 0 || request.Quantity > MaxCharacterCoins {
 		return MerchantTradeResult{}, ErrMerchantInvalidRequest
 	}
+	candidatePlayer := copyRuntimePlayer(player)
 
+	var result MerchantTradeResult
+	var err error
 	switch request.Direction {
 	case MerchantTradeDirectionBuy:
 		if !validMerchantRequestID(request.ItemID) || request.InventoryItemID != "" {
 			return MerchantTradeResult{}, ErrMerchantInvalidRequest
 		}
-		return tradeBuyLocked(player, npc, merchant, request, registry.Items())
+		result, err = tradeBuyLocked(&candidatePlayer, npc, merchant, request, registry.Items())
 	case MerchantTradeDirectionSell:
 		if request.ItemID != "" || !validMerchantRequestID(request.InventoryItemID) {
 			return MerchantTradeResult{}, ErrMerchantInvalidRequest
 		}
-		return tradeSellLocked(player, npc, merchant, request, registry.Items())
+		result, err = tradeSellLocked(&candidatePlayer, npc, merchant, request, registry.Items())
 	default:
 		return MerchantTradeResult{}, ErrMerchantTradeUnavailable
 	}
+	if err != nil {
+		return MerchantTradeResult{}, err
+	}
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(&candidatePlayer)
+	s.AdvancePlayerPersistenceRevisionLocked(&candidatePlayer)
+	*player = candidatePlayer
+	return result, nil
 }
 
 func tradeBuyLocked(

@@ -179,6 +179,46 @@ func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing
 	if playerCopy.NextSpellCastUnix <= beforeCastUnix {
 		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
 	}
+	if status, _ := state.PlayerPersistenceStatus(player.PlayerID); status.Revision != 1 {
+		t.Fatalf("heal persistence revision = %d, want 1", status.Revision)
+	}
+}
+
+func TestFullHealthHealChangesOnlyTransientSpellState(t *testing.T) {
+	state := world.NewState()
+	stats := character.NewDefaultPlayerStats()
+	stats.Skills.Magic = character.NewProgressPointer(
+		1,
+		character.ExperienceToNextSkillLevel(1),
+	)
+	player := &world.RuntimePlayer{
+		PlayerID:       "full-health-healer",
+		Name:           "full-health-healer",
+		ZoneID:         "zone_1",
+		CharacterLevel: character.NewProgress(1, character.ExperienceToNextCharacterLevel(1)),
+		Stats:          stats,
+		CurrentHP:      stats.MaxHP,
+		PreparedSpell: &magic.PreparedSpell{
+			SpellID:       "water_heal",
+			DisplayName:   "Water Heal",
+			TemplateID:    magic.SpellTemplateHeal,
+			Path:          magic.SpellPath{Element: magic.MarkWater, Specialization: magic.MarkHeal},
+			ElementMarkID: magic.MarkWater,
+			AimType:       magic.AimTypeSelf,
+			HealingMin:    10,
+			HealingMax:    10,
+		},
+	}
+	state.AddOrUpdatePlayer(player)
+
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	if !casted || outcome.SpellResult.Healing != 0 {
+		t.Fatalf("full-health cast = (%t, %+v)", casted, outcome.SpellResult)
+	}
+	status, _ := state.PlayerPersistenceStatus(player.PlayerID)
+	if status.Revision != 0 || status.Dirty {
+		t.Fatalf("transient-only heal dirtied persistence: %+v", status)
+	}
 }
 
 func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing.T) {

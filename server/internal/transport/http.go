@@ -34,6 +34,11 @@ func (s *Server) DevPlayerHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	if !s.beginMutation() {
+		http.Error(w, "server is shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.endMutation()
 
 	player := world.BuildDevPlayer()
 	s.State.AddOrUpdatePlayer(player)

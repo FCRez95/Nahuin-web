@@ -36,7 +36,7 @@ Not production-ready:
 - Browser automation for critical gameplay flows.
 - Load tests for movement, combat ticks, monster broadcasts, and persistence.
 - Reconnect and session resume after tab refresh, network drop, or server restart.
-- Periodic autosave and graceful shutdown save drain.
+- Durable recovery and operator tooling for terminal persistence conflicts.
 - User-facing error recovery for failed saves, failed reconnects, and stale sessions.
 - Content tooling for maps, monsters, loot tables, items, and magic graph changes.
 - Admin tooling for inspecting live sessions and character state.
@@ -46,23 +46,19 @@ Not production-ready:
 ## Reliability Gaps
 
 - Live world state is process-local memory.
-- Character progress is saved only on explicit `save_and_leave_world`.
-- A crash can lose unsaved HP, mana, XP, inventory, equipment, magic progression, zone, and position changes.
-- WebSocket disconnect cleanup removes active players but does not currently guarantee a persistence save.
-- There is no retry queue for failed Supabase saves.
-- There is no graceful shutdown flow that stops new sessions, saves active players, and waits for in-flight writes.
+- Character progress is autosaved on a staggered cadence and final dirty snapshots are submitted on explicit leave, abrupt disconnect, and graceful shutdown.
+- A hard process or host crash can still lose changes since the last successful autosave.
+- Permanent snapshot conflicts retain only an in-process terminal reservation; restart loses the retained losing branch because branch recovery tooling does not yet exist.
+- Persistence fencing assumes one authoritative game-server process and is not a distributed ownership lease.
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
 - Slow clients and failed writes are logged, but there is no backpressure or client eviction strategy.
 - Full-zone monster-state broadcasts can become expensive as zone complexity grows.
 
 Production work:
 
-- Add periodic checkpoint saves with idempotent payloads.
-- Save or mark dirty state on disconnect.
-- Add graceful shutdown and active-player drain.
-- Add retryable persistence with bounded queues and clear failure behavior.
-- Track save versions or timestamps to avoid stale writes.
 - Define reconnect semantics and session recovery windows.
+- Add durable inspection/export/merge policy for terminal conflicting branches.
+- Add distributed character ownership before running multiple authoritative game-server processes.
 
 ## Security Gaps
 
@@ -156,7 +152,7 @@ Risks:
 - Full monster-state broadcasts scale poorly with zone size.
 - Multiple server instances would need sticky routing or zone ownership.
 - Cross-instance player visibility and zone transfer are not designed.
-- Persistence writes could spike if many players disconnect or save simultaneously.
+- A mass disconnect can build persistence backlog and dirty age even though active database writes remain capped.
 
 Production options:
 
@@ -173,7 +169,7 @@ Production options:
 1. Add CI for `go test ./...` and `pnpm run build`.
 2. Add a documented demo path or seed flow so reviewers can run the game without private Supabase setup.
 3. Add browser smoke tests for auth, character creation, world entry, movement correction, combat, loot, and save-and-leave.
-4. Add periodic autosave plus save-on-disconnect behavior.
+4. Add durable inspection, export, and resolution for terminal persistence branches.
 5. Harden WebSocket origin checks and inbound message validation.
 6. Add structured logging and baseline metrics.
 7. Containerize the server and document deployment.

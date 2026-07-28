@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 
@@ -21,6 +23,19 @@ import (
 
 type questTestLoader struct {
 	players map[string]*world.RuntimePlayer
+}
+
+type allowAllTestCharacterAuthorizer struct{}
+
+func (allowAllTestCharacterAuthorizer) AuthorizeCharacter(
+	_ context.Context,
+	_ string,
+	token string,
+) error {
+	if strings.TrimSpace(token) == "" {
+		return errors.New("unauthorized")
+	}
+	return nil
 }
 
 func (loader questTestLoader) LoadRuntimePlayer(_ context.Context, id, token string) (*world.RuntimePlayer, error) {
@@ -51,13 +66,68 @@ func (saver *recordingCharacterSaver) SaveRuntimePlayer(_ context.Context, playe
 	return nil
 }
 
+func (saver *recordingCharacterSaver) ValidateRuntimeSnapshot(world.PlayerPersistenceSnapshot) error {
+	return nil
+}
+
+func (saver *recordingCharacterSaver) SaveRuntimeSnapshot(
+	ctx context.Context,
+	request persistence.SaveRuntimeSnapshotRequest,
+) (persistence.SaveRuntimePlayerResult, error) {
+	if err := saver.SaveRuntimePlayer(ctx, &request.Snapshot.Player); err != nil {
+		return persistence.SaveRuntimePlayerResult{}, err
+	}
+	return persistence.SaveRuntimePlayerResult{
+		PersistedRevision: request.Snapshot.Revision,
+		Applied:           true,
+		Covered:           true,
+	}, nil
+}
+
+func configureTestPersistence(
+	t *testing.T,
+	server *Server,
+	store persistence.RuntimeSnapshotStore,
+) *persistence.Coordinator {
+	t.Helper()
+	config := persistence.DefaultRuntimePersistenceConfig()
+	config.AutosaveInterval = time.Hour
+	config.SaveTimeout = time.Second
+	config.SaveAndLeaveTimeout = 2 * time.Second
+	config.MaxAttempts = 1
+	coordinator, err := persistence.NewRuntimePersistenceCoordinator(
+		config,
+		store,
+		server.State,
+		server,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.PersistenceCoordinator = coordinator
+	server.PersistenceSaveAndLeaveTimeout = config.SaveAndLeaveTimeout
+	server.CharacterAuthorizer = allowAllTestCharacterAuthorizer{}
+	return coordinator
+}
+
+func markTestPlayerDirty(server *Server, playerID string) {
+	server.State.Lock()
+	defer server.State.Unlock()
+	player := server.State.Players[playerID]
+	if player == nil {
+		return
+	}
+	player.Coins++
+	server.State.AdvancePlayerPersistenceRevisionLocked(player)
+}
+
 func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
 		"player-a": validTransportPlayer("player-a", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
 	}}
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player-a")

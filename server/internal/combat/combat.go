@@ -137,8 +137,12 @@ func processPlayerAttackLocked(
 	}
 
 	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats, rolls)
+	if damage > 0 {
+		state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
 	monster.CurrentHP -= damage
 
+	playerDurableChanged := false
 	var skillLevelChange *character.SkillLevelChange
 	weaponSkillID := content.SkillID("")
 	weaponSkillMapped := false
@@ -155,7 +159,9 @@ func processPlayerAttackLocked(
 				return PlayerAttackOutcome{}, false
 			}
 			skillLevelChange = award.LevelChange
+			playerDurableChanged = true
 		} else if hasMainHandWeapon && weaponSkillMapped {
+			playerDurableChanged = character.HasLearnedSkill(&player.Stats.Skills, weaponSkillID)
 			skillLevelChange = awardPlayerWeaponSkillXP(player, weaponSkillType)
 		}
 	}
@@ -169,6 +175,7 @@ func processPlayerAttackLocked(
 
 		xpReward := monster.Stats.ExperienceReward
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
+		playerDurableChanged = playerDurableChanged || xpReward > 0
 
 		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, registry.Items())
 	}
@@ -192,7 +199,11 @@ func processPlayerAttackLocked(
 		} else {
 			player.Quests = candidate
 			questApplications = applications
+			playerDurableChanged = playerDurableChanged || len(applications) > 0
 		}
+	}
+	if playerDurableChanged {
+		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
 	attackResult := protocol.AttackResultPayload{

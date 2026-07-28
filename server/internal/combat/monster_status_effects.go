@@ -33,6 +33,7 @@ func ProcessMonsterStatusEffects(
 
 	now := time.Now().UnixMilli()
 	result := MonsterStatusEffectsResult{}
+	durablePlayers := map[string]*world.RuntimePlayer{}
 
 	for _, monster := range state.Monsters {
 		if monster == nil || monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
@@ -45,9 +46,38 @@ func ProcessMonsterStatusEffects(
 		}
 		result.Outcomes = append(result.Outcomes, outcomes...)
 		result.SpellResults = append(result.SpellResults, spellResults...)
+		damageByPlayer := statusEffectDamageByPlayer(monster, spellResults)
+		for playerID, damage := range damageByPlayer {
+			player := state.Players[playerID]
+			if player != nil && damage > 0 &&
+				character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
+				durablePlayers[playerID] = player
+			}
+		}
+		if monster.State == world.MonsterStateDead && monster.Stats.ExperienceReward > 0 {
+			if player := state.Players[playerIDWithMostDamage(damageByPlayer)]; player != nil {
+				durablePlayers[player.PlayerID] = player
+			}
+		}
+	}
+	for _, player := range durablePlayers {
+		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
 	return result
+}
+
+func statusEffectDamageByPlayer(
+	monster *world.RuntimeMonster,
+	results []protocol.SpellResultPayload,
+) map[string]int {
+	damageByPlayer := map[string]int{}
+	for _, result := range results {
+		if result.TargetID == monster.MonsterID && result.Damage > 0 {
+			damageByPlayer[result.PlayerID] += result.Damage
+		}
+	}
+	return damageByPlayer
 }
 
 func applyPreparedSpellElementalEffect(
@@ -170,6 +200,9 @@ func processSingleMonsterStatusEffectsLocked(
 		killPlayerID := playerIDWithMostDamage(damageByPlayer)
 		if killPlayerID != "" {
 			if player, ok := state.Players[killPlayerID]; ok && player != nil {
+				if monster.Stats.ExperienceReward > 0 {
+					state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+				}
 				characterLeveledUp := character.AwardCharacterXP(
 					&player.CharacterLevel,
 					monster.Stats.ExperienceReward,
@@ -235,6 +268,9 @@ func buildStatusEffectDamageOutcomesLocked(
 			continue
 		}
 
+		if character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
+			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		}
 		skillLevelChange := awardMagicSkillXP(player)
 		if skillLevelChange != nil {
 			outcome := outcomeForPlayer(&outcomes, playerID)

@@ -8,8 +8,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -19,8 +22,12 @@ type CharacterLoader interface {
 	LoadRuntimePlayer(ctx context.Context, characterID string, accessToken string) (*world.RuntimePlayer, error)
 }
 
-type CharacterSaver interface {
-	SaveRuntimePlayer(ctx context.Context, player *world.RuntimePlayer) error
+type VersionedCharacterLoader interface {
+	LoadRuntimePlayerWithRevision(
+		context.Context,
+		string,
+		string,
+	) (persistence.LoadedRuntimePlayer, error)
 }
 
 type CharacterAuthorizer interface {
@@ -28,10 +35,13 @@ type CharacterAuthorizer interface {
 }
 
 type Client struct {
-	Conn                  *websocket.Conn
-	PlayerID              string
-	AccessToken           string
-	PersistenceAuthorized bool
+	Conn                   *websocket.Conn
+	PlayerID               string
+	AccessToken            string
+	PersistenceAuthorized  bool
+	PersistenceTicket      persistence.PersistenceTicket
+	PersistenceTransferred bool
+	sessionCancel          context.CancelFunc
 
 	deliveryMu      sync.Mutex
 	outbox          *outbox
@@ -44,12 +54,13 @@ type Client struct {
 }
 
 type Server struct {
-	State                       *world.State
-	Content                     *content.Registry
-	CharacterLoader             CharacterLoader
-	CharacterSaver              CharacterSaver
-	CharacterAuthorizer         CharacterAuthorizer
-	ValidatePlayerMovementSpeed bool
+	State                          *world.State
+	Content                        *content.Registry
+	CharacterLoader                CharacterLoader
+	CharacterAuthorizer            CharacterAuthorizer
+	PersistenceCoordinator         persistence.RuntimePersistenceCoordinator
+	PersistenceSaveAndLeaveTimeout time.Duration
+	ValidatePlayerMovementSpeed    bool
 
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics
@@ -57,6 +68,13 @@ type Server struct {
 	clientsMu     sync.RWMutex
 	clients       map[*Client]struct{}
 	playerClients map[string]*Client
+	shuttingDown  atomic.Bool
+	sessionMu     sync.Mutex
+	sessionOpen   bool
+	sessionWG     sync.WaitGroup
+	mutationMu    sync.Mutex
+	mutationOpen  bool
+	mutationWG    sync.WaitGroup
 }
 
 // NewServer preserves the existing convenient constructor used throughout
@@ -111,12 +129,15 @@ func NewServerWithDeliveryConfig(
 	}
 
 	return &Server{
-		State:                       state,
-		Content:                     registry,
-		ValidatePlayerMovementSpeed: envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
-		deliveryConfig:              deliveryConfig,
-		clients:                     map[*Client]struct{}{},
-		playerClients:               map[string]*Client{},
+		State:                          state,
+		Content:                        registry,
+		ValidatePlayerMovementSpeed:    envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
+		PersistenceSaveAndLeaveTimeout: persistence.DefaultRuntimePersistenceConfig().SaveAndLeaveTimeout,
+		deliveryConfig:                 deliveryConfig,
+		clients:                        map[*Client]struct{}{},
+		playerClients:                  map[string]*Client{},
+		sessionOpen:                    true,
+		mutationOpen:                   true,
 	}, nil
 }
 
@@ -327,9 +348,16 @@ func clearClientPersistenceBinding(client *Client) {
 	client.PlayerID = ""
 	client.AccessToken = ""
 	client.PersistenceAuthorized = false
+	client.PersistenceTicket = persistence.PersistenceTicket{}
+	client.PersistenceTransferred = false
 }
 
-func (s *Server) authorizeClientPersistence(client *Client, playerID, accessToken string) bool {
+func (s *Server) authorizeClientPersistence(
+	client *Client,
+	playerID string,
+	accessToken string,
+	ticket persistence.PersistenceTicket,
+) bool {
 	s.clientsMu.Lock()
 	defer s.clientsMu.Unlock()
 	if client == nil || client.PlayerID != playerID || strings.TrimSpace(accessToken) == "" {
@@ -337,6 +365,7 @@ func (s *Server) authorizeClientPersistence(client *Client, playerID, accessToke
 	}
 	client.AccessToken = accessToken
 	client.PersistenceAuthorized = true
+	client.PersistenceTicket = ticket
 	return true
 }
 
@@ -356,6 +385,146 @@ func (s *Server) persistenceBinding(client *Client) (string, bool) {
 		return "", false
 	}
 	return client.PlayerID, client.PersistenceAuthorized
+}
+
+func (s *Server) persistenceBindingDetails(
+	client *Client,
+) (string, bool, persistence.PersistenceTicket, bool) {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+	if client == nil {
+		return "", false, persistence.PersistenceTicket{}, false
+	}
+	return client.PlayerID, client.PersistenceAuthorized, client.PersistenceTicket, client.PersistenceTransferred
+}
+
+func (s *Server) beginSession() bool {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	if !s.sessionOpen {
+		return false
+	}
+	s.sessionWG.Add(1)
+	return true
+}
+
+func (s *Server) endSession() {
+	s.sessionWG.Done()
+}
+
+func (s *Server) beginMutation() bool {
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
+	if !s.mutationOpen {
+		return false
+	}
+	s.mutationWG.Add(1)
+	return true
+}
+
+func (s *Server) endMutation() {
+	s.mutationWG.Done()
+}
+
+func (s *Server) closeMutationAdmissionAndWait() {
+	s.mutationMu.Lock()
+	s.mutationOpen = false
+	s.mutationMu.Unlock()
+	s.mutationWG.Wait()
+}
+
+func (s *Server) setClientSessionCancel(client *Client, cancel context.CancelFunc) {
+	if client == nil {
+		return
+	}
+	client.deliveryMu.Lock()
+	client.sessionCancel = cancel
+	done := client.writerDone
+	client.deliveryMu.Unlock()
+	select {
+	case <-done:
+		cancel()
+	default:
+	}
+}
+
+func (s *Server) cancelSessionLifecycles() {
+	clients := s.registeredClientsSnapshot()
+	cancels := make([]context.CancelFunc, 0, len(clients))
+	for _, client := range clients {
+		client.deliveryMu.Lock()
+		if client.sessionCancel != nil {
+			cancels = append(cancels, client.sessionCancel)
+		}
+		client.deliveryMu.Unlock()
+	}
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *Server) BeginPersistenceShutdown() int {
+	s.shuttingDown.Store(true)
+	s.sessionMu.Lock()
+	s.sessionOpen = false
+	s.sessionMu.Unlock()
+	s.closeMutationAdmissionAndWait()
+
+	transferred := 0
+	clients := s.registeredClientsSnapshot()
+	if s.PersistenceCoordinator != nil {
+		for _, client := range clients {
+			playerID, authorized, ticket, alreadyTransferred := s.persistenceBindingDetails(client)
+			if playerID == "" || !authorized || alreadyTransferred {
+				continue
+			}
+			snapshot, removed := s.State.RemovePlayerForPersistence(playerID)
+			if !removed {
+				continue
+			}
+			if err := s.PersistenceCoordinator.TransferToShutdown(ticket, snapshot); err != nil {
+				log.Printf("transfer player persistence to shutdown failed: %v", err)
+				if restoreErr := s.State.RestorePlayerFromPersistence(snapshot); restoreErr != nil {
+					log.Printf("restore player after failed shutdown transfer failed: %v", restoreErr)
+				}
+				continue
+			}
+			s.clientsMu.Lock()
+			if client.PlayerID == playerID && client.PersistenceTicket == ticket {
+				client.PersistenceTransferred = true
+				transferred++
+			}
+			s.clientsMu.Unlock()
+		}
+	}
+	for _, client := range clients {
+		client.deliveryMu.Lock()
+		hasDelivery := client.outbox != nil
+		client.deliveryMu.Unlock()
+		if !hasDelivery {
+			continue
+		}
+		client.RequestGracefulClose(
+			websocket.StatusGoingAway,
+			serverShutdownCloseReason,
+		)
+	}
+	s.cancelSessionLifecycles()
+	return transferred
+}
+
+func (s *Server) WaitSessions(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.sessionWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *Server) EnqueueJSONToPlayer(playerID string, message any) {

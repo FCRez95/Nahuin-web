@@ -3,9 +3,12 @@ package persistence
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -21,9 +24,10 @@ import (
 )
 
 type SupabaseCharacterStore struct {
-	baseURL    string
-	anonKey    string
-	httpClient *http.Client
+	baseURL       string
+	anonKey       string
+	httpClient    *http.Client
+	loadRetryWait func(context.Context, int) error
 }
 
 type SupabaseRuntimeCharacterSaver struct {
@@ -47,6 +51,54 @@ type characterRow struct {
 	MagicSpecializationPoints int     `json:"magic_specialization_points"`
 	RunningDistanceRemainder  float64 `json:"running_distance_remainder"`
 	IsFirstLogin              bool    `json:"is_first_login"`
+	PersistenceRevision       int64   `json:"persistence_revision"`
+}
+
+type LoadedRuntimePlayer struct {
+	Player              *world.RuntimePlayer
+	PersistenceRevision int64
+}
+
+type SaveRuntimeSnapshotRequest struct {
+	Snapshot                  world.PlayerPersistenceSnapshot
+	ExpectedPersistedRevision int64
+	LineageID                 string
+}
+
+type SaveRuntimePlayerResult struct {
+	PersistedRevision int64  `json:"persisted_revision"`
+	Applied           bool   `json:"applied"`
+	Covered           bool   `json:"covered"`
+	ConflictReason    string `json:"conflict_reason"`
+}
+
+type RuntimeSnapshotStore interface {
+	ValidateRuntimeSnapshot(world.PlayerPersistenceSnapshot) error
+	SaveRuntimeSnapshot(context.Context, SaveRuntimeSnapshotRequest) (SaveRuntimePlayerResult, error)
+}
+
+type SupabaseHTTPError struct {
+	Operation  string
+	StatusCode int
+	Status     string
+}
+
+type CharacterChangedDuringLoadError struct{}
+
+const (
+	runtimePlayerLoadMaxAttempts = 3
+	runtimePlayerLoadRetryBase   = 10 * time.Millisecond
+)
+
+func (CharacterChangedDuringLoadError) Error() string {
+	return "character changed during load"
+}
+
+func (CharacterChangedDuringLoadError) Timeout() bool   { return false }
+func (CharacterChangedDuringLoadError) Temporary() bool { return true }
+
+func (err *SupabaseHTTPError) Error() string {
+	return fmt.Sprintf("supabase %s failed: %s", err.Operation, err.Status)
 }
 
 type characterSkillRow struct {
@@ -88,6 +140,10 @@ type characterLearnedMagicMarkRow struct {
 
 type saveRuntimeCharacterStatePayload struct {
 	CharacterID               string                             `json:"p_character_id"`
+	PersistenceRevision       int64                              `json:"p_persistence_revision"`
+	ExpectedPersistedRevision int64                              `json:"p_expected_persisted_revision"`
+	PersistenceLineageID      string                             `json:"p_persistence_lineage_id"`
+	PersistenceSnapshotDigest string                             `json:"p_persistence_snapshot_digest"`
 	ZoneID                    string                             `json:"p_zone_id"`
 	PositionX                 float64                            `json:"p_position_x"`
 	PositionY                 float64                            `json:"p_position_y"`
@@ -177,6 +233,7 @@ func NewSupabaseCharacterStore(baseURL string, anonKey string) *SupabaseCharacte
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
+		loadRetryWait: waitForRuntimePlayerLoadRetry,
 	}
 }
 
@@ -207,47 +264,110 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 	characterID string,
 	accessToken string,
 ) (*world.RuntimePlayer, error) {
+	result, err := store.LoadRuntimePlayerWithRevision(ctx, characterID, accessToken)
+	if err != nil {
+		return nil, err
+	}
+	return result.Player, nil
+}
+
+func (store *SupabaseCharacterStore) LoadRuntimePlayerWithRevision(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) (LoadedRuntimePlayer, error) {
 	characterID = strings.TrimSpace(characterID)
 	accessToken = strings.TrimSpace(accessToken)
 	if characterID == "" {
-		return nil, errors.New("missing character id")
+		return LoadedRuntimePlayer{}, errors.New("missing character id")
 	}
 	if accessToken == "" {
-		return nil, errors.New("missing access token")
+		return LoadedRuntimePlayer{}, errors.New("missing access token")
 	}
 
+	for attempt := 1; attempt <= runtimePlayerLoadMaxAttempts; attempt++ {
+		result, consistent, err := store.loadRuntimePlayerOnce(ctx, characterID, accessToken)
+		if err != nil {
+			return LoadedRuntimePlayer{}, err
+		}
+		if consistent {
+			return result, nil
+		}
+		if attempt < runtimePlayerLoadMaxAttempts {
+			wait := store.loadRetryWait
+			if wait == nil {
+				wait = waitForRuntimePlayerLoadRetry
+			}
+			if err := wait(ctx, attempt); err != nil {
+				return LoadedRuntimePlayer{}, err
+			}
+		}
+	}
+	return LoadedRuntimePlayer{}, CharacterChangedDuringLoadError{}
+}
+
+func waitForRuntimePlayerLoadRetry(ctx context.Context, attempt int) error {
+	var randomByte [1]byte
+	if _, err := rand.Read(randomByte[:]); err != nil {
+		return err
+	}
+	delay := runtimePlayerLoadRetryBase +
+		time.Duration(randomByte[0])*runtimePlayerLoadRetryBase/255 +
+		time.Duration(max(0, attempt-1))*runtimePlayerLoadRetryBase
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (store *SupabaseCharacterStore) loadRuntimePlayerOnce(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) (LoadedRuntimePlayer, bool, error) {
 	characterRecord, err := store.loadCharacter(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 
 	skills, err := store.loadSkills(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 
 	equipmentRows, err := store.loadEquipment(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 
 	inventoryRows, err := store.loadInventory(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 
 	characterMagic, err := store.loadMagic(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 	quests, err := store.loadQuestProgress(ctx, characterID, accessToken)
 	if err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
+	}
+	endingRevision, err := store.loadCharacterRevision(ctx, characterID, accessToken)
+	if err != nil {
+		return LoadedRuntimePlayer{}, false, err
+	}
+	if endingRevision != characterRecord.PersistenceRevision {
+		return LoadedRuntimePlayer{}, false, nil
 	}
 
 	stats := character.NewBasePlayerStats()
 	if err := applySkillRows(&stats.Skills, skills); err != nil {
-		return nil, err
+		return LoadedRuntimePlayer{}, false, err
 	}
 
 	characterLevel := character.Progress{
@@ -272,27 +392,30 @@ func (store *SupabaseCharacterStore) LoadRuntimePlayer(
 
 	fmt.Printf("Loaded character %s with %d skills, %d equipment items, %d inventory items, %d magic paths, and %d quests\n",
 		characterRecord.Name, len(skills), len(equipmentRows), len(inventoryRows), len(characterMagic.Paths), len(quests))
-	return &world.RuntimePlayer{
-		PlayerID:       characterRecord.ID,
-		Name:           characterRecord.Name,
-		CharacterLevel: characterLevel,
-		ZoneID:         characterRecord.ZoneID,
-		Position: world.Position{
-			X: characterRecord.PositionX,
-			Y: characterRecord.PositionY,
+	return LoadedRuntimePlayer{
+		Player: &world.RuntimePlayer{
+			PlayerID:       characterRecord.ID,
+			Name:           characterRecord.Name,
+			CharacterLevel: characterLevel,
+			ZoneID:         characterRecord.ZoneID,
+			Position: world.Position{
+				X: characterRecord.PositionX,
+				Y: characterRecord.PositionY,
+			},
+			CurrentHP:                 characterRecord.CurrentHP,
+			CurrentMana:               characterRecord.CurrentMana,
+			Coins:                     characterRecord.Coins,
+			Stats:                     stats,
+			Equipment:                 equipment,
+			Inventory:                 inventory,
+			Magic:                     characterMagic,
+			MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
+			RunningDistanceRemainder:  characterRecord.RunningDistanceRemainder,
+			IsFirstLogin:              characterRecord.IsFirstLogin,
+			Quests:                    quests,
 		},
-		CurrentHP:                 characterRecord.CurrentHP,
-		CurrentMana:               characterRecord.CurrentMana,
-		Coins:                     characterRecord.Coins,
-		Stats:                     stats,
-		Equipment:                 equipment,
-		Inventory:                 inventory,
-		Magic:                     characterMagic,
-		MagicSpecializationPoints: characterRecord.MagicSpecializationPoints,
-		RunningDistanceRemainder:  characterRecord.RunningDistanceRemainder,
-		IsFirstLogin:              characterRecord.IsFirstLogin,
-		Quests:                    quests,
-	}, nil
+		PersistenceRevision: characterRecord.PersistenceRevision,
+	}, true, nil
 }
 
 func (store *SupabaseCharacterStore) AuthorizeCharacter(ctx context.Context, characterID, accessToken string) error {
@@ -308,32 +431,136 @@ func (store *SupabaseCharacterStore) AuthorizeCharacter(ctx context.Context, cha
 	return nil
 }
 
-func (store *SupabaseRuntimeCharacterSaver) SaveRuntimePlayer(
-	ctx context.Context,
-	player *world.RuntimePlayer,
+func (store *SupabaseRuntimeCharacterSaver) ValidateRuntimeSnapshot(
+	snapshot world.PlayerPersistenceSnapshot,
 ) error {
-	if player == nil {
-		return errors.New("missing player")
+	if snapshot.Revision < 0 || snapshot.PersistedRevision < 0 ||
+		snapshot.PersistedRevision > snapshot.Revision {
+		return errors.New("invalid persistence revision")
 	}
-	if strings.TrimSpace(player.PlayerID) == "" {
-		return errors.New("missing character id")
-	}
+	_, err := buildSaveRuntimeCharacterStatePayload(store.items, &snapshot.Player)
+	return err
+}
+
+func (store *SupabaseRuntimeCharacterSaver) SaveRuntimeSnapshot(
+	ctx context.Context,
+	request SaveRuntimeSnapshotRequest,
+) (SaveRuntimePlayerResult, error) {
 	if store == nil || strings.TrimSpace(store.serviceRoleKey) == "" {
-		return errors.New("missing service role key")
+		return SaveRuntimePlayerResult{}, errors.New("missing service role key")
+	}
+	if err := store.ValidateRuntimeSnapshot(request.Snapshot); err != nil {
+		return SaveRuntimePlayerResult{}, err
+	}
+	if request.ExpectedPersistedRevision < 0 ||
+		request.ExpectedPersistedRevision > request.Snapshot.Revision {
+		return SaveRuntimePlayerResult{}, errors.New("invalid expected persistence revision")
+	}
+	if !validPersistenceLineageID(request.LineageID) {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence lineage id")
 	}
 
-	payload, err := buildSaveRuntimeCharacterStatePayload(store.items, player)
+	payload, err := buildSaveRuntimeCharacterStatePayload(store.items, &request.Snapshot.Player)
 	if err != nil {
-		return err
+		return SaveRuntimePlayerResult{}, err
+	}
+	digest, err := persistenceSnapshotDigest(payload)
+	if err != nil {
+		return SaveRuntimePlayerResult{}, err
+	}
+	payload.PersistenceRevision = request.Snapshot.Revision
+	payload.ExpectedPersistedRevision = request.ExpectedPersistedRevision
+	payload.PersistenceLineageID = request.LineageID
+	payload.PersistenceSnapshotDigest = digest
+
+	var resultRows []json.RawMessage
+	if err := store.rpc(ctx, "save_runtime_character_state", payload, &resultRows); err != nil {
+		return SaveRuntimePlayerResult{}, err
+	}
+	if len(resultRows) != 1 {
+		return SaveRuntimePlayerResult{}, fmt.Errorf(
+			"decode supabase save_runtime_character_state response: expected one row, got %d",
+			len(resultRows),
+		)
+	}
+	result, err := decodeSaveRuntimePlayerResult(resultRows[0])
+	if err != nil {
+		return SaveRuntimePlayerResult{}, err
+	}
+	if result.PersistedRevision < 0 ||
+		(result.Applied && !result.Covered) ||
+		(result.Applied && result.PersistedRevision != request.Snapshot.Revision) ||
+		(result.Covered && result.PersistedRevision < request.Snapshot.Revision) ||
+		(result.Covered && result.ConflictReason != "") ||
+		(!result.Covered && !knownPersistenceConflictReason(result.ConflictReason)) {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC result")
 	}
 
-	if err := store.rpc(ctx, "save_runtime_character_state", payload); err != nil {
-		return err
+	fmt.Printf(
+		"Saved character %s revision %d with %d skills, %d equipment items, %d inventory items, and %d magic paths\n",
+		request.Snapshot.Player.Name,
+		request.Snapshot.Revision,
+		len(payload.Skills),
+		len(payload.Equipment),
+		len(payload.Inventory),
+		len(payload.MagicPaths),
+	)
+	return result, nil
+}
+
+func decodeSaveRuntimePlayerResult(row json.RawMessage) (SaveRuntimePlayerResult, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(row, &fields); err != nil {
+		return SaveRuntimePlayerResult{}, fmt.Errorf("decode persistence RPC result row: %w", err)
+	}
+	required := []string{"persisted_revision", "applied", "covered", "conflict_reason"}
+	if len(fields) != len(required) {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC result shape")
+	}
+	for _, field := range required {
+		if _, ok := fields[field]; !ok {
+			return SaveRuntimePlayerResult{}, fmt.Errorf(
+				"invalid persistence RPC result shape: missing %s",
+				field,
+			)
+		}
+	}
+	for _, field := range required[:3] {
+		if bytes.Equal(bytes.TrimSpace(fields[field]), []byte("null")) {
+			return SaveRuntimePlayerResult{}, fmt.Errorf(
+				"invalid persistence RPC result shape: null %s",
+				field,
+			)
+		}
 	}
 
-	fmt.Printf("Saved character %s with %d skills, %d equipment items, %d inventory items, and %d magic paths\n",
-		player.Name, len(payload.Skills), len(payload.Equipment), len(payload.Inventory), len(payload.MagicPaths))
-	return nil
+	var result SaveRuntimePlayerResult
+	if err := json.Unmarshal(fields["persisted_revision"], &result.PersistedRevision); err != nil {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC persisted revision")
+	}
+	if err := json.Unmarshal(fields["applied"], &result.Applied); err != nil {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC applied value")
+	}
+	if err := json.Unmarshal(fields["covered"], &result.Covered); err != nil {
+		return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC covered value")
+	}
+	if !bytes.Equal(bytes.TrimSpace(fields["conflict_reason"]), []byte("null")) {
+		if err := json.Unmarshal(fields["conflict_reason"], &result.ConflictReason); err != nil {
+			return SaveRuntimePlayerResult{}, errors.New("invalid persistence RPC conflict reason")
+		}
+	}
+	return result, nil
+}
+
+func knownPersistenceConflictReason(reason string) bool {
+	switch reason {
+	case "equal_revision_digest_mismatch",
+		"different_lineage_stale_revision",
+		"different_lineage_base_mismatch":
+		return true
+	default:
+		return false
+	}
 }
 
 func (store *SupabaseCharacterStore) loadCharacter(
@@ -347,7 +574,7 @@ func (store *SupabaseCharacterStore) loadCharacter(
 		"characters",
 		url.Values{
 			"id":     []string{"eq." + characterID},
-			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,coins,magic_specialization_points,running_distance_remainder,is_first_login"},
+			"select": []string{"id,name,zone_id,position_x,position_y,level,current_experience,current_hp,current_mana,coins,magic_specialization_points,running_distance_remainder,is_first_login,persistence_revision"},
 			"limit":  []string{"1"},
 		},
 		accessToken,
@@ -361,6 +588,33 @@ func (store *SupabaseCharacterStore) loadCharacter(
 	}
 
 	return rows[0], nil
+}
+
+func (store *SupabaseCharacterStore) loadCharacterRevision(
+	ctx context.Context,
+	characterID string,
+	accessToken string,
+) (int64, error) {
+	var rows []struct {
+		PersistenceRevision int64 `json:"persistence_revision"`
+	}
+	if err := store.get(
+		ctx,
+		"characters",
+		url.Values{
+			"id":     []string{"eq." + characterID},
+			"select": []string{"persistence_revision"},
+			"limit":  []string{"1"},
+		},
+		accessToken,
+		&rows,
+	); err != nil {
+		return 0, err
+	}
+	if len(rows) != 1 || rows[0].PersistenceRevision < 0 {
+		return 0, errors.New("character persistence revision is unavailable")
+	}
+	return rows[0].PersistenceRevision, nil
 }
 
 func (store *SupabaseCharacterStore) loadSkills(
@@ -570,6 +824,7 @@ func (store *SupabaseRuntimeCharacterSaver) rpc(
 	ctx context.Context,
 	functionName string,
 	payload any,
+	destination any,
 ) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -584,7 +839,6 @@ func (store *SupabaseRuntimeCharacterSaver) rpc(
 
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Prefer", "return=minimal")
 	request.Header.Set("apikey", store.serviceRoleKey)
 	request.Header.Set("Authorization", "Bearer "+store.serviceRoleKey)
 
@@ -595,10 +849,80 @@ func (store *SupabaseRuntimeCharacterSaver) rpc(
 	defer response.Body.Close()
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("supabase %s rpc failed: %s", functionName, response.Status)
+		return &SupabaseHTTPError{
+			Operation:  functionName + " rpc",
+			StatusCode: response.StatusCode,
+			Status:     response.Status,
+		}
 	}
-
+	limited := io.LimitReader(response.Body, 8*1024+1)
+	body, err = io.ReadAll(limited)
+	if err != nil {
+		return fmt.Errorf("read supabase %s response: %w", functionName, err)
+	}
+	if len(body) > 8*1024 {
+		return fmt.Errorf("supabase %s response exceeds 8192 bytes", functionName)
+	}
+	if err := json.Unmarshal(body, destination); err != nil {
+		return fmt.Errorf("decode supabase %s response: %w", functionName, err)
+	}
 	return nil
+}
+
+func persistenceSnapshotDigest(payload saveRuntimeCharacterStatePayload) (string, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("marshal canonical persistence payload: %w", err)
+	}
+	var canonicalFields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &canonicalFields); err != nil {
+		return "", fmt.Errorf("decode canonical persistence payload: %w", err)
+	}
+	delete(canonicalFields, "p_persistence_revision")
+	delete(canonicalFields, "p_expected_persisted_revision")
+	delete(canonicalFields, "p_persistence_lineage_id")
+	delete(canonicalFields, "p_persistence_snapshot_digest")
+	canonical, err := json.Marshal(canonicalFields)
+	if err != nil {
+		return "", fmt.Errorf("marshal canonical persistence fields: %w", err)
+	}
+	digest := sha256.Sum256(canonical)
+	return fmt.Sprintf("%x", digest[:]), nil
+}
+
+func newPersistenceLineageID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	value[6] = (value[6] & 0x0f) | 0x40
+	value[8] = (value[8] & 0x3f) | 0x80
+	return fmt.Sprintf(
+		"%08x-%04x-%04x-%04x-%012x",
+		value[0:4],
+		value[4:6],
+		value[6:8],
+		value[8:10],
+		value[10:16],
+	), nil
+}
+
+func validPersistenceLineageID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for index, char := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func applySkillRows(skills *character.Skills, rows []characterSkillRow) error {

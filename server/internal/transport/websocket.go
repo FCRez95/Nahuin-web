@@ -17,6 +17,12 @@ import (
 const clientWriterCleanupTimeout = 12 * time.Second
 
 func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.beginSession() {
+		http.Error(w, "server is shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.endSession()
+
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: []string{"*"},
 	})
@@ -26,17 +32,28 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	client := s.RegisterClient(conn)
 
-	ctx := context.Background()
+	ctx, cancelSession := context.WithCancel(r.Context())
+	s.setClientSessionCancel(client, cancelSession)
+	if s.shuttingDown.Load() {
+		cancelSession()
+	}
+	defer cancelSession()
 	defer func() {
+		playerID, authorized, ticket, transferred := s.persistenceBindingDetails(client)
 		playerID, wasActive := s.UnregisterClient(client)
 		if wasActive {
-			player, removed := s.State.RemovePlayer(playerID)
-			if removed && world.IsOnlinePlayerZone(player.ZoneID) {
+			snapshot, removed := s.State.RemovePlayerForPersistence(playerID)
+			if removed && authorized && !transferred && s.PersistenceCoordinator != nil {
+				if err := s.PersistenceCoordinator.DetachOnline(ticket, snapshot); err != nil {
+					log.Printf("detach persistence ownership failed: %v", err)
+				}
+			}
+			if removed && world.IsOnlinePlayerZone(snapshot.Player.ZoneID) {
 				s.BroadcastJSONToZone(
-					player.ZoneID,
+					snapshot.Player.ZoneID,
 					protocol.BuildPlayerLeftMessage(
-						player.PlayerID,
-						player.ZoneID,
+						snapshot.Player.PlayerID,
+						snapshot.Player.ZoneID,
 					),
 				)
 			}
@@ -69,7 +86,17 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf("read error: %v", err)
 			return
 		}
+		if s.shuttingDown.Load() {
+			return
+		}
 
+		mutationAdmitted := false
+		if messageCanMutateDurableState(msg.Type) {
+			if !s.beginMutation() {
+				return
+			}
+			mutationAdmitted = true
+		}
 		switch msg.Type {
 		case "ping":
 			err = s.EnqueueJSON(client, protocol.Message{Type: "pong"})
@@ -113,10 +140,33 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 				Payload: msg.Payload,
 			})
 		}
+		if mutationAdmitted {
+			s.endMutation()
+		}
 
 		if err != nil {
 			log.Printf("message enqueue error: %v", err)
 			return
 		}
+	}
+}
+
+func messageCanMutateDurableState(messageType string) bool {
+	switch messageType {
+	case "advance_rookguard_stage",
+		"accept_quest",
+		"perform_npc_action",
+		"buy_from_merchant",
+		"sell_to_merchant",
+		"complete_quest",
+		"player_position",
+		"pickup_loot",
+		"perform_item_action",
+		"spend_magic_specialization_point",
+		"create_spell",
+		"spell_cast":
+		return true
+	default:
+		return false
 	}
 }

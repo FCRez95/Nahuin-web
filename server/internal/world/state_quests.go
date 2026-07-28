@@ -129,8 +129,10 @@ func (s *State) AcceptPlayerQuest(
 	if err := character.AddInventoryQuantities(&candidateInventory, additions); err != nil {
 		return QuestAcceptanceResult{}, fmt.Errorf("add quest acceptance items: %w", err)
 	}
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	player.Inventory = candidateInventory
 	player.Quests = append(player.Quests, copyQuestProgress(progress))
+	s.AdvancePlayerPersistenceRevisionLocked(player)
 	return QuestAcceptanceResult{
 		Progress:      copyQuestProgress(progress),
 		GrantedItems:  append([]character.InventoryItem{}, granted...),
@@ -174,7 +176,11 @@ func (s *State) ApplyPlayerQuestActionFacts(
 	if err != nil {
 		return nil, err
 	}
-	player.Quests = candidate
+	if len(applications) > 0 {
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		player.Quests = candidate
+		s.AdvancePlayerPersistenceRevisionLocked(player)
+	}
 	return copyEventApplications(applications), nil
 }
 
@@ -222,6 +228,7 @@ func (s *State) CompletePlayerQuest(
 	if err := questflow.ValidateCompletionTransition(definition, progress, completed); err != nil {
 		return QuestCompletionResult{}, err
 	}
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	character.AwardCharacterXP(&player.CharacterLevel, definition.RewardExperience)
 	newlyLearned := false
 	if definition.RewardLearnedSkill != "" {
@@ -232,6 +239,7 @@ func (s *State) CompletePlayerQuest(
 		}
 	}
 	player.Quests[questIndex] = completed
+	s.AdvancePlayerPersistenceRevisionLocked(player)
 	return questCompletionResult(player, completed, definition, definition.RewardExperience, true, newlyLearned), nil
 }
 

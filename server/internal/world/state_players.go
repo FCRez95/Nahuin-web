@@ -99,6 +99,9 @@ type RuntimePlayer struct {
 	PreparedSpell             *magic.PreparedSpell      `json:"-"`
 	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
 	Quests                    []character.QuestProgress `json:"-"`
+	persistenceRevision       int64
+	persistedRevision         int64
+	persistenceDirtySince     time.Time
 }
 
 func BuildDevPlayer() *RuntimePlayer {
@@ -177,10 +180,17 @@ func (s *State) MovePlayerToZone(
 		return result
 	}
 
+	durableChanged := player.ZoneID != nextZoneID || player.Position != position
+	if durableChanged {
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
 	player.ZoneID = nextZoneID
 	player.Position = position
 	player.SelectedTargetID = ""
 	player.LastPositionUnix = time.Now().UnixMilli()
+	if durableChanged {
+		s.AdvancePlayerPersistenceRevisionLocked(player)
+	}
 
 	result.Accepted = true
 	result.Player = copyRuntimePlayer(player)
@@ -265,6 +275,9 @@ func (s *State) UpdatePlayerPosition(
 	}
 
 	distance := DistanceBetween(player.Position, position)
+	if distance > 0 {
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
 	player.Position = position
 	player.LastPositionUnix = now
 
@@ -296,6 +309,9 @@ func (s *State) UpdatePlayerPosition(
 			player.Quests = candidate
 			applications = changed
 		}
+	}
+	if distance > 0 {
+		s.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
 	result.Accepted = true
@@ -537,8 +553,14 @@ func (s *State) BeginPlayerSpellCreation(
 		manaSpent = player.CurrentMana
 	}
 
+	if manaSpent > 0 {
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
 	player.CurrentMana -= manaSpent
 	player.PreparedSpell = nil
+	if manaSpent > 0 {
+		s.AdvancePlayerPersistenceRevisionLocked(player)
+	}
 
 	characterMagic := magic.CopyCharacterMagicState(player.Magic)
 	magicLevel := 0
@@ -573,11 +595,19 @@ func (s *State) FailPlayerSpellCreation(
 		backlashDamage = 0
 	}
 
-	player.CurrentHP -= backlashDamage
-	if player.CurrentHP < 0 {
-		player.CurrentHP = 0
+	nextHP := player.CurrentHP - backlashDamage
+	if nextHP < 0 {
+		nextHP = 0
 	}
+	if nextHP != player.CurrentHP {
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+	}
+	previousHP := player.CurrentHP
+	player.CurrentHP = nextHP
 	player.PreparedSpell = nil
+	if player.CurrentHP != previousHP {
+		s.AdvancePlayerPersistenceRevisionLocked(player)
+	}
 
 	return SpellCreationFailureResult{
 		PlayerFound:    true,

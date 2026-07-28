@@ -120,9 +120,13 @@ func (c *Client) completeWriter(err error) {
 		c.deliveryMu.Lock()
 		c.writerErr = err
 		done := c.writerDone
+		cancelSession := c.sessionCancel
 		c.deliveryMu.Unlock()
 
 		close(done)
+		if cancelSession != nil {
+			cancelSession()
+		}
 	})
 }
 

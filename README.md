@@ -65,15 +65,15 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Player target selection and server-ticked auto attacks.
 - Spell preparation and casting for the currently implemented magic slice.
 - Loot container creation, pickup, inventory, equipment, character refresh, XP, skill level, and character level events.
-- Supabase persistence for durable character runtime state when the player explicitly saves and leaves.
+- Revisioned Supabase persistence with staggered autosave, bounded retries, abrupt-disconnect snapshots, save-and-leave acknowledgement, and graceful shutdown draining.
 - Go tests around transport/session behavior, world state rules, map validation, persistence mapping, protocol snapshots, combat, and magic progression.
 
 ## What Is Planned Or Incomplete
 
 - A production deployment pipeline.
 - Durable world state beyond character save data.
-- Crash-safe autosave or periodic save checkpoints.
 - Reconnect/resume support.
+- Durable recovery of a terminal conflicting branch after process restart.
 - Load testing and capacity targets.
 - Horizontal scaling or multi-zone sharding.
 - Structured observability, metrics, tracing, and frontend error reporting.
@@ -121,7 +121,7 @@ SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` enables authoritative quest acceptance and is a server-only secret. Never place it in `client/.env.local` or expose it through a `VITE_` variable.
+The server starts authenticated persistent gameplay only when the URL, anonymous key, and server-only service-role key are all present. With none of them it runs in development-only mode; a partial set is a startup error. Never place `SUPABASE_SERVICE_ROLE_KEY` in `client/.env.local` or expose it through a `VITE_` variable.
 
 More setup detail is in [docs/development.md](docs/development.md).
 
@@ -156,6 +156,6 @@ There are currently no browser automation tests or load tests.
 
 ## Known Limitations
 
-This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, writes character state only through explicit save flows, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
 
 Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.

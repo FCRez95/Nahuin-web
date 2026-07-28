@@ -53,7 +53,8 @@ Responsibilities:
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
 - Broadcast updates to clients, usually scoped by zone.
-- Save one complete detached runtime snapshot through the service role only when `save_and_leave_world` succeeds.
+- Advance a world-locked persistence revision for every accepted durable player mutation.
+- Persist dirty players through one bounded coordinator for autosave, explicit leave, abrupt disconnect, online-conflict quarantine, and graceful shutdown.
 
 The server currently runs as a single process with one in-memory world.
 
@@ -72,7 +73,7 @@ Supabase provides:
 - `character_quests` and `character_quest_requirements`, including the accepted requirement count/order snapshot.
 - Row level security policies so authenticated users can read and mutate only their own character data.
 - Browser-appropriate RPCs such as `mark_character_first_login_seen`.
-- The service-role-only `save_runtime_character_state` RPC, which replaces the complete durable character projection in one transaction. Historical quest-mutation RPCs remain physically present but their service-role execution is revoked.
+- The service-role-only versioned `save_runtime_character_state` RPC, which compares revision, expected base, process lineage, and canonical snapshot digest before replacing the complete durable character projection in one transaction. Historical quest-mutation RPCs remain physically present but their service-role execution is revoked.
 
 Supabase is not used as the realtime world-state engine. It is the durable backing store for character state.
 
@@ -175,7 +176,7 @@ The client sends player position updates at most every 150 ms and only after a m
 
 Action dialogues are authored separately from quest dialogues even though both render through the same `ConversationModal`. Opening any NPC conversation uses `interact_npc`, performs the ordinary NPC-interaction quest fact, and resolves a typed server-authored payload. Choosing an action sends a second `perform_npc_action` intent containing only a request ID, NPC ID, and canonical action ID; it never contains a player ID, HP amount, target HP, or spell.
 
-`world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, emit quest/skill facts, or write persistence. Failures return only to the requester. Success is broadcast to the current online zone so all clients update the healed player's vitals, while request/player/NPC/action correlation permits only the originating browser conversation to advance. Save-and-leave is the existing durability boundary for the resulting current HP.
+`world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, or emit quest/skill facts. Nonzero healing advances the player's persistence revision under that lock but performs no database I/O in the gameplay handler. Failures return only to the requester. Success is broadcast to the current online zone so all clients update the healed player's vitals, while request/player/NPC/action correlation permits only the originating browser conversation to advance. Autosave or a final lifecycle snapshot makes the resulting current HP durable.
 
 Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. A private `item_action_succeeded` returns both the local player snapshot and complete Character Summary for direct reconciliation; failures return a closed, correlated reason. Successful potion use additionally emits only item identity, restored life, and current/max HP to other players in the same zone through `player_item_effect_applied`. Inventory and request identity are never broadcast.
 
@@ -265,15 +266,17 @@ Lairs, monsters, slots, and deadlines are not protocol fields and are not persis
 
 Supabase stores durable character records including non-negative coins, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals.
 
-Authenticated entry loads the character with the player's access token under RLS and records `Client.PersistenceAuthorized` only after the returned identity and accepted quest snapshots match the bound player and current immutable content registry. Legacy string-form entry can render existing development state but cannot invoke quest or character persistence.
+Authenticated entry authorizes before claiming the character binding, revision-fences the multi-request Supabase load, reserves coordinator capacity before world visibility, initializes both world persistence watermarks from the loaded revision, and records `Client.PersistenceAuthorized` only after activation. Legacy string-form entry can render existing development state but cannot invoke character persistence.
 
-Online quest and item-action state is memory-authoritative. Quest acceptance snapshots every canonical requirement ID, required count, and sequence index into `RuntimePlayer.Quests`. Movement, combat, and NPC interaction produce server-only action facts; the Go quest-flow layer validates and applies them under the existing world lock. Acceptance and completion are idempotent within the live session, and completion applies its item, character-XP, and learned-skill effects to that same runtime player. Equip, unequip, potion use, loot pickup, and trading likewise change only the live runtime player. None of these gameplay operations writes to Supabase.
+Online quest and item-action state is memory-authoritative. Quest acceptance snapshots every canonical requirement ID, required count, and sequence index into `RuntimePlayer.Quests`. Movement, combat, and NPC interaction produce server-only action facts; the Go quest-flow layer validates and applies them under the existing world lock. Acceptance and completion are idempotent within the live session, and completion applies its item, character-XP, and learned-skill effects to that same runtime player. Equip, unequip, potion use, loot pickup, and trading likewise change the live runtime player. Successful durable mutations advance one revision under the same lock; they never perform database I/O.
 
 The Character Menu obtains a bearer-authorized point-in-time summary from the live `world.State` player every time it opens. This exposes current unsaved quests, skills, inventory, and coins without copying private coin balances into shared player snapshots or polling after ordinary progress. The requester-only Shop Keeper interaction and trade responses also carry the authoritative current balance and inventory. `skill_level_up` remains a lower-frequency exception: it identifies the changed skill and level, updates Running prediction immediately, and retains the existing Character/Magic summary refreshes.
 
-Save-and-leave is the only online durability boundary. Item actions and merchant trades update only the in-memory player until that boundary. The server first detaches the player so no further gameplay mutation can race the snapshot, validates the complete projection, and calls `save_runtime_character_state` once. That database transaction atomically replaces character scalars including current life, coins, skills, equipment, inventory, magic, every quest/requirement, fractional quest distance, and Running remainder. On a definite failure the exact detached snapshot is reattached; on success the session is released.
+The persistence coordinator polls online revision status on staggered 30-second phases, allows one in-flight save per player and four globally by default, coalesces to the newest complete snapshot, and retries transient failures with bounded exponential backoff and jitter. Explicit leave atomically removes the player and waits up to 25 seconds for its required revision; a live transient failure restores the exact snapshot. Abrupt disconnect and graceful shutdown transfer the atomically removed final snapshot to the same coordinator.
 
-Here, “atomic” describes the fields committed within one database transaction. It does not order overlapping requests. If a save times out or loses its connection, a later successful save does not prove the older in-flight request cannot commit stale state afterward because there is no persisted revision, compare-and-swap check, or session epoch. Unexpected disconnect and process crash do not save, so all progress since the last confirmed save-and-leave may be lost. Online checkpoints, ordered recovery, autosave, and multi-process ownership are deferred to a future **Durable Online Quest Progress and Session Recovery** ExecPlan.
+Each save carries the immutable revision, the coordinator's expected database revision, a runtime-generation lineage UUID, and a SHA-256 digest of every persisted field, including durable quest and elemental-mark timestamps. PostgreSQL locks the character row and either applies, idempotently covers, or explicitly conflicts the snapshot. A delayed request therefore cannot overwrite a newer accepted revision. A permanent online conflict removes the player, closes the session, and retains a terminal in-process reservation rather than permitting knowingly non-durable play.
+
+Gate P remains a single-authoritative-process design. The database fencing chooses one crash-overlapping branch but does not merge it, persist the losing in-memory branch, or provide distributed ownership leases. Resumable sessions, replay, and multi-process ownership remain later roadmap stages.
 
 ## Zones And Visibility
 
@@ -296,7 +299,7 @@ Current assumptions:
 - A 100 ms server tick is enough for thirty stable lair-slot lookups, monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
 - Broadcasting full monster snapshots on monster-state changes is acceptable for small zones.
-- Supabase runtime saves happen only on explicit save-and-leave, not on quest completion, movement, combat, or each tick.
+- Supabase runtime saves are staggered per dirty player and final lifecycle snapshot, not synchronously on each quest, movement, or combat mutation.
 - Quest reward idempotence is guaranteed only inside this one authoritative process; distributed ownership and cross-process reconciliation are not implemented.
 
 Scaling risks:

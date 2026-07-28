@@ -82,8 +82,10 @@ func (s *State) SpendMagicSpecializationPoint(
 			return result
 		}
 
+		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		path.Depth++
 		player.MagicSpecializationPoints--
+		s.AdvancePlayerPersistenceRevisionLocked(player)
 		result.Spent = true
 		result.Deepened = true
 		result.SpecializationPoints = player.MagicSpecializationPoints
@@ -96,8 +98,10 @@ func (s *State) SpendMagicSpecializationPoint(
 		SpecializationMarkID: specializationMarkID,
 		Depth:                magic.TierSpecialization,
 	}
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	player.Magic.Paths = append(player.Magic.Paths, path)
 	player.MagicSpecializationPoints--
+	s.AdvancePlayerPersistenceRevisionLocked(player)
 	result.Spent = true
 	result.Unlocked = true
 	result.SpecializationPoints = player.MagicSpecializationPoints

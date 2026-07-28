@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"nahuin/server/internal/combat"
 	"nahuin/server/internal/interaction"
 	"nahuin/server/internal/magic"
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
@@ -217,19 +217,6 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	))
 }
 
-func (s *Server) persistRuntimePlayerSnapshot(ctx context.Context, client *Client, persistenceSnapshot world.RuntimePlayer) error {
-	if err := s.requirePersistenceAuthorization(client, persistenceSnapshot.PlayerID); err != nil {
-		return err
-	}
-	if s.CharacterSaver == nil {
-		return fmt.Errorf("character saver is not configured")
-	}
-	if err := world.ValidateRuntimePlayerSnapshot(s.Content, &persistenceSnapshot); err != nil {
-		return fmt.Errorf("invalid runtime snapshot: %w", err)
-	}
-	return s.CharacterSaver.SaveRuntimePlayer(ctx, &persistenceSnapshot)
-}
-
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
 	var playerID string
 
@@ -270,15 +257,62 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
 	}
 
+	if s.PersistenceCoordinator != nil && s.CharacterAuthorizer == nil {
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+	}
+	if s.CharacterAuthorizer != nil {
+		if err := s.CharacterAuthorizer.AuthorizeCharacter(
+			ctx,
+			payload.CharacterID,
+			payload.AccessToken,
+		); err != nil {
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("unauthorized"))
+		}
+		if s.PersistenceCoordinator == nil {
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+		}
+	}
+
 	if !s.TrySetClientPlayerID(client, payload.CharacterID) {
 		return s.rejectDuplicatePlayerSession(client)
 	}
+	if s.PersistenceCoordinator != nil {
+		if err := s.PersistenceCoordinator.ResolveBeforeEntry(payload.CharacterID); err != nil {
+			s.ReleaseClientPlayerID(client)
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is pending"))
+		}
+	}
 
-	player, err := s.CharacterLoader.LoadRuntimePlayer(ctx, payload.CharacterID, payload.AccessToken)
+	loadedRevision := int64(0)
+	var player *world.RuntimePlayer
+	var err error
+	if loader, ok := s.CharacterLoader.(VersionedCharacterLoader); ok {
+		loaded, loadErr := loader.LoadRuntimePlayerWithRevision(
+			ctx,
+			payload.CharacterID,
+			payload.AccessToken,
+		)
+		if loadErr != nil {
+			err = loadErr
+		} else {
+			player = loaded.Player
+			loadedRevision = loaded.PersistenceRevision
+		}
+	} else {
+		player, err = s.CharacterLoader.LoadRuntimePlayer(
+			ctx,
+			payload.CharacterID,
+			payload.AccessToken,
+		)
+	}
 	if err != nil {
 		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world failed. character=%s reason=%v", payload.CharacterID, err)
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage(err.Error()))
+	}
+	if s.shuttingDown.Load() {
+		s.ReleaseClientPlayerID(client)
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("server is shutting down"))
 	}
 
 	if player == nil || player.PlayerID != strings.TrimSpace(payload.CharacterID) {
@@ -289,16 +323,50 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		s.ReleaseClientPlayerID(client)
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"))
 	}
-	if !s.authorizeClientPersistence(client, player.PlayerID, payload.AccessToken) {
-		s.ReleaseClientPlayerID(client)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
+
+	var persistenceTicket persistence.PersistenceTicket
+	if s.PersistenceCoordinator != nil {
+		persistenceTicket, err = s.PersistenceCoordinator.ReserveEntry(
+			player.PlayerID,
+			loadedRevision,
+		)
+		if err != nil {
+			s.ReleaseClientPlayerID(client)
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+		}
+		if err := s.State.InitializePlayerPersistence(player, loadedRevision); err != nil {
+			_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
+			s.ReleaseClientPlayerID(client)
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+		}
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
 	s.State.AddOrUpdatePlayer(player)
+	if s.PersistenceCoordinator != nil {
+		if err := s.PersistenceCoordinator.ActivateEntry(persistenceTicket); err != nil {
+			_, _ = s.State.RemovePlayerForPersistence(player.PlayerID)
+			_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
+			s.ReleaseClientPlayerID(client)
+			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+		}
+	}
+	if s.PersistenceCoordinator != nil && !s.authorizeClientPersistence(
+		client, player.PlayerID, payload.AccessToken, persistenceTicket,
+	) {
+		if frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID); removed &&
+			s.PersistenceCoordinator != nil {
+			_ = s.PersistenceCoordinator.DetachOnline(persistenceTicket, frozen)
+		}
+		s.ReleaseClientPlayerID(client)
+		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
+	}
 	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
 	snapshot, err := protocol.BuildWorldSnapshot(s.Content, player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), s.State.NPCCopiesInZone(player.ZoneID), player, otherPlayers)
 	if err != nil {
-		_, _ = s.State.RemovePlayer(player.PlayerID)
+		if frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID); removed &&
+			s.PersistenceCoordinator != nil {
+			_ = s.PersistenceCoordinator.DetachOnline(persistenceTicket, frozen)
+		}
 		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world snapshot invariant failed: %v", err)
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
@@ -377,37 +445,94 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 }
 
 func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) error {
-	playerID, _ := s.persistenceBinding(client)
+	playerID, authorized, ticket, _ := s.persistenceBindingDetails(client)
 	if playerID == "" {
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("player not in world"))
 	}
 
-	if s.CharacterSaver == nil {
-		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character saver is not configured"))
-	}
-
-	if s.requirePersistenceAuthorization(client, playerID) != nil {
+	if !authorized || s.requirePersistenceAuthorization(client, playerID) != nil {
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("persistence is not authorized"))
 	}
 
-	player, removed := s.State.RemovePlayer(playerID)
+	persistenceSnapshot, removed := s.State.RemovePlayerForPersistence(playerID)
 	if !removed {
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("player not found"))
 	}
 
-	if err := s.persistRuntimePlayerSnapshot(ctx, client, player); err != nil {
-		s.State.AddOrUpdatePlayer(&player)
-		log.Printf("save_and_leave_world failed. player=%s reason=%v", playerID, err)
-		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage(err.Error()))
+	if s.PersistenceCoordinator == nil {
+		_ = s.State.RestorePlayerFromPersistence(persistenceSnapshot)
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
+	}
+
+	leaveTicket, err := s.PersistenceCoordinator.BeginLeave(ticket, persistenceSnapshot)
+	if err != nil {
+		if restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot); restoreErr != nil {
+			_ = s.PersistenceCoordinator.DetachOnline(ticket, persistenceSnapshot)
+			s.ReleaseClientPlayerID(client)
+			client.RequestGracefulClose(
+				websocket.StatusInternalError,
+				"character persistence restore failed",
+			)
+			return nil
+		}
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
+	}
+	waitTimeout := s.PersistenceSaveAndLeaveTimeout
+	if waitTimeout <= 0 {
+		waitTimeout = persistence.DefaultRuntimePersistenceConfig().SaveAndLeaveTimeout
+	}
+	waitContext, cancelWait := context.WithTimeout(ctx, waitTimeout)
+	waitResult := s.PersistenceCoordinator.WaitLeave(waitContext, leaveTicket)
+	cancelWait()
+
+	switch waitResult.Outcome {
+	case persistence.LeaveWaitPersisted:
+		resolution := s.PersistenceCoordinator.ResolveLeave(
+			leaveTicket,
+			persistence.LeaveFallbackDetach,
+		)
+		if resolution.Outcome != persistence.LeaveAlreadyCompleted {
+			return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
+		}
+	case persistence.LeaveWaitTerminalFailure, persistence.LeaveWaitCancelled:
+		fallback := persistence.LeaveFallbackRestore
+		if s.shuttingDown.Load() || ctx.Err() != nil {
+			fallback = persistence.LeaveFallbackDetach
+		}
+		resolution := s.PersistenceCoordinator.ResolveLeave(
+			leaveTicket,
+			fallback,
+		)
+		switch resolution.Outcome {
+		case persistence.LeaveRestored:
+			return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
+		case persistence.LeaveAlreadyCompleted:
+			// The store acknowledgement won the timeout race.
+		case persistence.LeaveAlreadyDetached:
+			return nil
+		case persistence.LeaveTerminalReserved:
+			client.AbortDelivery(
+				errors.New("character persistence conflict"),
+				websocket.StatusInternalError,
+				"character persistence conflict",
+			)
+			return nil
+		default:
+			return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
+		}
+	case persistence.LeaveWaitDetached:
+		return nil
+	default:
+		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
 
 	s.ReleaseClientPlayerID(client)
-	if world.IsOnlinePlayerZone(player.ZoneID) {
-		s.BroadcastJSONToZone(player.ZoneID,
-			protocol.BuildPlayerLeftMessage(player.PlayerID, player.ZoneID),
+	if world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
+		s.BroadcastJSONToZone(
+			persistenceSnapshot.Player.ZoneID,
+			protocol.BuildPlayerLeftMessage(playerID, persistenceSnapshot.Player.ZoneID),
 		)
 	}
-
 	log.Printf("save_and_leave_world success. player=%s", playerID)
 	return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
 }

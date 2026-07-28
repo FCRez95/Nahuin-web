@@ -83,7 +83,13 @@ func (s *State) PerformNPCAction(
 		if amount < 0 {
 			amount = 0
 		}
+		if amount > 0 {
+			s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		}
 		player.CurrentHP += amount
+		if amount > 0 {
+			s.AdvancePlayerPersistenceRevisionLocked(player)
+		}
 		result.Healing = &NPCActionHealingResult{
 			Amount: amount, CurrentHP: player.CurrentHP, MaxHP: maxHP,
 		}

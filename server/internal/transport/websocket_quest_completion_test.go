@@ -2,13 +2,13 @@ package transport
 
 import (
 	"context"
-	"errors"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 
@@ -34,6 +34,24 @@ func (saver *blockingCharacterSaver) SaveRuntimePlayer(ctx context.Context, play
 	}
 }
 
+func (saver *blockingCharacterSaver) ValidateRuntimeSnapshot(world.PlayerPersistenceSnapshot) error {
+	return nil
+}
+
+func (saver *blockingCharacterSaver) SaveRuntimeSnapshot(
+	ctx context.Context,
+	request persistence.SaveRuntimeSnapshotRequest,
+) (persistence.SaveRuntimePlayerResult, error) {
+	if err := saver.SaveRuntimePlayer(ctx, &request.Snapshot.Player); err != nil {
+		return persistence.SaveRuntimePlayerResult{}, err
+	}
+	return persistence.SaveRuntimePlayerResult{
+		PersistedRevision: request.Snapshot.Revision,
+		Applied:           true,
+		Covered:           true,
+	}, nil
+}
+
 func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing.T) {
 	active := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
 	saver := &recordingCharacterSaver{}
@@ -41,12 +59,13 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	player.Quests = []character.QuestProgress{active}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	server.ValidatePlayerMovementSpeed = false
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()
+	markTestPlayerDirty(server, "player")
 
 	sendNPCInteraction(t, conn, "crys", content.NPCIDRookGuardCrys)
 	var information protocol.NPCInteractionStartedMessage
@@ -175,16 +194,17 @@ func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 
 func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	active := canonicalQuestProgress(content.QuestIDRookGuardFirstStepsBeyondStone)
-	saver := &recordingCharacterSaver{err: errors.New("database unavailable")}
+	saver := &recordingCharacterSaver{err: context.DeadlineExceeded}
 	player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	player.Quests = []character.QuestProgress{active}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()
+	markTestPlayerDirty(server, "player")
 
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{Type: "save_and_leave_world"}); err != nil {
 		t.Fatal(err)
@@ -208,11 +228,12 @@ func TestSaveAndLeaveDetachesBeforeSaverAndRejectsConcurrentMutation(t *testing.
 	player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()
+	markTestPlayerDirty(server, "player")
 
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{Type: "save_and_leave_world"}); err != nil {
 		t.Fatal(err)
@@ -238,13 +259,13 @@ func TestSaveAndLeaveDetachesBeforeSaverAndRejectsConcurrentMutation(t *testing.
 	}
 }
 
-func TestUnexpectedDisconnectDoesNotSaveRuntimeState(t *testing.T) {
+func TestUnexpectedDisconnectPersistsFinalRuntimeState(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
 	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
 		"player": validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition),
 	}}
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
@@ -260,11 +281,16 @@ func TestUnexpectedDisconnectDoesNotSaveRuntimeState(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	saver.mu.Lock()
-	defer saver.mu.Unlock()
-	if len(saver.snapshots) != 0 {
-		t.Fatal("unexpected disconnect invoked saver")
+	for time.Now().Before(deadline) {
+		saver.mu.Lock()
+		saved := len(saver.snapshots)
+		saver.mu.Unlock()
+		if saved == 1 {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
+	t.Fatal("unexpected disconnect did not persist exactly one final snapshot")
 }
 
 func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) {

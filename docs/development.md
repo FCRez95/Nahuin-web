@@ -31,10 +31,11 @@ NAHUIN_VALIDATE_PLAYER_SPEED=true
 Notes:
 
 - `ADDR` defaults to `0.0.0.0:8080`.
-- Supabase persistence is disabled when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are missing.
-- Complete save-and-leave persistence is disabled when `SUPABASE_SERVICE_ROLE_KEY` is missing. This key is server-only; never put it in `client/.env.local` or a `VITE_` variable.
+- URL, anonymous key, and service-role key must be configured together for authenticated persistent gameplay. No credentials selects development-only mode; a partial set fails startup.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only; never put it in `client/.env.local` or a `VITE_` variable.
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
+- Persistence defaults are a 30-second autosave interval, four concurrent saves, a five-second attempt timeout, four total attempts, a 25-second save-and-leave deadline, and 4096 tracked players. Override them with the `NAHUIN_PERSISTENCE_*` variables defined in `server/internal/persistence/runtime_config.go`.
 
 ### Client
 
@@ -116,7 +117,9 @@ The Crys/Quest 1 migration at `supabase/migrations/20260722010000_crys_quest_pro
 
 The later `supabase/migrations/20260722130000_save_and_leave_quest_journal.sql` migration folds the complete quest journal and Running remainder into `save_runtime_character_state`. Browser access tokens and RLS remain responsible for loading and authorizing a character. The full save RPC is a service-role-only write made by the Go server after an authenticated character binding; historical quest mutation RPCs are no longer used and have service-role execution revoked. Never expose the service-role key to the browser or call server persistence RPCs from client code.
 
-The merchant migration at `supabase/migrations/20260725020000_rookguard_merchant_coins.sql` adds a non-negative zero-default `characters.coins` balance and replaces the complete save RPC with its coin-bearing signature. Apply it before starting the matching merchant server. Coins and inventory change together in live memory when a trade succeeds, but both become durable only through the existing explicit save-and-leave transaction. The RPC remains service-role-only; never expose its credential or add immediate browser-side trade persistence.
+The merchant migration at `supabase/migrations/20260725020000_rookguard_merchant_coins.sql` adds a non-negative zero-default `characters.coins` balance. The Persistence Gate migration at `supabase/migrations/20260727230000_message_delivery_persistence_gate.sql` then adds revision, lineage, and digest fencing and replaces the public save RPC with its versioned result-bearing signature. Coins and inventory change together in live memory and become durable through periodic autosave or a final lifecycle snapshot. The RPC remains service-role-only.
+
+Inspect fixed-cardinality runtime persistence health at `GET /debug/persistence-metrics`. The endpoint reports dirty/pending/active counts, dirty age, attempts, retries, conflicts, terminal reservations, leave timeouts, and shutdown remainder without character IDs, lineages, digests, or snapshot contents.
 
 The current application flow expects Supabase configuration for login, signup, character creation, character selection, and entering the game from the UI. The server still has `/dev/player` support for development state creation, but the current browser router does not expose a polished no-auth demo route.
 
@@ -135,7 +138,7 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 9. Choose `No, thanks` once. The browser closes the conversation locally, sends no action command, and current HP does not change.
 10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, NPC ID, and `heal`; the server restores authoritative HP to its calculated maximum and publishes the new vitals to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
 11. Press Continue to close locally, then repeat healing at full HP. The repeated action succeeds harmlessly with zero applied healing and displays no `+0`. Healing remains available during combat and does not change mana or active effects. Dead-player rejection is covered by automated transport tests rather than a destructive manual scenario.
-12. Take damage, heal again, use save-and-leave, reconnect, and confirm the healed current HP persists through the existing complete runtime snapshot. Unexpected disconnect retains the existing crash-loss behavior.
+12. Take damage, heal again, use save-and-leave, reconnect, and confirm the healed current HP persists through the complete runtime snapshot. Repeat with an abrupt WebSocket close and confirm the disconnect-owned final snapshot persists.
 13. Open Menu → Equipment and confirm the `Inventory` heading has a separate balance beginning at `Coins: 0`.
 14. Enter the northeast hut through `(35,39)`, stand at the one-tile approach `(35,40)`, and speak with `Shop Keeper` at `(35,41)`. Confirm the blocking Shop shows all ten current items, one-coin buy/sell prices, and the authoritative zero balance.
 15. Attempt to buy an item with zero coins. Confirm no coin or inventory mutation and a clear insufficient-coins result.
@@ -144,11 +147,11 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 18. Close the Shop and reopen Menu → Equipment. Confirm its inventory and coin balance match the Shop. On desktop and a narrow rotated viewport, confirm the Shop remains scrollable, focusable, and blocks scene interaction without clipping.
 19. Use save-and-leave, reconnect, then reopen both Menu and the Shop Keeper. Confirm coins and inventory match the last confirmed save. A thousand-coin separator is covered by the formatter test if ordinary play does not reach `Coins: 1,000`.
 
-Save is explicit. Unexpected disconnect or server/process crash does not save and may lose every quest, item grant, trade, coin, reward, skill change, and remainder since the last confirmed save-and-leave. A timed-out or connection-lost save is indeterminate: a later success cannot prove the older request will not commit afterward. Do not deliberately overlap retries when smoke testing.
+Autosave checkpoints a continuously dirty player about every configured interval. Explicit save-and-leave waits for its required revision; abrupt disconnect submits the atomically removed final snapshot; graceful shutdown drains transferred snapshots. A hard process or host crash can still lose changes since the last successful checkpoint. Version, lineage, expected-base, and digest checks make overlapping retries explicit covered results or conflicts instead of allowing a late request to overwrite newer data.
 
 Runtime lairs are independent of character persistence. Server restart reconstructs all thirty Stage 2 monsters and their ten-second timers from authored slots. Entering, reconnecting, and transitioning zones do not add monsters or reset those timers. Legacy `zone_1` and `/dev/player` currently have no monsters.
 
-The planned **Durable Online Quest Progress and Session Recovery** ExecPlan will address checkpoints, save revisions and ordering, session epochs and quiescing, acceptance/completion reconciliation, physical removal of revoked legacy quest RPCs, unexpected-disconnect saves, autosave, version-checked compare-and-swap or a reward ledger, and multi-process ownership. A separate protocol/performance cleanup should narrow broad world/join/move/character-level player snapshots and remove the existing `skill_level_up` summary refreshes. Exact duplicate-response presentation ownership is also deferred; the quest command controller remains correlation/timeout state, not a journal.
+Later message-delivery stages still own client-visible message revisions, resumable sessions, replay, complete baselines, session epochs, and command idempotency. Gate P deliberately does not add distributed character ownership or durable recovery tooling for a losing conflict branch. A separate protocol/performance cleanup should narrow broad world/join/move/character-level player snapshots and remove the existing `skill_level_up` summary refreshes. Exact duplicate-response presentation ownership is also deferred; the quest command controller remains correlation/timeout state, not a journal.
 
 ## Useful Endpoints
 

@@ -65,7 +65,7 @@ func TestItemActionHandlerRejectsMalformedAndUnboundRequests(t *testing.T) {
 func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)
-	server.CharacterSaver = saver
+	configureTestPersistence(t, server, saver)
 	requesterPlayer := validTransportPlayer(
 		"requester",
 		world.ZoneRookGuard2,

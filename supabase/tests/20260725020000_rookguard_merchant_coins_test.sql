@@ -33,9 +33,9 @@ select ok(not exists (
   where specific_schema = 'public' and routine_name = 'save_runtime_character_state'
     and grantee = 'PUBLIC' and privilege_type = 'EXECUTE'
 ), 'public cannot execute full save');
-select ok(not has_function_privilege('anon', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'anon cannot execute full save');
-select ok(not has_function_privilege('authenticated', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'authenticated cannot execute full save');
-select ok(has_function_privilege('service_role', 'public.save_runtime_character_state(uuid,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'service role can execute full save');
+select ok(not has_function_privilege('anon', 'public.save_runtime_character_state(uuid,bigint,bigint,uuid,text,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'anon cannot execute full save');
+select ok(not has_function_privilege('authenticated', 'public.save_runtime_character_state(uuid,bigint,bigint,uuid,text,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'authenticated cannot execute full save');
+select ok(has_function_privilege('service_role', 'public.save_runtime_character_state(uuid,bigint,bigint,uuid,text,text,double precision,double precision,integer,integer,integer,integer,integer,integer,double precision,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'EXECUTE'), 'service role can execute full save');
 
 insert into auth.users(instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values (
@@ -56,7 +56,7 @@ select throws_ok(
 set local role service_role;
 select lives_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000003','rookguard_zone2',5,8,1,0,100,100,25,0,0,
+    '20000000-0000-0000-0000-000000000003',1,0,'30000000-0000-4000-8000-000000000003','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','rookguard_zone2',5,8,1,0,100,100,25,0,0,
     '[]','[]','[{"item_id":"cloth_boots","quantity":2}]','[]','[]','[]','[]'
   )$$,
   'service-role full save persists coins with inventory'
@@ -68,7 +68,7 @@ select is((select quantity from public.character_inventory where character_id = 
 set local role service_role;
 select throws_ok(
   $$select public.save_runtime_character_state(
-    '20000000-0000-0000-0000-000000000003','rookguard_zone2',5,8,1,0,100,100,-1,0,0,
+    '20000000-0000-0000-0000-000000000003',2,1,'30000000-0000-4000-8000-000000000003','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','rookguard_zone2',5,8,1,0,100,100,-1,0,0,
     '[]','[]','[{"item_id":"cloth_hood","quantity":1}]','[]','[]','[]','[]'
   )$$,
   'P0001', 'invalid_character_snapshot', 'negative RPC coins are rejected'

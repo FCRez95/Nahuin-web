@@ -3,15 +3,17 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"math"
-	"nahuin/server/internal/character"
-	"nahuin/server/internal/content"
-	"nahuin/server/internal/magic"
-	"nahuin/server/internal/world"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
+	"nahuin/server/internal/world"
 )
 
 func TestLoadRuntimePlayerDoesNotApplyDevDefaults(t *testing.T) {
@@ -145,6 +147,7 @@ func TestLoadRuntimePlayerLoadsRegisteredInventoryItems(t *testing.T) {
 
 func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	var payload saveRuntimeCharacterStatePayload
+	var rawPayload map[string]json.RawMessage
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -159,10 +162,25 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 		if r.Header.Get("apikey") != "service-secret" {
 			t.Fatalf("unexpected apikey header: %q", r.Header.Get("apikey"))
 		}
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		if r.Header.Get("Prefer") != "" {
+			t.Fatalf("unexpected Prefer header: %q", r.Header.Get("Prefer"))
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read save payload: %v", err)
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
 			t.Fatalf("decode save payload: %v", err)
 		}
-		w.WriteHeader(http.StatusNoContent)
+		if err := json.Unmarshal(body, &rawPayload); err != nil {
+			t.Fatalf("decode raw save payload: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]SaveRuntimePlayerResult{{
+			PersistedRevision: 1,
+			Applied:           true,
+			Covered:           true,
+		}})
 	}))
 	defer server.Close()
 
@@ -174,7 +192,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
 
 	store := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret", persistenceTestItems(t))
-	err := store.SaveRuntimePlayer(context.Background(), &world.RuntimePlayer{
+	player := world.RuntimePlayer{
 		PlayerID:       "character-1",
 		Name:           "Noahk",
 		ZoneID:         "zone_1",
@@ -221,13 +239,34 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 				{RequirementID: content.QuestRequirementIDReturnToGatewayCrystal, CurrentCount: 0, RequiredCount: 1, SequenceIndex: 1},
 			},
 		}},
+	}
+	result, err := store.SaveRuntimeSnapshot(context.Background(), SaveRuntimeSnapshotRequest{
+		Snapshot: world.PlayerPersistenceSnapshot{
+			Player:            player,
+			Revision:          1,
+			PersistedRevision: 0,
+		},
+		ExpectedPersistedRevision: 0,
+		LineageID:                 "11111111-2222-4333-8444-555555555555",
 	})
 	if err != nil {
-		t.Fatalf("SaveRuntimePlayer returned error: %v", err)
+		t.Fatalf("SaveRuntimeSnapshot returned error: %v", err)
+	}
+	if !result.Applied || !result.Covered || result.PersistedRevision != 1 {
+		t.Fatalf("unexpected save result: %+v", result)
 	}
 
 	if payload.CharacterID != "character-1" {
 		t.Fatalf("expected character-1, got %q", payload.CharacterID)
+	}
+	if payload.PersistenceRevision != 1 || payload.ExpectedPersistedRevision != 0 ||
+		payload.PersistenceLineageID != "11111111-2222-4333-8444-555555555555" ||
+		len(payload.PersistenceSnapshotDigest) != 64 {
+		t.Fatalf("unexpected persistence identity: %+v", payload)
+	}
+	if rawExpected, ok := rawPayload["p_expected_persisted_revision"]; !ok ||
+		string(rawExpected) != "0" {
+		t.Fatalf("expected persisted revision zero was omitted: %s", rawExpected)
 	}
 	if payload.PositionX != 31.5 || payload.PositionY != 42.25 {
 		t.Fatalf("expected saved position 31.5/42.25, got %.2f/%.2f", payload.PositionX, payload.PositionY)

@@ -63,21 +63,32 @@ func (s *State) PerformItemAction(
 		return ItemActionResult{}, ErrItemActionPlayerDead
 	}
 
-	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
+	candidatePlayer := copyRuntimePlayer(player)
+	candidateInventory := append([]character.InventoryItem(nil), candidatePlayer.Inventory...)
 	if err := character.AddInventoryQuantities(&candidateInventory, nil); err != nil {
 		return ItemActionResult{}, ErrItemActionStateUnavailable
 	}
 
+	var result ItemActionResult
+	var err error
 	switch request.Action {
 	case ItemActionEquip:
-		return performEquipItemAction(player, request, items, candidateInventory)
+		result, err = performEquipItemAction(&candidatePlayer, request, items, candidateInventory)
 	case ItemActionUnequip:
-		return performUnequipItemAction(player, request, items, candidateInventory)
+		result, err = performUnequipItemAction(&candidatePlayer, request, items, candidateInventory)
 	case ItemActionUse:
-		return performUseItemAction(player, request, items, candidateInventory, now)
+		result, err = performUseItemAction(&candidatePlayer, request, items, candidateInventory, now)
 	default:
 		return ItemActionResult{}, ErrItemActionUnavailable
 	}
+	if err != nil {
+		return ItemActionResult{}, err
+	}
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(&candidatePlayer)
+	s.AdvancePlayerPersistenceRevisionLocked(&candidatePlayer)
+	*player = candidatePlayer
+	result.Player = copyRuntimePlayer(player)
+	return result, nil
 }
 
 func performEquipItemAction(

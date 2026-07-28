@@ -85,7 +85,9 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 		return LootPickupResult{}
 	}
 
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	player.Inventory = candidateInventory
+	s.AdvancePlayerPersistenceRevisionLocked(player)
 	if pickupAll {
 		container.Items = nil
 	} else {

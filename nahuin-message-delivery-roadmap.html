@@ -1689,7 +1689,7 @@ html&gt;body{padding:0}&lt;/style&gt;
             &quot;No direct socket writes remain outside the sole writer.&quot;,
             &quot;Snapshot-before-delta application is proven.&quot;
           ],
-          watch: &quot;Queue overflow must close rather than block. Until runtime persistence exists, that still exposes the current disconnect-loss window.&quot;
+          watch: &quot;Queue overflow must close rather than block. Gate P now submits the resulting final dirty snapshot through bounded persistence.&quot;
         },
         persistence: {
           label: &quot;Gate P&quot;,
