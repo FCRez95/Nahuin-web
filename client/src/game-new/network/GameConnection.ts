@@ -2,37 +2,52 @@ import type { ServerMessage } from "../../shared/types";
 import type { EquipmentSlot, NPCActionId, SpellPath, Vec2 } from "../../shared/types";
 import { ServerMessageApplicationGate } from "./ServerMessageApplicationGate";
 
-export type ConnectionStatus = "connecting" | "online" | "offline" | "error";
+export type ConnectionStatus = "connecting" | "online";
+
+export type ConnectionTerminationKind =
+  | "socket_closed"
+  | "socket_error"
+  | "protocol_failed"
+  | "application_failed";
+
+export type ConnectionTermination = {
+  kind: ConnectionTerminationKind;
+  closeCode?: number;
+  error?: Error;
+};
 
 export type GameConnectionOptions = {
   characterId: string;
   accessToken: string;
-  onStatus: (status: ConnectionStatus) => void;
+  onStatus: (status: Extract<ConnectionStatus, "connecting" | "online">) => void;
   onMessage: (message: ServerMessage) => void | Promise<void>;
+  onTermination: (termination: ConnectionTermination) => void;
+  createWebSocket?: () => WebSocket;
 };
 
 export class GameConnection {
+  private state: "new" | "active" | "disposed" = "new";
   private socket?: WebSocket;
   private applicationGate?: ServerMessageApplicationGate;
 
   constructor(private readonly options: GameConnectionOptions) {}
 
   connect() {
-    this.close();
+    if (this.state !== "new") {
+      throw new Error("GameConnection.connect may only be called once");
+    }
+
+    this.state = "active";
     this.options.onStatus("connecting");
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    let applicationFailed = false;
+    const socket = this.options.createWebSocket?.() ?? createBrowserWebSocket();
     const applicationGate = new ServerMessageApplicationGate({
       apply: (message) => this.options.onMessage(message),
-      onTerminal: () => {
-        if (this.socket !== socket) {
-          return;
-        }
-        applicationFailed = true;
-        this.options.onStatus("error");
-        socket.close();
+      onTerminal: (error) => {
+        this.terminate(socket, applicationGate, {
+          kind: "application_failed",
+          error
+        });
       }
     });
 
@@ -60,34 +75,42 @@ export class GameConnection {
 
       const raw = String(event.data);
       const message = parseServerMessage(raw);
-      if (message) {
-        applicationGate.submit(message, utf8ByteLength(raw));
+      if (!message) {
+        this.terminate(socket, applicationGate, {
+          kind: "protocol_failed",
+          error: new Error("Server sent malformed JSON")
+        });
+        return;
       }
+      applicationGate.submit(message, utf8ByteLength(raw));
     });
 
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       applicationGate.dispose();
-      if (this.socket !== socket) {
+      if (!this.isCurrentActiveSocket(socket)) {
         return;
       }
 
-      this.socket = undefined;
-      if (this.applicationGate === applicationGate) {
-        this.applicationGate = undefined;
-      }
-      if (!applicationFailed) {
-        this.options.onStatus("offline");
-      }
+      this.terminate(socket, applicationGate, {
+        kind: "socket_closed",
+        closeCode: eventCloseCode(event)
+      });
     });
 
     socket.addEventListener("error", () => {
-      if (this.socket === socket) {
-        this.options.onStatus("error");
-      }
+      this.terminate(socket, applicationGate, {
+        kind: "socket_error",
+        error: new Error("WebSocket connection failed")
+      });
     });
   }
 
   close() {
+    if (this.state === "disposed") {
+      return;
+    }
+
+    this.state = "disposed";
     const socket = this.socket;
     this.socket = undefined;
     this.applicationGate?.dispose();
@@ -96,7 +119,7 @@ export class GameConnection {
   }
 
   isOpen() {
-    return this.socket?.readyState === WebSocket.OPEN;
+    return this.socket?.readyState === 1;
   }
 
   sendSaveAndLeaveWorld() {
@@ -249,6 +272,29 @@ export class GameConnection {
     this.socket.send(JSON.stringify(message));
     return true;
   }
+
+  private isCurrentActiveSocket(socket: WebSocket) {
+    return this.state === "active" && this.socket === socket;
+  }
+
+  private terminate(
+    socket: WebSocket,
+    applicationGate: ServerMessageApplicationGate,
+    termination: ConnectionTermination
+  ) {
+    if (!this.isCurrentActiveSocket(socket)) {
+      return;
+    }
+
+    this.state = "disposed";
+    this.socket = undefined;
+    if (this.applicationGate === applicationGate) {
+      this.applicationGate = undefined;
+    }
+    applicationGate.dispose();
+    this.options.onTermination(termination);
+    socket.close();
+  }
 }
 
 function parseServerMessage(raw: string): ServerMessage | undefined {
@@ -257,6 +303,20 @@ function parseServerMessage(raw: string): ServerMessage | undefined {
   } catch {
     return undefined;
   }
+}
+
+function createBrowserWebSocket() {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return new WebSocket(`${protocol}//${window.location.host}/ws`);
+}
+
+function eventCloseCode(event: unknown) {
+  return typeof event === "object" &&
+    event !== null &&
+    "code" in event &&
+    typeof (event as { code?: unknown }).code === "number"
+    ? (event as { code: number }).code
+    : undefined;
 }
 
 function utf8ByteLength(raw: string) {

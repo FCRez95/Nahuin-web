@@ -3,6 +3,7 @@ import type {
   AttackResultMessage,
   CharacterLevelUpMessage,
   CharacterRefreshRequiredMessage,
+  EnterWorldFailedMessage,
   ItemActionFailedMessage,
   ItemActionSucceededMessage,
   LootContainerMessage,
@@ -44,7 +45,12 @@ import {
   activateMobileGameMode,
   type MobileGameModeController
 } from "./mobile/MobileGameMode";
-import { GameConnection, type ConnectionStatus } from "./network/GameConnection";
+import type { TerminalSessionPresentation } from "./GameClientPageSession";
+import {
+  GameConnection,
+  type ConnectionStatus,
+  type ConnectionTermination
+} from "./network/GameConnection";
 import { NPCController } from "./npcs/NPCController";
 import { NPCActionController } from "./npcs/NPCActionController";
 import { PlayerController } from "./player/PlayerController";
@@ -74,6 +80,7 @@ export type GameClientOptions = {
   isFirstLogin: boolean;
   onFirstLoginSeen?: () => void | Promise<void>;
   onBackToCharacters: () => void | Promise<void>;
+  onTerminal: (presentation: TerminalSessionPresentation) => void;
 };
 
 export class GameClient {
@@ -98,6 +105,7 @@ export class GameClient {
   private mobileGameMode?: MobileGameModeController;
   private removeTickerHandler?: () => void;
   private enterWorldFailed = false;
+  private terminalReported = false;
   private saveAndLeaveInFlight = false;
   private pendingSaveAndLeave?: {
     resolve: (result: SaveAndLeaveResult) => void;
@@ -251,7 +259,8 @@ export class GameClient {
       characterId: this.options.characterId,
       accessToken: this.options.accessToken,
       onStatus: (status) => this.setConnectionStatus(status),
-      onMessage: (message) => this.handleServerMessage(message)
+      onMessage: (message) => this.handleServerMessage(message),
+      onTermination: (termination) => this.handleConnectionTermination(termination)
     });
   }
 
@@ -371,9 +380,10 @@ export class GameClient {
         return;
       case "enter_world_failed":
         this.enterWorldFailed = true;
-        this.shell?.setStatus(
-          String((message.payload as { reason?: string } | undefined)?.reason ?? "Could not enter world"),
-          "error"
+        this.reportTerminal(
+          (message as EnterWorldFailedMessage).payload.code === "persistence_pending"
+            ? { kind: "persistence_pending" }
+            : { kind: "entry_failed" }
         );
         return;
       case "rookguard_stage_transition_failed":
@@ -610,7 +620,7 @@ export class GameClient {
     }
   }
 
-  private setConnectionStatus(status: ConnectionStatus) {
+  private setConnectionStatus(status: Extract<ConnectionStatus, "connecting" | "online">) {
     switch (status) {
       case "connecting":
         this.shell?.setStatus("Connecting to world");
@@ -618,19 +628,26 @@ export class GameClient {
       case "online":
         this.shell?.setStatus("Entering world");
         return;
-      case "offline":
-        if (this.saveAndLeaveInFlight) {
-          this.resolveSaveAndLeave({ saved: false, reason: "disconnected while saving" });
-          return;
-        }
-        if (!this.destroyed && !this.enterWorldFailed) {
-          this.shell?.setStatus("Disconnected", "error");
-        }
-        return;
-      case "error":
-        this.shell?.setStatus("WebSocket error", "error");
-        return;
     }
+  }
+
+  private handleConnectionTermination(termination: ConnectionTermination) {
+    if (this.saveAndLeaveInFlight) {
+      this.resolveSaveAndLeave({
+        saved: false,
+        reason: "disconnected while saving"
+      });
+    }
+    console.error("Game connection terminated", termination);
+    this.reportTerminal({ kind: "disconnected" });
+  }
+
+  private reportTerminal(presentation: TerminalSessionPresentation) {
+    if (this.destroyed || this.terminalReported) {
+      return;
+    }
+    this.terminalReported = true;
+    this.options.onTerminal(presentation);
   }
 }
 

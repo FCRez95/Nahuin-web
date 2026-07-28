@@ -3282,3 +3282,58 @@ input:focus {
     display: block;
   }
 }
+
+.game-terminal-session {
+  min-height: 100vh;
+}
+
+.game-terminal-session-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top, rgba(44, 62, 54, 0.3), transparent 48%),
+    rgba(8, 10, 9, 0.94);
+}
+
+.game-terminal-session-modal {
+  width: min(100%, 480px);
+  padding: 32px;
+  border: 1px solid rgba(214, 185, 112, 0.58);
+  border-radius: 10px;
+  background: rgba(24, 22, 17, 0.98);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.58);
+  color: #f5ead0;
+  text-align: center;
+}
+
+.game-terminal-session-modal h1 {
+  margin: 0 0 14px;
+  color: #ead09a;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+}
+
+.game-terminal-session-modal p {
+  margin: 0 0 26px;
+  color: #d5cbb7;
+  line-height: 1.55;
+}
+
+.game-terminal-session-modal button {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid #d6b970;
+  border-radius: 6px;
+  background: #6f5425;
+  color: #fff8e8;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-terminal-session-modal button:focus-visible {
+  outline: 3px solid #f5d990;
+  outline-offset: 3px;
+}

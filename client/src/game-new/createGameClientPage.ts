@@ -1,5 +1,7 @@
 import { GameClient } from "./GameClient";
+import { GameClientPageSession } from "./GameClientPageSession";
 import { createCharacterSummaryLoader } from "./character/characterSummaryApi";
+import { mountTerminalSessionModal } from "./ui/TerminalSessionModal";
 
 export type GameClientPageOptions = {
   characterId: string;
@@ -14,21 +16,25 @@ export function createGameClientPage(
   root: HTMLDivElement,
   options: GameClientPageOptions
 ) {
-  const client = new GameClient({
-    root,
-    characterId: options.characterId,
-    accessToken: options.accessToken,
-    loadCharacterSummary: createCharacterSummaryLoader(options.getAccessToken),
-    isFirstLogin: options.isFirstLogin,
-    onFirstLoginSeen: options.onFirstLoginSeen,
-    onBackToCharacters: options.onBackToCharacters
-  });
+  const session = new GameClientPageSession({
+    createClient: (onTerminal) =>
+      new GameClient({
+        root,
+        characterId: options.characterId,
+        accessToken: options.accessToken,
+        loadCharacterSummary: createCharacterSummaryLoader(options.getAccessToken),
+        isFirstLogin: options.isFirstLogin,
+        onFirstLoginSeen: options.onFirstLoginSeen,
+        onBackToCharacters: options.onBackToCharacters,
+        onTerminal
+      }),
+    mountTerminalView: (terminalOptions) =>
+      mountTerminalSessionModal(root, terminalOptions)
+  }, options.onBackToCharacters);
 
-  void client.start().catch((error: unknown) => {
-    console.error(error);
-  });
+  session.start();
 
   return () => {
-    client.destroy();
+    session.dispose();
   };
 }

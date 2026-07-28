@@ -23,7 +23,7 @@ A human can see the result by entering the world, causing an abrupt connection c
 - [x] (2026-07-28 13:49Z) Created this implementation-ready Stage 2 ExecPlan without changing application code, tests, protocol payloads, database schema, or documentation.
 - [x] (2026-07-28 16:32Z) Incorporated the concurrency review and follow-up design discussion: replaced inactive-route-only admission with an exact snapshot cut plus bounded bootstrap buffer, added immediate reader-stop-with-writer-drain semantics, and resolved loot selection, legacy entry, persistence error classification, milestone compilation, and cross-runtime test ownership.
 - [x] (2026-07-28 17:59Z) Incorporated the second review and follow-up decisions: made route generations strictly monotonic across rejected transitions, specified transferable per-connection aggregate reservations and original timestamps, narrowed the snapshot-cut guarantee to frames actually published, moved duplicate-loot validation before all snapshot mutation, and made cleanup-timeout abort explicit.
-- [ ] Milestone 1: make the browser connection and game page terminal, one-shot, and fully disposable.
+- [x] (2026-07-28 18:46Z) Milestone 1: made the browser connection and game page terminal, one-shot, and fully disposable; added page-lifecycle and fake-WebSocket coverage; all 23 client test files and 75 tests pass, and the production build succeeds.
 - [ ] Milestone 2: add loot-complete world snapshots and replace-all client application.
 - [ ] Milestone 3: add an exact snapshot cut, bounded connection bootstrap, and snapshot-before-route activation.
 - [ ] Milestone 4: enforce one server game session per WebSocket and prove Gate P’s typed early re-entry refusal.
@@ -222,7 +222,9 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation has not begun. The current tree still has the Stage 1 bounded sole-writer transport and browser application gate, plus Gate P’s disconnect persistence and entry reservation. It does not yet have a terminal browser modal, one-shot connection enforcement, immediate reader-stop-with-writer-drain control, stable typed persistence-pending wire data, loot-bearing replacement snapshots, an exact snapshot publication cut, a bounded bootstrap buffer, or connection-owned route activation.
+Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, and the completed Milestone 1 terminal browser lifecycle. It does not yet have immediate server reader-stop-with-writer-drain control, the server-side typed persistence-pending wire data, loot-bearing replacement snapshots, an exact snapshot publication cut, a bounded bootstrap buffer, or connection-owned route activation.
+
+Milestone 1 is complete. A browser `GameConnection` now owns at most one WebSocket lifetime and reports exactly one typed termination for unexpected socket close, socket error, malformed JSON, or application-gate failure. The page-level lifecycle destroys the complete old `GameClient` before mounting a standalone, non-dismissible `alertdialog` whose only action returns to character selection. Expected route cleanup remains silent and idempotent. Typed persistence-pending presentation is wired on the client ahead of the server-side Milestone 4 protocol change.
 
 At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, snapshot-cut and bootstrap-drain evidence, reader-stop evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 client-visible revisions, Stage 4 semantic coalescing, automatic reconnect, and cross-process ownership leases.
 
@@ -836,6 +838,19 @@ The existing Gate P disconnect/re-entry path that this plan surfaces is:
 
 Record implementation evidence below this baseline as milestones complete. Include concise test names and results rather than full logs.
 
+Milestone 1 browser evidence:
+
+    $ cd client
+    $ npm test -- --run
+    Test Files  23 passed (23)
+    Tests       75 passed (75)
+
+    $ npm run build
+    ✓ 822 modules transformed.
+    ✓ built in 3.25s
+
+The build retains the existing Vite large-chunk advisory and npm `store-dir` warning. Neither is introduced by Stage 2. New lifecycle tests prove one WebSocket per `GameConnection`, expected-close suppression, close/error/protocol/application one-shot termination, stale-event suppression, destroy-before-modal ordering, idempotent cleanup, and a single return-to-characters action with no save callback.
+
 
 ## Interfaces and Dependencies
 
@@ -1110,3 +1125,5 @@ Revision note (2026-07-28 13:49Z): Created the initial self-contained Stage 2 Ex
 Revision note (2026-07-28 16:32Z): Revised the plan after concurrency review and design discussion. Replaced the inactive-route-only barrier with one exact aggregate snapshot cut, an `inactive`/`bootstrapping`/`active` route state machine, a connection-local generation, and a bounded writer-invisible FIFO whose frames are admitted only after the snapshot. Added a shared/exclusive gameplay publication gate, combined bootstrap/outbox accounting, immediate reader stop with independent writer drain, controller-owned loot selection reconciliation, pre-mutation duplicate validation, valid-player-only legacy entry, exact `ErrPersistencePending` classification, independently buildable milestone tests, and separate Go/browser freshness assertions. No application implementation was made.
 
 Revision note (2026-07-28 17:59Z): Revised the plan after a second concurrency and ownership review plus user discussion. Route generation is now a strictly monotonic per-client bootstrap-attempt identifier: suspension and invalidation advance it, rejected transition restoration verifies the suspension token and restores only state and zone under the advanced value, and no old generation is reused. The bootstrap and outbox now have concrete per-connection aggregate reservation ownership, fresh versus already-reserved admission, original timestamp preservation, direct-message participation, and exact dequeue/abort/invalidation/partial-transfer release rules using the actual `MaxBytes` field. The snapshot-cut guarantee now covers matching gameplay frames actually published after the cut and explicitly does not invent replication for silent mutations. Duplicate loot validation occurs before any snapshot mutation, and cleanup timeout explicitly escalates graceful drain to `AbortDelivery`. No application implementation was made.
+
+Revision note (2026-07-28 18:46Z): Completed Milestone 1. Added the one-shot browser connection lifecycle, typed one-shot terminal events, malformed-JSON failure, page-owned destroy-before-modal lifecycle, accessible return-only terminal modal, client entry-failure presentation mapping, and DOM-independent lifecycle/fake-WebSocket tests. Recorded 23 passing client test files, 75 passing tests, and a successful production build.
