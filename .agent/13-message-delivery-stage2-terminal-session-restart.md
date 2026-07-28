@@ -11,9 +11,9 @@ After this work, a browser whose realtime connection becomes unsafe will stop pl
 
 The server already transfers an unexpected disconnect’s final immutable player snapshot to the Gate P persistence coordinator. Stage 2 makes that ownership visible in the login lifecycle. If the player returns before the detached final snapshot is safely covered, the new connection receives a stable typed `persistence_pending` entry failure and is closed. The browser returns to character selection, where the player can manually try again later. When persistence has completed, another fresh login loads the saved state.
 
-Every admitted `world_snapshot` becomes a complete replace-all baseline for the current zone. It includes visible players, monsters, NPCs, the owner’s quest journal, and every current nonempty loot container in the zone. Applying a later snapshot removes local loot that is no longer present. A newly entered or transitioned connection does not participate in gameplay broadcasts until its baseline snapshot has been admitted to its Stage 1 outbox.
+Every admitted `world_snapshot` becomes a complete replace-all baseline for the current zone. It includes visible players, monsters, NPCs, the owner’s quest journal, and every current nonempty loot container in the zone. Applying a later snapshot removes local loot that is no longer present. Initial entry and zone transition establish one exact snapshot cut, place the connection in a bounded `bootstrapping` route state, and buffer only post-cut gameplay frames while the detached snapshot is encoded. The server admits the snapshot to the Stage 1 outbox first, drains the bounded bootstrap frames behind it in FIFO order, and only then publishes the route as active.
 
-A human can see the result by entering the world, causing an abrupt connection close, observing the blocking disconnection modal, returning to character selection, and selecting the same character again. If Gate P is still saving, the browser shows a stable “still saving” entry failure and returns to selection without polling. After the save completes, a later manual attempt creates a new connection and reconstructs the player, players, monsters, NPCs, quests, and pre-existing loot. A controlled server test proves that no route-scoped gameplay message is admitted before the initial or zone-transition snapshot.
+A human can see the result by entering the world, causing an abrupt connection close, observing the blocking disconnection modal, returning to character selection, and selecting the same character again. If Gate P is still saving, the browser shows a stable “still saving” entry failure and returns to selection without polling. After the save completes, a later manual attempt creates a new connection and reconstructs the player, players, monsters, NPCs, quests, and pre-existing loot. Controlled server tests pause between the snapshot cut and route activation, mutate loot and player visibility, and prove that the snapshot is admitted first and every post-cut mutation is eventually admitted behind it.
 
 
 ## Progress
@@ -21,9 +21,10 @@ A human can see the result by entering the world, causing an abrupt connection c
 - [x] (2026-07-28 13:49Z) Read `.agent/PLANS.MD`, the revised Stage 2 roadmap, the completed ExecPlans 11 and 12, and the current client connection/page/session lifecycle, server registration and routing paths, Gate P entry barrier and disconnect transfer, snapshot protocol, world loot storage, and online-zone classification.
 - [x] (2026-07-28 13:49Z) Recorded a clean planning baseline at `997cde9` on branch `quests-npc`: focused Go protocol, world, persistence, and transport tests pass; the client has 21 passing test files and 66 passing tests.
 - [x] (2026-07-28 13:49Z) Created this implementation-ready Stage 2 ExecPlan without changing application code, tests, protocol payloads, database schema, or documentation.
+- [x] (2026-07-28 16:32Z) Incorporated the concurrency review and follow-up design discussion: replaced inactive-route-only admission with an exact snapshot cut plus bounded bootstrap buffer, added immediate reader-stop-with-writer-drain semantics, and resolved loot selection, legacy entry, persistence error classification, milestone compilation, and cross-runtime test ownership.
 - [ ] Milestone 1: make the browser connection and game page terminal, one-shot, and fully disposable.
 - [ ] Milestone 2: add loot-complete world snapshots and replace-all client application.
-- [ ] Milestone 3: add connection-owned routing admission and snapshot-before-route activation.
+- [ ] Milestone 3: add an exact snapshot cut, bounded connection bootstrap, and snapshot-before-route activation.
 - [ ] Milestone 4: enforce one server game session per WebSocket and prove Gate P’s typed early re-entry refusal.
 - [ ] Milestone 5: complete documentation, audits, regression validation, and live acceptance.
 
@@ -57,20 +58,38 @@ A human can see the result by entering the world, causing an abrupt connection c
 - Observation: Same-zone snapshot application has no way to clear stale loot.
   Evidence: `GameScene.loadSnapshotMap` recreates `LootSceneController` only when the zone map changes. `GameScene.applyWorldSnapshot` replaces entity, monster, and NPC state but performs no loot replacement. A later snapshot for the same zone would retain obsolete local containers even after loot is added to the payload unless replacement is explicit.
 
+- Observation: The scene does not own the complete loot interaction state.
+  Evidence: `LootSceneController` owns rendered containers, but `LootController` owns `selectedLootId`, `selectedItemInstanceId`, and the open shell modal. Removing a selected container only through scene replacement would leave stale selection and modal state.
+
 - Observation: World membership currently activates routing too early.
   Evidence: authenticated entry adds the player to `world.State` before building and enqueueing the snapshot. `BroadcastJSONToZoneExcept` asks `State.PlayerIDsInZone` for recipients and then selects clients by `Client.PlayerID`, so the new connection can become eligible for a zone delta before its snapshot is admitted.
 
 - Observation: Zone transition has the same ordering gap.
   Evidence: `handleAdvanceRookGuardStage` changes the player’s authoritative zone before building and enqueueing the new snapshot. Recipient selection uses the changed world zone immediately, so a concurrent new-zone broadcast can target the connection before the transition snapshot.
 
+- Observation: Merely keeping a route inactive until snapshot admission prevents early delivery but can permanently lose a concurrent delta.
+  Evidence: loot can be copied into a detached snapshot, then spawned, updated, or removed while the route is inactive. The mutation’s fan-out skips that route, the older snapshot is admitted, and activation occurs without replay. Player membership and targeted state notifications have the same loss window. FIFO orders admitted frames; it does not establish the relationship between mutation time and snapshot capture.
+
+- Observation: Pausing the existing Stage 1 FIFO cannot make a later snapshot precede deltas already admitted to that FIFO.
+  Evidence: writer consumption and queue order are separate. If mutation frames enter the ordinary outbox while a snapshot is still being encoded, resuming the writer sends those frames first. Post-cut frames therefore need writer-invisible bounded retention until the snapshot occupies the normal FIFO ahead of them.
+
 - Observation: Gating only `BroadcastJSONToZone` would be incomplete.
-  Evidence: gameplay uses `BroadcastJSON`, `BroadcastJSONToZone`, `BroadcastJSONToZoneExcept`, and `EnqueueJSONToPlayer`. Global loot and spell fallbacks and targeted progression notifications could bypass a zone-only active flag. Every server-initiated gameplay fan-out helper must select only route-active sessions, while direct lifecycle responses such as welcome, entry failure, persistence conflict, and save result continue to use `EnqueueJSON` deliberately.
+  Evidence: gameplay uses `BroadcastJSON`, `BroadcastJSONToZone`, `BroadcastJSONToZoneExcept`, and `EnqueueJSONToPlayer`. Global loot and spell fallbacks and targeted progression notifications could bypass a zone-only state machine. Every server-initiated gameplay fan-out helper must route active sessions to the Stage 1 outbox and append matching bootstrapping sessions to their bounded post-cut buffer, while direct lifecycle responses such as welcome, entry failure, persistence conflict, and save result continue to use `EnqueueJSON` deliberately.
 
 - Observation: The current online-zone helper is an open-ended negative test.
   Evidence: `world.IsOnlinePlayerZone` returns true for every zone except `rookguard_zone1`. A newly introduced private or offline zone would silently become multiplayer-visible unless a contributor remembered to edit the exception. Stage 2 should classify known zones explicitly and fail unknown zones closed for player visibility.
 
 - Observation: The server already cancels a session reader when its sole writer finishes.
   Evidence: `Client.completeWriter` closes `writerDone` and calls the stored session cancellation function. A write timeout, terminal outbox failure, graceful server close, or peer failure therefore causes the WebSocket handler to leave its read loop and execute the existing final-snapshot cleanup.
+
+- Observation: Writer completion is too late to stop a terminal reader safely.
+  Evidence: `RequestGracefulClose` seals the outbox and lets the writer drain, but a handler that returns `nil` returns control to `WebsocketHandler`’s read loop. A pipelined gameplay command can be read and mutate the active player before the writer finishes and cancels the shared session context. Stage 2 needs a reader-only stop signal or terminal handler disposition that does not cancel the independent writer drain.
+
+- Observation: The legacy development entry path permits a route with no snapshot player.
+  Evidence: a string `enter_world` payload binds the requested ID but currently builds a `Player == nil` snapshot in `zone_1` when that world player is absent. That cannot satisfy route activation’s binding verification and should be rejected rather than activated.
+
+- Observation: `ResolveBeforeEntry` has more than one error outcome.
+  Evidence: it returns `ErrPersistencePending` for an unresolved character record and `ErrPersistenceCoordinatorSealed` during shutdown. Only the former means “try again later because the final snapshot is still saving”; mapping every error to `persistence_pending` would misclassify an unavailable coordinator.
 
 - Observation: The current Vitest configuration uses the default Node environment and has no DOM emulation dependency.
   Evidence: `client/vite.config.ts` does not configure a browser-like test environment, and `client/package.json` has no `jsdom` or `happy-dom`. Keep lifecycle logic testable through injected factories and pure state transitions instead of adding a large test-only DOM dependency solely for this modal. Validate the small DOM view through TypeScript/build checks and a browser exercise.
@@ -106,6 +125,10 @@ A human can see the result by entering the world, causing an abrupt connection c
   Rationale: every manual retry must allocate a new browser connection and a new server client/writer/outbox. Allowing a failed socket to send another entry request would violate the stage’s disposable-session guarantee and complicate stale binding cleanup.
   Date/Author: 2026-07-28 / Codex.
 
+- Decision: Stop the server reader immediately for every terminal handler result while allowing the sole writer to drain already admitted responses.
+  Rationale: sealing the writer outbox does not synchronously stop `WebsocketHandler` from accepting a pipelined command. Reader termination and writer drain need separate control so no mutation can occur after a terminal entry failure, terminal persistence outcome, or successful leave.
+  Date/Author: 2026-07-28 / User, reviewer, and Codex.
+
 - Decision: Gracefully close the server connection after a successful save-and-leave result.
   Rationale: the response must drain first, but the game session has ended and must not accept another character or command on the same socket. The browser’s route navigation may close concurrently; both paths remain idempotent under the Stage 1 writer owner.
   Date/Author: 2026-07-28 / Codex.
@@ -113,6 +136,10 @@ A human can see the result by entering the world, causing an abrupt connection c
 - Decision: Add the stable entry failure code `persistence_pending` while retaining a human-readable reason.
   Rationale: client behavior needs a durable machine-readable discriminator, while prose can change for presentation. This plan does not require a broad error-catalog redesign for every historical entry failure.
   Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Assign `persistence_pending` only when `errors.Is(err, persistence.ErrPersistencePending)`.
+  Rationale: `ResolveBeforeEntry` may instead report a sealed or unavailable coordinator. Those outcomes are generic terminal entry failures and must not tell the player that a detached character save is merely still in progress.
+  Date/Author: 2026-07-28 / Reviewer and Codex.
 
 - Decision: Reuse Gate P’s `ResolveBeforeEntry` barrier and never wait or poll from Stage 2.
   Rationale: Gate P already serializes detached final-snapshot ownership. A fresh request receives a temporary refusal and ends; later manual entry is a new request with a new socket. A second persistence mechanism would create conflicting ownership.
@@ -122,24 +149,40 @@ A human can see the result by entering the world, causing an abrupt connection c
   Rationale: a baseline is complete only if a container that predates the connection appears, and replacement is necessary to remove stale local containers on same-zone and transition snapshots. Loot item slices must be deep copied so snapshot encoding cannot observe later mutation.
   Date/Author: 2026-07-28 / User and Codex.
 
+- Decision: Let `LootController`, not only `LootSceneController`, own snapshot replacement reconciliation.
+  Rationale: the scene owns rendered containers, but `LootController` owns the selected container, selected item, and open loot modal. Snapshot replacement must clear or refresh that interaction state atomically with the rendered baseline.
+  Date/Author: 2026-07-28 / Reviewer and Codex.
+
 - Decision: Keep routing admission state on the server `Client`, protected by `Server.clientsMu`, and separate it from world membership.
-  Rationale: world presence is authoritative simulation state, while route activation is a per-connection delivery barrier. Conflating them is the existing race. The client route begins inactive, records an active zone only after snapshot admission, and is cleared before unregistration seals delivery.
-  Date/Author: 2026-07-28 / Codex.
-
-- Decision: Make every gameplay fan-out helper select only route-active sessions.
-  Rationale: gating only zone broadcasts leaves global and player-targeted gameplay messages able to cross the baseline. Direct per-connection lifecycle responses intentionally bypass this gate because they establish or end the session rather than mutate the replicated zone view.
-  Date/Author: 2026-07-28 / Codex.
-
-- Decision: Admit the snapshot before publishing the route under `clientsMu`, without holding `clientsMu` during JSON encoding or outbox admission.
-  Rationale: a routed producer can observe active state only after the snapshot’s nonblocking `TryEnqueue` has completed. This establishes the required happens-before edge while preserving Stage 1’s rule that server locks are not held during encoding or enqueue.
-  Date/Author: 2026-07-28 / Codex.
-
-- Decision: Do not add a bootstrap delta buffer in Stage 2.
-  Rationale: the roadmap requires that no routed delta precede the snapshot; it does not introduce a second connection queue or semantic coalescing policy. A bounded bootstrap buffer would duplicate memory accounting and begin Stage 4 prematurely. Build the snapshot as late as possible, publish routing immediately after admission, and record that Stage 2 is an admission barrier rather than a new mutation-order protocol.
+  Rationale: world presence is authoritative simulation state, while route activation is a per-connection delivery lifecycle. Conflating them is the existing race. The client route progresses through `inactive`, `bootstrapping`, and `active`, carries an exact zone and connection-local generation, and is cleared before unregistration seals delivery.
   Date/Author: 2026-07-28 / User and Codex.
 
+- Decision: Make every gameplay mutation-and-publication path participate in one snapshot-cut publication gate.
+  Rationale: taking the gate’s exclusive side while capturing the detached world cut prevents a mutation from straddling the cut. Ordinary authoritative mutation through publication uses the shared side. A completed pre-cut mutation is represented by the snapshot; a post-cut mutation is routed to the bootstrapping buffer or active outbox. Direct connection lifecycle responses do not use this gameplay gate.
+  Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Permit only the new publication gate to span gameplay encoding and nonblocking admission.
+  Rationale: exact cut semantics require a mutation and all resulting route publication to remain on one side of the exclusive snapshot cut. This narrowly supersedes Stage 1’s general advice not to hold a gameplay lock while marshaling or enqueueing. The world lock and `clientsMu` are still released first, `TryEnqueue` never waits for capacity or socket I/O, and blocked-writer tests must prove the publication gate cannot reintroduce socket coupling.
+  Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Buffer post-cut gameplay frames while the detached snapshot is encoded.
+  Rationale: an inactive-only route drops mutations between snapshot capture and activation. The bootstrap buffer closes that loss window without holding the world lock or publication gate during JSON encoding. It contains immutable encoded current-FIFO frames only; it is not a semantic latest-state or priority lane.
+  Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Admit the snapshot first, then drain the exact bootstrap generation behind it, and activate only after the buffer is empty.
+  Rationale: pausing consumption of the existing FIFO cannot put a later snapshot ahead of already enqueued deltas. Bootstrap frames therefore remain outside the writer-visible outbox until the snapshot is admitted. The drain retains `bootstrapping` state, rejects stale generations, preserves buffer FIFO, and publishes `active` atomically only after every accepted bootstrap frame is admitted.
+  Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Bound bootstrap and Stage 1 outbox memory under one explicit per-connection entry and byte ceiling.
+  Rationale: a temporary second collection must not double memory silently or escape Stage 1 pressure behavior. Both stores share immutable encoded bytes and combined accounting; reservation or drain failure terminalizes the connection. Stage 4’s semantic lanes and global memory policy remain deferred.
+  Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: Reject a legacy development `enter_world` request whose bound player does not exist in `world.State`.
+  Rationale: a `Player == nil` snapshot cannot verify the binding or establish a meaningful gameplay route. Keeping the legacy test/development protocol does not require preserving an invalid empty-player session.
+  Date/Author: 2026-07-28 / Reviewer and Codex.
+
 - Decision: A snapshot build or admission failure after authoritative entry or zone mutation is terminal.
-  Rationale: the server cannot safely continue a session whose client lacks the required baseline. Routing remains inactive, the writer closes through the existing owner, and the WebSocket cleanup transfers the current final snapshot to Gate P.
+  Rationale: the server cannot safely continue a session whose client lacks the required baseline. Routing and bootstrap frames are cleared, the reader stops immediately, the writer closes through the existing owner, and WebSocket cleanup transfers the current final snapshot to Gate P.
   Date/Author: 2026-07-28 / Codex.
 
 - Decision: Replace the negative online-zone check with explicit classification of every current gameplay zone.
@@ -153,9 +196,9 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation has not begun. The current tree still has the Stage 1 bounded sole-writer transport and browser application gate, plus Gate P’s disconnect persistence and entry reservation. It does not yet have a terminal browser modal, one-shot connection enforcement, stable typed persistence-pending wire data, loot-bearing replacement snapshots, or connection-owned route activation.
+Planning is complete and implementation has not begun. The current tree still has the Stage 1 bounded sole-writer transport and browser application gate, plus Gate P’s disconnect persistence and entry reservation. It does not yet have a terminal browser modal, one-shot connection enforcement, immediate reader-stop-with-writer-drain control, stable typed persistence-pending wire data, loot-bearing replacement snapshots, an exact snapshot publication cut, a bounded bootstrap buffer, or connection-owned route activation.
 
-At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, route-order evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 revisions, Stage 4 semantic coalescing, automatic reconnect, cross-process ownership leases, and a second bootstrap queue.
+At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, snapshot-cut and bootstrap-drain evidence, reader-stop evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 client-visible revisions, Stage 4 semantic coalescing, automatic reconnect, and cross-process ownership leases.
 
 
 ## Context and Orientation
@@ -178,32 +221,38 @@ The server accepts `/ws` in `server/internal/transport/websocket.go`. `Websocket
 
 `server/internal/transport/server.go` defines `Client`, `Server`, `RegisterClient`, `UnregisterClient`, character binding, persistence binding, and fan-out. `clients` contains every accepted WebSocket, including one that has not entered the world. `playerClients` maps an in-process character binding to its current client. Stage 2 adds route state to `Client`; character binding alone does not imply gameplay recipient eligibility.
 
-The server outbox is a fixed bounded FIFO implemented in `server/internal/transport/outbox.go`. “Snapshot admission” means the immutable encoded `world_snapshot` bytes were accepted by that outbox. It does not claim that the socket wrote them or that the browser applied them. Stage 1 supplies the later writer order and browser application order. If admission fails, the outbox is terminal and the session must end.
+The server outbox is a fixed bounded FIFO implemented in `server/internal/transport/outbox.go`. “Snapshot admission” means the immutable encoded `world_snapshot` bytes were accepted by that outbox. It does not claim that the socket wrote them or that the browser applied them. Stage 1 supplies the later writer order and browser application order. Stage 2 temporarily retains post-cut encoded gameplay frames in a writer-invisible bootstrap buffer, admits the snapshot first, then admits those frames behind it. The bootstrap buffer and outbox share a combined per-connection entry and byte ceiling. Any reservation or admission failure makes the session terminal.
 
-Authenticated entry is implemented in `server/internal/transport/websocket_handlers.go::handleEnterWorld`. It authorizes the character, claims its in-process binding, asks Gate P to resolve the entry barrier, performs a revision-fenced database load, reserves a Gate P record, initializes world persistence metadata, adds the player to the world, activates the persistence record, stores the persistence ticket on the client, builds a snapshot, enqueues it, and broadcasts player joined. Stage 2 inserts route activation after snapshot admission without changing that persistence order.
+A “snapshot cut” is one instant dividing replicated world changes into before and after. State committed before the cut is copied into the complete snapshot. State committed after the cut must produce a gameplay frame retained for that connection. The server creates the cut with a short shared/exclusive “publication gate”: ordinary gameplay mutation plus publication uses the shared side, while initial entry or transition briefly takes the exclusive side to wait for earlier publishers, copy the world, and publish bootstrap metadata.
 
-Zone transition is `handleAdvanceRookGuardStage`. It moves the authoritative player from `rookguard_zone1` to `rookguard_zone2`, broadcasts departure, builds a snapshot, enqueues it, and broadcasts entry. Stage 2 suspends the old connection route before the transition and activates the new route only after snapshot admission. A rejected transition restores the old route. A successful mutation followed by a snapshot failure is terminal.
+“Bootstrapping” is the connection route state after that cut but before baseline completion. The player may already exist in authoritative `world.State`, yet the connection is not an active outbox recipient. Matching post-cut gameplay frames are instead stored in a temporary bounded FIFO invisible to the writer. A connection-local “route generation” identifies that one bootstrap attempt so a delayed drain or transition callback cannot activate a later state. Neither term is visible to the browser or persisted.
+
+“Stop reading after drain” means that `WebsocketHandler` dispatches no further client command, while the independent sole writer may still send responses already accepted by the outbox and then write the graceful close. It is different from canceling the entire session context, which could prevent the response from draining.
+
+Authenticated entry is implemented in `server/internal/transport/websocket_handlers.go::handleEnterWorld`. It authorizes the character, claims its in-process binding, asks Gate P to resolve the entry barrier, performs a revision-fenced database load, reserves a Gate P record, initializes world persistence metadata, adds the player to the world, activates the persistence record, stores the persistence ticket on the client, builds a snapshot, enqueues it, and broadcasts player joined. Stage 2 takes the exclusive gameplay publication gate around the final authoritative add, one-lock detached snapshot cut, and publication of a new bootstrapping route generation. It releases that gate before protocol building and JSON encoding, admits the snapshot, drains post-cut gameplay frames, and only then activates the route without changing Gate P’s persistence order.
+
+Zone transition is `handleAdvanceRookGuardStage`. It moves the authoritative player from `rookguard_zone1` to `rookguard_zone2`, broadcasts departure, builds a snapshot, enqueues it, and broadcasts entry. Stage 2 uses the exclusive publication gate to suspend the old route, perform or reject the authoritative move, capture the successful new-zone cut, and publish a new bootstrapping generation. A rejected transition restores the old route before releasing the gate. A successful mutation followed by snapshot build, buffer, admission, drain, or activation failure is terminal.
 
 Gate P’s interface is `persistence.RuntimePersistenceCoordinator` in `server/internal/persistence/runtime_coordinator.go`. The relevant calls are `ResolveBeforeEntry`, `ReserveEntry`, `ActivateEntry`, `DetachOnline`, and the existing leave/shutdown transitions. `ResolveBeforeEntry` is an immediate in-process check, not a blocking poll. A detached record remains reserved while its final revision is saving; the next authorized entry receives `ErrPersistencePending`.
 
 `server/internal/protocol/world_messages.go` defines the wire snapshot. `server/internal/protocol/snapshots.go::BuildWorldSnapshot` converts detached world copies into protocol projections. The state copy functions for players, monsters, and NPCs live in `server/internal/world`. Loot containers are stored as pointers in `world.State.LootContainers`; a new copy function must copy each container value and its `Items` slice while holding the state read lock, filter by zone, omit nil/empty containers, and return deterministic ordering.
 
-The client loot scene is `client/src/game-new/loot/LootSceneController.ts`. It currently applies or removes one container and destroys all state only when the controller itself is destroyed. Add explicit replacement so a snapshot is authoritative even when the map did not change.
+The client loot scene is `client/src/game-new/loot/LootSceneController.ts`. It currently applies or removes one container and destroys all state only when the controller itself is destroyed. `client/src/game-new/loot/LootController.ts` separately owns selected IDs and the open shell modal. Add scene replacement plus controller-level reconciliation so a snapshot is authoritative even when the map did not change and removing the selected container cannot leave stale interaction state.
 
 `world.IsOnlinePlayerZone` in `server/internal/world/zones.go` controls whether other players are visible and collide. `rookguard_zone1` is private/offline for player visibility. `rookguard_zone2` and `zone_1` are online. Route activation is separate: a private-zone connection still needs its own monster, combat, and loot messages after its snapshot.
 
 
 ## Scope Boundaries
 
-This plan includes terminal browser detection and presentation; complete old-client destruction; one-shot browser and server connection semantics; fresh object allocation on manual re-entry; stable typed persistence-pending entry refusal; graceful connection closure after entry failure and successful leave; loot-bearing replace-all snapshots; connection-owned inactive/active route state; initial and zone-transition snapshot admission barriers; explicit current zone visibility classification; regression, race, and manual acceptance tests; and documentation of the resulting behavior.
+This plan includes terminal browser detection and presentation; complete old-client destruction; one-shot browser and server connection semantics; fresh object allocation on manual re-entry; stable typed persistence-pending entry refusal; immediate reader stop with independent writer drain after terminal handler results; loot-bearing replace-all snapshots with loot-selection reconciliation; connection-owned inactive/bootstrapping/active route state; exact initial and zone-transition snapshot cuts; a bounded FIFO bootstrap buffer and connection-local generation; snapshot-first admission and buffer drain; explicit current zone visibility classification; regression, race, and manual acceptance tests; and documentation of the resulting behavior.
 
 This plan does not add automatic reconnect, persistence polling, a loading loop that waits for Gate P, reuse of a terminated `GameClient`, reuse of a server outbox, or reuse of a persistence ticket. It does not change Supabase authentication or character-selection CRUD.
 
-This plan does not add client-visible authoritative entity revisions, tombstones, mutation counters, out-of-order rejection, or same-ID reappearance logic. Those are Stage 3. Gate P’s persistence revision and lifecycle generation remain internal and must not be reused as replication order.
+This plan does not add client-visible authoritative entity revisions, tombstones, a process-wide mutation counter, out-of-order rejection, or same-ID reappearance logic. Those are Stage 3. The connection-local route generation only rejects stale bootstrap completion and restoration for the same disposable client; it is not sent on the wire and cannot order entity state. Gate P’s persistence revision and lifecycle generation remain separate and must not be reused as replication order.
 
-This plan does not add semantic outbox classes, latest-state replacement, ephemeral TTL, priority, fair scheduling, zone-state purge policy, combined global memory budgets, or a bootstrap delta buffer. Those are Stage 4 concerns. Every current outbound frame remains the Stage 1 FIFO traffic that closes on unsafe pressure.
+This plan does not add semantic outbox classes, latest-state replacement, ephemeral TTL, priority, fair scheduling, zone-state purge policy, or combined global memory budgets. Those are Stage 4 concerns. Its bootstrap buffer is connection-local, temporary, FIFO, writer-invisible until the snapshot is admitted, and bounded together with the Stage 1 outbox; it performs no coalescing or semantic scheduling. Every current outbound frame retains Stage 1 FIFO semantics and closes the connection on unsafe pressure.
 
-This plan does not add quadrant lookup, visible-entity sets, visibility entry/exit, distance filtering, or interest-based fan-out. Those are Stage 5. Recipient selection remains global, player-targeted, or zone-targeted according to current call sites, with the new prerequisite that the connection route is active.
+This plan does not add quadrant lookup, visible-entity sets, visibility entry/exit, distance filtering, or interest-based fan-out. Those are Stage 5. Recipient selection remains global, player-targeted, or zone-targeted according to current call sites; matching bootstrapping routes retain bounded post-cut frames and matching active routes receive ordinary outbox admission.
 
 This plan does not add an inbound reader-to-executor queue, command IDs, payload hashes, duplicate-result caching, or automatic mutation retries. Those are Stage 6. The server reader remains serial for one connection.
 
@@ -278,64 +327,116 @@ Extend `client/src/shared/types.ts::WorldSnapshotMessage` with:
 
     lootContainers: LootContainerPayload[];
 
-In `LootSceneController`, add replacement behavior equivalent to:
+In `LootSceneController`, add scene-only replacement behavior equivalent to:
 
     replace(containers: LootContainerPayload[]): void
 
-Replacement removes every currently rendered container not present in the incoming complete set, applies current values for retained identifiers, creates new identifiers, and leaves no stale selection or destroyed Pixi child. Duplicate container identifiers in one snapshot are a server invariant failure; choose either first-fails or last-fails consistently and make snapshot application reject so the Stage 1 application gate terminalizes the session. Do not merge item arrays across snapshots.
+Validate the complete incoming array before changing any Pixi container. A duplicate `containerId` is a server invariant failure: throw before the first scene mutation so the Stage 1 application gate terminalizes the session without applying a partial replacement. After validation, replacement removes every currently rendered container not present in the incoming complete set, applies current values for retained identifiers, creates new identifiers, and leaves no destroyed Pixi child. Do not merge item arrays across snapshots.
 
-Call replacement from `GameScene.applyWorldSnapshot` after the correct map and loot controller exist. This call must happen for every snapshot, including one whose `zoneId` matches the already loaded map. Existing entity, monster, NPC, quest-derived tutorial, shell, and target synchronization remain unchanged.
+Add `LootController.applySnapshot(containers)` as the interaction-owning entry point. It invokes the scene replacement after the correct map and `LootSceneController` exist, then reconciles `selectedLootId`, `selectedItemInstanceId`, and the shell modal. If the selected container is absent, call the canonical `closeLoot`. If it remains, clear a selected item that no longer exists and refresh the modal with the replacement payload. Invoke this method from `GameClient.applyWorldSnapshot` immediately after awaiting `GameScene.applyWorldSnapshot`; do so for every snapshot, including one whose `zoneId` matches the already loaded map. Existing entity, monster, NPC, quest-derived tutorial, shell, and target synchronization remain unchanged.
 
-Add client tests proving a pre-existing container appears from an initial snapshot, a second same-zone snapshot updates a retained container, adds a new one, removes an absent stale one, and an empty list clears all containers. Prove that a late incremental message after snapshot application still updates normally through the Stage 1 application gate.
+Add client tests proving a pre-existing container appears from an initial snapshot, a second same-zone snapshot updates a retained container, adds a new one, removes an absent stale one, and an empty list clears all containers. Select a container and item, then prove removal closes the modal and clears both selection fields; prove retained replacement refreshes the modal and clears only an item that disappeared. Prove duplicate IDs reject before any rendered or selected state changes, and prove that a late incremental message after snapshot application still updates normally through the Stage 1 application gate.
 
 At the end of this milestone, a fresh or transitioned client can reconstruct all current loot, and every world snapshot is replace-all for loot as well as the existing entity baseline.
 
 Run:
 
     cd server
-    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol
-    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol ./internal/transport
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol ./internal/transport
 
     cd ../client
     npm test -- --run
     npm run build
 
 
-### Milestone 3: Admit the snapshot before activating gameplay routing
+### Milestone 3: Establish an exact snapshot cut and bounded bootstrap route
 
-Extend `server/internal/transport/server.go::Client` with connection-route state protected exclusively by `Server.clientsMu`. Use fields equivalent to:
+Add one aggregate world-copy operation that captures the complete server-side baseline under one `world.State` read-lock acquisition. Use a detached value equivalent to:
 
-    routeActive bool
-    routeZoneID string
+    type ZoneSnapshotCopies struct {
+        ZoneID         string
+        Player         *RuntimePlayer
+        Players        []RuntimePlayer
+        Monsters       []RuntimeMonster
+        NPCs           []RuntimeNPC
+        LootContainers []LootContainer
+    }
 
-Do not use atomics or `deliveryMu` for this state. `deliveryMu` owns writer/outbox lifecycle; `clientsMu` owns recipient publication, character binding, persistence binding fields already accessed there, and now route publication. Document the lock ownership on the fields.
+    func (s *State) SnapshotCopiesInZone(
+        zoneID string,
+        playerID string,
+        includeOtherPlayers bool,
+    ) ZoneSnapshotCopies
 
-Registration leaves the route inactive. `TrySetClientPlayerID`, persistence authorization, Gate P activation, and `State.AddOrUpdatePlayer` do not activate it. `ReleaseClientPlayerID`, `UnregisterClient`, persistence-conflict binding removal, successful leave binding release, and shutdown transfer clear it before the connection can be selected for later gameplay fan-out.
+Reuse the existing deep-copy helpers and the Milestone 2 loot-copy logic internally, but do not assemble a snapshot cut by calling separately locked public copy methods from transport. Every reference-bearing field must be detached, collections must use deterministic ordering where current protocol tests require it, and empty collections must be non-nil. `BuildWorldSnapshot` continues to perform content-backed protocol projection after this world lock has been released.
 
-Add helpers with behavior equivalent to:
+Add `routePublicationMu sync.RWMutex` to `Server`. This is a short in-process gameplay publication gate, not the world lock, `clientsMu`, an outbox mutex, or a persistence lock. An initial or transition snapshot cut takes its exclusive side. Every authoritative gameplay mutation-and-publication path takes its shared side before committing a world mutation and retains it through publication of every resulting gameplay frame. Pure periodic or server-generated gameplay fan-out takes the shared side for publication. Provide internal “publication already held” helpers so a mutation path never recursively read-locks the `RWMutex`; a waiting writer makes recursive read locking unsafe in Go. Direct welcome, pong, entry failure, save result, persistence conflict, and other connection-local lifecycle/control messages bypass this gate.
 
-    func (s *Server) suspendClientRoute(client *Client) (clientRouteSnapshot, bool)
-    func (s *Server) restoreClientRoute(client *Client, route clientRouteSnapshot) bool
-    func (s *Server) enqueueWorldSnapshotAndActivateRoute(
+Document and audit the lock order: publication gate first; then a short world operation; then world unlock; then encoding; then short route/budget bookkeeping; then nonblocking outbox admission. When both route and aggregate-budget state are needed, acquire `clientsMu` before the connection accounting lock and release both before touching the outbox. Never acquire the publication gate while holding the world lock, `clientsMu`, a bootstrap-accounting lock, `deliveryMu`, or an outbox lock. Never hold the world lock or `clientsMu` while encoding or admitting bytes. A snapshot cut may retain the exclusive publication gate while it performs the authoritative add or move, captures detached copies, and publishes bootstrapping metadata, but releases it before protocol projection and JSON encoding.
+
+Extend `server/internal/transport/server.go::Client` with connection-route state protected by `Server.clientsMu`, using definitions equivalent to:
+
+    type clientRouteState uint8
+
+    const (
+        clientRouteInactive clientRouteState = iota
+        clientRouteBootstrapping
+        clientRouteActive
+    )
+
+    routeState      clientRouteState
+    routeZoneID     string
+    routeGeneration uint64
+    bootstrapFrames []bootstrapFrame
+    bootstrapBytes  int
+
+The generation is monotonic only for this disposable server `Client`. It guards bootstrap completion, transition restoration, and stale callbacks; it is not a persistence generation, an authoritative mutation revision, or a wire field. Increment it whenever a new bootstrap begins or an existing route is invalidated. Generation exhaustion is terminal rather than wrapping.
+
+Registration leaves the route inactive with no zone and no bootstrap frames. Character binding, Gate P reservation or activation, and world membership do not independently activate delivery. `ReleaseClientPlayerID`, `UnregisterClient`, persistence-conflict binding removal, successful leave binding release, terminal reader stop, and shutdown transfer invalidate the generation, set the route inactive, release all bootstrap budget, and clear every retained frame before the connection can be selected again.
+
+Bootstrap frames are immutable encoded gameplay frames retained outside the writer-visible Stage 1 outbox. They remain ordinary FIFO traffic: no semantic key, coalescing, priority, replacement, TTL lane, or retry is introduced. Apply the existing maximum frame-size rule to each frame. Give every retained frame its original admission timestamp and reject bootstrap drain if the Stage 1 maximum queue age has elapsed.
+
+Use one explicit per-connection accounting owner for entries and bytes across the Stage 1 outbox plus the bootstrap buffer. Reuse the configured Stage 1 `MaxEntries` and `MaxQueuedBytes` as the aggregate ceiling rather than granting each store a full independent allowance. Admission reserves once, transfer from bootstrap to outbox does not reserve twice, and writer dequeue, abort, stale-generation discard, and terminal cleanup release exactly once. Do not approximate the aggregate through two unsynchronized `Stats` reads. Preserve the outbox’s own invariant checks as defense in depth. If an active enqueue or bootstrapping append cannot reserve its frame, apply the existing terminal pressure policy; never block, drop, rotate, or grow.
+
+Add route operations equivalent to:
+
+    func (s *Server) beginClientRouteBootstrap(
         client *Client,
+        zoneID string,
+    ) (generation uint64, ok bool)
+    func (s *Server) suspendClientRoute(
+        client *Client,
+    ) (clientRouteSnapshot, bool)
+    func (s *Server) restoreClientRoute(
+        client *Client,
+        route clientRouteSnapshot,
+    ) bool
+    func (s *Server) admitSnapshotDrainBootstrapAndActivate(
+        client *Client,
+        generation uint64,
         snapshot protocol.WorldSnapshotMessage,
     ) error
 
-`clientRouteSnapshot` is internal connection lifecycle state, not a client-visible entity revision or Gate P generation. Suspension atomically marks the current route inactive and returns the prior zone only for the still-registered, still-bound client. Restoration is valid only for that same client and binding after a rejected transition. It does not enqueue anything.
+`clientRouteSnapshot` stores only the exact prior state, zone, generation, and binding needed to restore a rejected transition on the same registered client. It never restores retained frames and cannot match after invalidation or rebinding.
 
-`enqueueWorldSnapshotAndActivateRoute` first calls the ordinary Stage 1 `EnqueueJSON` without holding `clientsMu`. If admission fails, it returns the terminal outbox error and leaves routing inactive. Only after successful admission does it acquire `clientsMu`, verify that the client is still registered and bound to the snapshot’s player, and publish `routeActive = true` and `routeZoneID = snapshot.Payload.ZoneID`. If verification fails after admission, return a typed internal lifecycle error and terminate the connection; never activate a stale client.
+For initial entry, complete authorization, database loading, and the potentially blocking parts of Gate P setup before taking the exclusive publication gate. Under the exclusive gate, finish the bounded in-process world/Gate P activation sequence, add the player, capture one complete detached `ZoneSnapshotCopies`, and publish a fresh `bootstrapping` generation with the exact target zone and an empty buffer. Then release the publication gate. Build and encode the protocol snapshot from the detached cut outside server locks. Only mutations that begin after the cut can now acquire the shared gate, and their fan-out appends matching frames to this generation’s bootstrap buffer.
 
-Refactor `BroadcastJSON`, `BroadcastJSONToZone`, `BroadcastJSONToZoneExcept`, and `EnqueueJSONToPlayer` so their detached recipient snapshots contain only active routes. Global gameplay broadcast selects every active route, not every accepted WebSocket. Zone broadcast selects exact `routeZoneID`; it no longer derives delivery eligibility from `State.PlayerIDsInZone`. Player-targeted gameplay delivery selects the matching active `playerClients` entry. Continue encoding once per cohort and enqueue outside `clientsMu`. Direct `EnqueueJSON(client, ...)` deliberately remains route-independent for welcome, pong, entry failure, save result, persistence conflict, and other connection-local lifecycle/control messages.
+`admitSnapshotDrainBootstrapAndActivate` first admits the immutable snapshot bytes to the normal Stage 1 outbox using the aggregate budget. “Admitted,” not “sent,” is the boundary: do not wait for the sole writer or socket acknowledgement. After successful snapshot admission, take the publication gate exclusively so all current mutation publishers finish appending and no new one can begin. Verify registration, character binding, zone, state, and generation. Detach the complete bootstrap frame sequence under its owning lock, release that short lock, and transfer those already-reserved frames into the normal outbox in original FIFO order while retaining the exclusive publication gate. If every transfer succeeds, reacquire the route lock, verify the same generation and an empty buffer, set the route active, and release the publication gate. Later publishers then select the active outbox. Never hold `clientsMu` during outbox admission.
 
-Audit every production call to those helpers. No game-loop, combat, loot, progression, NPC, merchant, item, or player-state fan-out may select an inactive route. Do not convert caller-selected traffic into semantic classes, priorities, or coalescing.
+Add the reader-stop foundation in this milestone so bootstrap failure can terminate without leaving an independently draining writer coupled to another command read. Separate reader cancellation from the context that permits handlers and the sole writer to finish. Store a reader-only cancellation function or equivalent one-shot stop signal on `Client`; use its context solely for `wsjson.Read`, and pass the independent session/handler context to command handlers. Define a private `continueReading` versus `stopReadingAfterDrain` disposition, or a recognized sentinel with the same behavior. `WebsocketHandler` ends admitted mutation bookkeeping before honoring it, does not log it as an enqueue failure, and leaves the writer context alive until drain completion or the existing cleanup timeout. Milestone 4 applies this primitive to every terminal entry, leave, and asynchronous conflict path.
 
-In authenticated initial entry, build the complete snapshot as late as possible after world and Gate P activation, call `enqueueWorldSnapshotAndActivateRoute`, and only then broadcast `player_joined` to other online-zone connections. If snapshot construction fails after the player became world-visible, keep routing inactive, attempt one generic entry failure if its outbox remains usable, request a writer-owned close, and let normal cleanup detach the final snapshot. Do not leave an active player behind an unusable connection.
+If snapshot encoding, aggregate reservation, snapshot admission, bootstrap transfer, age validation, or final generation verification fails, never activate. Clear the generation and retained frames, stop the reader, and use the existing terminal writer path. A failed snapshot outbox admission is already terminal. A failed bootstrap transfer must abort rather than leave a snapshot-only session active.
 
-Apply the same helper to the legacy development `enter_world` payload so tests and development sessions have the same baseline barrier.
+Refactor `BroadcastJSON`, `BroadcastJSONToZone`, `BroadcastJSONToZoneExcept`, and `EnqueueJSONToPlayer` through the publication-aware routing helpers. Global gameplay fan-out targets every active route and every matching bootstrapping route. Zone fan-out matches exact `routeZoneID`; it no longer derives connection eligibility from `State.PlayerIDsInZone`. Player-targeted fan-out uses the matching `playerClients` binding. Encode once per projection cohort. Under short route/accounting locks, detach active recipients and append the same immutable bytes to matching bootstrapping generations; enqueue active recipients outside `clientsMu` while retaining the publication gate’s shared side. Direct `EnqueueJSON(client, ...)` remains route-independent and must not accidentally enter the bootstrap buffer.
 
-For zone transition, suspend the current route before attempting the authoritative move. If the move is rejected, restore the old route before enqueueing the direct transition-failed response. If the move succeeds, broadcast the old-zone departure to other active routes while the requester remains inactive, build the complete new-zone snapshot including loot, admit and activate it, then broadcast the new-zone join to other active routes. Snapshot construction, admission, or activation failure after a successful authoritative move is terminal; do not restore the old route or pretend the move did not happen.
+Audit every production mutation and fan-out call. Game-loop, combat, loot, progression, NPC, merchant, item, player-state, player-membership, and persistence-conflict-related world removal paths must either use the ordinary publication wrapper or an explicitly documented already-held variant. The exact-cut guarantee requires that a mutation and all gameplay frames representing its result remain in the same shared publication interval. Do not use the gate to perform database I/O, wait for a socket, or introduce Stage 3 replication revisions.
 
-Retain the roadmap’s narrow guarantee: inactive routes are not sent gameplay fan-out, and every gameplay frame admitted after route publication follows the already admitted snapshot in the per-connection FIFO. Do not add a bootstrap buffer. Record in `Outcomes & Retrospective` that this is an admission-order barrier, not Stage 3 mutation ordering or Stage 4 semantic state replacement.
+Apply the same bootstrap lifecycle to the legacy development `enter_world` payload, but first require that the requested player exists in `world.State`. An absent legacy player receives one generic `enter_world_failed`, stops reading, drains the response, and closes. A valid legacy snapshot has a non-nil player that matches the binding and therefore passes the same activation verification as authenticated entry.
+
+For zone transition, take the exclusive publication gate before suspending the old active route and attempting the authoritative move. A rejected move restores the exact old active route before releasing the gate and sending the direct failure. A successful move broadcasts or records the old-zone departure for other routes, captures the complete new-zone detached cut, publishes a fresh bootstrapping generation for the new zone, and releases the gate. Build, admit, drain, and activate exactly as initial entry, then broadcast the new-zone join to other routes. Failure after the successful authoritative move is terminal; do not restore a semantically false old route.
+
+This bounded bootstrap mechanism is Stage 2 infrastructure only. It closes the capture-to-activation loss window and orders the complete baseline before post-cut FIFO frames. It does not make concurrent mutation order authoritative, reject stale revisions, coalesce state, prioritize traffic, or purge semantic lanes. Record those limitations in `Outcomes & Retrospective`.
 
 Replace `world.IsOnlinePlayerZone`’s negative rule with explicit classification in `server/internal/world/zones.go`. A type or function equivalent to the following is acceptable:
 
@@ -350,16 +451,18 @@ Replace `world.IsOnlinePlayerZone`’s negative rule with explicit classificatio
 
 Classify `rookguard_zone1` offline and `rookguard_zone2` plus `zone_1` online. Unknown returns `ok = false`; `IsOnlinePlayerZone` may remain as a compatibility wrapper that returns true only for explicit online classification. Add tests proving all current zones and fail-closed unknown behavior. Do not use offline classification to suppress that player’s own monster, loot, or combat route after activation.
 
-Add deterministic routing tests with small outboxes and no real socket where possible. Prove a registered and character-bound but inactive client receives welcome/direct failure but no global, zone, or player-targeted gameplay fan-out. Prove the snapshot is the first routed frame, activation publishes the exact zone, later global/zone/player traffic follows it, old-zone traffic is excluded after transition suspension, a rejected transition restores the prior route, a new-zone frame cannot precede the transition snapshot, snapshot admission failure never activates, release/unregister clears route visibility, and concurrent activation/broadcast/unregister passes under `-race`.
+Add deterministic routing tests with small outboxes and no real socket where possible. Provide hooks or channel-controlled fakes that pause immediately after the detached snapshot cut and before snapshot admission. During that pause, spawn, update, and remove loot and join or leave another visible player. Prove the route is `bootstrapping`, the mutations enter its buffer, the outbox’s first gameplay frame is the snapshot, every post-cut mutation is admitted behind it, the buffer becomes empty, and only then does the exact generation become active. Repeat for zone transition.
 
-At the end of this milestone, world membership and persistence ownership no longer imply gameplay routing. Initial and transition snapshots are admitted before the connection becomes a gameplay recipient.
+Also prove a registered and character-bound but inactive client receives welcome/direct failure but no gameplay frame or bootstrap allocation; an absent legacy player is rejected and never routed; a valid legacy player uses the same bootstrap path; direct lifecycle traffic bypasses route state; aggregate entry/byte/frame/age overflow is terminal; no bootstrap frame is silently dropped; failed snapshot admission and failed buffer transfer never activate and stop reading; stale generations cannot drain or restore; rejected transition restores the prior active route; successful transition never receives an old-zone frame or a new-zone frame before its snapshot; release/unregister clears route visibility and budget; and concurrent cut, mutation publication, drain, activation, unregister, and writer failure pass repeatedly under `-race`.
+
+At the end of this milestone, world membership and persistence ownership no longer imply active gameplay routing. Every initial or transition baseline has one exact cut, post-cut mutations remain bounded and recoverable during encoding, and the connection becomes active only after the snapshot and complete bootstrap generation are admitted FIFO.
 
 Run from `server`:
 
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol ./internal/transport \
-      -run 'Test(PlayerZoneVisibility|ClientRoute|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
+      -run 'Test(PlayerZoneVisibility|ClientRoute|RouteBootstrap|SnapshotCut|ReaderStop|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol ./internal/transport \
-      -run 'Test(PlayerZoneVisibility|ClientRoute|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
+      -run 'Test(PlayerZoneVisibility|ClientRoute|RouteBootstrap|SnapshotCut|ReaderStop|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
 
 
 ### Milestone 4: Enforce disposable server sessions and prove Gate P re-entry
@@ -370,7 +473,9 @@ Add server-client entry-attempt lifecycle state under `clientsMu`, for example:
 
 Provide one helper that atomically accepts the first attempt and rejects every later attempt for that `Client`. Call it before decoding either legacy or authenticated entry payloads. On a repeated attempt, enqueue one generic `enter_world_failed` response if possible, request a writer-owned policy close, and return. Never reset the flag when a binding is released.
 
-Centralize entry failure response and close ordering enough that every `handleEnterWorld` failure path follows the same rule: enqueue the failure first, then request an appropriate writer-owned graceful close so the response may drain. Authorization and duplicate-session failures use a policy close; internal snapshot/persistence invariant failures use an internal-error close; persistence-pending uses a normal or retry-later policy close with a fixed non-sensitive reason. Do not put loader errors, access tokens, character IDs, persistence details, or arbitrary failure prose in WebSocket close reasons.
+Use Milestone 3’s reader-only cancellation and terminal disposition for every disposable-session outcome. A synchronous handler returns `stopReadingAfterDrain` after its response and close request. An asynchronous terminal lifecycle sink such as persistence conflict invokes the same idempotent reader stop so a blocked `wsjson.Read` wakes. If the signal races with an admitted handler, that handler completes its mutation accounting, but the loop dispatches no subsequent message.
+
+Centralize terminal response and close ordering enough that every `handleEnterWorld` failure path follows the same rule: enqueue the failure first, request an appropriate writer-owned graceful close so the response may drain, stop the reader, and return the terminal disposition. Authorization and duplicate-session failures use a policy close; internal snapshot/persistence invariant failures use an internal-error close; persistence-pending uses a normal or retry-later policy close with a fixed non-sensitive reason. Do not put loader errors, access tokens, character IDs, persistence details, or arbitrary failure prose in WebSocket close reasons.
 
 Extend the protocol with a stable optional code:
 
@@ -384,9 +489,9 @@ Extend the protocol with a stable optional code:
         Reason string                `json:"reason"`
     }
 
-Retain `BuildEnterWorldFailedMessage(reason)` for historical callers and add a typed builder or optional-code argument for persistence pending. On the client, extend `EnterWorldFailedMessage` with the optional code. `GameClient` reports an entry-terminal event to the page owner. The page destroys the failed game client and displays the persistence-pending-specific modal only when the code matches exactly; every other entry failure uses fixed generic unable-to-enter copy and the same return-to-selection action. Do not render arbitrary server `reason` text in the terminal modal; it may be recorded through the existing sanitized diagnostic path. An entry failure is never followed by continued gameplay on that socket.
+Retain `BuildEnterWorldFailedMessage(reason)` for historical callers and add a typed builder or optional-code argument for persistence pending. At the `ResolveBeforeEntry` call site, use `errors.Is(err, persistence.ErrPersistencePending)` before assigning the code. `ErrPersistenceCoordinatorSealed` and every unknown error use generic unavailable/internal behavior and never receive `persistence_pending`. On the client, extend `EnterWorldFailedMessage` with the optional code. `GameClient` reports an entry-terminal event to the page owner. The page destroys the failed game client and displays the persistence-pending-specific modal only when the code matches exactly; every other entry failure uses fixed generic unable-to-enter copy and the same return-to-selection action. Do not render arbitrary server `reason` text in the terminal modal; it may be recorded through the existing sanitized diagnostic path. An entry failure is never followed by continued gameplay on that socket.
 
-After `handleSaveAndLeaveWorld` has received durable success and enqueued `save_and_leave_world_succeeded`, request a normal writer-owned graceful close. Do not close before enqueue. A failed live leave that Gate P restores remains nonterminal and may continue on the same active route; verify route restoration and existing failure behavior. A terminal-reserved leave result remains terminal as Gate P already specifies.
+After `handleSaveAndLeaveWorld` has received durable success and enqueued `save_and_leave_world_succeeded`, request a normal writer-owned graceful close, stop the reader, and return the terminal disposition. Do not close or stop before enqueue. A failed live leave that Gate P restores remains nonterminal and may continue on the same active route; verify route restoration and existing failure behavior. A terminal-reserved leave result stops the reader and remains terminal as Gate P already specifies.
 
 Build a controlled Gate P transport integration around an in-memory store whose save call can be blocked and whose accepted snapshot becomes the next loader result. Exercise this exact story:
 
@@ -394,20 +499,20 @@ First, open connection A, enter an authenticated character, receive the complete
 
 While that store call remains blocked, open connection B and manually enter the same character. Authorization and in-process binding occur as today, `ResolveBeforeEntry` refuses the detached record, the server returns `enter_world_failed` with code exactly `persistence_pending`, closes B after draining the response, releases B’s temporary character binding, adds no world player, and performs no second final-snapshot transfer.
 
-Release the store and wait until Gate P covers and reclaims the detached record. Open connection C and enter the character again. Assert that C receives a complete snapshot containing the durable mutation and current loot, and that C’s server `Client`, outbox pointer, writer completion channel, browser connection instance, and persistence ticket are all fresh and distinct from A and B. No frame, callback, promise, or route state from A or B may affect C.
+Release the store and wait until Gate P covers and reclaims the detached record. Open connection C and enter the character again. In the Go transport integration, assert that C receives a complete snapshot containing the durable mutation and current loot and that C’s server `Client`, outbox pointer, writer completion channel, route generation, and persistence ticket are all fresh and distinct from A and B. No server frame, binding callback, route state, or ticket from A or B may affect C.
 
-Add server tests for one entry attempt per connection, entry failure drain-before-close, successful save response drain-before-close, stale old-client route/binding callbacks after new login, and exactly-once final detach under concurrent writer failure and peer close. Keep timeout guards short and deterministic; use channel-controlled stores and fake writers rather than sleeps.
+Add server tests for one entry attempt per connection, entry failure drain-before-close, successful save response drain-before-close, stale old-client route/binding callbacks after new login, and exactly-once final detach under concurrent writer failure and peer close. Pipeline a mutating command immediately after a repeated entry, a terminal entry failure after authoritative add, and a successful leave; prove the reader stops before dispatching the pipelined command while the preceding response still drains. Exercise the same reader stop from an asynchronous persistence-conflict sink. Keep timeout guards short and deterministic; use channel-controlled stores and fake writers rather than sleeps.
 
-Add client page lifecycle tests proving a persistence-pending entry failure destroys its `GameClient`, presents the pending-specific state, and returns to characters without save or reconnect. Constructing the page again must call the injected game-client and WebSocket factories again and receive no pending state from the previous page.
+Add client page lifecycle tests proving a persistence-pending entry failure destroys its `GameClient`, presents the pending-specific state, and returns to characters without save or reconnect. Constructing the page again must call the injected `GameClient`, `GameConnection`, and WebSocket factories again, produce distinct browser objects, and receive no callback, promise, or pending state from the previous page. Browser object freshness is proved here, not asserted by the Go transport integration.
 
 At the end of this milestone, every manual attempt is a fresh disposable game session, Gate P safely refuses an early attempt, and a later attempt reconstructs the saved state.
 
 Run from `server` with local-listener permission where required:
 
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/persistence ./internal/transport \
-      -run 'Test(TerminalSession|PersistencePendingReentry|EnterWorld|SaveAndLeave|UnexpectedDisconnect)'
+      -run 'Test(TerminalSession|ReaderStop|PersistencePendingReentry|EnterWorld|SaveAndLeave|UnexpectedDisconnect)'
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/persistence ./internal/transport \
-      -run 'Test(TerminalSession|PersistencePendingReentry|EnterWorld|SaveAndLeave|UnexpectedDisconnect)'
+      -run 'Test(TerminalSession|ReaderStop|PersistencePendingReentry|EnterWorld|SaveAndLeave|UnexpectedDisconnect)'
 
 Run from `client`:
 
@@ -417,17 +522,17 @@ Run from `client`:
 
 ### Milestone 5: Document, audit, and demonstrate Stage 2
 
-Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md` to describe the current behavior after implementation. Document one-shot game sessions, terminal modal behavior, expected versus unexpected closes, no automatic reconnect, Gate P’s typed temporary refusal, fresh browser/server object allocation, loot-complete snapshots, replace-all snapshot application, route activation after outbox admission, explicit current zone visibility classification, and the fact that route activation is not an entity revision protocol.
+Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md` to describe the current behavior after implementation. Document one-shot game sessions, terminal modal behavior, expected versus unexpected closes, immediate reader stop with independent writer drain, no automatic reconnect, Gate P’s exactly classified typed temporary refusal, fresh browser/server object allocation, loot-complete snapshots, loot-selection reconciliation, the exact snapshot cut, bounded bootstrap buffering, snapshot-first drain and activation, explicit current zone visibility classification, and the fact that the connection-local route generation is not an entity revision protocol.
 
 Remove stale text that suggests disconnect merely shows inline status, that a failed entry socket can be retried, that world snapshots omit loot by design, or that world membership alone defines recipient eligibility. Preserve the single-authoritative-process limitation, the 30-second default autosave window, Stage 1 queue bounds, Gate P conflict behavior, and Stage 6 synchronous-reader limitation.
 
 Do not mark Stage 3 or later complete. If the roadmap convention records completion evidence, update only Stage 2’s status/check evidence after all acceptance criteria pass. Do not alter its future-stage definitions.
 
-Run the production source audits in `Concrete Steps`. Verify no application source creates a second socket from one `GameConnection`, no terminal page action calls save-and-leave, no entry failure leaves the server route active, every gameplay fan-out reads active route state, every snapshot call includes loot, and the browser applies loot replacement on every snapshot.
+Run the production source audits in `Concrete Steps`. Verify no application source creates a second socket from one `GameConnection`, no terminal page action calls save-and-leave, no terminal handler returns to the reader loop, no entry failure leaves a bootstrap or active route, every gameplay mutation-and-publication path participates in the publication gate, every gameplay fan-out handles bootstrapping and active routes, every snapshot call includes loot, and `LootController` reconciles replacement on every snapshot.
 
 Run all focused, race, full server, client, and build commands. Perform a local browser exercise: enter the world, confirm pre-existing loot if available, terminate the server or socket, observe the blocking modal, return to character selection, and confirm a new entry creates a new connection. Use a controlled delayed store or focused integration test for the persistence-pending interval if a live Supabase delay is impractical. Record exact commands and observations in `Artifacts and Notes`.
 
-Stage 2 is complete only when every terminal connection requires character selection and a new login, every old game object graph is destroyed, early entry is safely refused without waiting, snapshots replace visible loot, and no active-route gameplay frame precedes the initial or transition snapshot.
+Stage 2 is complete only when every terminal connection requires character selection and a new login, every old game object graph is destroyed, terminal handlers stop reading before another command can mutate state, early entry is safely refused without waiting, snapshots replace visible loot and its selection state, no gameplay frame precedes the initial or transition snapshot, and no post-cut mutation disappears during bootstrap.
 
 
 ## Concrete Steps
@@ -439,6 +544,8 @@ Before each milestone, preserve unrelated user changes:
     git status --short
     git branch --show-current
     git log -1 --oneline
+
+Before implementation begins, ensure this ExecPlan itself is tracked in Git so its living progress, decisions, and evidence remain part of the durable execution record. Do not infer permission to stage or commit unrelated files.
 
 Read the relevant diff before editing:
 
@@ -456,8 +563,8 @@ After Milestone 1:
 After Milestone 2:
 
     cd ../server
-    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol
-    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol
+    GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol ./internal/transport
+    GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol ./internal/transport
 
     cd ../client
     npm test -- --run
@@ -474,29 +581,29 @@ Transport integration tests open local listeners. If the managed sandbox reports
 Before acceptance, audit snapshot completeness:
 
     rg -n "BuildWorldSnapshot\\(" server -g '!**/*_test.go'
-    rg -n "lootContainers|LootContainerCopiesInZone|replace\\(" \
+    rg -n "lootContainers|LootContainerCopiesInZone|SnapshotCopiesInZone|applySnapshot|replace\\(" \
       server/internal/protocol server/internal/world \
       client/src/shared/types.ts client/src/game-new
 
-Every production `BuildWorldSnapshot` call must pass zone loot copies. The client type and `GameScene.applyWorldSnapshot` path must include `lootContainers`, and `LootSceneController` must expose replacement.
+Every production `BuildWorldSnapshot` call must pass zone loot copies from the aggregate detached cut. The client type and `GameClient.applyWorldSnapshot` path must include `lootContainers`; `LootSceneController` must expose scene replacement; and `LootController` must own selection/modal reconciliation.
 
 Audit route eligibility:
 
-    rg -n "routeActive|routeZoneID|suspendClientRoute|restoreClientRoute|enqueueWorldSnapshotAndActivateRoute" \
+    rg -n "routePublicationMu|routeState|routeZoneID|routeGeneration|bootstrapFrames|beginClientRouteBootstrap|suspendClientRoute|restoreClientRoute|admitSnapshotDrainBootstrapAndActivate" \
       server/internal/transport
     rg -n "PlayerIDsInZone\\(" server/internal/transport -g '!**/*_test.go'
     rg -n "registeredClientsSnapshot\\(\\)" server/internal/transport -g '!**/*_test.go'
 
-Transport recipient selection must not use `PlayerIDsInZone` as the connection activation barrier. `registeredClientsSnapshot` may remain for delivery metrics, server shutdown, session cancellation, and other connection-lifecycle operations, but gameplay `BroadcastJSON` must use active routes rather than all registered clients.
+Transport recipient selection must not use `PlayerIDsInZone` as the connection activation barrier. `registeredClientsSnapshot` may remain for delivery metrics, server shutdown, session cancellation, and other connection-lifecycle operations. Gameplay fan-out must append matching bootstrapping generations or select active routes rather than broadcasting to all registered clients. Audit each authoritative mutation through its resulting publications so none can straddle the exclusive snapshot cut.
 
 Audit server socket ownership and disposable entry:
 
     rg -n "wsjson\\.Write|\\.Conn\\.Write|\\.Conn\\.Close|\\.Conn\\.CloseNow" \
       server/internal/transport server/cmd/game-server -g '!**/*_test.go'
-    rg -n "enterWorldAttempted|enter_world_failed|persistence_pending|RequestGracefulClose" \
+    rg -n "enterWorldAttempted|enter_world_failed|persistence_pending|ErrPersistencePending|RequestGracefulClose|stopReading|stopReadingAfterDrain" \
       server/internal/transport server/internal/protocol
 
-The socket-method audit may identify only the sole writer’s data and close methods. Entry attempts must be one-shot, and persistence pending must have a stable code.
+The socket-method audit may identify only the sole writer’s data and close methods. Entry attempts must be one-shot, only `ErrPersistencePending` may receive the stable pending code, and every terminal response path must stop the reader without canceling the response drain.
 
 Audit browser reuse and terminal action:
 
@@ -537,7 +644,7 @@ The package lock should remain unchanged unless implementation deliberately adds
 
 ## Validation and Acceptance
 
-Acceptance is behavioral. A modal that leaves the old connection alive, a snapshot field that only appends loot, or a route flag set before enqueue does not satisfy Stage 2.
+Acceptance is behavioral. A modal that leaves the old connection alive, a snapshot field that only appends loot, an inactive route that silently discards post-cut mutations, or a route state set active before the snapshot and bootstrap generation are admitted does not satisfy Stage 2.
 
 For browser connection lifecycle, a fresh `GameConnection` creates exactly one WebSocket. Calling `connect` again does not create another. Expected page disposal closes the socket and application gate without terminal notification. Unexpected close reports one `socket_closed`; error followed by close reports one event; malformed JSON reports one `protocol_failed`; application rejection or bounded-gate overflow reports one `application_failed`. A stale event after disposal changes nothing.
 
@@ -545,21 +652,21 @@ For browser game lifecycle, terminal notification causes the page owner to destr
 
 For navigation, the terminal return action invokes the existing router callback, clears the selected-character local-storage keys, and navigates to `/characters`. It sends no save-and-leave request and performs no reconnect. Selecting a character later constructs new `GameClient` and `GameConnection` objects and a new browser WebSocket.
 
-For server session lifecycle, a WebSocket accepts at most one `enter_world` attempt. Every entry failure response is enqueued before a writer-owned close request. Successful save-and-leave enqueues success before closing. A failed leave that is restored remains usable and active. No handler calls socket output directly, and the writer remains the sole data/close owner.
+For server session lifecycle, a WebSocket accepts at most one `enter_world` attempt. Every terminal entry failure response is enqueued before a writer-owned close request and reader stop. Successful save-and-leave enqueues success before stopping the reader and closing. Pipelined mutating commands after those terminal messages are never dispatched, even when the writer is deliberately blocked while draining. A failed leave that Gate P restores remains nonterminal, readable, and active. An asynchronous persistence conflict wakes a blocked reader without canceling the writer drain. No handler calls socket output directly, and the writer remains the sole data/close owner.
 
 For final-snapshot ownership, unexpected close removes the player atomically and transfers exactly one immutable final snapshot to the matching Gate P generation. Writer failure and peer close racing do not submit twice. The old character binding, route, client map entry, outbox, writer, session context, and persistence ticket cannot affect a later connection.
 
-For persistence-pending re-entry, a controlled blocked final save followed by a fresh authorized connection returns one `enter_world_failed` with `payload.code == "persistence_pending"`, adds no player to the world, activates no route, closes after the response, and does not wait or poll. After the final save is covered, a third fresh connection enters successfully and loads the saved mutation.
+For persistence-pending re-entry, a controlled blocked final save followed by a fresh authorized connection returns one `enter_world_failed` with `payload.code == "persistence_pending"`, adds no player to the world, creates no bootstrap route, closes after the response, and does not wait or poll. A separate sealed-coordinator test returns a generic terminal failure without that code. After the final save is covered, a third fresh connection enters successfully and loads the saved mutation.
 
-For snapshot completeness, server tests show `lootContainers` contains every current nonempty exact-zone container in deterministic ID order with immutable item slices, contains no other zone, and serializes empty as `[]`. The existing player, monster, NPC, and quest fields remain present and private fields remain private.
+For snapshot completeness, server tests show one aggregate world read-lock cut contains matching player, visible players, monsters, NPCs, quests, and every current nonempty exact-zone loot container. Loot is in deterministic ID order with immutable nested data, no other zone appears, and empty arrays serialize as `[]`. The protocol builder operates on detached copies and private fields remain private.
 
-For replace-all application, an initial snapshot creates pre-existing loot. A later same-zone snapshot updates retained containers, creates new ones, and removes absent ones. An empty list clears all. Zone transition replaces old-zone loot. Incremental spawn/update/remove messages still work after the baseline.
+For replace-all application, an initial snapshot creates pre-existing loot. A later same-zone snapshot updates retained containers, creates new ones, and removes absent ones. An empty list clears all. Zone transition replaces old-zone loot. Removing the selected container clears both selected IDs and closes the modal; retaining it refreshes the modal and clears only a missing selected item. Duplicate IDs fail before any scene or interaction state mutates. Incremental spawn/update/remove messages still work after the baseline.
 
-For initial route ordering, a registered client may receive direct welcome or entry failure while inactive, but global, zone, and player-targeted gameplay fan-out select it zero times. After snapshot admission and route publication, the outbox’s first gameplay baseline is `world_snapshot`; every subsequently selected gameplay frame follows it FIFO. If admission fails, route activation never occurs.
+For initial route ordering, a registered client may receive direct welcome or entry failure while inactive, but it retains no gameplay frame. The exclusive publication cut captures detached state and publishes one bootstrapping zone/generation. A loot or player-membership mutation forced after that cut and before snapshot admission enters the bounded bootstrap buffer. The normal outbox’s first gameplay frame is `world_snapshot`; every buffered post-cut frame follows it FIFO; only an empty successfully transferred generation becomes active. If capture, encoding, reservation, admission, transfer, age, or generation verification fails, activation never occurs.
 
-For transition route ordering, suspension prevents old and new gameplay routing during the transition. A rejected move restores the exact prior route. A successful move leaves the old route inactive, admits a complete new-zone snapshot, activates only the new zone, and then permits new-zone gameplay. The requesting client does not receive a new-zone frame before its snapshot. Build/admission/activation failure is terminal rather than restoring a semantically false old route.
+For transition route ordering, exclusive suspension prevents the requester from straddling old and new publication cuts. A rejected move restores the exact prior active route and generation. A successful move invalidates the old route, captures a complete new-zone cut, buffers post-cut new-zone frames, admits the new-zone snapshot first, drains the exact generation, and activates only the new zone. Old-zone frames are excluded after suspension. Capture/build/admission/buffer/drain/activation failure is terminal rather than restoring a semantically false old route.
 
-For route concurrency, activation, global/zone/player fan-out, release, unregister, writer failure, and transition suspension pass repeated tests and the race detector. Recipient snapshots are detached under `clientsMu`; JSON encoding and outbox enqueue happen after releasing it. A slow writer still cannot delay another client or the game loop through socket I/O.
+For route concurrency, cut capture, global/zone/player publication, aggregate budget reservation/release, bootstrap append, drain, activation, release, unregister, writer failure, and transition suspension pass repeated tests and the race detector. No mutation-and-publication path crosses the exclusive cut. JSON encoding and outbox enqueue never hold the world lock or `clientsMu`; no socket wait occurs under the publication gate. A slow writer still cannot delay another client or the game loop through socket I/O. The bootstrap plus outbox never exceed the configured aggregate entry/byte ceiling and never reset frame age during transfer.
 
 For zone classification, `rookguard_zone1` is explicitly offline/private for player visibility, `rookguard_zone2` and `zone_1` are explicitly online, and an unknown zone is not assumed online. Private-zone clients still receive their own route-scoped monster, combat, and loot messages after their baseline.
 
@@ -567,20 +674,22 @@ For regression safety, all protocol, world, persistence, and transport tests pas
 
 Manual acceptance requires observing the blocking terminal modal after a real unexpected close, returning to character selection without a save request, and seeing a new connection on later entry. If a live persistence delay cannot be produced safely, the controlled integration test is the authoritative pending-window proof; do not introduce arbitrary sleeps into a live database.
 
-The stage is not accepted if any old `GameClient`, browser socket, server `Client`, writer, outbox, route, pending operation, or persistence ticket is reused; if an entry failure can retry on the same socket; if queue success is described as browser application; if stale loot survives a replacement snapshot; if a zone delta can be selected before snapshot admission; if persistence pending waits or polls; if a second queue is unbounded; or if Stage 3 through Stage 6 behavior is introduced under Stage 2 names.
+The stage is not accepted if any old `GameClient`, browser socket, server `Client`, writer, outbox, route generation, pending operation, or persistence ticket is reused; if a terminal handler can dispatch a later pipelined command; if an entry failure can retry on the same socket; if queue admission is described as socket send or browser application; if stale loot or selection survives a replacement snapshot; if a pre-snapshot gameplay frame enters the normal outbox; if a post-cut mutation disappears; if bootstrap and outbox memory are not jointly bounded; if persistence pending waits, polls, or misclassifies another coordinator error; or if Stage 3 through Stage 6 behavior is introduced under Stage 2 names.
 
 
 ## Idempotence and Recovery
 
 This plan adds no database migration and performs no destructive external operation. Client and Go tests use fake sockets, fake stores, local test servers, disposable Pixi structures, and injected lifecycle factories. Every test must close sockets, settle fake-store channels, destroy game/page objects, and wait for writer completion so repeated runs leak no timers, ports, or goroutines.
 
-`GameClient.destroy`, page cleanup, terminal notification, expected connection close, server unregistration, route clearing, writer close requests, and Gate P detach are all required to be idempotent. If close/error/application events race, preserve the first terminal classification and ignore later events. If route cleanup wins first, no terminal modal appears.
+`GameClient.destroy`, page cleanup, terminal notification, expected connection close, reader stop, server unregistration, route invalidation, bootstrap budget release, writer close requests, and Gate P detach are all required to be idempotent. If close/error/application events race, preserve the first terminal classification and ignore later events. If route cleanup wins first, no terminal modal appears. A bootstrap frame and its aggregate budget reservation are released exactly once even when abort, stale generation, unregister, and writer failure race.
 
-If snapshot construction fails before authoritative world entry, send a bounded entry failure and close. If it fails after the player is in the world or after a successful zone mutation, keep routing inactive and terminate; normal WebSocket cleanup transfers the final current snapshot to Gate P. Do not fabricate an old snapshot, restore an old zone after a committed move, or continue behind an incomplete baseline.
+If snapshot construction fails before authoritative world entry, send a bounded entry failure, stop reading, and close. If it fails after the player is in the world or after a successful zone mutation, invalidate the bootstrapping generation, release retained frames, and terminate; normal WebSocket cleanup transfers the final current snapshot to Gate P. Do not fabricate an old snapshot, restore an old zone after a committed move, or continue behind an incomplete baseline.
 
 If snapshot admission fails, the Stage 1 outbox is already terminal. Do not retry the frame on the same connection, reset the ring, or activate routing later. The browser must return to selection and create a fresh connection.
 
-If route activation verification fails after snapshot admission because the client was concurrently unregistered or rebound, do not publish the route. Request terminal closure if still possible and allow generation/binding checks to protect newer sessions. Never apply a stale route restoration to a later server client.
+If bootstrap transfer fails after snapshot admission, abort the connection and release every untransferred frame; do not publish a snapshot-only active route. If route activation verification fails because the client was concurrently unregistered, rebound, invalidated, or advanced to another generation, do not publish the route. Request terminal closure if still possible and let generation/binding checks protect newer sessions. Never apply a stale route drain or restoration to a later generation or server client.
+
+If the reader-stop signal races with the current handler, finish that handler’s already admitted mutation bookkeeping but dispatch no new message. Do not cancel the writer-drain context merely to wake the reader. If the writer cannot drain within the existing cleanup timeout, retain Stage 1’s terminal abort behavior.
 
 If a detached final save remains unresolved, retain Gate P’s in-process reservation. Every early manual attempt receives the same typed temporary failure and ends. Do not release the reservation from Stage 2, reload behind it, or reconstruct state from an older database row. Retryable Gate P recovery remains governed by its existing cooldown policy.
 
@@ -596,6 +705,13 @@ Planning baseline:
     Branch: quests-npc
     HEAD: 997cde9 chore: update stale info on ExecPlans 11 and 12 after change in message delivery roadmap
     Worktree: clean
+
+Concurrency-review revision baseline:
+
+    Branch: quests-npc
+    HEAD: cad375f chore: create ExecPlan 13 - first draft
+    Worktree before this revision: clean
+    Worktree after this revision: only this tracked ExecPlan is modified
 
 Focused Go baseline:
 
@@ -637,11 +753,20 @@ The current unsafe initial recipient path is:
 The Stage 2 path must become:
 
     register connection with inactive route
-      -> authorize, reserve and add authoritative player
-      -> build complete snapshot including loot
+      -> authorize, load and reserve outside the publication cut
+      -> take exclusive publication gate
+      -> add or move authoritative player
+      -> capture one complete detached world cut including loot
+      -> publish bootstrapping zone + connection-local generation
+      -> release publication gate
+      -> encode snapshot while post-cut gameplay frames buffer
       -> admit snapshot to that connection's outbox
-      -> publish active route and exact zone
-      -> select the connection for later gameplay fan-out
+      -> take exclusive publication gate and freeze publishers
+      -> transfer the exact bounded bootstrap generation FIFO
+      -> publish active route only after the buffer is empty
+      -> release gate and route later gameplay directly to the outbox
+
+The bootstrap store is writer-invisible. It and the Stage 1 outbox share one explicit per-connection entry and byte ceiling. “Admit snapshot” never means waiting for the socket writer; FIFO admission is enough to put the snapshot before transferred post-cut frames.
 
 The existing Gate P disconnect/re-entry path that this plan surfaces is:
 
@@ -708,7 +833,7 @@ The terminal view needs:
 
     type TerminalSessionPresentation =
       | { kind: "disconnected" }
-      | { kind: "entry_failed"; reason: string }
+      | { kind: "entry_failed" }
       | { kind: "persistence_pending" };
 
     type TerminalViewHandle = {
@@ -729,13 +854,32 @@ In `server/internal/protocol/player_messages.go`, add:
         Reason string                `json:"reason"`
     }
 
-Update the matching client type with `code?: "persistence_pending"` or a named string union that can grow without making unknown codes fatal.
+Update the matching client type with `code?: "persistence_pending"` or a named string union that can grow without making unknown codes fatal. The wire `reason` remains available for protocol compatibility and sanitized diagnostics, but it is not part of `TerminalSessionPresentation` and is never rendered as modal copy.
 
 In `server/internal/world/state_loot.go`, define:
 
     func (s *State) LootContainerCopiesInZone(zoneID string) []LootContainer
 
 The returned slice and every `Items` slice are detached and deterministically ordered.
+
+In the same package, provide the single-cut aggregate used by transport:
+
+    type ZoneSnapshotCopies struct {
+        ZoneID         string
+        Player         *RuntimePlayer
+        Players        []RuntimePlayer
+        Monsters       []RuntimeMonster
+        NPCs           []RuntimeNPC
+        LootContainers []LootContainer
+    }
+
+    func (s *State) SnapshotCopiesInZone(
+        zoneID string,
+        playerID string,
+        includeOtherPlayers bool,
+    ) ZoneSnapshotCopies
+
+This method takes `State.mu.RLock` exactly once and returns only detached data.
 
 In `server/internal/protocol/world_messages.go`, the completed payload includes:
 
@@ -755,9 +899,28 @@ In `client/src/game-new/loot/LootSceneController.ts`, define:
 
     replace(containers: LootContainerPayload[]): void
 
-and invoke it from every `GameScene.applyWorldSnapshot`.
+In `client/src/game-new/loot/LootController.ts`, define:
 
-In `server/internal/transport/server.go`, keep these fields behind `clientsMu`:
+    applySnapshot(containers: LootContainerPayload[]): void
+
+`GameClient.applyWorldSnapshot` invokes the controller method after awaiting the scene’s map/snapshot application. The controller validates duplicate IDs before mutation, delegates rendered replacement to the scene, and reconciles selection and modal state.
+
+In `server/internal/transport/server.go`, add:
+
+    type clientRouteState uint8
+
+    const (
+        clientRouteInactive clientRouteState = iota
+        clientRouteBootstrapping
+        clientRouteActive
+    )
+
+    type bootstrapFrame struct {
+        payload    []byte
+        admittedAt time.Time
+    }
+
+The payload is immutable after encoding. Keep route fields and the bootstrap slice behind `clientsMu`; keep aggregate entry/byte reservation state behind one documented connection-owned accounting lock:
 
     type Client struct {
         PlayerID              string
@@ -765,31 +928,43 @@ In `server/internal/transport/server.go`, keep these fields behind `clientsMu`:
         PersistenceTicket     persistence.PersistenceTicket
 
         enterWorldAttempted bool
-        routeActive         bool
+        routeState          clientRouteState
         routeZoneID         string
+        routeGeneration     uint64
+        bootstrapFrames     []bootstrapFrame
+        bootstrapBytes      int
 
         // Existing delivery-owned fields remain behind deliveryMu.
+        // Aggregate bootstrap + outbox budget has one separate owner.
     }
+
+Add `routePublicationMu sync.RWMutex` to `Server`.
 
 Add route operations equivalent to:
 
     type clientRouteSnapshot struct {
-        active bool
-        zoneID string
+        state      clientRouteState
+        zoneID     string
+        generation uint64
     }
 
     func (s *Server) beginClientEnterWorld(client *Client) bool
+    func (s *Server) beginClientRouteBootstrap(
+        client *Client,
+        zoneID string,
+    ) (uint64, bool)
     func (s *Server) suspendClientRoute(client *Client) (clientRouteSnapshot, bool)
     func (s *Server) restoreClientRoute(
         client *Client,
         route clientRouteSnapshot,
     ) bool
-    func (s *Server) enqueueWorldSnapshotAndActivateRoute(
+    func (s *Server) admitSnapshotDrainBootstrapAndActivate(
         client *Client,
+        generation uint64,
         snapshot protocol.WorldSnapshotMessage,
     ) error
 
-Names may adapt to repository style, but the lock and lifecycle semantics may not. Do not expose route state on the wire or use it as entity order.
+Names may adapt to repository style, but the exact-cut, aggregate-budget, generation, lock-order, drain, and lifecycle semantics may not. Do not expose route state on the wire or use it as entity order.
 
 Recipient helpers retain their current public shapes where practical:
 
@@ -802,7 +977,20 @@ Recipient helpers retain their current public shapes where practical:
     )
     func (s *Server) EnqueueJSONToPlayer(playerID string, message any)
 
-Their recipient snapshots now use active connection routes. They still encode once and perform nonblocking outbox admission outside `clientsMu`.
+Their publication-aware implementation encodes once, appends immutable bytes to matching bootstrapping routes, and detaches active recipients for nonblocking outbox admission outside `clientsMu`. Mutation callers use an already-held shared-publication variant so the authoritative mutation and its resulting frames cannot straddle the snapshot cut.
+
+In `server/internal/transport/websocket.go` and client lifecycle state, use a reader-only stop contract equivalent to:
+
+    type messageDisposition uint8
+
+    const (
+        continueReading messageDisposition = iota
+        stopReadingAfterDrain
+    )
+
+    func (s *Server) stopClientReader(client *Client)
+
+The exact representation may instead be a private recognized sentinel, but it must not be logged as an enqueue failure, must wake a blocked read for asynchronous terminal events, and must not cancel the writer context before the sealed outbox drains.
 
 In `server/internal/world/zones.go`, provide explicit current classification:
 
@@ -829,7 +1017,9 @@ Retain the existing Gate P interface. Stage 2 depends only on:
         snapshot world.PlayerPersistenceSnapshot,
     ) error
 
-Do not add a wait method for entry. `ErrPersistencePending` maps immediately to the stable failure code.
+Do not add a wait method for entry. Only `errors.Is(err, persistence.ErrPersistencePending)` maps immediately to the stable failure code. `ErrPersistenceCoordinatorSealed` and unknown errors remain generic terminal failures.
 
 
 Revision note (2026-07-28 13:49Z): Created the initial self-contained Stage 2 ExecPlan after reviewing the revised roadmap and completed ExecPlans 11 and 12. The plan fixes the browser destroy-before-modal lifecycle, one-shot browser and server connection semantics, typed Gate P early-entry refusal, loot-complete replace-all snapshots, connection-owned snapshot-before-route activation, explicit current zone visibility classification, comprehensive concurrency and re-entry tests, and strict exclusions for Stages 3 through 6. No application implementation was made.
+
+Revision note (2026-07-28 16:32Z): Revised the plan after concurrency review and design discussion. Replaced the inactive-route-only barrier with one exact aggregate snapshot cut, an `inactive`/`bootstrapping`/`active` route state machine, a connection-local generation, and a bounded writer-invisible FIFO whose frames are admitted only after the snapshot. Added a shared/exclusive gameplay publication gate, combined bootstrap/outbox accounting, immediate reader stop with independent writer drain, controller-owned loot selection reconciliation, pre-mutation duplicate validation, valid-player-only legacy entry, exact `ErrPersistencePending` classification, independently buildable milestone tests, and separate Go/browser freshness assertions. No application implementation was made.
