@@ -1349,8 +1349,8 @@ html&gt;body{padding:0}&lt;/style&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-badges&quot; aria-label=&quot;Roadmap landmarks&quot;&gt;
         &lt;span class=&quot;viz-badge&quot;&gt;Foundation: Stage 1&lt;/span&gt;
-        &lt;span class=&quot;viz-badge&quot;&gt;Persistence gate follows&lt;/span&gt;
-        &lt;span class=&quot;viz-badge&quot;&gt;Final system: Stage 6&lt;/span&gt;
+        &lt;span class=&quot;viz-badge&quot;&gt;Durability: Gate P&lt;/span&gt;
+        &lt;span class=&quot;viz-badge&quot;&gt;Final planned stage: Stage 6&lt;/span&gt;
       &lt;/div&gt;
     &lt;/div&gt;
 
@@ -1362,7 +1362,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;persistence&quot;&gt;P · Persistence gate&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
-        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;resync&quot;&gt;2 · Complete resync&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;restart&quot;&gt;2 · Session restart&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;revisions&quot;&gt;3 · Revisions&lt;/button&gt;
@@ -1371,10 +1371,10 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;semantic&quot;&gt;4 · Semantic outbox&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
-        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;interest&quot;&gt;5 · Interest integration&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;interest&quot;&gt;5 · Spatial interest&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
-        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;commands&quot;&gt;6 · Commands + reconnect&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;commands&quot;&gt;6 · Bounded commands&lt;/button&gt;
       &lt;/div&gt;
     &lt;/div&gt;
 
@@ -1421,14 +1421,14 @@ html&gt;body{padding:0}&lt;/style&gt;
       &lt;section class=&quot;ndr-flow-group&quot;&gt;
         &lt;div class=&quot;ndr-flow-label&quot;&gt;
           &lt;span class=&quot;viz-badge&quot;&gt;Inbound&lt;/span&gt;
-          &lt;strong&gt;One ordered executor per player session&lt;/strong&gt;
+          &lt;strong&gt;One ordered executor per player connection&lt;/strong&gt;
         &lt;/div&gt;
-        &lt;div class=&quot;ndr-flow&quot; role=&quot;img&quot; aria-label=&quot;Inbound message flow from WebSocket reader through admission, session executor, authoritative world mutation, and immutable outcome&quot;&gt;
+        &lt;div class=&quot;ndr-flow&quot; role=&quot;img&quot; aria-label=&quot;Inbound message flow from WebSocket reader through admission, connection executor, authoritative world mutation, and immutable outcome&quot;&gt;
           &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;WebSocket reader&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;One read pump&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
           &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Admission&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Schema · size · rate&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
-          &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Session executor&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Bounded · serial&lt;/span&gt;&lt;/div&gt;
+          &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Connection executor&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Bounded · serial&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
           &lt;div class=&quot;ndr-node&quot; data-kind=&quot;authority&quot;&gt;&lt;strong&gt;World mutation&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Assign revision here&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
@@ -1441,21 +1441,21 @@ html&gt;body{padding:0}&lt;/style&gt;
           &lt;span class=&quot;viz-badge&quot;&gt;Outbound&lt;/span&gt;
           &lt;strong&gt;Simulation never waits for a socket&lt;/strong&gt;
         &lt;/div&gt;
-        &lt;div class=&quot;ndr-flow&quot; role=&quot;img&quot; aria-label=&quot;Outbound message flow from immutable event through interest routing, projection, bounded session outbox, and sole socket writer&quot;&gt;
+        &lt;div class=&quot;ndr-flow&quot; role=&quot;img&quot; aria-label=&quot;Outbound message flow from immutable event through interest routing, projection, bounded connection outbox, and sole socket writer&quot;&gt;
           &lt;div class=&quot;ndr-node&quot; data-kind=&quot;authority&quot;&gt;&lt;strong&gt;Immutable event&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Revisioned authority&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
           &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Audience router&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Direct · zone · interest&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
           &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Projection + encode&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Once per cohort&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
-          &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Session outbox&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Bounded · semantic&lt;/span&gt;&lt;/div&gt;
+          &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Connection outbox&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Bounded · semantic&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-arrow&quot; aria-hidden=&quot;true&quot;&gt;→&lt;/div&gt;
           &lt;div class=&quot;ndr-node&quot;&gt;&lt;strong&gt;Sole writer&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Deadline · close once&lt;/span&gt;&lt;/div&gt;
         &lt;/div&gt;
 
-        &lt;div class=&quot;ndr-outbox&quot; role=&quot;img&quot; aria-label=&quot;Final session outbox with ordered, replaceable state, and ephemeral lanes sharing one bounded budget&quot;&gt;
+        &lt;div class=&quot;ndr-outbox&quot; role=&quot;img&quot; aria-label=&quot;Final connection outbox with ordered, replaceable state, and ephemeral lanes sharing one bounded budget&quot;&gt;
           &lt;div class=&quot;ndr-outbox-head&quot;&gt;
-            &lt;strong&gt;Final per-session outbox&lt;/strong&gt;
+            &lt;strong&gt;Final per-connection outbox&lt;/strong&gt;
             &lt;span class=&quot;text-muted&quot;&gt;One item + byte + age budget&lt;/span&gt;
           &lt;/div&gt;
           &lt;div class=&quot;ndr-queue-lane&quot; data-lane=&quot;ordered&quot;&gt;
@@ -1479,7 +1479,7 @@ html&gt;body{padding:0}&lt;/style&gt;
           &lt;div class=&quot;ndr-policy-step&quot;&gt;&lt;strong&gt;1 · Replace&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Superseded state&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-policy-step&quot;&gt;&lt;strong&gt;2 · Expire&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Old visual cues&lt;/span&gt;&lt;/div&gt;
           &lt;div class=&quot;ndr-policy-step&quot;&gt;&lt;strong&gt;3 · Protect&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Ordered barriers&lt;/span&gt;&lt;/div&gt;
-          &lt;div class=&quot;ndr-policy-step&quot;&gt;&lt;strong&gt;4 · Resync&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Disconnect if unsafe&lt;/span&gt;&lt;/div&gt;
+          &lt;div class=&quot;ndr-policy-step&quot;&gt;&lt;strong&gt;4 · Terminate&lt;/strong&gt;&lt;span class=&quot;text-muted&quot;&gt;Fresh login if unsafe&lt;/span&gt;&lt;/div&gt;
         &lt;/div&gt;
       &lt;/section&gt;
 
@@ -1538,7 +1538,7 @@ html&gt;body{padding:0}&lt;/style&gt;
             &lt;td&gt;&lt;code&gt;world_snapshot&lt;/code&gt;, enter failure, zone transition, save result&lt;/td&gt;
             &lt;td&gt;Strict FIFO; snapshot gates later state&lt;/td&gt;
             &lt;td&gt;Never silently drop; close if unsafe&lt;/td&gt;
-            &lt;td&gt;Client application gate and world epoch&lt;/td&gt;
+            &lt;td&gt;Complete loot-bearing snapshot, application gate and routing activation barrier&lt;/td&gt;
           &lt;/tr&gt;
           &lt;tr&gt;
             &lt;td&gt;&lt;strong&gt;Correlated result&lt;/strong&gt;&lt;/td&gt;
@@ -1552,14 +1552,14 @@ html&gt;body{padding:0}&lt;/style&gt;
             &lt;td&gt;Player joined/left; loot spawned/removed&lt;/td&gt;
             &lt;td&gt;Ordered per entity&lt;/td&gt;
             &lt;td&gt;Never evict an arbitrary transition&lt;/td&gt;
-            &lt;td&gt;Entity revision, tombstone and visibility generation&lt;/td&gt;
+            &lt;td&gt;Entity revision, revisioned tombstone and ordered visibility transition&lt;/td&gt;
           &lt;/tr&gt;
           &lt;tr&gt;
             &lt;td&gt;&lt;strong&gt;Replaceable state&lt;/strong&gt;&lt;/td&gt;
             &lt;td&gt;&lt;code&gt;monster_state&lt;/code&gt;, public player state, refresh hint&lt;/td&gt;
             &lt;td&gt;Newest complete value wins by key&lt;/td&gt;
             &lt;td&gt;Replace older queued value&lt;/td&gt;
-            &lt;td&gt;Revision and matching snapshot/interest epoch&lt;/td&gt;
+            &lt;td&gt;Authoritative revision and matching zone or visibility scope&lt;/td&gt;
           &lt;/tr&gt;
           &lt;tr&gt;
             &lt;td&gt;&lt;strong&gt;State-bearing gameplay&lt;/strong&gt;&lt;/td&gt;
@@ -1588,9 +1588,9 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;h3&gt;Retry and idempotency&lt;/h3&gt;
         &lt;ul class=&quot;ndr-rule-list&quot;&gt;
           &lt;li&gt;Never retry an uncertain WebSocket write on the same connection.&lt;/li&gt;
-          &lt;li&gt;Reconnect and rebuild world state from a revisioned snapshot.&lt;/li&gt;
+          &lt;li&gt;After disconnect, destroy the game session and return to character selection.&lt;/li&gt;
           &lt;li&gt;Retry a mutating command only after server-side deduplication exists.&lt;/li&gt;
-          &lt;li&gt;Key dedupe by player, command kind and command ID.&lt;/li&gt;
+          &lt;li&gt;Key dedupe by live connection, command kind and command ID.&lt;/li&gt;
           &lt;li&gt;Same ID with different payload must be rejected.&lt;/li&gt;
           &lt;li&gt;Durable exactly-once effects require a transactional command record.&lt;/li&gt;
         &lt;/ul&gt;
@@ -1600,7 +1600,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;ul class=&quot;ndr-rule-list&quot;&gt;
           &lt;li&gt;Assign revisions at the authoritative mutation boundary.&lt;/li&gt;
           &lt;li&gt;FIFO establishes enqueue order, not mutation order.&lt;/li&gt;
-          &lt;li&gt;No delta may cross its snapshot or interest barrier.&lt;/li&gt;
+          &lt;li&gt;No delta may cross its snapshot or visibility-entry barrier.&lt;/li&gt;
           &lt;li&gt;A tombstone dominates every older queued upsert.&lt;/li&gt;
           &lt;li&gt;Use semantic service classes, not caller-selected integer priority.&lt;/li&gt;
           &lt;li&gt;Use fair scheduling so ordered and latest-state traffic cannot starve.&lt;/li&gt;
@@ -1621,7 +1621,7 @@ html&gt;body{padding:0}&lt;/style&gt;
       &lt;div class=&quot;viz-controls ndr-check-selector&quot; aria-label=&quot;Select checklist stage&quot;&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;true&quot; data-check-stage=&quot;foundation&quot;&gt;Stage 1&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;persistence&quot;&gt;Gate P&lt;/button&gt;
-        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;resync&quot;&gt;Stage 2&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;restart&quot;&gt;Stage 2&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;revisions&quot;&gt;Stage 3&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;semantic&quot;&gt;Stage 4&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;interest&quot;&gt;Stage 5&lt;/button&gt;
@@ -1653,7 +1653,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;li&gt;Retrying a failed WebSocket write on the same connection.&lt;/li&gt;
         &lt;li&gt;Parallel state-changing commands for one player.&lt;/li&gt;
         &lt;li&gt;One implementation shared by WebSocket and persistence queues.&lt;/li&gt;
-        &lt;li&gt;Reconnect considered safe before snapshots are complete.&lt;/li&gt;
+        &lt;li&gt;A disconnected GameClient, writer or outbox being reused for a new login.&lt;/li&gt;
       &lt;/ul&gt;
     &lt;/section&gt;
   &lt;/section&gt;
@@ -1694,7 +1694,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         persistence: {
           label: &quot;Gate P&quot;,
           title: &quot;Runtime persistence checkpoint&quot;,
-          summary: &quot;Protect player state before slow-client eviction and reconnect become routine operational tools.&quot;,
+          summary: &quot;Protect player state before slow-client eviction and hard session restart become routine operational tools.&quot;,
           build: [
             &quot;Dirty-player revisions after durable mutations.&quot;,
             &quot;One in-flight save per player with newest-snapshot coalescing.&quot;,
@@ -1716,131 +1716,151 @@ html&gt;body{padding:0}&lt;/style&gt;
           ],
           watch: &quot;Reuse vocabulary and metrics, not the WebSocket outbox implementation. Persistence is durable and acknowledged; realtime delivery is volatile.&quot;
         },
-        resync: {
+        restart: {
           label: &quot;Stage 2&quot;,
-          title: &quot;Complete resynchronization boundary&quot;,
-          summary: &quot;Make a fresh snapshot sufficient to reconstruct every client-visible authoritative state category.&quot;,
+          title: &quot;Terminal session restart&quot;,
+          summary: &quot;End every unsafe connection completely and rebuild only through a fresh character selection and login.&quot;,
           build: [
-            &quot;Connection or world epoch and snapshot base revision.&quot;,
-            &quot;Visible loot or an accompanying complete loot baseline.&quot;,
-            &quot;Explicit clearing of state from the previous epoch.&quot;,
-            &quot;Pending UI operation invalidation on a new session.&quot;,
-            &quot;Snapshot-first buffering while asynchronous map loading completes.&quot;
+            &quot;Blocking disconnection modal with an immediate return-to-character-selection action.&quot;,
+            &quot;Terminal cleanup of the old GameClient, socket writer, ring buffer and pending operations.&quot;,
+            &quot;Gate P final-snapshot ownership plus typed persistence-pending refusal on early re-entry.&quot;,
+            &quot;A new GameClient, WebSocket, writer and outbox for every manual re-entry.&quot;,
+            &quot;Loot-bearing world snapshots with replace-all client application.&quot;,
+            &quot;Initial-login and zone-transition routing activation only after snapshot admission.&quot;,
+            &quot;Explicit online or offline classification when the next offline zone is introduced.&quot;
           ],
           guarantee: [
-            &quot;Reconnect converges without replaying historical movement.&quot;,
-            &quot;No later delta is erased by an asynchronously applied snapshot.&quot;,
-            &quot;Old-session messages cannot mutate the new session.&quot;,
-            &quot;Overflow can safely recover through disconnect and resnapshot.&quot;
+            &quot;An unsafe connection is never reused for another game session.&quot;,
+            &quot;No old client, writer, outbox or pending operation can affect a fresh login.&quot;,
+            &quot;Gate P blocks re-entry until the detached final snapshot is safe to load behind.&quot;,
+            &quot;Fresh login reconstructs players, monsters, NPCs, quests and visible loot.&quot;,
+            &quot;No online-zone delta is routed before its initial or transition snapshot.&quot;
           ],
           exit: [
-            &quot;Fresh snapshot rebuilds players, monsters, NPCs, quests and loot.&quot;,
-            &quot;Old epoch messages are rejected.&quot;,
-            &quot;Zone-transition and reconnect race tests pass.&quot;,
-            &quot;Snapshot application is an observable barrier.&quot;
+            &quot;Every terminal delivery or application failure shows the disconnection modal.&quot;,
+            &quot;Returning to character selection destroys the complete old game session.&quot;,
+            &quot;Early manual re-entry reports a stable persistence-pending failure.&quot;,
+            &quot;Pre-existing and stale loot snapshot tests pass.&quot;,
+            &quot;Initial-login and zone-transition routing barrier tests pass.&quot;,
+            &quot;Every terminated connection requires a fresh character selection and login.&quot;
           ],
-          watch: &quot;Do not call reconnect safe while any replicated entity class is absent from the baseline.&quot;
+          watch: &quot;Do not wait on a dead socket or trap the player behind persistence polling. Let Gate P reject an early fresh login safely.&quot;
         },
         revisions: {
           label: &quot;Stage 3&quot;,
-          title: &quot;Authoritative revisions&quot;,
-          summary: &quot;Give clients enough ordering information to reject stale absolute state and tombstoned entities.&quot;,
+          title: &quot;Authoritative entity revisions&quot;,
+          summary: &quot;Give one live GameClient enough mutation-order information to reject stale state and revisioned removals.&quot;,
           build: [
-            &quot;Assign revisions while committing authoritative mutations.&quot;,
-            &quot;Player and entity state revisions.&quot;,
-            &quot;Loot-container revisions and removal tombstones.&quot;,
-            &quot;Snapshot base revision and session epoch checks.&quot;,
-            &quot;Client stale-update rejection.&quot;
+            &quot;One process-lifetime authoritative mutation counter.&quot;,
+            &quot;Revision assignment while committing player, monster and loot mutations.&quot;,
+            &quot;Complete revisioned entity projections in snapshots and state updates.&quot;,
+            &quot;Revisioned tombstones for actual authoritative removals.&quot;,
+            &quot;Per-kind and per-ID client revision maps owned by one GameClient.&quot;,
+            &quot;Fresh-login and zone-snapshot replacement of the relevant revision maps.&quot;
           ],
           guarantee: [
             &quot;Delayed player state cannot overwrite newer HP or equipment.&quot;,
             &quot;Delayed monster state cannot resurrect a killed monster.&quot;,
-            &quot;A removal tombstone dominates older upserts.&quot;,
+            &quot;A newer removal tombstone dominates older upserts.&quot;,
+            &quot;A delayed tombstone cannot delete a legitimate newer reappearance.&quot;,
             &quot;Queue order is no longer mistaken for mutation order.&quot;
           ],
           exit: [
             &quot;Out-of-order delivery tests converge to newest state.&quot;,
             &quot;Tombstone resurrection tests pass.&quot;,
+            &quot;Legitimate same-ID reappearance dominates the prior tombstone.&quot;,
             &quot;Every replaceable candidate carries a valid revision.&quot;,
-            &quot;Revisions originate at mutation, not enqueue.&quot;
+            &quot;Revisions originate at mutation, not enqueue.&quot;,
+            &quot;No distance filtering or interest management is introduced.&quot;
           ],
-          watch: &quot;A sequence allocated by the mailbox is useful for diagnostics, but it cannot substitute for an authoritative state revision.&quot;
+          watch: &quot;Persistence revisions and outbox sequences are different clocks. Only the authoritative mutation revision may order replicated entity state.&quot;
         },
         semantic: {
           label: &quot;Stage 4&quot;,
-          title: &quot;Semantic outbox&quot;,
-          summary: &quot;Evolve the FIFO internals into ordered, latest-state and ephemeral service classes.&quot;,
+          title: &quot;Connection-local semantic outbox&quot;,
+          summary: &quot;Evolve each disposable connection FIFO into ordered, latest-state and ephemeral service classes.&quot;,
           build: [
             &quot;Per-dispatch delivery metadata and conservative message catalog.&quot;,
             &quot;Bounded ordered FIFO with barrier protection.&quot;,
-            &quot;Latest-state table keyed by scope and entity.&quot;,
+            &quot;Latest-state table keyed by zone scope, entity kind and entity ID.&quot;,
             &quot;Small TTL-bound ephemeral lane.&quot;,
-            &quot;Fair scheduling and one combined memory budget.&quot;,
+            &quot;Fair scheduling plus combined per-connection and global memory budgets.&quot;,
+            &quot;Zone-snapshot purge and activation boundary.&quot;,
             &quot;Split authoritative combat state from presentation cues.&quot;
           ],
           guarantee: [
             &quot;Superseded state is removed before consuming bandwidth.&quot;,
             &quot;Ordered results and lifecycle messages never silently disappear.&quot;,
             &quot;Cosmetic pressure cannot corrupt authoritative state.&quot;,
-            &quot;Priority cannot cross a snapshot or lifecycle barrier.&quot;
+            &quot;Priority cannot cross a snapshot or lifecycle barrier.&quot;,
+            &quot;Terminal pressure destroys the connection instead of rotating or reusing its ring.&quot;
           ],
           exit: [
             &quot;Replacement and byte-accounting tests pass.&quot;,
             &quot;Ordered traffic cannot starve.&quot;,
             &quot;Ephemeral traffic contains no authoritative fields.&quot;,
-            &quot;Queue age and overflow behavior are load-tested.&quot;
+            &quot;Zone purge and snapshot barrier tests pass.&quot;,
+            &quot;Queue age, global pressure and terminal overflow are load-tested.&quot;
           ],
-          watch: &quot;Unknown or unclassified traffic must default to ordered. Optimization requires proof that the newer value is complete and self-contained.&quot;
+          watch: &quot;Unknown traffic defaults to ordered. Unsafe ordered pressure closes the socket and returns the player to character selection.&quot;
         },
         interest: {
           label: &quot;Stage 5&quot;,
-          title: &quot;Interest-management integration&quot;,
-          summary: &quot;Let visibility choose audiences while the outbox continues to own delivery and backpressure.&quot;,
+          title: &quot;Spatial interest management&quot;,
+          summary: &quot;Use map quadrants for broad-phase lookup and exact radius filtering while the outbox owns delivery pressure.&quot;,
           build: [
-            &quot;Spatial or zone-derived per-client interest sets.&quot;,
-            &quot;Interest generation for each visibility subscription.&quot;,
-            &quot;Entity-enter snapshot as a causal barrier.&quot;,
-            &quot;Exit tombstone that purges pending state for that generation.&quot;,
-            &quot;Hysteresis to limit boundary churn.&quot;
+            &quot;Explicit online-zone classification and per-map quadrant index.&quot;,
+            &quot;Quadrant candidate lookup followed by exact distance filtering.&quot;,
+            &quot;One current visible-entity set per connection.&quot;,
+            &quot;Complete entry projection before ordinary state for every newly visible entity.&quot;,
+            &quot;Visibility exit that removes the local projection and purges queued state.&quot;,
+            &quot;Initial population with visible players, monsters and loot.&quot;,
+            &quot;Optional hysteresis to limit radius-boundary churn.&quot;
           ],
           guarantee: [
             &quot;Clients receive only relevant entities and events.&quot;,
             &quot;A delta cannot precede entity entry.&quot;,
-            &quot;An old delta cannot follow entity exit.&quot;,
-            &quot;Re-entry begins with a new visibility generation.&quot;
+            &quot;Ordinary state for a non-visible entity is ignored.&quot;,
+            &quot;A visibility exit is not confused with an authoritative tombstone.&quot;,
+            &quot;Rapid re-entry begins with a new complete projection in FIFO order.&quot;,
+            &quot;Interest changes do not alter authoritative simulation.&quot;
           ],
           exit: [
-            &quot;Enter, leave and rapid-boundary tests pass.&quot;,
+            &quot;Quadrant and exact-radius boundary tests pass.&quot;,
+            &quot;Initial population, exit purge and rapid re-entry tests pass.&quot;,
             &quot;Fan-out and bytes decrease under representative load.&quot;,
-            &quot;Interest changes do not alter authoritative simulation.&quot;,
-            &quot;Stale generation messages are suppressed.&quot;
+            &quot;Offline zones bypass multiplayer interest routing.&quot;,
+            &quot;Serialized visibility transitions require no additional client protocol identity.&quot;
           ],
-          watch: &quot;Interest management resolves recipients; it must not become a second socket-writing or queueing subsystem.&quot;
+          watch: &quot;Geometry selects recipients; serialized visibility transitions and the semantic outbox enforce entry, exit and purge ordering.&quot;
         },
         commands: {
           label: &quot;Stage 6&quot;,
-          title: &quot;Idempotent commands and reconnect&quot;,
-          summary: &quot;Add bounded inbound admission and retry only where repeated mutation is provably safe.&quot;,
+          title: &quot;Bounded commands and session-scoped idempotency&quot;,
+          summary: &quot;Add bounded inbound admission and deduplicate mutation only inside one disposable live connection.&quot;,
           build: [
             &quot;Bounded reader-to-executor queue with size and rate limits.&quot;,
-            &quot;One serial state-changing executor per player session.&quot;,
+            &quot;One serial state-changing executor per player connection.&quot;,
             &quot;Standard command ID and canonical payload hash.&quot;,
-            &quot;Duplicate-result cache for a live ownership epoch.&quot;,
-            &quot;Snapshot-first reconnect and optional measured replay window.&quot;
+            &quot;Bounded duplicate-result cache scoped to the live connection.&quot;,
+            &quot;Independent read pump that detects peer closure while a command waits.&quot;,
+            &quot;Terminal teardown that settles admitted commands before Gate P snapshots.&quot;
           ],
           guarantee: [
-            &quot;Duplicate commands mutate at most once within the defined scope.&quot;,
+            &quot;Duplicate commands mutate at most once within the live connection.&quot;,
             &quot;Conflicting reuse of an ID is rejected.&quot;,
             &quot;Network abuse cannot allocate unbounded memory.&quot;,
-            &quot;Reconnect converges even when no event replay is available.&quot;
+            &quot;No queue, cache or command result crosses character reselection.&quot;,
+            &quot;Accepted mutations settle before final persistence ownership transfers.&quot;
           ],
           exit: [
             &quot;Duplicate and conflicting-ID tests pass.&quot;,
             &quot;Inbound saturation has a defined failure policy.&quot;,
-            &quot;Every automatically retried command is idempotent.&quot;,
-            &quot;Replay gaps fall back to a complete snapshot.&quot;
+            &quot;Disconnect during command execution has deterministic cleanup.&quot;,
+            &quot;A fresh login starts with an empty command cache.&quot;,
+            &quot;No command is retried automatically after disconnect.&quot;
           ],
-          watch: &quot;Never retry an uncertain WebSocket write on the same connection and never describe the system as exactly once.&quot;
+          watch: &quot;Never retry an uncertain WebSocket write, never carry dedupe state across connections and never describe the system as exactly once.&quot;
         }
       };
 
@@ -1863,21 +1883,25 @@ html&gt;body{padding:0}&lt;/style&gt;
           &quot;Disconnect and graceful shutdown have explicit save behavior.&quot;,
           &quot;CAS or equivalent prevents stale overwrites.&quot;
         ],
-        resync: [
-          &quot;A fresh baseline includes every visible replicated entity class.&quot;,
-          &quot;Loot is included in the baseline or in a guaranteed companion snapshot.&quot;,
-          &quot;A new epoch clears old-zone and old-session state.&quot;,
-          &quot;Pending UI operations are invalidated on a new session.&quot;,
-          &quot;Deltas are held until asynchronous snapshot application completes.&quot;,
-          &quot;Overflow recovery is tested through disconnect and resnapshot.&quot;
+        restart: [
+          &quot;Every unexpected terminal close presents a blocking disconnection modal.&quot;,
+          &quot;The return action bypasses save-and-leave and destroys the complete old GameClient.&quot;,
+          &quot;The server removes the player and transfers exactly one final snapshot to Gate P.&quot;,
+          &quot;A fresh manual login creates a new WebSocket, writer, outbox and client state.&quot;,
+          &quot;Early re-entry returns a stable persistence-pending failure instead of loading stale data.&quot;,
+          &quot;World snapshots replace visible players, monsters, NPCs, quests and loot.&quot;,
+          &quot;Initial and zone-transition routing activates only after snapshot admission.&quot;,
+          &quot;Every terminated connection requires a fresh character selection and login.&quot;
         ],
         revisions: [
           &quot;Revisions are allocated at the authoritative mutation boundary.&quot;,
-          &quot;Player state updates carry a comparable revision.&quot;,
-          &quot;Monster or entity state carries a comparable revision.&quot;,
-          &quot;Loot removal has a revisioned tombstone.&quot;,
+          &quot;Player, monster and loot state carry comparable revisions.&quot;,
+          &quot;Initial and zone snapshots seed the client revision maps.&quot;,
+          &quot;Actual authoritative removal has a revisioned tombstone.&quot;,
           &quot;Clients reject older state without undoing newer state.&quot;,
-          &quot;Out-of-order and resurrection tests pass.&quot;
+          &quot;A legitimate newer same-ID reappearance survives an older tombstone.&quot;,
+          &quot;Revision state is discarded with the GameClient and no interest filtering is added.&quot;,
+          &quot;Out-of-order, resurrection and delayed-removal tests pass.&quot;
         ],
         semantic: [
           &quot;Every dispatch has an explicit semantic class.&quot;,
@@ -1885,42 +1909,47 @@ html&gt;body{padding:0}&lt;/style&gt;
           &quot;Latest-state replacement is keyed and revision-checked.&quot;,
           &quot;Ordered traffic cannot be silently dropped or starved.&quot;,
           &quot;Ephemeral messages contain presentation only.&quot;,
-          &quot;One combined per-session memory budget is enforced.&quot;,
-          &quot;A global memory budget prevents multiplied slow-client pressure.&quot;
+          &quot;One combined per-connection memory budget is enforced.&quot;,
+          &quot;A global memory budget prevents multiplied slow-client pressure.&quot;,
+          &quot;Zone snapshots purge old-scope replaceable state before routing reactivates.&quot;,
+          &quot;Terminal pressure closes the socket instead of resetting or rotating its ring.&quot;
         ],
         interest: [
-          &quot;Audience selection is separate from delivery policy.&quot;,
-          &quot;Every subscription has an interest generation.&quot;,
-          &quot;Entity entry is a barrier before matching deltas.&quot;,
-          &quot;Entity exit purges pending state for the old generation.&quot;,
-          &quot;Re-entry uses a new generation.&quot;,
-          &quot;Boundary churn and fan-out reduction are load-tested.&quot;
+          &quot;Only explicitly online zones participate in spatial interest routing.&quot;,
+          &quot;Quadrant lookup supplies candidates and exact radius filtering decides visibility.&quot;,
+          &quot;Every connection owns one current visible-entity set.&quot;,
+          &quot;Explicit complete entry precedes ordinary state for a newly visible entity.&quot;,
+          &quot;Visibility exit removes the local projection and purges queued state without creating a tombstone.&quot;,
+          &quot;Ordinary state for a non-visible entity is ignored.&quot;,
+          &quot;Initial population includes currently visible players, monsters and loot.&quot;,
+          &quot;Rapid boundary churn, fan-out reduction and unchanged simulation are load-tested.&quot;
         ],
         commands: [
           &quot;Inbound size and rate limits are enforced before mutation.&quot;,
           &quot;State-changing commands remain serial per player.&quot;,
-          &quot;Every retryable mutation has a stable command ID.&quot;,
+          &quot;Every deduplicated mutation has a stable command ID and canonical payload hash.&quot;,
           &quot;Duplicate same-payload commands return the recorded result.&quot;,
           &quot;Same ID with a different payload is rejected.&quot;,
           &quot;Failed WebSocket writes are never retried on the same connection.&quot;,
-          &quot;Reconnect falls back to a complete authoritative snapshot.&quot;
+          &quot;Disconnect settles admitted mutations before Gate P captures the final snapshot.&quot;,
+          &quot;A fresh login inherits no command queue, duplicate cache or pending result.&quot;
         ]
       };
 
       const stageTitles = {
         foundation: &quot;Stage 1 · Transport isolation&quot;,
         persistence: &quot;Gate P · Runtime persistence&quot;,
-        resync: &quot;Stage 2 · Complete resync&quot;,
-        revisions: &quot;Stage 3 · Authoritative revisions&quot;,
-        semantic: &quot;Stage 4 · Semantic outbox&quot;,
-        interest: &quot;Stage 5 · Interest integration&quot;,
-        commands: &quot;Stage 6 · Commands and reconnect&quot;
+        restart: &quot;Stage 2 · Terminal session restart&quot;,
+        revisions: &quot;Stage 3 · Authoritative entity revisions&quot;,
+        semantic: &quot;Stage 4 · Connection-local semantic outbox&quot;,
+        interest: &quot;Stage 5 · Spatial interest management&quot;,
+        commands: &quot;Stage 6 · Bounded commands and session-scoped idempotency&quot;
       };
 
       let selectedStage = &quot;foundation&quot;;
       let selectedCheckStage = &quot;foundation&quot;;
       let storedChecks = {};
-      const storageKey = &quot;nahuin-message-delivery-roadmap-checks-v1&quot;;
+      const storageKey = &quot;nahuin-message-delivery-roadmap-checks-v2&quot;;
 
       try {
         storedChecks = JSON.parse(localStorage.getItem(storageKey) || &quot;{}&quot;);
