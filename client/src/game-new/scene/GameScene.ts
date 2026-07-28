@@ -341,6 +341,10 @@ export class GameScene {
     return this.lootController?.removeContainer(containerId) ?? false;
   }
 
+  replaceLootContainers(containers: LootContainerPayload[]) {
+    this.lootController?.replace(containers);
+  }
+
   findLootAt(position: Vec2) {
     return this.lootController?.findAt(position);
   }

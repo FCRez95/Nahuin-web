@@ -39,6 +39,7 @@ import type { CharacterSummaryLoader } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
+import { validateLootSnapshot } from "./loot/lootSnapshot";
 import { MagicController } from "./magic/MagicController";
 import { MerchantController } from "./merchants/MerchantController";
 import {
@@ -578,11 +579,13 @@ export class GameClient {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
+    validateLootSnapshot(message.payload.lootContainers);
     await this.scene?.applyWorldSnapshot(message.payload);
     if (this.destroyed) {
       return;
     }
 
+    this.lootController?.applySnapshot(message.payload.lootContainers);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();

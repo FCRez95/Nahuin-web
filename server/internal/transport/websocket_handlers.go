@@ -238,7 +238,15 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		}
 
 		otherPlayers := s.visiblePlayerCopiesInZone(zoneID, playerID)
-		snapshot, err := protocol.BuildWorldSnapshot(s.Content, zoneID, s.State.MonsterCopiesInZone(zoneID), s.State.NPCCopiesInZone(zoneID), playerSnapshot, otherPlayers)
+		snapshot, err := protocol.BuildWorldSnapshot(
+			s.Content,
+			zoneID,
+			s.State.MonsterCopiesInZone(zoneID),
+			s.State.NPCCopiesInZone(zoneID),
+			s.State.LootContainerCopiesInZone(zoneID),
+			playerSnapshot,
+			otherPlayers,
+		)
 		if err != nil {
 			log.Printf("enter_world snapshot invariant failed: %v", err)
 			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
@@ -361,7 +369,15 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
 	}
 	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
-	snapshot, err := protocol.BuildWorldSnapshot(s.Content, player.ZoneID, s.State.MonsterCopiesInZone(player.ZoneID), s.State.NPCCopiesInZone(player.ZoneID), player, otherPlayers)
+	snapshot, err := protocol.BuildWorldSnapshot(
+		s.Content,
+		player.ZoneID,
+		s.State.MonsterCopiesInZone(player.ZoneID),
+		s.State.NPCCopiesInZone(player.ZoneID),
+		s.State.LootContainerCopiesInZone(player.ZoneID),
+		player,
+		otherPlayers,
+	)
 	if err != nil {
 		if frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID); removed &&
 			s.PersistenceCoordinator != nil {
@@ -423,6 +439,7 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 		result.Player.ZoneID,
 		s.State.MonsterCopiesInZone(result.Player.ZoneID),
 		s.State.NPCCopiesInZone(result.Player.ZoneID),
+		s.State.LootContainerCopiesInZone(result.Player.ZoneID),
 		&result.Player,
 		otherPlayers,
 	)

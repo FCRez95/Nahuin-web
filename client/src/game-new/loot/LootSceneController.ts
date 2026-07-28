@@ -5,6 +5,7 @@ import {
   distance,
   setDisplayPosition
 } from "../map/coordinates";
+import { validateLootSnapshot } from "./lootSnapshot";
 
 export type LootView = {
   container: Container;
@@ -58,6 +59,19 @@ export class LootSceneController {
     view.container.destroy({ children: true });
     this.loot.delete(containerId);
     return true;
+  }
+
+  replace(containers: LootContainerPayload[]) {
+    validateLootSnapshot(containers);
+    const incomingIds = new Set(containers.map((container) => container.containerId));
+    for (const containerId of this.loot.keys()) {
+      if (!incomingIds.has(containerId)) {
+        this.removeContainer(containerId);
+      }
+    }
+    for (const container of containers) {
+      this.applyContainer(container);
+    }
   }
 
   findAt(position: Vec2) {

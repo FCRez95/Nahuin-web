@@ -143,6 +143,7 @@ export type WorldSnapshotMessage = {
     players: PlayerSnapshot[];
     monsters: MonsterSnapshot[];
     npcs: NPCSnapshot[];
+    lootContainers: LootContainerPayload[];
     quests: QuestJournalSummary;
   };
 };

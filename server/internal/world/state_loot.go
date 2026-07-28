@@ -3,6 +3,8 @@ package world
 import (
 	"fmt"
 	"nahuin/server/internal/character"
+	"nahuin/server/internal/content"
+	"sort"
 )
 
 const lootPickupRange = 1
@@ -25,6 +27,53 @@ func (s *State) GetLootContainer(containerID string) (*LootContainer, bool) {
 
 func (s *State) RemoveLootContainer(containerID string) {
 	delete(s.LootContainers, containerID)
+}
+
+func (s *State) LootContainerCopiesInZone(zoneID string) []LootContainer {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	containers := make([]LootContainer, 0)
+	for _, container := range s.LootContainers {
+		if container == nil || container.ZoneID != zoneID || container.IsEmpty() {
+			continue
+		}
+
+		containers = append(containers, copyLootContainer(container))
+	}
+	sort.Slice(containers, func(i, j int) bool {
+		return containers[i].ContainerID < containers[j].ContainerID
+	})
+	return containers
+}
+
+func copyLootContainer(container *LootContainer) LootContainer {
+	containerCopy := *container
+	containerCopy.Items = make([]LootItemInstance, len(container.Items))
+	for index := range container.Items {
+		containerCopy.Items[index] = container.Items[index]
+		containerCopy.Items[index].Definition = copyItemDefinition(
+			container.Items[index].Definition,
+		)
+	}
+	return containerCopy
+}
+
+func copyItemDefinition(definition content.ItemDefinition) content.ItemDefinition {
+	definitionCopy := definition
+	if definition.Equipment != nil {
+		equipmentCopy := *definition.Equipment
+		equipmentCopy.AllowedSlots = append(
+			[]content.EquipmentSlot(nil),
+			definition.Equipment.AllowedSlots...,
+		)
+		definitionCopy.Equipment = &equipmentCopy
+	}
+	if definition.Consumable != nil {
+		consumableCopy := *definition.Consumable
+		definitionCopy.Consumable = &consumableCopy
+	}
+	return definitionCopy
 }
 
 func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID string, pickupAll bool) LootPickupResult {

@@ -51,6 +51,25 @@ export class LootController {
     }
   }
 
+  applySnapshot(containers: LootContainerPayload[]) {
+    this.options.scene.replaceLootContainers(containers);
+    if (!this.selectedLootId) {
+      return;
+    }
+
+    const selected = this.options.scene.lootById(this.selectedLootId);
+    if (!selected) {
+      this.closeLoot();
+      return;
+    }
+
+    this.ensureSelectedItemExists(selected.payload);
+    this.options.shell.setLootContainer(
+      selected.payload,
+      this.selectedItemInstanceId
+    );
+  }
+
   pickAll() {
     const player = this.options.scene.playerSnapshot();
     if (!player || !this.selectedLootId) {

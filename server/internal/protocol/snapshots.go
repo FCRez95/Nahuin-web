@@ -66,6 +66,7 @@ func BuildWorldSnapshot(
 	zoneID string,
 	monsters []world.RuntimeMonster,
 	npcs []world.RuntimeNPC,
+	lootContainers []world.LootContainer,
 	player *world.RuntimePlayer,
 	players []world.RuntimePlayer,
 ) (WorldSnapshotMessage, error) {
@@ -98,14 +99,28 @@ func BuildWorldSnapshot(
 		playerSnapshot = &snapshot
 	}
 
+	lootSnapshots := make([]world.LootContainer, 0, len(lootContainers))
+	for index := range lootContainers {
+		if lootContainers[index].ZoneID != zoneID {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"loot container %q belongs to zone %q, not snapshot zone %q",
+				lootContainers[index].ContainerID,
+				lootContainers[index].ZoneID,
+				zoneID,
+			)
+		}
+		lootSnapshots = append(lootSnapshots, copyLootContainer(lootContainers[index]))
+	}
+
 	return WorldSnapshotMessage{
 		Type: "world_snapshot",
 		Payload: WorldSnapshotPayload{
-			ZoneID:   zoneID,
-			Player:   playerSnapshot,
-			Players:  playerSnapshots,
-			Monsters: snapshots,
-			NPCs:     npcSnapshots,
+			ZoneID:         zoneID,
+			Player:         playerSnapshot,
+			Players:        playerSnapshots,
+			Monsters:       snapshots,
+			NPCs:           npcSnapshots,
+			LootContainers: lootSnapshots,
 			Quests: BuildQuestJournalSummary(registry, func() []character.QuestProgress {
 				if player != nil {
 					return player.Quests
@@ -114,6 +129,30 @@ func BuildWorldSnapshot(
 			}()),
 		},
 	}, nil
+}
+
+func copyLootContainer(container world.LootContainer) world.LootContainer {
+	containerCopy := container
+	containerCopy.Items = make([]world.LootItemInstance, len(container.Items))
+	for index := range container.Items {
+		itemCopy := container.Items[index]
+		definitionCopy := itemCopy.Definition
+		if itemCopy.Definition.Equipment != nil {
+			equipmentCopy := *itemCopy.Definition.Equipment
+			equipmentCopy.AllowedSlots = append(
+				[]content.EquipmentSlot(nil),
+				itemCopy.Definition.Equipment.AllowedSlots...,
+			)
+			definitionCopy.Equipment = &equipmentCopy
+		}
+		if itemCopy.Definition.Consumable != nil {
+			consumableCopy := *itemCopy.Definition.Consumable
+			definitionCopy.Consumable = &consumableCopy
+		}
+		itemCopy.Definition = definitionCopy
+		containerCopy.Items[index] = itemCopy
+	}
+	return containerCopy
 }
 
 func BuildEnterWorldFailedMessage(reason string) EnterWorldFailedMessage {

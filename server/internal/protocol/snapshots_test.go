@@ -48,7 +48,7 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 		t.Fatalf("unexpected requirement join: %+v", quest.Requirements)
 	}
 	player := &world.RuntimePlayer{PlayerID: "player-1", Quests: []character.QuestProgress{progress}}
-	snapshot, err := BuildWorldSnapshot(registry, "rookguard_zone2", nil, nil, player, []world.RuntimePlayer{{PlayerID: "other", Quests: []character.QuestProgress{progress}}})
+	snapshot, err := BuildWorldSnapshot(registry, "rookguard_zone2", nil, nil, nil, player, []world.RuntimePlayer{{PlayerID: "other", Quests: []character.QuestProgress{progress}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	registry := testContentRegistry(t)
 	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 6}, BodyRadius: 0.35}
 	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 31}, BodyRadius: 0.35}
-	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, nil)
+	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 30, Y: 31}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
 		t.Fatalf("unexpected Crys snapshot: %+v", crysSnapshot)
 	}
-	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil)
+	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +121,73 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	if npcs, ok := payload["npcs"].([]any); !ok || len(npcs) != 0 {
 		t.Fatalf("empty NPCs must serialize as []: %s", encoded)
 	}
+	if loot, ok := payload["lootContainers"].([]any); !ok || len(loot) != 0 {
+		t.Fatalf("empty loot containers must serialize as []: %s", encoded)
+	}
 
-	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, nil); err == nil {
+	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, nil, nil); err == nil {
 		t.Fatal("a collision-active NPC without content must fail snapshot projection")
 	}
-	otherZone, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, []world.RuntimeNPC{crystal}, nil, nil)
+	otherZone, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, []world.RuntimeNPC{crystal}, nil, nil, nil)
 	if err != nil || len(otherZone.Payload.NPCs) != 0 {
 		t.Fatalf("snapshot builder must filter NPCs from another zone: %+v err=%v", otherZone.Payload.NPCs, err)
+	}
+}
+
+func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
+	registry := testContentRegistry(t)
+	item, ok := registry.Items().Get("battle_axe")
+	if !ok || item.Equipment == nil {
+		t.Fatal("battle axe definition is unavailable")
+	}
+	loot := []world.LootContainer{{
+		ContainerID: "loot-1",
+		ZoneID:      world.ZoneRookGuard2,
+		Items: []world.LootItemInstance{{
+			InstanceID: "loot-item-1",
+			ItemID:     item.ItemID,
+			Quantity:   1,
+			Definition: item,
+		}},
+	}}
+
+	snapshot, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		loot,
+		nil,
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Payload.LootContainers) != 1 ||
+		snapshot.Payload.LootContainers[0].Items[0].Definition.Name != "Battle Axe" {
+		t.Fatalf("snapshot loot = %+v", snapshot.Payload.LootContainers)
+	}
+
+	loot[0].Items[0].InstanceID = "mutated"
+	loot[0].Items[0].Definition.Equipment.AllowedSlots[0] = content.EquipmentSlotHead
+	if snapshot.Payload.LootContainers[0].Items[0].InstanceID != "loot-item-1" ||
+		snapshot.Payload.LootContainers[0].Items[0].Definition.Equipment.AllowedSlots[0] ==
+			content.EquipmentSlotHead {
+		t.Fatalf("snapshot reused mutable loot storage: %+v", snapshot.Payload.LootContainers)
+	}
+
+	otherZone := loot
+	otherZone[0].ZoneID = world.ZoneRookGuard1
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		otherZone,
+		nil,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted loot from another zone")
 	}
 }
 
@@ -188,7 +248,7 @@ func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
 	}
 	other := player
 	other.PlayerID = "other"
-	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, &player, []world.RuntimePlayer{other})
+	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &player, []world.RuntimePlayer{other})
 	if err != nil {
 		t.Fatal(err)
 	}
