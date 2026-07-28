@@ -7,6 +7,25 @@ const (
 
 var RookGuardStageTwoStartPosition = Position{X: 6, Y: 4}
 
+type PlayerZoneVisibility string
+
+const (
+	PlayerZoneOffline PlayerZoneVisibility = "offline"
+	PlayerZoneOnline  PlayerZoneVisibility = "online"
+)
+
+func PlayerZoneVisibilityFor(zoneID string) (PlayerZoneVisibility, bool) {
+	switch zoneID {
+	case ZoneRookGuard1:
+		return PlayerZoneOffline, true
+	case ZoneRookGuard2, "zone_1":
+		return PlayerZoneOnline, true
+	default:
+		return "", false
+	}
+}
+
 func IsOnlinePlayerZone(zoneID string) bool {
-	return zoneID != ZoneRookGuard1
+	visibility, ok := PlayerZoneVisibilityFor(zoneID)
+	return ok && visibility == PlayerZoneOnline
 }

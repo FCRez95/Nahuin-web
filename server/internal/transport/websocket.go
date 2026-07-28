@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -15,6 +16,8 @@ import (
 )
 
 const clientWriterCleanupTimeout = 12 * time.Second
+
+var errClientWriterCleanupTimeout = errors.New("client writer cleanup timed out")
 
 func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.beginSession() {
@@ -34,28 +37,35 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancelSession := context.WithCancel(r.Context())
 	s.setClientSessionCancel(client, cancelSession)
+	readCtx, cancelReader := context.WithCancel(ctx)
+	s.setClientReaderCancel(client, cancelReader)
 	if s.shuttingDown.Load() {
 		cancelSession()
 	}
 	defer cancelSession()
+	defer cancelReader()
 	defer func() {
+		s.routePublicationMu.RLock()
 		playerID, authorized, ticket, transferred := s.persistenceBindingDetails(client)
 		playerID, wasActive := s.UnregisterClient(client)
+		var persistenceSnapshot world.PlayerPersistenceSnapshot
+		removed := false
 		if wasActive {
-			snapshot, removed := s.State.RemovePlayerForPersistence(playerID)
-			if removed && authorized && !transferred && s.PersistenceCoordinator != nil {
-				if err := s.PersistenceCoordinator.DetachOnline(ticket, snapshot); err != nil {
-					log.Printf("detach persistence ownership failed: %v", err)
-				}
-			}
-			if removed && world.IsOnlinePlayerZone(snapshot.Player.ZoneID) {
-				s.BroadcastJSONToZone(
-					snapshot.Player.ZoneID,
+			persistenceSnapshot, removed = s.State.RemovePlayerForPersistence(playerID)
+			if removed && world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
+				s.broadcastJSONToZoneAlreadyHeld(
+					persistenceSnapshot.Player.ZoneID,
 					protocol.BuildPlayerLeftMessage(
-						snapshot.Player.PlayerID,
-						snapshot.Player.ZoneID,
+						persistenceSnapshot.Player.PlayerID,
+						persistenceSnapshot.Player.ZoneID,
 					),
 				)
+			}
+		}
+		s.routePublicationMu.RUnlock()
+		if removed && authorized && !transferred && s.PersistenceCoordinator != nil {
+			if err := s.PersistenceCoordinator.DetachOnline(ticket, persistenceSnapshot); err != nil {
+				log.Printf("detach persistence ownership failed: %v", err)
 			}
 		}
 
@@ -66,6 +76,13 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if err := client.WaitWriter(waitCtx); err != nil {
 			log.Printf("client writer cleanup incomplete: %v", err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				client.AbortDelivery(
+					errClientWriterCleanupTimeout,
+					websocket.StatusInternalError,
+					deliveryFailedCloseReason,
+				)
+			}
 		}
 	}()
 
@@ -81,7 +98,7 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 	for {
 		var msg protocol.Message
 
-		err := wsjson.Read(ctx, conn, &msg)
+		err := wsjson.Read(readCtx, conn, &msg)
 		if err != nil {
 			log.Printf("read error: %v", err)
 			return
@@ -96,6 +113,11 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			mutationAdmitted = true
+		}
+		publicationAdmitted := mutationAdmitted &&
+			msg.Type != "advance_rookguard_stage"
+		if publicationAdmitted {
+			s.routePublicationMu.RLock()
 		}
 		switch msg.Type {
 		case "ping":
@@ -142,6 +164,9 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if mutationAdmitted {
 			s.endMutation()
+		}
+		if publicationAdmitted {
+			s.routePublicationMu.RUnlock()
 		}
 
 		if err != nil {

@@ -23,6 +23,12 @@ func TestBroadcastJSONMarshalsOnceAndSharesImmutableFIFOFrames(t *testing.T) {
 	server.clientsMu.Lock()
 	server.clients[firstClient] = struct{}{}
 	server.clients[secondClient] = struct{}{}
+	firstClient.PlayerID = "first"
+	firstClient.routeState = clientRouteActive
+	firstClient.routeZoneID = "zone_1"
+	secondClient.PlayerID = "second"
+	secondClient.routeState = clientRouteActive
+	secondClient.routeZoneID = "zone_1"
 	server.clientsMu.Unlock()
 
 	var firstMarshalCalls atomic.Int32
@@ -158,6 +164,12 @@ func TestBroadcastJSONToZoneDoesNotWaitForSlowWriter(t *testing.T) {
 	if !server.TrySetClientPlayerID(healthyClient, "healthy-player") {
 		t.Fatal("failed to bind healthy client")
 	}
+	server.clientsMu.Lock()
+	slowClient.routeState = clientRouteActive
+	slowClient.routeZoneID = "zone_1"
+	healthyClient.routeState = clientRouteActive
+	healthyClient.routeZoneID = "zone_1"
+	server.clientsMu.Unlock()
 
 	server.BroadcastJSONToZone("zone_1", deliverySequence{Sequence: 0})
 	waitForWriterSignal(t, slowWriteStarted, "slow writer to block")

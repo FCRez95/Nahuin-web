@@ -79,6 +79,6 @@ func (s *Server) handlePerformNPCAction(
 		log.Printf("NPC action payload invariant failed: %v", err)
 		return fail("action_unavailable")
 	}
-	s.BroadcastJSONToZone(result.ZoneID, message)
+	s.broadcastJSONToZoneAlreadyHeld(result.ZoneID, message)
 	return nil
 }

@@ -225,33 +225,40 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			return s.rejectDuplicatePlayerSession(client)
 		}
 
-		var playerSnapshot *world.RuntimePlayer
-		if player, ok := s.State.PlayerCopy(playerID); ok {
-			s.State.SetPlayerPositionBaseline(playerID, time.Now())
-			player, _ = s.State.PlayerCopy(playerID)
-			playerSnapshot = &player
+		s.routePublicationMu.Lock()
+		player, ok := s.State.PlayerCopy(playerID)
+		if !ok {
+			s.routePublicationMu.Unlock()
+			s.ReleaseClientPlayerID(client)
+			return s.EnqueueJSON(
+				client,
+				protocol.BuildEnterWorldFailedMessage("player not found"),
+			)
 		}
-
-		zoneID := "zone_1"
-		if playerSnapshot != nil {
-			zoneID = playerSnapshot.ZoneID
-		}
-
-		otherPlayers := s.visiblePlayerCopiesInZone(zoneID, playerID)
-		snapshot, err := protocol.BuildWorldSnapshot(
-			s.Content,
-			zoneID,
-			s.State.MonsterCopiesInZone(zoneID),
-			s.State.NPCCopiesInZone(zoneID),
-			s.State.LootContainerCopiesInZone(zoneID),
-			playerSnapshot,
-			otherPlayers,
+		s.State.SetPlayerPositionBaseline(playerID, time.Now())
+		copies := s.State.SnapshotCopiesInZone(
+			player.ZoneID,
+			playerID,
+			world.IsOnlinePlayerZone(player.ZoneID),
 		)
+		generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
+		s.routePublicationMu.Unlock()
+		if !routeOK || copies.Player == nil {
+			s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
+			return ErrClientRouteUnavailable
+		}
+
+		snapshot, err := s.buildWorldSnapshotFromCopies(copies)
 		if err != nil {
 			log.Printf("enter_world snapshot invariant failed: %v", err)
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+			s.terminalizeClientRoute(client, err)
+			return err
 		}
-		return s.EnqueueJSON(client, snapshot)
+		return s.admitSnapshotDrainBootstrapAndActivate(
+			client,
+			generation,
+			snapshot,
+		)
 	}
 
 	var payload protocol.EnterWorldPayload
@@ -349,10 +356,12 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		}
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
+	s.routePublicationMu.Lock()
 	s.State.AddOrUpdatePlayer(player)
 	if s.PersistenceCoordinator != nil {
 		if err := s.PersistenceCoordinator.ActivateEntry(persistenceTicket); err != nil {
 			_, _ = s.State.RemovePlayerForPersistence(player.PlayerID)
+			s.routePublicationMu.Unlock()
 			_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
 			s.ReleaseClientPlayerID(client)
 			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
@@ -361,40 +370,44 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	if s.PersistenceCoordinator != nil && !s.authorizeClientPersistence(
 		client, player.PlayerID, payload.AccessToken, persistenceTicket,
 	) {
-		if frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID); removed &&
-			s.PersistenceCoordinator != nil {
+		frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID)
+		s.routePublicationMu.Unlock()
+		if removed && s.PersistenceCoordinator != nil {
 			_ = s.PersistenceCoordinator.DetachOnline(persistenceTicket, frozen)
 		}
 		s.ReleaseClientPlayerID(client)
 		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
 	}
-	otherPlayers := s.visiblePlayerCopiesInZone(player.ZoneID, player.PlayerID)
-	snapshot, err := protocol.BuildWorldSnapshot(
-		s.Content,
+	copies := s.State.SnapshotCopiesInZone(
 		player.ZoneID,
-		s.State.MonsterCopiesInZone(player.ZoneID),
-		s.State.NPCCopiesInZone(player.ZoneID),
-		s.State.LootContainerCopiesInZone(player.ZoneID),
-		player,
-		otherPlayers,
+		player.PlayerID,
+		world.IsOnlinePlayerZone(player.ZoneID),
 	)
-	if err != nil {
-		if frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID); removed &&
-			s.PersistenceCoordinator != nil {
-			_ = s.PersistenceCoordinator.DetachOnline(persistenceTicket, frozen)
-		}
-		s.ReleaseClientPlayerID(client)
-		log.Printf("enter_world snapshot invariant failed: %v", err)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("world snapshot unavailable"))
+	generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
+	s.routePublicationMu.Unlock()
+	if !routeOK || copies.Player == nil {
+		s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
+		return ErrClientRouteUnavailable
 	}
-	if err := s.EnqueueJSON(client, snapshot); err != nil {
+
+	snapshot, err := s.buildWorldSnapshotFromCopies(copies)
+	if err != nil {
+		log.Printf("enter_world snapshot invariant failed: %v", err)
+		s.terminalizeClientRoute(client, err)
+		return err
+	}
+	if err := s.admitSnapshotDrainBootstrapAndActivate(
+		client,
+		generation,
+		snapshot,
+	); err != nil {
 		return err
 	}
 
 	if world.IsOnlinePlayerZone(player.ZoneID) {
 		s.BroadcastJSONToZoneExcept(player.ZoneID,
 			player.PlayerID,
-			protocol.BuildPlayerJoinedMessage(s.Content.Items(), player),
+			protocol.BuildPlayerJoinedMessage(s.Content.Items(), copies.Player),
 		)
 	}
 	return nil
@@ -408,12 +421,35 @@ func (s *Server) visiblePlayerCopiesInZone(zoneID string, excludedPlayerID strin
 	return s.State.PlayerCopiesInZone(zoneID, excludedPlayerID)
 }
 
+func (s *Server) buildWorldSnapshotFromCopies(
+	copies world.ZoneSnapshotCopies,
+) (protocol.WorldSnapshotMessage, error) {
+	return protocol.BuildWorldSnapshot(
+		s.Content,
+		copies.ZoneID,
+		copies.Monsters,
+		copies.NPCs,
+		copies.LootContainers,
+		copies.Player,
+		copies.Players,
+	)
+}
+
 func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client) error {
 	playerID := client.PlayerID
 	if playerID == "" {
 		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("player not in world"))
 	}
 
+	s.routePublicationMu.Lock()
+	previousRoute, suspended := s.suspendClientRoute(client)
+	if !suspended {
+		s.routePublicationMu.Unlock()
+		return s.EnqueueJSON(
+			client,
+			protocol.BuildRookGuardStageTransitionFailedMessage("player route unavailable"),
+		)
+	}
 	result := s.State.MovePlayerToZone(
 		playerID,
 		world.ZoneRookGuard1,
@@ -421,33 +457,53 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 		world.RookGuardStageTwoStartPosition,
 	)
 	if !result.PlayerFound {
+		restored := s.restoreClientRoute(client, previousRoute)
+		s.routePublicationMu.Unlock()
+		if !restored {
+			s.terminalizeClientRoute(client, ErrClientRouteStale)
+			return ErrClientRouteStale
+		}
 		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("player not found"))
 	}
 	if !result.Accepted {
+		restored := s.restoreClientRoute(client, previousRoute)
+		s.routePublicationMu.Unlock()
+		if !restored {
+			s.terminalizeClientRoute(client, ErrClientRouteStale)
+			return ErrClientRouteStale
+		}
 		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage(result.Reason))
 	}
 
 	if world.IsOnlinePlayerZone(result.PreviousZoneID) {
-		s.BroadcastJSONToZone(result.PreviousZoneID,
+		s.broadcastJSONToZoneAlreadyHeld(result.PreviousZoneID,
 			protocol.BuildPlayerLeftMessage(result.Player.PlayerID, result.PreviousZoneID),
 		)
 	}
 
-	otherPlayers := s.visiblePlayerCopiesInZone(result.Player.ZoneID, result.Player.PlayerID)
-	snapshot, err := protocol.BuildWorldSnapshot(
-		s.Content,
+	copies := s.State.SnapshotCopiesInZone(
 		result.Player.ZoneID,
-		s.State.MonsterCopiesInZone(result.Player.ZoneID),
-		s.State.NPCCopiesInZone(result.Player.ZoneID),
-		s.State.LootContainerCopiesInZone(result.Player.ZoneID),
-		&result.Player,
-		otherPlayers,
+		result.Player.PlayerID,
+		world.IsOnlinePlayerZone(result.Player.ZoneID),
 	)
+	generation, routeOK := s.beginClientRouteBootstrap(client, result.Player.ZoneID)
+	s.routePublicationMu.Unlock()
+	if !routeOK || copies.Player == nil {
+		s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
+		return ErrClientRouteUnavailable
+	}
+
+	snapshot, err := s.buildWorldSnapshotFromCopies(copies)
 	if err != nil {
 		log.Printf("RookGuard stage transition snapshot invariant failed: %v", err)
-		return s.EnqueueJSON(client, protocol.BuildRookGuardStageTransitionFailedMessage("world snapshot unavailable"))
+		s.terminalizeClientRoute(client, err)
+		return err
 	}
-	if err := s.EnqueueJSON(client, snapshot); err != nil {
+	if err := s.admitSnapshotDrainBootstrapAndActivate(
+		client,
+		generation,
+		snapshot,
+	); err != nil {
 		return err
 	}
 
@@ -604,10 +660,10 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		if result.QuestProgressionError != nil {
 			log.Printf("movement quest progression failed: %v", result.QuestProgressionError)
 		}
-		s.sendLevelUpNotifications(playerID, false, result.SkillLevelChange)
+		s.sendLevelUpNotificationsAlreadyHeld(playerID, false, result.SkillLevelChange)
 		player, ok := s.State.PlayerCopy(playerID)
 		if ok && world.IsOnlinePlayerZone(player.ZoneID) {
-			s.BroadcastJSONToZoneExcept(player.ZoneID,
+			s.broadcastJSONToZoneExceptAlreadyHeld(player.ZoneID,
 				player.PlayerID,
 				protocol.BuildPlayerMovedMessage(s.Content.Items(), player),
 			)
@@ -717,11 +773,11 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	)
 
 	if result.UpdatedContainer != nil {
-		s.BroadcastJSON(protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer))
+		s.broadcastJSONAlreadyHeld(protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer))
 	}
 
 	if result.RemovedContainerID != "" {
-		s.BroadcastJSON(protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
+		s.broadcastJSONAlreadyHeld(protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
 	}
 }
 
@@ -770,7 +826,7 @@ func (s *Server) handleSpendMagicSpecializationPoint(
 		result.Path.Depth,
 		result.SpecializationPoints,
 	)
-	s.EnqueueJSONToPlayer(playerID, protocol.Message{
+	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
 		Type: "character_refresh_required",
 	})
 }
@@ -896,26 +952,26 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		zoneID = player.ZoneID
 	}
 	if zoneID == "" {
-		s.BroadcastJSON(protocol.BuildSpellResultMessage(outcome.SpellResult))
+		s.broadcastJSONAlreadyHeld(protocol.BuildSpellResultMessage(outcome.SpellResult))
 	} else {
-		s.BroadcastJSONToZone(zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
+		s.broadcastJSONToZoneAlreadyHeld(zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
 	}
 
 	if outcome.MonsterStateChanged {
 		if zoneID == "" {
-			s.BroadcastJSON(protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
+			s.broadcastJSONAlreadyHeld(protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
 		} else {
-			s.BroadcastJSONToZone(zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
+			s.broadcastJSONToZoneAlreadyHeld(zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
 		}
 	}
 
 	if outcome.CreatedLootContainer != nil {
-		s.BroadcastJSONToZone(outcome.CreatedLootContainer.ZoneID,
+		s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
 			protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
 		)
 	}
 
-	s.sendLevelUpNotifications(outcome.SpellResult.PlayerID,
+	s.sendLevelUpNotificationsAlreadyHeld(outcome.SpellResult.PlayerID,
 		outcome.CharacterLeveledUp,
 		outcome.SkillLevelChange,
 	)

@@ -103,7 +103,7 @@ func (s *Server) handlePerformItemAction(
 			log.Printf("public item effect invariant failed: %v", err)
 			return nil
 		}
-		s.BroadcastJSONToZoneExcept(result.Player.ZoneID,
+		s.broadcastJSONToZoneExceptAlreadyHeld(result.Player.ZoneID,
 			result.Player.PlayerID,
 			effect,
 		)

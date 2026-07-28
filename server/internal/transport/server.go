@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -42,6 +43,14 @@ type Client struct {
 	PersistenceTicket      persistence.PersistenceTicket
 	PersistenceTransferred bool
 	sessionCancel          context.CancelFunc
+	readerCancel           context.CancelFunc
+
+	enterWorldAttempted bool
+	routeState          clientRouteState
+	routeZoneID         string
+	routeGeneration     uint64
+	bootstrapFrames     []reservedFrame
+	bootstrapBytes      int
 
 	deliveryMu      sync.Mutex
 	outbox          *outbox
@@ -51,6 +60,7 @@ type Client struct {
 	writerDoneOnce  sync.Once
 	writerErr       error
 	deliveryMetrics *deliveryMetrics
+	pendingBudget   clientPendingBudget
 }
 
 type Server struct {
@@ -65,16 +75,17 @@ type Server struct {
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics
 
-	clientsMu     sync.RWMutex
-	clients       map[*Client]struct{}
-	playerClients map[string]*Client
-	shuttingDown  atomic.Bool
-	sessionMu     sync.Mutex
-	sessionOpen   bool
-	sessionWG     sync.WaitGroup
-	mutationMu    sync.Mutex
-	mutationOpen  bool
-	mutationWG    sync.WaitGroup
+	clientsMu          sync.RWMutex
+	clients            map[*Client]struct{}
+	playerClients      map[string]*Client
+	routePublicationMu sync.RWMutex
+	shuttingDown       atomic.Bool
+	sessionMu          sync.Mutex
+	sessionOpen        bool
+	sessionWG          sync.WaitGroup
+	mutationMu         sync.Mutex
+	mutationOpen       bool
+	mutationWG         sync.WaitGroup
 }
 
 // NewServer preserves the existing convenient constructor used throughout
@@ -202,6 +213,9 @@ func (s *Server) registerClientWithSocket(
 		outbox:          outbox,
 		writerDone:      make(chan struct{}),
 		deliveryMetrics: &s.deliveryMetrics,
+		pendingBudget: clientPendingBudget{
+			limits: s.deliveryConfig.Outbox,
+		},
 	}
 
 	go client.runWriter(
@@ -221,6 +235,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	s.clientsMu.Lock()
 	playerID := client.PlayerID
 	delete(s.clients, client)
+	bootstrapFrames := invalidateClientRouteLocked(client)
 
 	wasActive := false
 	if playerID != "" && s.playerClients[playerID] == client {
@@ -230,6 +245,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
+	releaseReservedFrames(bootstrapFrames)
 
 	// Recipient visibility is removed before sealing, so no later producer can
 	// discover this client through the server maps.
@@ -273,32 +289,34 @@ func (s *Server) enqueueEncoded(client *Client, payload []byte) error {
 		return err
 	}
 
-	err := outbox.TryEnqueue(payload)
+	frame, err := client.reserveFreshFrame(payload, time.Now())
+	if err != nil {
+		terminalErr := errors.Join(ErrOutboxAborted, err)
+		client.AbortDelivery(
+			terminalErr,
+			websocket.StatusPolicyViolation,
+			clientTooSlowCloseReason,
+		)
+		s.stopClientReader(client)
+		s.invalidateClientRoute(client)
+		s.deliveryMetrics.recordEnqueueResult(terminalErr)
+		return terminalErr
+	}
+
+	err = outbox.TryEnqueueReserved(frame)
+	if err != nil {
+		releaseReservedFrame(frame)
+		s.stopClientReader(client)
+		s.invalidateClientRoute(client)
+	}
 	s.deliveryMetrics.recordEnqueueResult(err)
 	return err
 }
 
-func (s *Server) enqueueJSONToClients(
-	clients []*Client,
-	message any,
-	logDescription string,
-) {
-	payload, err := json.Marshal(message)
-	if err != nil {
-		log.Printf("%s encode error: %v", logDescription, err)
-		return
-	}
-
-	for _, client := range clients {
-		if err := s.enqueueEncoded(client, payload); err != nil {
-			log.Printf("%s enqueue rejected: %v", logDescription, err)
-		}
-	}
-}
-
 func (s *Server) BroadcastJSON(message any) {
-	clients := s.registeredClientsSnapshot()
-	s.enqueueJSONToClients(clients, message, "broadcast")
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.broadcastJSONAlreadyHeld(message)
 }
 
 func (s *Server) registeredClientsSnapshot() []*Client {
@@ -336,12 +354,14 @@ func (s *Server) TrySetClientPlayerID(client *Client, playerID string) bool {
 
 func (s *Server) ReleaseClientPlayerID(client *Client) {
 	s.clientsMu.Lock()
-	defer s.clientsMu.Unlock()
 
 	if client.PlayerID != "" && s.playerClients[client.PlayerID] == client {
 		delete(s.playerClients, client.PlayerID)
 	}
+	bootstrapFrames := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
+	s.clientsMu.Unlock()
+	releaseReservedFrames(bootstrapFrames)
 }
 
 func clearClientPersistenceBinding(client *Client) {
@@ -448,6 +468,27 @@ func (s *Server) setClientSessionCancel(client *Client, cancel context.CancelFun
 	}
 }
 
+func (s *Server) setClientReaderCancel(client *Client, cancel context.CancelFunc) {
+	if client == nil {
+		return
+	}
+	client.deliveryMu.Lock()
+	client.readerCancel = cancel
+	client.deliveryMu.Unlock()
+}
+
+func (s *Server) stopClientReader(client *Client) {
+	if client == nil {
+		return
+	}
+	client.deliveryMu.Lock()
+	cancel := client.readerCancel
+	client.deliveryMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 func (s *Server) cancelSessionLifecycles() {
 	clients := s.registeredClientsSnapshot()
 	cancels := make([]context.CancelFunc, 0, len(clients))
@@ -528,22 +569,15 @@ func (s *Server) WaitSessions(ctx context.Context) error {
 }
 
 func (s *Server) EnqueueJSONToPlayer(playerID string, message any) {
-	s.clientsMu.RLock()
-
-	clients := make([]*Client, 0)
-	for client := range s.clients {
-		if client.PlayerID == playerID {
-			clients = append(clients, client)
-		}
-	}
-
-	s.clientsMu.RUnlock()
-
-	s.enqueueJSONToClients(clients, message, "player delivery")
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.enqueueJSONToPlayerAlreadyHeld(playerID, message)
 }
 
 func (s *Server) BroadcastJSONToZone(zoneID string, message any) {
-	s.BroadcastJSONToZoneExcept(zoneID, "", message)
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.broadcastJSONToZoneExceptAlreadyHeld(zoneID, "", message)
 }
 
 func (s *Server) BroadcastJSONToZoneExcept(
@@ -551,21 +585,7 @@ func (s *Server) BroadcastJSONToZoneExcept(
 	excludedPlayerID string,
 	message any,
 ) {
-	playerIDs := s.State.PlayerIDsInZone(zoneID)
-	if excludedPlayerID != "" {
-		delete(playerIDs, excludedPlayerID)
-	}
-
-	s.clientsMu.RLock()
-
-	clients := make([]*Client, 0, len(playerIDs))
-	for client := range s.clients {
-		if playerIDs[client.PlayerID] {
-			clients = append(clients, client)
-		}
-	}
-
-	s.clientsMu.RUnlock()
-
-	s.enqueueJSONToClients(clients, message, "zone broadcast")
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.broadcastJSONToZoneExceptAlreadyHeld(zoneID, excludedPlayerID, message)
 }

@@ -25,7 +25,7 @@ A human can see the result by entering the world, causing an abrupt connection c
 - [x] (2026-07-28 17:59Z) Incorporated the second review and follow-up decisions: made route generations strictly monotonic across rejected transitions, specified transferable per-connection aggregate reservations and original timestamps, narrowed the snapshot-cut guarantee to frames actually published, moved duplicate-loot validation before all snapshot mutation, and made cleanup-timeout abort explicit.
 - [x] (2026-07-28 18:46Z) Milestone 1: made the browser connection and game page terminal, one-shot, and fully disposable; added page-lifecycle and fake-WebSocket coverage; all 23 client test files and 75 tests pass, and the production build succeeds.
 - [x] (2026-07-28 18:54Z) Milestone 2: added deterministic deeply detached zone loot to world snapshots and replace-all client rendering/selection reconciliation; focused Go tests pass normally and under `-race`, and all 26 client test files / 82 tests plus the production build pass.
-- [ ] Milestone 3: add an exact snapshot cut, bounded connection bootstrap, and snapshot-before-route activation.
+- [x] (2026-07-28 19:22Z) Milestone 3: added one-lock aggregate snapshot cuts, explicit route state and monotonic generations, publication-aware active/bootstrap fan-out, one aggregate outbox/bootstrap budget with transferable reservations, reader-only cancellation, timeout abort, and fail-closed zone classification; focused and full Go suites pass normally and under `-race`.
 - [ ] Milestone 4: enforce one server game session per WebSocket and prove Gate P’s typed early re-entry refusal.
 - [ ] Milestone 5: complete documentation, audits, regression validation, and live acceptance.
 
@@ -103,6 +103,9 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 - Observation: The current Vitest configuration uses the default Node environment and has no DOM emulation dependency.
   Evidence: `client/vite.config.ts` does not configure a browser-like test environment, and `client/package.json` has no `jsdom` or `happy-dom`. Keep lifecycle logic testable through injected factories and pure state transitions instead of adding a large test-only DOM dependency solely for this modal. Validate the small DOM view through TypeScript/build checks and a browser exercise.
+
+- Observation: Publishing the authenticated join from the resident `player` pointer reintroduced a read outside the world lock after the snapshot cut.
+  Evidence: the first full `go test -race ./...` run reported `BuildPlayerJoinedMessage` reading the player while existing transport tests mutated the same resident player under the world lock. Publishing from the detached `copies.Player` captured by `SnapshotCopiesInZone` removed the race; the second full race run passed every package.
 
 
 ## Decision Log
@@ -222,11 +225,13 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, the completed Milestone 1 terminal browser lifecycle, and Milestone 2 loot-complete replace-all snapshots. It does not yet have immediate server reader-stop-with-writer-drain control, the server-side typed persistence-pending wire data, an exact snapshot publication cut, a bounded bootstrap buffer, or connection-owned route activation.
+Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, the completed Milestone 1 terminal browser lifecycle, Milestone 2 loot-complete replace-all snapshots, and Milestone 3 exact snapshot cuts with bounded connection-owned bootstrap routing. It does not yet apply immediate reader-stop-with-writer-drain disposition to every terminal entry/leave/conflict outcome, enforce one entry attempt per socket, or emit the server-side typed persistence-pending wire data.
 
 Milestone 1 is complete. A browser `GameConnection` now owns at most one WebSocket lifetime and reports exactly one typed termination for unexpected socket close, socket error, malformed JSON, or application-gate failure. The page-level lifecycle destroys the complete old `GameClient` before mounting a standalone, non-dismissible `alertdialog` whose only action returns to character selection. Expected route cleanup remains silent and idempotent. Typed persistence-pending presentation is wired on the client ahead of the server-side Milestone 4 protocol change.
 
 Milestone 2 is complete. `world_snapshot` now carries every current nonempty container in the exact zone with deeply detached item, equipment-slot, and consumable definition data. Protocol projection revalidates the zone and copies the input again. The browser validates duplicate container IDs before scene mutation, replaces loot on initial, same-zone, empty, and transition baselines, and reconciles the selected container, selected item, and modal before later incremental loot messages continue normally.
+
+Milestone 3 is complete. World membership no longer activates delivery. Each registered connection has an inactive, bootstrapping, or active route with an exact zone and strictly monotonic local generation. Initial entry and successful transition capture one detached player/player-list/monster/NPC/loot cut under one world read lock and publish the bootstrap route while holding the exclusive publication gate. Matching frames published after that cut retain one connection-budget reservation outside the writer-visible outbox, then transfer behind the admitted snapshot without changing timestamp or accounting. Direct lifecycle frames use the same per-connection aggregate ceiling but bypass route state. Reader-only cancellation and cleanup-timeout abort now provide the terminal foundation required by Milestone 4.
 
 At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, snapshot-cut and bootstrap-drain evidence, reader-stop evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 client-visible revisions, Stage 4 semantic coalescing, automatic reconnect, and cross-process ownership leases.
 
@@ -877,6 +882,29 @@ Milestone 2 snapshot evidence:
 
 The transport tests required approved local-listener permission after the managed sandbox returned `bind: operation not permitted`; the same focused command then passed. New tests prove exact-zone filtering, stable container ordering, nil/empty omission, non-nil empty arrays, nested-definition immutability, protocol zone rejection and input detachment, scene replacement, selection/modal reconciliation, duplicate-before-mutation behavior, and incremental updates after a baseline.
 
+Milestone 3 routing evidence:
+
+    $ cd server
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/protocol ./internal/transport \
+        -run 'Test(PlayerZoneVisibility|SnapshotCopies|ClientRoute|RouteBootstrap|SnapshotCut|InactiveBound|BootstrapTransfer|ExpiredBootstrap|RejectedTransition|SuccessfulTransition|UnregisterReleases|StopClientReader|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/transport
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/protocol ./internal/transport \
+        -run 'Test(PlayerZoneVisibility|SnapshotCopies|ClientRoute|RouteBootstrap|SnapshotCut|InactiveBound|BootstrapTransfer|ExpiredBootstrap|RejectedTransition|SuccessfulTransition|UnregisterReleases|StopClientReader|WorldSnapshot|EnterWorld|RookGuardStageTransition|Broadcast)'
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/transport
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    all Go packages passed
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./...
+    all Go packages passed
+
+The first full race run exposed a resident-player pointer read in the post-entry join publication. The join now uses the detached player copy from the exact snapshot cut, and the complete race suite passed on rerun. Focused route tests prove inactive binding exclusion, exclusive-cut publisher blocking, snapshot-first FIFO drain, transition old-zone exclusion/new-zone buffering, strict generation advance on rejected restoration, shared direct/bootstrap pressure, independent per-client allowance, transfer identity and timestamp preservation, age failure without activation, unregister release, and reader-only cancellation.
+
 
 ## Interfaces and Dependencies
 
@@ -1155,3 +1183,5 @@ Revision note (2026-07-28 17:59Z): Revised the plan after a second concurrency a
 Revision note (2026-07-28 18:46Z): Completed Milestone 1. Added the one-shot browser connection lifecycle, typed one-shot terminal events, malformed-JSON failure, page-owned destroy-before-modal lifecycle, accessible return-only terminal modal, client entry-failure presentation mapping, and DOM-independent lifecycle/fake-WebSocket tests. Recorded 23 passing client test files, 75 passing tests, and a successful production build.
 
 Revision note (2026-07-28 18:54Z): Completed Milestone 2. Added deeply detached deterministic zone loot copies, loot-bearing protocol snapshots with zone validation and independent storage, client duplicate validation before snapshot mutation, replace-all rendered loot, controller-owned selection/modal reconciliation, and focused server/client tests. Recorded focused Go and Go race success, 26 passing client test files with 82 tests, and a successful production build.
+
+Revision note (2026-07-28 19:22Z): Completed Milestone 3. Added the one-lock aggregate zone cut, explicit fail-closed zone visibility, publication gate, inactive/bootstrapping/active connection routes, strictly monotonic generations, bounded writer-invisible bootstrap FIFO, snapshot-first transfer and activation, shared outbox/bootstrap reservation accounting, original admission-time preservation, route-aware gameplay fan-out, reader-only cancellation, and cleanup-timeout abort. Recorded focused and complete Go success under normal and race execution, including the detached-player fix discovered by the first full race run.

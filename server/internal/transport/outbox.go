@@ -33,8 +33,10 @@ type OutboxLimits struct {
 }
 
 type outboundFrame struct {
-	payload    []byte
-	enqueuedAt time.Time
+	payload     []byte
+	admittedAt  time.Time
+	enqueuedAt  time.Time
+	reservation *frameReservation
 }
 
 type outboxState uint8
@@ -111,6 +113,9 @@ func (o *outbox) signalLocked() {
 // clearLocked removes all queued frame references and resets accounting.
 // The caller must hold o.mu.
 func (o *outbox) clearLocked() {
+	for index := range o.slots {
+		releaseReservedFrame(o.slots[index])
+	}
 	clear(o.slots)
 
 	o.head = 0
@@ -147,6 +152,21 @@ func (o *outbox) TryEnqueue(payload []byte) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	now := o.now()
+	return o.tryEnqueueFrameLocked(outboundFrame{
+		payload:    payload,
+		admittedAt: now,
+		enqueuedAt: now,
+	})
+}
+
+func (o *outbox) TryEnqueueReserved(frame reservedFrame) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.tryEnqueueFrameLocked(frame)
+}
+
+func (o *outbox) tryEnqueueFrameLocked(frame outboundFrame) error {
 	switch o.state {
 	case outboxSealed:
 		return ErrOutboxClosed
@@ -158,14 +178,17 @@ func (o *outbox) TryEnqueue(payload []byte) error {
 		return ErrOutboxAborted
 	}
 
-	if len(payload) > o.limits.MaxFrameBytes {
+	if len(frame.payload) > o.limits.MaxFrameBytes {
 		return o.abortLocked(ErrFrameTooLarge)
 	}
 
 	now := o.now()
+	if now.Sub(frame.admittedAt) > o.limits.MaxAge {
+		return o.abortLocked(ErrOutboxTooOld)
+	}
 	if o.count > 0 {
 		oldest := o.slots[o.head]
-		if now.Sub(oldest.enqueuedAt) > o.limits.MaxAge {
+		if now.Sub(oldest.admittedAt) > o.limits.MaxAge {
 			return o.abortLocked(ErrOutboxTooOld)
 		}
 	}
@@ -174,19 +197,16 @@ func (o *outbox) TryEnqueue(payload []byte) error {
 		return o.abortLocked(ErrOutboxEntryLimit)
 	}
 
-	if len(payload) > o.limits.MaxBytes-o.queuedBytes {
+	if len(frame.payload) > o.limits.MaxBytes-o.queuedBytes {
 		return o.abortLocked(ErrOutboxByteLimit)
 	}
 
 	wasEmpty := o.count == 0
 	tail := (o.head + o.count) % len(o.slots)
 
-	o.slots[tail] = outboundFrame{
-		payload:    payload,
-		enqueuedAt: now,
-	}
+	o.slots[tail] = frame
 	o.count++
-	o.queuedBytes += len(payload)
+	o.queuedBytes += len(frame.payload)
 
 	if wasEmpty {
 		o.signalLocked()
@@ -224,6 +244,7 @@ func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error) {
 			o.queuedBytes -= len(frame.payload)
 
 			o.mu.Unlock()
+			releaseReservedFrame(frame)
 			return frame, nil
 		}
 
@@ -280,7 +301,7 @@ func (o *outbox) Stats() outboxStats {
 	}
 
 	oldest := o.slots[o.head]
-	age := o.now().Sub(oldest.enqueuedAt)
+	age := o.now().Sub(oldest.admittedAt)
 
 	// A test clock or wall-clock correction could move backwards. Queue age
 	// is operational elapsed time and should never be reported as negative.

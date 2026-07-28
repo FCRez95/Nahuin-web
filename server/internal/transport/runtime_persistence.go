@@ -31,15 +31,24 @@ func (s *Server) PersistenceMetricsHandler(w http.ResponseWriter, r *http.Reques
 func (s *Server) HandleOnlinePersistenceConflict(
 	event persistence.OnlinePersistenceConflictEvent,
 ) {
+	s.routePublicationMu.RLock()
 	s.clientsMu.Lock()
 	client := s.playerClients[event.PlayerID]
 	if client == nil || client.PersistenceTicket != event.Ticket {
 		s.clientsMu.Unlock()
+		s.routePublicationMu.RUnlock()
 		return
 	}
 	delete(s.playerClients, event.PlayerID)
+	bootstrapFrames := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
+	releaseReservedFrames(bootstrapFrames)
+	s.broadcastJSONToZoneAlreadyHeld(
+		event.ZoneID,
+		protocol.BuildPlayerLeftMessage(event.PlayerID, event.ZoneID),
+	)
+	s.routePublicationMu.RUnlock()
 
 	_ = s.EnqueueJSON(client, protocol.Message{
 		Type: "persistence_conflict",
@@ -50,9 +59,5 @@ func (s *Server) HandleOnlinePersistenceConflict(
 	client.RequestGracefulClose(
 		websocket.StatusInternalError,
 		"character persistence conflict",
-	)
-	s.BroadcastJSONToZone(
-		event.ZoneID,
-		protocol.BuildPlayerLeftMessage(event.PlayerID, event.ZoneID),
 	)
 }

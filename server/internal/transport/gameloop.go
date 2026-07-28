@@ -26,10 +26,11 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 		case now := <-ticker.C:
 			deltaSeconds := now.Sub(lastTick).Seconds()
 			lastTick = now
+			s.routePublicationMu.RLock()
 
 			effectResult := combat.ProcessMonsterStatusEffects(s.State, s.Content.Items())
 			for _, spellResult := range effectResult.SpellResults {
-				s.broadcastJSONToPlayerZone(spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
+				s.broadcastJSONToPlayerZoneAlreadyHeld(spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
 			}
 
 			lairChanged := s.State.UpdateMonsterLairs(now)
@@ -37,18 +38,18 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			if effectResult.StateChanged || lairChanged || movementChanged {
 				for _, zoneID := range s.State.MonsterZoneIDs() {
 					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
-					s.BroadcastJSONToZone(zoneID, message)
+					s.broadcastJSONToZoneAlreadyHeld(zoneID, message)
 				}
 			}
 
 			for _, outcome := range effectResult.Outcomes {
 				if outcome.CreatedLootContainer != nil {
-					s.BroadcastJSONToZone(outcome.CreatedLootContainer.ZoneID,
+					s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
 						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
 					)
 				}
 
-				s.sendLevelUpNotifications(outcome.PlayerID,
+				s.sendLevelUpNotificationsAlreadyHeld(outcome.PlayerID,
 					outcome.CharacterLeveledUp,
 					outcome.SkillLevelChange,
 				)
@@ -59,12 +60,12 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.QuestProgressionError != nil {
 					log.Printf("monster attack quest progression failed: %v", outcome.QuestProgressionError)
 				}
-				s.broadcastJSONToPlayerZone(outcome.AttackResult.PlayerID, protocol.MonsterAttackResultMessage{
+				s.broadcastJSONToPlayerZoneAlreadyHeld(outcome.AttackResult.PlayerID, protocol.MonsterAttackResultMessage{
 					Type:    "monster_attack_result",
 					Payload: outcome.AttackResult,
 				})
 
-				s.sendLevelUpNotifications(outcome.AttackResult.PlayerID,
+				s.sendLevelUpNotificationsAlreadyHeld(outcome.AttackResult.PlayerID,
 					false,
 					outcome.SkillLevelChange,
 				)
@@ -75,42 +76,62 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.QuestProgressionError != nil {
 					log.Printf("player attack quest progression failed: %v", outcome.QuestProgressionError)
 				}
-				s.broadcastJSONToPlayerZone(outcome.AttackResult.PlayerID, protocol.AttackResultMessage{
+				s.broadcastJSONToPlayerZoneAlreadyHeld(outcome.AttackResult.PlayerID, protocol.AttackResultMessage{
 					Type:    "attack_result",
 					Payload: outcome.AttackResult,
 				})
 
 				if outcome.CreatedLootContainer != nil {
-					s.BroadcastJSONToZone(outcome.CreatedLootContainer.ZoneID,
+					s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
 						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
 					)
 				}
 
-				s.sendLevelUpNotifications(outcome.AttackResult.PlayerID,
+				s.sendLevelUpNotificationsAlreadyHeld(outcome.AttackResult.PlayerID,
 					outcome.CharacterLeveledUp,
 					outcome.SkillLevelChange,
 				)
 			}
+			s.routePublicationMu.RUnlock()
 		}
 	}
 }
 
 func (s *Server) broadcastJSONToPlayerZone(playerID string, message any) {
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.broadcastJSONToPlayerZoneAlreadyHeld(playerID, message)
+}
+
+func (s *Server) broadcastJSONToPlayerZoneAlreadyHeld(playerID string, message any) {
 	if player, ok := s.State.PlayerCopy(playerID); ok {
-		s.BroadcastJSONToZone(player.ZoneID, message)
+		s.broadcastJSONToZoneAlreadyHeld(player.ZoneID, message)
 		return
 	}
 
-	s.BroadcastJSON(message)
+	s.broadcastJSONAlreadyHeld(message)
 }
 
 func (s *Server) sendLevelUpNotifications(playerID string,
 	characterLeveledUp bool,
 	skillLevelChange *character.SkillLevelChange,
 ) {
+	s.routePublicationMu.RLock()
+	defer s.routePublicationMu.RUnlock()
+	s.sendLevelUpNotificationsAlreadyHeld(
+		playerID,
+		characterLeveledUp,
+		skillLevelChange,
+	)
+}
+
+func (s *Server) sendLevelUpNotificationsAlreadyHeld(playerID string,
+	characterLeveledUp bool,
+	skillLevelChange *character.SkillLevelChange,
+) {
 	if characterLeveledUp {
 		if player, ok := s.State.PlayerCopy(playerID); ok {
-			s.EnqueueJSONToPlayer(playerID, protocol.CharacterLevelUpMessage{
+			s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.CharacterLevelUpMessage{
 				Type:    "character_level_up",
 				Payload: protocol.PlayerToSnapshot(s.Content.Items(), player),
 			})
@@ -118,7 +139,7 @@ func (s *Server) sendLevelUpNotifications(playerID string,
 	}
 
 	if skillLevelChange != nil {
-		s.EnqueueJSONToPlayer(playerID, protocol.SkillLevelUpMessage{
+		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.SkillLevelUpMessage{
 			Type: "skill_level_up",
 			Payload: protocol.SkillLevelUpPayload{
 				SkillID: skillLevelChange.SkillID,
