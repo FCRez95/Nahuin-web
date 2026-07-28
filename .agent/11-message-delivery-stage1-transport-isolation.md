@@ -10,7 +10,7 @@ After this work, one slow or disconnected browser cannot stall Nahuin’s author
 
 A human can see the change working through focused tests: a deliberately blocked writer does not delay a healthy client or the 100 ms simulation path; queue limits reject and terminate an unsafe connection instead of blocking; all current messages retain FIFO order with no coalescing; and concurrent enqueue and shutdown pass Go’s race detector. On the browser, a world snapshot that must asynchronously load a map finishes applying before any later gameplay delta is applied. Aggregate delivery metrics expose queue pressure and write failures without player IDs, connection IDs, or other high-cardinality labels.
 
-This stage does not make disconnects persistence-safe. Runtime persistence, complete reconnect baselines, authoritative revisions, semantic message classes, interest management, inbound command admission, command idempotency, and replay are future roadmap stages and are explicitly excluded here.
+This stage by itself did not make disconnects persistence-safe. Gate P subsequently added disconnect and shutdown persistence. Terminal session restart, authoritative entity revisions, semantic message classes, spatial interest management, bounded inbound command admission, and connection-scoped command idempotency remain outside this completed Stage 1 plan.
 
 ## Progress
 
@@ -41,6 +41,7 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - [x] (2026-07-27 19:31Z) Milestone 4: added a pure bounded `ServerMessageApplicationGate`, routed each parsed text frame and exact UTF-8 byte count through it, returned the snapshot application promise from `GameClient`, and disposed connection-local pending work on explicit or socket close. Tests prove immediate ordinary application, snapshot-before-`monster_state`, FIFO retention, a second snapshot barrier, terminal application/entry/byte failures, exact production limits, and stale-promise disposal. All 21 Vitest files and 66 tests pass; TypeScript and the Vite production build pass with only the pre-existing large-chunk warning.
 - [x] (2026-07-27 19:50Z) Milestone 5: added server-owned fixed atomic delivery counters, live aggregate outbox gauges, and the GET-only `/debug/delivery-metrics` endpoint with no identifiers. Added signal-aware process shutdown that stops the game loop, stops accepting HTTP work, requests writer-owned `StatusGoingAway` closure for a detached client snapshot, and reports writers that miss the shared fifteen-second deadline without introducing another socket closer. Focused metrics/shutdown tests pass 100 repeated runs, 20 race-detector repetitions, and the full transport normal/race suites.
 - [x] (2026-07-27 19:50Z) Completed Stage 1 acceptance. `go vet ./...` is clean; the complete Go sweep retains only the four documented pre-existing combat action-six failures; all 21 client test files and 66 tests pass; the production client build passes with only the known chunk warning; and production source audits find no synchronous server producer or unsafe browser snapshot invocation. A live local server returned aggregate zero metrics, reflected one active writer and its welcome write, returned to zero after disconnect, and delivered close code 1001 with reason `server shutting down` on SIGINT while logging the explicit unsaved-runtime-state warning.
+- [x] (2026-07-28) Post-completion supersession: Gate P now persists disconnect and shutdown snapshots, and commit `5d3a876` fixed the four historical combat action-six test cases without weakening them. The current repository-wide `go test ./...` passes every package.
 
 ## Surprises & Discoveries
 
@@ -89,8 +90,8 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 - Observation: Local-listener tests and the default Go cache need environment allowances in this workspace.
   Evidence: `httptest.NewServer` fails under the default sandbox with `bind: operation not permitted`, while the approved `go test` run passes. Use `GOCACHE=/tmp/nahuin-go-cache` for sandboxed compilation and local-listener permission for WebSocket integration tests.
 
-- Observation: The full Go baseline is not green for an unrelated combat characterization.
-  Evidence: `go test ./...` fails only the axe, sword, club, and distance subtests of `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`, each at action six. Stage 1 must not modify or mask those failures.
+- Observation: The full Go baseline was not green for an unrelated combat characterization while Stage 1 was implemented.
+  Evidence: at that time, `go test ./...` failed only the axe, sword, club, and distance subtests of `TestEveryWeaponLessonCanReachCompletionThroughCombatFacts`, each at action six. Stage 1 did not modify or mask those failures. Commit `5d3a876` subsequently fixed the test setup, and the current repository-wide suite passes.
 
 - Observation: Snapshot application included an unrelated asynchronous first-login persistence callback after the scene baseline was already coherent.
   Evidence: `GameClient.applyWorldSnapshot` previously awaited `RookGuardStageOneController.applyWorldSnapshot`, which can await `onFirstLoginSeen`, before updating the Stage 2 tutorial and returning. Milestone 4 now releases the delivery gate after the scene and dependent controllers are coherent, while presentation/first-login completion continues in a separately error-handled task.
@@ -104,7 +105,7 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
 ## Decision Log
 
 - Decision: Implement only the roadmap’s Stage 1 transport-isolation behavior in this plan.
-  Rationale: later stages deliberately change durability, reconnect, ordering metadata, service classes, audience selection, and inbound command semantics. Mixing them into the foundational transport change would make correctness and rollback harder to prove.
+  Rationale: later work deliberately changes durability, terminal connection handling, ordering metadata, service classes, audience selection, and inbound command semantics. Mixing it into the foundational transport change would make correctness and rollback harder to prove.
   Date/Author: 2026-07-26 / User and Codex.
 
 - Decision: Preserve every current outbound message as ordered FIFO traffic with no replacement, priority, expiry-based dropping, or semantic classification.
@@ -156,7 +157,7 @@ This stage does not make disconnects persistence-safe. Runtime persistence, comp
   Date/Author: 2026-07-26 / Codex.
 
 - Decision: Add a bounded browser snapshot-application gate for the current connection only.
-  Rationale: the current bug is asynchronous map loading crossing later WebSocket events. The gate must preserve arrival order and terminate the connection on overflow or application failure, but it must not introduce epochs, revisions, replay, reconnect automation, complete-baseline expansion, or pending-operation invalidation from later stages.
+  Rationale: the current bug is asynchronous map loading crossing later WebSocket events. The gate must preserve arrival order and terminate the connection on overflow or application failure, but it must not introduce authoritative entity revisions, expand the snapshot baseline, recreate a terminated game session, or implement later semantic-outbox, spatial-interest, or bounded-command behavior.
   Date/Author: 2026-07-26 / Codex.
 
 - Decision: Stop the game loop before draining WebSocket writers during process shutdown, but do not add runtime saving.
@@ -201,9 +202,11 @@ Stage 1 is complete. The bounded outbox, validated configuration, sole writer, c
 
 The measured behavior matches the Purpose section. A blocked writer cannot delay a healthy zone recipient or the broadcast caller; accepted frames retain FIFO order and exact accounting; every current producer only admits immutable encoded bytes; queue overflow terminates only the affected connection; and one writer owns data and close output. The browser applies no post-snapshot delta before its asynchronous baseline. Metrics expose only fixed aggregate enqueue, rejection, queue, writer, and write fields. Shutdown race tests keep wake channels open, complete every responsive writer, and report an intentionally blocked writer at the deadline; the live process delivered `StatusGoingAway` with `server shutting down` and exited without a second socket closer.
 
-The important unresolved limitation is unchanged: the outbox is volatile, and neither disconnect nor process shutdown saves runtime player mutations. A reload can reconstruct only what was already persisted, not unsaved live state. Persistence safety, reconnect baselines, revisions, delivery classes, interest management, and inbound command admission remain later roadmap stages and must not be inferred from Stage 1 completion.
+The four combat action-six failures recorded in the dated Stage 1 evidence were fixed later by commit `5d3a876`. They are not a current repository limitation; `go test ./...` now passes every package.
 
-Update this section after every milestone with what became demonstrably true, what remains, and any operational values changed by evidence. At final completion, compare the measured slow-reader behavior, race results, queue accounting, writer lifecycle, browser ordering proof, and metrics output against the Purpose section. Also restate the unresolved persistence-loss window so a future contributor proceeds to the persistence gate rather than assuming reconnect safety.
+At Stage 1 completion, the outbox was volatile and neither disconnect nor process shutdown saved runtime player mutations. Gate P, completed afterward in `.agent/12-message-delivery-persistence-gate.md`, superseded that limitation by transferring final snapshots to the persistence coordinator during disconnect and shutdown. The outbox itself remains deliberately volatile: terminal delivery failure ends the connection, and the current roadmap requires a completely fresh game session through character selection instead of reusing delivery state.
+
+All Stage 1 milestones are complete. Future maintenance should preserve the measured slow-reader behavior, race safety, queue accounting, writer lifecycle, browser ordering proof, and metrics contract. Stage 2 owns the disconnection modal, complete cleanup of the old `GameClient`, fresh character-selection login, loot-bearing `world_snapshot`, and snapshot-before-routing activation.
 
 ## Context and Orientation
 
@@ -223,7 +226,7 @@ The pure writer and its fake-socket characterization are tracked in `914e9ab`. O
 
 Current messages are Go structs in `server/internal/protocol`. Stage 1 does not change their wire shapes. Direct enqueue marshals one message once. Each broadcast marshals once before iterating recipients, and every selected outbox receives a reference to the same immutable byte slice. Clearing one outbox drops only its slice reference and never modifies shared bytes.
 
-The browser client lives under `client/src/game-new`. `network/GameConnection.ts` parses each WebSocket text event once, measures its UTF-8 bytes, and submits the parsed value to `ServerMessageApplicationGate`. The gate invokes ordinary `GameClient.handleServerMessage` branches immediately, but retains later messages while the snapshot branch awaits `GameScene.applyWorldSnapshot` and its possible zone-map fetch. The fixed connection-local limits are 256 retained messages and 2 MiB retained raw bytes. Terminal application or admission failure closes that socket and surfaces connection error; explicit and socket close dispose retained values so an old promise cannot apply them later. It does not add reconnect or revision semantics.
+The browser client lives under `client/src/game-new`. `network/GameConnection.ts` parses each WebSocket text event once, measures its UTF-8 bytes, and submits the parsed value to `ServerMessageApplicationGate`. The gate invokes ordinary `GameClient.handleServerMessage` branches immediately, but retains later messages while the snapshot branch awaits `GameScene.applyWorldSnapshot` and its possible zone-map fetch. The fixed connection-local limits are 256 retained messages and 2 MiB retained raw bytes. Terminal application or admission failure closes that socket and surfaces connection error; explicit and socket close dispose retained values so an old promise cannot apply them later. It does not add authoritative entity revisions or the Stage 2 terminal-session user experience and fresh-login bootstrap.
 
 “Queue age” means how long the oldest queued frame has waited since enqueue. It is distinct from the writer’s socket deadline, which bounds one in-progress network write. “Graceful seal” means reject new enqueues but drain already accepted frames before closing. “Abort” means reject new enqueues, discard queued frames, and close because delivery is no longer safe. “High-cardinality label” means a metric dimension with many possible values, such as player ID or connection ID; Stage 1 metrics use only fixed aggregate fields.
 
@@ -231,11 +234,11 @@ The browser client lives under `client/src/game-new`. `network/GameConnection.ts
 
 This plan includes one bounded FIFO outbox per WebSocket connection; exact entry, queued-byte, frame-size, and oldest-age enforcement; nonblocking admission; one writer and one close path; per-write deadlines; immutable pre-encoded JSON; encode-once fan-out; slow-reader isolation; safe concurrent enqueue/seal/abort; connection and process writer shutdown; aggregate queue/write metrics; and browser snapshot-before-delta application.
 
-This plan does not add autosave, dirty revisions, save coalescing, retry/backoff, compare-and-swap persistence, crash-loss guarantees, or disconnect saving. It does not expand `world_snapshot`, add loot to its baseline, add connection/world epochs, clear old-session state, invalidate pending UI operations, or claim reconnect safety. It does not add player/entity revisions, tombstones, stale-state rejection, or authoritative sequence numbers.
+This plan did not add autosave, dirty revisions, save coalescing, retry/backoff, compare-and-set persistence, crash-loss guarantees, or disconnect saving; Gate P implemented those persistence responsibilities afterward. It did not expand `world_snapshot`, add loot to its baseline, clear the complete old game session, present the disconnection modal, or create a fresh login session. It also did not add player/entity revisions, tombstones, stale-state rejection, or authoritative mutation ordering.
 
-This plan does not add delivery metadata, latest-state replacement, an ephemeral lane, TTL dropping, priority, fair scheduling, a global memory budget, or split combat state from presentation effects. It does not change zone/interest recipient selection, visibility generations, entity enter/exit barriers, or fan-out cohorts beyond encoding the already selected recipient group once.
+This plan did not add delivery metadata, latest-state replacement, an ephemeral lane, TTL dropping, priority, fair scheduling, a global memory budget, or split combat state from presentation effects. It did not add quadrant-based recipient selection, per-connection visible sets, complete visibility entry, visibility exit and purge, or spatial fan-out cohorts beyond encoding the already selected recipient group once.
 
-This plan does not add an inbound reader-to-executor queue, size/rate admission, command IDs, payload hashes, duplicate-result caches, replay windows, automatic retries, or reconnect automation. It never retries a failed WebSocket write. It does not describe queue admission as browser delivery or any behavior as exactly once.
+This plan did not add an inbound reader-to-executor queue, size/rate admission, command IDs, payload hashes, duplicate-result caches, cross-connection command state, or automatic command retries. It never retries a failed WebSocket write. It does not describe queue admission as browser delivery or any behavior as exactly once.
 
 ## Interfaces and Dependencies
 
@@ -310,7 +313,7 @@ Keep the existing recipient-selection APIs where useful, but make `BroadcastJSON
 
 In `server/internal/transport/delivery_metrics.go`, define a server-owned metrics object with atomic fixed counters for enqueue attempts, accepted frames, rejection causes, write attempts, successful writes, write failures, write timeouts, and active writers. The HTTP snapshot also copies current clients, calls each outbox `Stats`, and aggregates current entries, queued bytes, and maximum current oldest age. Expose a GET-only `Server.DeliveryMetricsHandler` at `/debug/delivery-metrics`. Its JSON contains only fixed aggregate fields and no maps keyed by message, player, zone, entity, or connection identifiers.
 
-On the browser, create `client/src/game-new/network/ServerMessageApplicationGate.ts`. It accepts parsed `ServerMessage` values plus their raw UTF-8 byte size, applies ordinary messages immediately while no snapshot is pending, and buffers later arrivals only while a `world_snapshot` application promise is unresolved. The gate preserves FIFO order, has explicit limits of 256 pending messages and 2,097,152 pending raw bytes, and enters a terminal state on overflow or application failure. A terminal callback closes the current WebSocket and reports connection error. It adds no epoch, replay, or reconnect behavior.
+On the browser, create `client/src/game-new/network/ServerMessageApplicationGate.ts`. It accepts parsed `ServerMessage` values plus their raw UTF-8 byte size, applies ordinary messages immediately while no snapshot is pending, and buffers later arrivals only while a `world_snapshot` application promise is unresolved. The gate preserves FIFO order, has explicit limits of 256 pending messages and 2,097,152 pending raw bytes, and enters a terminal state on overflow or application failure. A terminal callback closes the current WebSocket and reports connection error. It adds no authoritative entity ordering, terminal-session UI, fresh-login bootstrap, or cross-connection state.
 
 Change `GameConnectionOptions.onMessage` to return `void | Promise<void>` and route raw incoming text through the gate. Change `GameClient.handleServerMessage` so the snapshot branch returns and is awaited through `applyWorldSnapshot`; ordinary branches retain current behavior. The gate’s unit test must not require Pixi or a real WebSocket.
 
@@ -421,7 +424,7 @@ If application rejects, entry capacity is exceeded, or byte capacity is exceeded
 
 Change `GameConnection` to measure incoming raw text bytes, parse once, and submit the parsed message and byte count to the gate. Change `GameClient.handleServerMessage` to return a promise for `world_snapshot` and await `applyWorldSnapshot`; keep ordinary handlers synchronous. If post-snapshot tutorial or analytics work can wait on unrelated I/O after the scene baseline has committed, split that post-work so the gate is released immediately after the scene and dependent controllers are coherent. Do not let an unrelated HTTP request create an unbounded inbound backlog.
 
-Tests must prove a delta arriving during a controlled snapshot promise is not applied early, multiple deltas retain arrival order, ordinary messages have no added asynchronous delay, a second snapshot is a barrier, failure and both limits terminate and clear, and dispose prevents late application. Add a focused `GameClient` or extracted-handler test proving `monster_state` cannot apply before `world_snapshot` finishes. Do not add epoch fields, revision fields, reconnect retries, or a complete loot baseline.
+Tests must prove a delta arriving during a controlled snapshot promise is not applied early, multiple deltas retain arrival order, ordinary messages have no added asynchronous delay, a second snapshot is a barrier, failure and both limits terminate and clear, and dispose prevents late application. Add a focused `GameClient` or extracted-handler test proving `monster_state` cannot apply before `world_snapshot` finishes. Do not add authoritative entity revision fields, automatic command retries, terminal-session recreation, or a complete loot baseline.
 
 At the end of this milestone, socket order and application order agree across asynchronous map loading for the current live connection.
 
@@ -441,7 +444,7 @@ The unsafe fire-and-forget snapshot invocation must be absent. A callback form i
 
 ### Milestone 5: Add aggregate observability and bounded process shutdown
 
-Milestone status: complete as of 2026-07-27 19:50Z. Fixed aggregate metrics, the debug handler, signal-aware process orchestration, client writer drainage, shutdown concurrency tests, full audits, and live endpoint/close observation all pass. No persistence or later-stage reconnect/inbound behavior was added.
+Milestone status: complete as of 2026-07-27 19:50Z. Fixed aggregate metrics, the debug handler, signal-aware process orchestration, client writer drainage, shutdown concurrency tests, full audits, and live endpoint/close observation all pass. No persistence, terminal-session restart, or later inbound-command behavior was added.
 
 Create `delivery_metrics.go` and extend `http.go` with `DeliveryMetricsHandler`. Use fixed `sync/atomic` fields for cumulative counters and compute current queue gauges from a detached snapshot of registered clients plus each outbox’s consistent `Stats`. The JSON must expose active writers, current queued frames, current queued bytes, maximum current oldest age in milliseconds, enqueue attempts, accepted frames, rejections divided into the fixed causes `closed`, `frame_too_large`, `too_old`, `entry_limit`, `byte_limit`, and `aborted`, write attempts, successful writes, timeouts, and other write failures. Do not include dynamic maps or identifiers.
 
@@ -469,7 +472,7 @@ Run the complete server baseline:
 
     GOCACHE=/tmp/nahuin-go-cache go test ./...
 
-At plan creation this command is expected to retain only the four documented action-six failures in `server/internal/combat`. Every transport, protocol, persistence, world, content, interaction, character, magic, and questflow package must pass. If any new package or test fails, Stage 1 is not accepted.
+At plan creation this command was expected to retain only the four documented action-six failures in `server/internal/combat`. Every transport, protocol, persistence, world, content, interaction, character, magic, and questflow package had to pass. Any new package or test failure blocked Stage 1 acceptance. Commit `5d3a876` later fixed the four baseline cases, so the current command passes every package.
 
 Start the server from `server` with development-compatible environment configuration:
 
@@ -519,11 +522,11 @@ Each registered connection owns one outbox and one writer. The writer is started
 
 Every broadcast marshals once and shares immutable bytes across its current recipient cohort. All existing message types and recipient selection remain unchanged. No production `WriteMu`, `WriteJSON`, `wsjson.Write`, or direct connection close remains outside the sole writer. Handler return values and logs describe enqueue admission, not browser delivery.
 
-The browser never applies a later gameplay message while a preceding world snapshot is still loading or committing its scene baseline. The application gate is bounded and terminal on overflow or snapshot failure. It adds no reconnect, epoch, revision, replay, or complete-baseline claims.
+The browser never applies a later gameplay message while a preceding world snapshot is still loading or committing its scene baseline. The application gate is bounded and terminal on overflow or snapshot failure. It adds no terminal-session restart, authoritative entity revision, cross-connection state, or complete-baseline claims.
 
 The metrics endpoint reports aggregate fixed counters and live queue gauges, contains no high-cardinality identifiers, and reflects connection, enqueue, queue, and write activity in tests and a manual connection. Graceful process shutdown stops producers, drains or bounds writer exit, and leaks no goroutines under race tests. Logs and this plan explicitly preserve the warning that Stage 1 does not save runtime state on forced disconnect.
 
-All server transport tests and their race run pass. Client tests and production build pass. The full Go suite introduces no failures beyond the four pre-existing combat action-six cases recorded in this plan. The production source audits return only the allowed writer socket calls and no unsafe browser snapshot fire-and-forget call.
+All server transport tests and their race run pass. Client tests and production build pass. At Stage 1 acceptance, the full Go suite introduced no failures beyond the four pre-existing combat action-six cases recorded in this plan. Commit `5d3a876` later fixed those cases, and the current full Go suite passes. The production source audits return only the allowed writer socket calls and no unsafe browser snapshot fire-and-forget call.
 
 ## Idempotence and Recovery
 
@@ -728,7 +731,7 @@ Milestone 2 slice 2C.3 registration integration evidence:
     ok  	nahuin/server/internal/transport	5.805s
     $ git diff --check
 
-The registration tests use the same mutex-protected in-memory fake socket as the pure writer suite. They prove that the exact server-owned limits and timeout reach a newly registered client, the outbox and completion channel exist in the open state, the writer is launched before recipient publication, unregistration removes both recipient maps before the writer closes, an accepted frame drains before one normal close, repeated unregister and wait are idempotent, and 32 concurrent registrations with two unregister attempts each still produce exactly one write and one close per client. The complete transport normal and race suites required local-listener access for their existing `httptest` coverage and pass with it. A repository-wide `go test ./...` still reports only the four documented action-six failures under `internal/combat`; those failures predate and are unrelated to message delivery.
+The registration tests use the same mutex-protected in-memory fake socket as the pure writer suite. They prove that the exact server-owned limits and timeout reach a newly registered client, the outbox and completion channel exist in the open state, the writer is launched before recipient publication, unregistration removes both recipient maps before the writer closes, an accepted frame drains before one normal close, repeated unregister and wait are idempotent, and 32 concurrent registrations with two unregister attempts each still produce exactly one write and one close per client. The complete transport normal and race suites required local-listener access for their existing `httptest` coverage and pass with it. At this checkpoint, a repository-wide `go test ./...` still reported only the four documented action-six failures under `internal/combat`; they predated and were unrelated to message delivery. Commit `5d3a876` subsequently fixed them.
 
 Milestone 3 producer migration evidence:
 
@@ -808,7 +811,7 @@ Complete server and browser evidence:
     ✓ 820 modules transformed.
     ✓ built in 3.74s
 
-Every Go package except the same four plan-creation combat action-six cases passes; no Stage 1 package added a failure. The browser build retains only the known main-chunk-size warning.
+At Stage 1 completion, every Go package except the same four plan-creation combat action-six cases passed; no Stage 1 package added a failure. Commit `5d3a876` subsequently fixed those cases, and every package now passes. The browser build retains only the known main-chunk-size warning.
 
 Final source audits:
 
@@ -880,8 +883,8 @@ The accepted browser application path is:
 
 2026-07-27 19:27Z: Completed and documented Milestone 3. Recorded Codex-owned commit `856d52a` for 2C.3; replaced all synchronous server writes with nonblocking pre-encoded enqueue, detached recipient selection from encoding and admission, removed `WriteMu`, made the writer own duplicate-session closure, and bounded handler cleanup. Added deterministic encode-once/shared-byte/FIFO coverage, a blocked-writer production zone-broadcast isolation test, and a real welcome/snapshot/pong/writer-close integration; recorded focused, 50-run, focused-race, full transport normal/race, formatting, and empty production-output audits. Chose context-free enqueue APIs and a twelve-second ordinary handler cleanup budget while leaving browser ordering to Milestone 4.
 
-2026-07-27 19:31Z: Completed and documented Milestone 4. Recorded Codex-owned commit `c2d040e` for Milestone 3; added the pure 256-entry/2-MiB application gate, exact UTF-8 measurement and parse-once connection routing, promise-returning snapshot dispatch, close/dispose invalidation, and an error-handled split for unrelated first-login presentation work. Added eight deterministic promise-controlled tests covering immediate ordinary application, snapshot/monster order, FIFO and a second barrier, rejection, entry/byte limits, defaults, and disposal; recorded all 21 files/66 tests, the successful TypeScript/Vite build, and the legal remaining callback audit match. Kept reconnect, epochs, revisions, replay, and baseline expansion excluded.
+2026-07-27 19:31Z: Completed and documented Milestone 4. Recorded Codex-owned commit `c2d040e` for Milestone 3; added the pure 256-entry/2-MiB application gate, exact UTF-8 measurement and parse-once connection routing, promise-returning snapshot dispatch, close/dispose invalidation, and an error-handled split for unrelated first-login presentation work. Added eight deterministic promise-controlled tests covering immediate ordinary application, snapshot/monster order, FIFO and a second barrier, rejection, entry/byte limits, defaults, and disposal; recorded all 21 files/66 tests, the successful TypeScript/Vite build, and the legal remaining callback audit match. Kept terminal-session restart, authoritative entity revisions, semantic delivery, spatial interest, bounded commands, and baseline expansion excluded.
 
 2026-07-27 19:50Z: Completed and documented Milestone 5 and Stage 1. Recorded Codex-owned commit `98f1012` for Milestone 4; added atomic fixed-schema delivery counters, detached live outbox gauges, a GET-only debug endpoint, active-writer and write instrumentation in the sole writer path, signal-aware game-loop/HTTP orchestration, parallel client graceful closure, deadline reporting, and an idempotent listener close boundary. Added deterministic metrics and shutdown tests, including repeated and race-detector stress; recorded clean transport normal/race suites and vet, the unchanged four-failure combat baseline, the 21-file/66-test client pass and production build, empty server audits, the legal browser callback audit, and live metrics plus close-code/reason evidence. Restated that shutdown does not save runtime state and kept every later roadmap stage excluded.
 
-2026-07-27 19:51Z: Recorded Codex-owned commit `d60c7f1` for the complete Milestone 5 implementation, tests, and acceptance evidence. ExecPlan 11 now has no open implementation milestone; subsequent work belongs to a later roadmap stage or to resolving the independently tracked combat baseline failures.
+2026-07-27 19:51Z: Recorded Codex-owned commit `d60c7f1` for the complete Milestone 5 implementation, tests, and acceptance evidence. ExecPlan 11 now has no open implementation milestone; subsequent work belongs to a later roadmap stage. The independently tracked combat baseline failures mentioned at completion were subsequently fixed by commit `5d3a876`.
