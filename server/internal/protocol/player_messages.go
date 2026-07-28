@@ -45,8 +45,15 @@ type EnterWorldPayload struct {
 	AccessToken string `json:"accessToken"`
 }
 
+type EnterWorldFailureCode string
+
+const (
+	EnterWorldFailurePersistencePending EnterWorldFailureCode = "persistence_pending"
+)
+
 type EnterWorldFailedPayload struct {
-	Reason string `json:"reason"`
+	Code   EnterWorldFailureCode `json:"code,omitempty"`
+	Reason string                `json:"reason"`
 }
 
 type EnterWorldFailedMessage struct {

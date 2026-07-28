@@ -268,15 +268,22 @@ func TestEntryBarrierRunsBeforeRevisionFencedLoad(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var failed protocol.Message
+	var failed protocol.EnterWorldFailedMessage
 	if err := wsjson.Read(ctx, conn, &failed); err != nil {
 		t.Fatal(err)
 	}
 	if failed.Type != "enter_world_failed" {
 		t.Fatalf("entry result type = %q", failed.Type)
 	}
+	if failed.Payload.Code != protocol.EnterWorldFailurePersistencePending {
+		t.Fatalf("entry failure code = %q, want persistence_pending", failed.Payload.Code)
+	}
 	if calls := loader.calls.Load(); calls != 0 {
 		t.Fatalf("reserved character was loaded %d time(s)", calls)
+	}
+	err = wsjson.Read(ctx, conn, &protocol.Message{})
+	if status := websocket.CloseStatus(err); status != websocket.StatusTryAgainLater {
+		t.Fatalf("entry close status = %v (error %v), want StatusTryAgainLater", status, err)
 	}
 
 	close(store.release)
@@ -284,5 +291,58 @@ func TestEntryBarrierRunsBeforeRevisionFencedLoad(t *testing.T) {
 	defer cancelDrain()
 	if remaining, err := coordinator.SealAndDrain(drainContext); err != nil || remaining != 0 {
 		t.Fatalf("drain = (%d, %v)", remaining, err)
+	}
+}
+
+func TestSealedEntryBarrierIsGenericAndTerminal(t *testing.T) {
+	server := newTestServer(t)
+	coordinator := configureTestPersistence(t, server, &recordingCharacterSaver{})
+	drainContext, cancelDrain := context.WithTimeout(context.Background(), time.Second)
+	defer cancelDrain()
+	if remaining, err := coordinator.SealAndDrain(drainContext); err != nil || remaining != 0 {
+		t.Fatalf("seal and drain = (%d, %v)", remaining, err)
+	}
+
+	loader := &countingCharacterLoader{}
+	server.CharacterLoader = loader
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(
+		ctx,
+		"ws"+strings.TrimPrefix(httpServer.URL, "http")+"/ws",
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	var welcome protocol.Message
+	if err := wsjson.Read(ctx, conn, &welcome); err != nil {
+		t.Fatal(err)
+	}
+	if err := wsjson.Write(ctx, conn, protocol.Message{
+		Type: "enter_world",
+		Payload: json.RawMessage(
+			`{"characterId":"sealed-character","accessToken":"token"}`,
+		),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var failed protocol.EnterWorldFailedMessage
+	if err := wsjson.Read(ctx, conn, &failed); err != nil {
+		t.Fatal(err)
+	}
+	if failed.Type != "enter_world_failed" || failed.Payload.Code != "" {
+		t.Fatalf("sealed entry exposed a typed failure: %+v", failed)
+	}
+	if calls := loader.calls.Load(); calls != 0 {
+		t.Fatalf("sealed character was loaded %d time(s)", calls)
+	}
+	err = wsjson.Read(ctx, conn, &protocol.Message{})
+	if status := websocket.CloseStatus(err); status != websocket.StatusInternalError {
+		t.Fatalf("sealed entry close status = %v (error %v), want StatusInternalError", status, err)
 	}
 }

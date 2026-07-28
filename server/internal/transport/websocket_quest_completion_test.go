@@ -113,6 +113,12 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	}
 	saver.mu.Unlock()
 
+	server.clientsMu.RLock()
+	saveSession := server.playerClients["player"]
+	server.clientsMu.RUnlock()
+	if saveSession == nil {
+		t.Fatal("save session was not registered")
+	}
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{Type: "save_and_leave_world"}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +126,15 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	readJSON(t, conn, &saved)
 	if saved.Type != "save_and_leave_world_succeeded" {
 		t.Fatalf("unexpected save response: %+v", saved)
+	}
+	closeContext, cancelClose := context.WithTimeout(context.Background(), time.Second)
+	defer cancelClose()
+	err := wsjson.Read(closeContext, conn, &protocol.Message{})
+	if status := websocket.CloseStatus(err); status != websocket.StatusNormalClosure {
+		t.Fatalf("save close status = %v (error %v), want StatusNormalClosure", status, err)
+	}
+	if !server.clientReaderStopRequested(saveSession) {
+		t.Fatal("successful save did not stop the session reader")
 	}
 	saver.mu.Lock()
 	defer saver.mu.Unlock()
@@ -220,6 +235,14 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	}
 	if playerID, authorized := server.persistenceBinding(server.playerClients["player"]); playerID != "player" || !authorized {
 		t.Fatalf("failed save released binding: player=%q authorized=%v", playerID, authorized)
+	}
+	if err := wsjson.Write(context.Background(), conn, protocol.Message{Type: "ping"}); err != nil {
+		t.Fatalf("failed live leave stopped the reader: %v", err)
+	}
+	var pong protocol.Message
+	readJSON(t, conn, &pong)
+	if pong.Type != "pong" {
+		t.Fatalf("failed live leave response = %q, want pong", pong.Type)
 	}
 }
 

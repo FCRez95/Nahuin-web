@@ -60,4 +60,5 @@ func (s *Server) HandleOnlinePersistenceConflict(
 		websocket.StatusInternalError,
 		"character persistence conflict",
 	)
+	s.stopClientReader(client)
 }

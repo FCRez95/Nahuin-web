@@ -47,6 +47,7 @@ import {
   type MobileGameModeController
 } from "./mobile/MobileGameMode";
 import type { TerminalSessionPresentation } from "./GameClientPageSession";
+import { entryFailurePresentation } from "./entryFailure";
 import {
   GameConnection,
   type ConnectionStatus,
@@ -382,9 +383,7 @@ export class GameClient {
       case "enter_world_failed":
         this.enterWorldFailed = true;
         this.reportTerminal(
-          (message as EnterWorldFailedMessage).payload.code === "persistence_pending"
-            ? { kind: "persistence_pending" }
-            : { kind: "entry_failed" }
+          entryFailurePresentation(message as EnterWorldFailedMessage)
         );
         return;
       case "rookguard_stage_transition_failed":

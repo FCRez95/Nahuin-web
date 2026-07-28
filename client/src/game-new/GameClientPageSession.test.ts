@@ -101,4 +101,44 @@ describe("GameClientPageSession", () => {
     expect(client.destroy).toHaveBeenCalledTimes(1);
     expect(mountTerminalView).not.toHaveBeenCalled();
   });
+
+  it("creates a fresh client when the page is reconstructed after termination", () => {
+    const terminations: Array<
+      (presentation: TerminalSessionPresentation) => void
+    > = [];
+    const clients = [
+      { start: vi.fn(async () => {}), destroy: vi.fn() },
+      { start: vi.fn(async () => {}), destroy: vi.fn() }
+    ];
+    let clientIndex = 0;
+    const mountTerminalView = vi.fn(() => ({ destroy: vi.fn() }));
+    const dependencies = {
+      createClient: (
+        onTerminal: (presentation: TerminalSessionPresentation) => void
+      ) => {
+        terminations.push(onTerminal);
+        return clients[clientIndex++]!;
+      },
+      mountTerminalView
+    };
+
+    const first = new GameClientPageSession(dependencies, vi.fn());
+    first.start();
+    terminations[0]!({ kind: "disconnected" });
+    first.dispose();
+
+    const second = new GameClientPageSession(dependencies, vi.fn());
+    second.start();
+    terminations[0]!({ kind: "entry_failed" });
+
+    expect(clients[0]?.start).toHaveBeenCalledTimes(1);
+    expect(clients[0]?.destroy).toHaveBeenCalledTimes(1);
+    expect(clients[1]?.start).toHaveBeenCalledTimes(1);
+    expect(clients[1]?.destroy).not.toHaveBeenCalled();
+    expect(mountTerminalView).toHaveBeenCalledTimes(1);
+
+    terminations[1]!({ kind: "persistence_pending" });
+    expect(clients[1]?.destroy).toHaveBeenCalledTimes(1);
+    expect(mountTerminalView).toHaveBeenCalledTimes(2);
+  });
 });

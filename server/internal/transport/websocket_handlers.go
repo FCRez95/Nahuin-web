@@ -218,6 +218,15 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 }
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
+	if !s.beginClientEnterWorld(client) {
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("entry already attempted"),
+			websocket.StatusPolicyViolation,
+			entryRejectedCloseReason,
+		)
+	}
+
 	var playerID string
 
 	if err := json.Unmarshal(payloadBytes, &playerID); err == nil {
@@ -230,9 +239,11 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		if !ok {
 			s.routePublicationMu.Unlock()
 			s.ReleaseClientPlayerID(client)
-			return s.EnqueueJSON(
+			return s.rejectEnterWorld(
 				client,
 				protocol.BuildEnterWorldFailedMessage("player not found"),
+				websocket.StatusPolicyViolation,
+				entryRejectedCloseReason,
 			)
 		}
 		s.State.SetPlayerPositionBaseline(playerID, time.Now())
@@ -244,15 +255,23 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
 		s.routePublicationMu.Unlock()
 		if !routeOK || copies.Player == nil {
-			s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
-			return ErrClientRouteUnavailable
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 
 		snapshot, err := s.buildWorldSnapshotFromCopies(copies)
 		if err != nil {
 			log.Printf("enter_world snapshot invariant failed: %v", err)
-			s.terminalizeClientRoute(client, err)
-			return err
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 		return s.admitSnapshotDrainBootstrapAndActivate(
 			client,
@@ -264,16 +283,31 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	var payload protocol.EnterWorldPayload
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid enter_world payload: %v", err)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("invalid enter_world payload"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("invalid enter_world payload"),
+			websocket.StatusPolicyViolation,
+			entryRejectedCloseReason,
+		)
 	}
 
 	if s.CharacterLoader == nil {
 		log.Printf("enter_world failed: character loader is not configured")
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character loader is not configured"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 
 	if s.PersistenceCoordinator != nil && s.CharacterAuthorizer == nil {
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 	if s.CharacterAuthorizer != nil {
 		if err := s.CharacterAuthorizer.AuthorizeCharacter(
@@ -281,10 +315,20 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			payload.CharacterID,
 			payload.AccessToken,
 		); err != nil {
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("unauthorized"))
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("unauthorized"),
+				websocket.StatusPolicyViolation,
+				entryRejectedCloseReason,
+			)
 		}
 		if s.PersistenceCoordinator == nil {
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 	}
 
@@ -294,7 +338,23 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	if s.PersistenceCoordinator != nil {
 		if err := s.PersistenceCoordinator.ResolveBeforeEntry(payload.CharacterID); err != nil {
 			s.ReleaseClientPlayerID(client)
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is pending"))
+			if errors.Is(err, persistence.ErrPersistencePending) {
+				return s.rejectEnterWorld(
+					client,
+					protocol.BuildTypedEnterWorldFailedMessage(
+						protocol.EnterWorldFailurePersistencePending,
+						"character persistence is pending",
+					),
+					websocket.StatusTryAgainLater,
+					persistencePendingReason,
+				)
+			}
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 	}
 
@@ -323,20 +383,40 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	if err != nil {
 		s.ReleaseClientPlayerID(client)
 		log.Printf("enter_world failed. character=%s reason=%v", payload.CharacterID, err)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage(err.Error()))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character could not be loaded"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 	if s.shuttingDown.Load() {
 		s.ReleaseClientPlayerID(client)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("server is shutting down"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("server is shutting down"),
+			websocket.StatusGoingAway,
+			serverShutdownCloseReason,
+		)
 	}
 
 	if player == nil || player.PlayerID != strings.TrimSpace(payload.CharacterID) {
 		s.ReleaseClientPlayerID(client)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character identity mismatch"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character identity mismatch"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 	if err := world.ValidateRuntimePlayerSnapshot(s.Content, player); err != nil {
 		s.ReleaseClientPlayerID(client)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"),
+			websocket.StatusPolicyViolation,
+			entryRejectedCloseReason,
+		)
 	}
 
 	var persistenceTicket persistence.PersistenceTicket
@@ -347,12 +427,22 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		)
 		if err != nil {
 			s.ReleaseClientPlayerID(client)
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 		if err := s.State.InitializePlayerPersistence(player, loadedRevision); err != nil {
 			_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
 			s.ReleaseClientPlayerID(client)
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
@@ -364,7 +454,12 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			s.routePublicationMu.Unlock()
 			_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
 			s.ReleaseClientPlayerID(client)
-			return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"))
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
+				websocket.StatusInternalError,
+				entryUnavailableReason,
+			)
 		}
 	}
 	if s.PersistenceCoordinator != nil && !s.authorizeClientPersistence(
@@ -376,7 +471,12 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			_ = s.PersistenceCoordinator.DetachOnline(persistenceTicket, frozen)
 		}
 		s.ReleaseClientPlayerID(client)
-		return s.EnqueueJSON(client, protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"))
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character persistence authorization failed"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 	copies := s.State.SnapshotCopiesInZone(
 		player.ZoneID,
@@ -386,15 +486,23 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
 	s.routePublicationMu.Unlock()
 	if !routeOK || copies.Player == nil {
-		s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
-		return ErrClientRouteUnavailable
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 
 	snapshot, err := s.buildWorldSnapshotFromCopies(copies)
 	if err != nil {
 		log.Printf("enter_world snapshot invariant failed: %v", err)
-		s.terminalizeClientRoute(client, err)
-		return err
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
+			websocket.StatusInternalError,
+			entryUnavailableReason,
+		)
 	}
 	if err := s.admitSnapshotDrainBootstrapAndActivate(
 		client,
@@ -542,11 +650,11 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		if restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot); restoreErr != nil {
 			_ = s.PersistenceCoordinator.DetachOnline(ticket, persistenceSnapshot)
 			s.ReleaseClientPlayerID(client)
-			client.RequestGracefulClose(
+			return s.stopClientAfterDrain(
+				client,
 				websocket.StatusInternalError,
 				"character persistence restore failed",
 			)
-			return nil
 		}
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
@@ -582,19 +690,29 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		case persistence.LeaveAlreadyCompleted:
 			// The store acknowledgement won the timeout race.
 		case persistence.LeaveAlreadyDetached:
-			return nil
+			return s.stopClientAfterDrain(
+				client,
+				websocket.StatusTryAgainLater,
+				entryUnavailableReason,
+			)
 		case persistence.LeaveTerminalReserved:
 			client.AbortDelivery(
 				errors.New("character persistence conflict"),
 				websocket.StatusInternalError,
 				"character persistence conflict",
 			)
-			return nil
+			s.invalidateClientRoute(client)
+			s.stopClientReader(client)
+			return errStopReadingAfterDrain
 		default:
 			return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 		}
 	case persistence.LeaveWaitDetached:
-		return nil
+		return s.stopClientAfterDrain(
+			client,
+			websocket.StatusTryAgainLater,
+			entryUnavailableReason,
+		)
 	default:
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
@@ -607,22 +725,21 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 		)
 	}
 	log.Printf("save_and_leave_world success. player=%s", playerID)
-	return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldSucceededMessage())
+	return s.enqueueTerminalResponse(
+		client,
+		protocol.BuildSaveAndLeaveWorldSucceededMessage(),
+		websocket.StatusNormalClosure,
+		"",
+	)
 }
 
 func (s *Server) rejectDuplicatePlayerSession(client *Client) error {
-	if err := s.EnqueueJSON(
+	return s.rejectEnterWorld(
 		client,
 		protocol.BuildEnterWorldFailedMessage(duplicateSessionCloseReason),
-	); err != nil {
-		return err
-	}
-
-	client.RequestGracefulClose(
 		websocket.StatusPolicyViolation,
 		duplicateSessionCloseReason,
 	)
-	return nil
 }
 
 func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, payloadBytes json.RawMessage) {

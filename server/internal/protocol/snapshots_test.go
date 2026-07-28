@@ -191,6 +191,30 @@ func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
 	}
 }
 
+func TestEnterWorldFailureCodeIsStableAndOptional(t *testing.T) {
+	generic, err := json.Marshal(BuildEnterWorldFailedMessage("unavailable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(generic), `"code"`) {
+		t.Fatalf("generic failure unexpectedly encoded a code: %s", generic)
+	}
+
+	pending, err := json.Marshal(BuildTypedEnterWorldFailedMessage(
+		EnterWorldFailurePersistencePending,
+		"still saving",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(
+		string(pending),
+		`"code":"persistence_pending"`,
+	) {
+		t.Fatalf("typed pending failure = %s", pending)
+	}
+}
+
 func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
 	registry := testContentRegistry(t)
 	summary, err := BuildInventorySummary(registry.Items(), []character.InventoryItem{{

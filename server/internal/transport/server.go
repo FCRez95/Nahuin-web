@@ -44,6 +44,7 @@ type Client struct {
 	PersistenceTransferred bool
 	sessionCancel          context.CancelFunc
 	readerCancel           context.CancelFunc
+	readerStopRequested    bool
 
 	enterWorldAttempted bool
 	routeState          clientRouteState
@@ -482,6 +483,7 @@ func (s *Server) stopClientReader(client *Client) {
 		return
 	}
 	client.deliveryMu.Lock()
+	client.readerStopRequested = true
 	cancel := client.readerCancel
 	client.deliveryMu.Unlock()
 	if cancel != nil {

@@ -26,7 +26,7 @@ A human can see the result by entering the world, causing an abrupt connection c
 - [x] (2026-07-28 18:46Z) Milestone 1: made the browser connection and game page terminal, one-shot, and fully disposable; added page-lifecycle and fake-WebSocket coverage; all 23 client test files and 75 tests pass, and the production build succeeds.
 - [x] (2026-07-28 18:54Z) Milestone 2: added deterministic deeply detached zone loot to world snapshots and replace-all client rendering/selection reconciliation; focused Go tests pass normally and under `-race`, and all 26 client test files / 82 tests plus the production build pass.
 - [x] (2026-07-28 19:22Z) Milestone 3: added one-lock aggregate snapshot cuts, explicit route state and monotonic generations, publication-aware active/bootstrap fan-out, one aggregate outbox/bootstrap budget with transferable reservations, reader-only cancellation, timeout abort, and fail-closed zone classification; focused and full Go suites pass normally and under `-race`.
-- [ ] Milestone 4: enforce one server game session per WebSocket and prove Gate P’s typed early re-entry refusal.
+- [x] (2026-07-28 19:43Z) Milestone 4: enforced one entry attempt per server WebSocket, terminal response-before-close plus immediate reader stop, exact typed Gate P pending classification, successful-save terminal close, nonterminal restored leave, and fresh A/B/C re-entry ownership; focused normal/race Go tests, all 27 client test files / 87 tests, and the production build pass.
 - [ ] Milestone 5: complete documentation, audits, regression validation, and live acceptance.
 
 
@@ -225,13 +225,15 @@ A human can see the result by entering the world, causing an abrupt connection c
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, the completed Milestone 1 terminal browser lifecycle, Milestone 2 loot-complete replace-all snapshots, and Milestone 3 exact snapshot cuts with bounded connection-owned bootstrap routing. It does not yet apply immediate reader-stop-with-writer-drain disposition to every terminal entry/leave/conflict outcome, enforce one entry attempt per socket, or emit the server-side typed persistence-pending wire data.
+Planning is complete and implementation is in progress. The current tree has the Stage 1 bounded sole-writer transport and browser application gate, Gate P’s disconnect persistence and entry reservation, the completed Milestone 1 terminal browser lifecycle, Milestone 2 loot-complete replace-all snapshots, Milestone 3 exact snapshot cuts with bounded connection-owned bootstrap routing, and Milestone 4 disposable server entry/leave sessions plus typed persistence-pending re-entry refusal. Documentation, final source audits, complete validation, and the local acceptance exercise remain in Milestone 5.
 
 Milestone 1 is complete. A browser `GameConnection` now owns at most one WebSocket lifetime and reports exactly one typed termination for unexpected socket close, socket error, malformed JSON, or application-gate failure. The page-level lifecycle destroys the complete old `GameClient` before mounting a standalone, non-dismissible `alertdialog` whose only action returns to character selection. Expected route cleanup remains silent and idempotent. Typed persistence-pending presentation is wired on the client ahead of the server-side Milestone 4 protocol change.
 
 Milestone 2 is complete. `world_snapshot` now carries every current nonempty container in the exact zone with deeply detached item, equipment-slot, and consumable definition data. Protocol projection revalidates the zone and copies the input again. The browser validates duplicate container IDs before scene mutation, replaces loot on initial, same-zone, empty, and transition baselines, and reconciles the selected container, selected item, and modal before later incremental loot messages continue normally.
 
 Milestone 3 is complete. World membership no longer activates delivery. Each registered connection has an inactive, bootstrapping, or active route with an exact zone and strictly monotonic local generation. Initial entry and successful transition capture one detached player/player-list/monster/NPC/loot cut under one world read lock and publish the bootstrap route while holding the exclusive publication gate. Matching frames published after that cut retain one connection-budget reservation outside the writer-visible outbox, then transfer behind the admitted snapshot without changing timestamp or accounting. Direct lifecycle frames use the same per-connection aggregate ceiling but bypass route state. Reader-only cancellation and cleanup-timeout abort now provide the terminal foundation required by Milestone 4.
+
+Milestone 4 is complete. A server `Client` accepts exactly one entry attempt. Every ordinary entry refusal admits a fixed response before requesting a writer-owned close and stopping only the reader; successful save-and-leave uses the same response-first terminal sequence, while a failed leave restored by Gate P remains active. Only `ErrPersistencePending` receives the optional `persistence_pending` code; sealed and unknown coordinator errors remain generic. A controlled transport integration proves the full A/B/C story: A’s abrupt disconnect transfers exactly one immutable final mutation, B is refused and closed without loading or adding a player, and C later receives the saved mutation and current loot through fresh client, outbox, writer channel, route owner, and persistence ticket identities. A stale conflict callback carrying A’s ticket cannot affect C.
 
 At completion, update this section with the observed browser behavior, exact focused/full test totals, race-detector evidence, snapshot-cut and bootstrap-drain evidence, reader-stop evidence, early re-entry evidence, and any difference between the planned and implemented lifecycle. Record any remaining limitation honestly, especially the deliberate absence of Stage 3 client-visible revisions, Stage 4 semantic coalescing, automatic reconnect, and cross-process ownership leases.
 
@@ -905,6 +907,30 @@ Milestone 3 routing evidence:
 
 The first full race run exposed a resident-player pointer read in the post-entry join publication. The join now uses the detached player copy from the exact snapshot cut, and the complete race suite passed on rerun. Focused route tests prove inactive binding exclusion, exclusive-cut publisher blocking, snapshot-first FIFO drain, transition old-zone exclusion/new-zone buffering, strict generation advance on rejected restoration, shared direct/bootstrap pressure, independent per-client allowance, transfer identity and timestamp preservation, age failure without activation, unregister release, and reader-only cancellation.
 
+Milestone 4 terminal-session evidence:
+
+    $ cd server
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./internal/transport ./internal/persistence \
+        -run 'Test(TerminalSession|ReaderStop|PersistencePendingReentry|RepeatedEnterWorld|OnlinePersistenceConflict|EntryBarrier|SealedEntryBarrier|EnterWorld|SaveAndLeave|UnexpectedDisconnect|QuestOneProgresses)' -count=1
+    ok  nahuin/server/internal/transport
+    ok  nahuin/server/internal/persistence
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/persistence ./internal/transport \
+        -run 'Test(TerminalSession|ReaderStop|PersistencePendingReentry|RepeatedEnterWorld|OnlinePersistenceConflict|EntryBarrier|SealedEntryBarrier|EnterWorld|SaveAndLeave|UnexpectedDisconnect|QuestOneProgresses)' -count=1
+    ok  nahuin/server/internal/persistence
+    ok  nahuin/server/internal/transport
+
+    $ cd ../client
+    $ npm test -- --run
+    Test Files  27 passed (27)
+    Tests       87 passed (87)
+
+    $ npm run build
+    ✓ 824 modules transformed.
+    ✓ built in 2.95s
+
+The controlled re-entry store blocks A’s final save, exposes the exact detached snapshot, and makes the accepted snapshot the next versioned loader result. Tests prove response-before-close for pending entry and successful leave, exact-code presentation, generic sealed-coordinator behavior, no load during B, fresh A/B/C ownership, stale-ticket callback rejection, immutable mutation recovery, loot-complete C baseline, repeated-entry and post-authoritative-add reader stop before a pipelined move, asynchronous conflict reader stop while its writer is blocked, and continued ping handling after a restored live leave.
+
 
 ## Interfaces and Dependencies
 
@@ -1185,3 +1211,5 @@ Revision note (2026-07-28 18:46Z): Completed Milestone 1. Added the one-shot bro
 Revision note (2026-07-28 18:54Z): Completed Milestone 2. Added deeply detached deterministic zone loot copies, loot-bearing protocol snapshots with zone validation and independent storage, client duplicate validation before snapshot mutation, replace-all rendered loot, controller-owned selection/modal reconciliation, and focused server/client tests. Recorded focused Go and Go race success, 26 passing client test files with 82 tests, and a successful production build.
 
 Revision note (2026-07-28 19:22Z): Completed Milestone 3. Added the one-lock aggregate zone cut, explicit fail-closed zone visibility, publication gate, inactive/bootstrapping/active connection routes, strictly monotonic generations, bounded writer-invisible bootstrap FIFO, snapshot-first transfer and activation, shared outbox/bootstrap reservation accounting, original admission-time preservation, route-aware gameplay fan-out, reader-only cancellation, and cleanup-timeout abort. Recorded focused and complete Go success under normal and race execution, including the detached-player fix discovered by the first full race run.
+
+Revision note (2026-07-28 19:43Z): Completed Milestone 4. Added one-attempt server entry state, centralized terminal response/close/reader-stop ordering, generic versus exactly typed entry failures, successful-leave terminal closure, asynchronous persistence-conflict reader cancellation, fixed non-sensitive close reasons, exact entry-failure browser presentation, and fresh-page lifecycle coverage. Added a channel-controlled A/B/C Gate P integration plus pipeline, blocked-writer, save-success, restored-leave, sealed-coordinator, and stale-callback tests. Recorded focused Go success normally and under the race detector, 27 passing client files with 87 tests, and a successful production build.

@@ -100,7 +100,9 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 
 		err := wsjson.Read(readCtx, conn, &msg)
 		if err != nil {
-			log.Printf("read error: %v", err)
+			if !s.clientReaderStopRequested(client) {
+				log.Printf("read error: %v", err)
+			}
 			return
 		}
 		if s.shuttingDown.Load() {
@@ -169,6 +171,9 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			s.routePublicationMu.RUnlock()
 		}
 
+		if errors.Is(err, errStopReadingAfterDrain) {
+			return
+		}
 		if err != nil {
 			log.Printf("message enqueue error: %v", err)
 			return

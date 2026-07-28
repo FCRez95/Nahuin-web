@@ -156,9 +156,17 @@ func copyLootContainer(container world.LootContainer) world.LootContainer {
 }
 
 func BuildEnterWorldFailedMessage(reason string) EnterWorldFailedMessage {
+	return BuildTypedEnterWorldFailedMessage("", reason)
+}
+
+func BuildTypedEnterWorldFailedMessage(
+	code EnterWorldFailureCode,
+	reason string,
+) EnterWorldFailedMessage {
 	return EnterWorldFailedMessage{
 		Type: "enter_world_failed",
 		Payload: EnterWorldFailedPayload{
+			Code:   code,
 			Reason: reason,
 		},
 	}
