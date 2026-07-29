@@ -172,10 +172,6 @@ func TestBeginPlayerSpellCreationSpendsAllRemainingManaWhenRequestIsTooHigh(t *t
 	if result.ManaSpent != 7 {
 		t.Fatalf("expected to spend all remaining mana, got %d", result.ManaSpent)
 	}
-	if result.CurrentMana != 0 {
-		t.Fatalf("expected current mana 0, got %d", result.CurrentMana)
-	}
-
 	playerCopy, ok := state.PlayerCopy("player-1")
 	if !ok {
 		t.Fatal("expected player copy")
@@ -206,9 +202,6 @@ func TestBeginPlayerSpellCreationRejectsCooldownWithoutSpendingMana(t *testing.T
 	if result.ManaSpent != 0 {
 		t.Fatalf("expected no mana to be spent, got %d", result.ManaSpent)
 	}
-	if result.CurrentMana != 7 {
-		t.Fatalf("expected current mana to remain 7, got %d", result.CurrentMana)
-	}
 	if result.NextSpellCastUnix != player.NextSpellCastUnix {
 		t.Fatalf("expected next cast unix %d, got %d", player.NextSpellCastUnix, result.NextSpellCastUnix)
 	}
@@ -236,11 +229,8 @@ func TestFailPlayerSpellCreationAppliesBacklashDamage(t *testing.T) {
 	if !result.PlayerFound {
 		t.Fatal("expected player to exist")
 	}
-	if result.BacklashDamage != 20 {
-		t.Fatalf("expected backlash damage 20, got %d", result.BacklashDamage)
-	}
-	if result.CurrentHP != 0 {
-		t.Fatalf("expected hp to clamp to 0, got %d", result.CurrentHP)
+	if result.AppliedDamage != 12 {
+		t.Fatalf("expected applied backlash damage 12, got %d", result.AppliedDamage)
 	}
 	if !result.PlayerKilled {
 		t.Fatal("expected player to be killed by backlash")
@@ -260,10 +250,6 @@ func TestCompletePlayerSpellCreationStoresPreparedSpellWithoutChangingMana(t *te
 	if !result.PlayerFound {
 		t.Fatal("expected player to exist")
 	}
-	if result.CurrentMana != 14 {
-		t.Fatalf("expected mana to remain 14, got %d", result.CurrentMana)
-	}
-
 	playerCopy, ok := state.PlayerCopy("player-1")
 	if !ok {
 		t.Fatal("expected player copy")

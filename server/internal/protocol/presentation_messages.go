@@ -2,10 +2,6 @@ package protocol
 
 import "nahuin/server/internal/world"
 
-type AttackPresentationPayload = AttackResultPayload
-type MonsterAttackPresentationPayload = MonsterAttackResultPayload
-type SpellPresentationPayload = SpellResultPayload
-
 type HealingAppliedPayload struct {
 	SourceKind     string         `json:"sourceKind"`
 	SourceID       string         `json:"sourceId,omitempty"`

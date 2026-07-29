@@ -58,6 +58,7 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Supabase-backed account login, character creation, character deletion, and first-login tracking.
 - Disposable WebSocket game sessions with one entry attempt per connection and one active session per character.
 - Loot-complete zone snapshots, exact snapshot-before-event routing, and bounded per-connection delivery.
+- Normalized realtime projections: private self state, minimal public player state, complete authoritative monster and loot state, explicit removals, and state-free presentation events.
 - Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
 - Tile-map loading on both client and server.
@@ -70,6 +71,10 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Revisioned Supabase persistence with staggered autosave, bounded retries, abrupt-disconnect snapshots, save-and-leave acknowledgement, and graceful shutdown draining.
 - Typed temporary refusal while an abrupt-disconnect snapshot is still being saved; a later manual attempt loads the covered state through fresh browser and server objects.
 - Go tests around transport/session behavior, world state rules, map validation, persistence mapping, protocol snapshots, combat, and magic progression.
+
+Realtime payload meaning is independent from delivery scheduling. `world_snapshot` establishes a complete baseline; `self_player_state`, `player_state`, `monster_state`, loot state, and explicit removals own replicated state; combat, spell, effect, death, and healing messages are render-only presentation; correlated results and character refreshes stay private; and `player_position_correction` is a narrow ordered repair. Visible presentation is sent to the exact online zone, while private request IDs, prepared-spell details, cooldowns, character summaries, and quest journals are never broadcast.
+
+The local player position is prediction-owned after the baseline. Ordinary self-state refreshes deliberately omit position, so a delayed health, mana, level, or effect update cannot move the renderer. Rejected movement uses the position-only correction path. The server captures computed maximum resources and movement basis in detached realtime facts, validates runtime state before publication, and publishes complete monster state independently from transient render views.
 
 ## What Is Planned Or Incomplete
 
@@ -144,7 +149,7 @@ cd client
 pnpm run build
 ```
 
-There are currently no browser automation tests or load tests.
+The repository has Vitest browser-unit tests but no end-to-end browser automation or load tests.
 
 ## Repository Map
 
@@ -159,6 +164,6 @@ There are currently no browser automation tests or load tests.
 
 ## Known Limitations
 
-This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability.
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability. Realtime gameplay delivery is still FIFO and non-coalescing; authoritative entity revisions and semantic delivery scheduling remain later roadmap stages.
 
 Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.

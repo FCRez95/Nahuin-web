@@ -63,7 +63,7 @@ describe("ServerMessageApplicationGate", () => {
 
     gate.submit(message("world_snapshot"), 100);
     gate.submit(message("player_joined"), 10);
-    gate.submit(message("player_moved"), 10);
+    gate.submit(message("player_state"), 10);
     gate.submit(message("world_snapshot"), 100);
     gate.submit(message("monster_state"), 10);
 
@@ -72,7 +72,7 @@ describe("ServerMessageApplicationGate", () => {
     expect(applied).toEqual([
       "world_snapshot",
       "player_joined",
-      "player_moved",
+      "player_state",
       "world_snapshot"
     ]);
 
@@ -81,7 +81,7 @@ describe("ServerMessageApplicationGate", () => {
     expect(applied).toEqual([
       "world_snapshot",
       "player_joined",
-      "player_moved",
+      "player_state",
       "world_snapshot",
       "monster_state"
     ]);
@@ -109,7 +109,7 @@ describe("ServerMessageApplicationGate", () => {
     expect(terminal).toHaveBeenCalledTimes(1);
     expect(terminal.mock.calls[0]?.[0]).toEqual(new Error("map load failed"));
     expect(applied).toEqual(["world_snapshot"]);
-    expect(gate.submit(message("player_moved"), 10)).toBe(false);
+    expect(gate.submit(message("player_state"), 10)).toBe(false);
   });
 
   it("terminates and clears on the pending entry limit", async () => {
@@ -130,7 +130,7 @@ describe("ServerMessageApplicationGate", () => {
 
     gate.submit(message("world_snapshot"), 10);
     expect(gate.submit(message("player_joined"), 10)).toBe(true);
-    expect(gate.submit(message("player_moved"), 10)).toBe(true);
+    expect(gate.submit(message("player_state"), 10)).toBe(true);
     expect(gate.submit(message("monster_state"), 10)).toBe(false);
 
     expect(terminal).toHaveBeenCalledTimes(1);
@@ -160,7 +160,7 @@ describe("ServerMessageApplicationGate", () => {
 
     gate.submit(message("world_snapshot"), 10);
     expect(gate.submit(message("player_joined"), 3)).toBe(true);
-    expect(gate.submit(message("player_moved"), 2)).toBe(true);
+    expect(gate.submit(message("player_state"), 2)).toBe(true);
     expect(gate.submit(message("monster_state"), 1)).toBe(false);
 
     expect(terminal).toHaveBeenCalledTimes(1);
@@ -194,7 +194,7 @@ describe("ServerMessageApplicationGate", () => {
 
     expect(applied).toEqual(["world_snapshot"]);
     expect(terminal).not.toHaveBeenCalled();
-    expect(gate.submit(message("player_moved"), 10)).toBe(false);
+    expect(gate.submit(message("player_state"), 10)).toBe(false);
   });
 
   it("uses the exact Stage 1 production defaults", () => {

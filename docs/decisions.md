@@ -66,9 +66,9 @@ This document records the important technical choices in the current Nahuin prot
 
 - The server must track both explicit zone visibility and per-connection inactive/bootstrapping/active route state correctly.
 - Zone transitions require leave/join messaging.
-- The current approach still sends full monster state for a zone when monsters change.
+- The current approach still sends complete changed-entity projections and presentation to every active connection in the zone.
 
-**Production direction:** Add client-visible entity revisions, selective deltas, semantic coalescing, interest management, and bandwidth metrics.
+**Production direction:** Add client-visible entity revisions to the normalized projections, semantic coalescing, interest management, and bandwidth metrics.
 
 ## 6. Supabase For Accounts And Character Persistence
 
@@ -168,3 +168,13 @@ A short publication gate divides state represented by the snapshot from frames p
 **Decision:** Reuse Gate P’s immediate `ResolveBeforeEntry` barrier. Only `ErrPersistencePending` receives the stable optional `persistence_pending` wire code; sealed and unknown coordinator errors stay generic. The failed socket closes after the response drains, and the browser returns to character selection without polling.
 
 **Tradeoffs:** The player must retry manually. A later attempt allocates fresh browser/server session objects and reloads the covered snapshot, which is safer than waiting on or reusing a socket that never established a valid world route.
+
+## 15. Normalize Payload Ownership Before Entity Revisions
+
+**Decision:** Give every server-to-browser gameplay payload one role independent from its eventual delivery class. Complete self, public-player, monster, loot, and baseline projections own replicated state; explicit lifecycle messages own removal; visible combat, spell, effect, death, and healing events are state-free presentation; correlated operation results and read-model refreshes are private; and local movement correction is a position-only ordered repair.
+
+The owner receives a position-free `self_player_state` after the baseline, while observers receive a minimal `player_state` containing only public render/collision facts. The server computes maximum resources and the pre-transient movement-speed basis into detached realtime facts, validates runtime inputs before projection, and publishes exact post-mutation groups rather than recopying mutable world state later. Authoritative monster storage is separate from render views, ordinary monster batches only upsert, and deletion requires `monster_removed`.
+
+**Why:** Mixed presentation and partial authority allowed delayed damage, healing, spell, quest, or level messages to overwrite selected fields and could move the predicted local player. Broad player snapshots also exposed private statistics, skills, equipment, request correlation, prepared-spell data, and cooldown to recipients that never used them. Normalization gives the future revision ledger exactly one complete state path per audience and gives the future scheduler semantically safe traffic.
+
+**Tradeoffs:** One logical mutation may currently publish several FIFO frames, so the projections and their presentation are not atomic on the wire. There are no entity revisions, semantic coalescing, priority classes, replay, or visibility-radius filtering yet. Stage 3 adds mutation revisions to normalized state and lifecycle only; correction remains outside that ledger. Stage 4 may independently schedule baselines, state, private results, refresh hints, presentation, and repairs without changing their payload roles.

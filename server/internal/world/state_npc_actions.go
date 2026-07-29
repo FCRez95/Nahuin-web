@@ -18,9 +18,7 @@ var (
 )
 
 type NPCActionHealingResult struct {
-	Amount    int
-	CurrentHP int
-	MaxHP     int
+	Amount int
 }
 
 type NPCActionResult struct {
@@ -96,9 +94,7 @@ func (s *State) PerformNPCAction(
 		if amount > 0 {
 			s.AdvancePlayerPersistenceRevisionLocked(player)
 		}
-		result.Healing = &NPCActionHealingResult{
-			Amount: amount, CurrentHP: player.CurrentHP, MaxHP: maxHP,
-		}
+		result.Healing = &NPCActionHealingResult{Amount: amount}
 		result.MutationTimeUnix = mutationTimeUnix
 		if amount > 0 {
 			result.RealtimeFacts = PlayerRealtimeFactsAt(*player, registry.Items(), mutationTimeUnix)

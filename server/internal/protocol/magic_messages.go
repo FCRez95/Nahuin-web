@@ -85,19 +85,6 @@ type SpellResultPayload struct {
 	ExpiresAtUnix  int64          `json:"expiresAtUnix,omitempty"`
 	Amount         int            `json:"amount,omitempty"`
 	Killed         bool           `json:"killed,omitempty"`
-
-	// These aliases remain server-only while combat tests migrate to the
-	// discriminated presentation vocabulary.
-	PlayerID            string                      `json:"-"`
-	Damage              int                         `json:"-"`
-	Healing             int                         `json:"-"`
-	MonsterCurrentHP    int                         `json:"-"`
-	MonsterMaxHP        int                         `json:"-"`
-	PlayerCurrentHP     int                         `json:"-"`
-	PlayerMaxHP         int                         `json:"-"`
-	PlayerActiveEffects []PlayerStatusEffectPayload `json:"-"`
-	BuffEffect          *SpellBuffEffectPayload     `json:"-"`
-	NextSpellCastUnix   int64                       `json:"-"`
 }
 
 type SpellResultMessage struct {

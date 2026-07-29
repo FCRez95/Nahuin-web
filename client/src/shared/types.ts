@@ -34,49 +34,6 @@ export type Skills = {
   magic?: Progress;
 };
 
-export type PlayerStats = {
-  maxHp: number;
-  maxMana: number;
-  baseAttackPower: number;
-  baseAttackInterval: number;
-  baseAttackRange: number;
-  baseMovementSpeed: number;
-  baseDodgeChance: number;
-  baseBlockChance: number;
-  baseDefense: number;
-  hpRegen: number;
-  manaRegen: number;
-  skills?: Skills;
-};
-
-export type DevPlayerResponse = {
-  playerId: string;
-  name: string;
-  zoneId: string;
-  position: Vec2;
-  stats: PlayerStats;
-  characterLevel: Progress;
-  equipment?: PlayerEquipment;
-};
-
-export type PlayerState = DevPlayerResponse & {
-  currentHp: number;
-  currentMana: number;
-  selectedTargetId?: string;
-  activeEffects?: PlayerStatusEffect[];
-};
-
-export type PlayerStatusEffect = {
-  effectType: string;
-  elementMarkId?: string;
-  expiresAtUnix: number;
-  attackSpeedPercent?: number;
-  movementSpeedPercent?: number;
-  defensePercent?: number;
-  dodgeChancePercent?: number;
-  blockChancePercent?: number;
-};
-
 export type PlayerEquipment = {
   head?: string;
   chest?: string;
@@ -105,8 +62,6 @@ export type FinalBattleStats = {
   attackRange: number;
   movementSpeed: number;
 };
-
-export type PlayerSnapshot = PlayerState;
 
 export type SelfPlayerEffect = {
   effectType: string;
@@ -171,16 +126,6 @@ export type LocalMonsterRenderState = {
   activeEffects: VisibleMonsterEffect[];
 };
 
-export type MonsterSnapshot = {
-  monsterId: string;
-  monsterType: string;
-  position: Vec2;
-  currentHp: number;
-  maxHp: number;
-  state: string;
-  activeEffects: MonsterStatusEffect[];
-};
-
 export type NPCSnapshot = {
   npcId: string;
   name: string;
@@ -189,13 +134,6 @@ export type NPCSnapshot = {
   bodyRadius: number;
   interactionDistance: number;
   visualId: string;
-};
-
-export type MonsterStatusEffect = {
-  effectType: string;
-  expiresAtUnix: number;
-  damagePerSecond?: number;
-  slowPercent?: number;
 };
 
 export type WorldSnapshotMessage = {

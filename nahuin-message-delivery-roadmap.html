@@ -1365,6 +1365,9 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;restart&quot;&gt;2 · Session restart&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;normalization&quot;&gt;2.5 · Protocol normalization&lt;/button&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-stage-button=&quot;revisions&quot;&gt;3 · Revisions&lt;/button&gt;
       &lt;/div&gt;
       &lt;div class=&quot;ndr-step-wrap&quot; role=&quot;listitem&quot;&gt;
@@ -1622,6 +1625,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;true&quot; data-check-stage=&quot;foundation&quot;&gt;Stage 1&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;persistence&quot;&gt;Gate P&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;restart&quot;&gt;Stage 2&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;normalization&quot;&gt;Stage 2.5&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;revisions&quot;&gt;Stage 3&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;semantic&quot;&gt;Stage 4&lt;/button&gt;
         &lt;button type=&quot;button&quot; class=&quot;btn btn-ghost&quot; aria-pressed=&quot;false&quot; data-check-stage=&quot;interest&quot;&gt;Stage 5&lt;/button&gt;
@@ -1746,6 +1750,34 @@ html&gt;body{padding:0}&lt;/style&gt;
           ],
           watch: &quot;Do not wait on a dead socket or trap the player behind persistence polling. Let Gate P reject an early fresh login safely.&quot;
         },
+        normalization: {
+          label: &quot;Stage 2.5 · Complete&quot;,
+          title: &quot;Realtime protocol normalization&quot;,
+          summary: &quot;Give every gameplay payload one state, presentation, private-result, lifecycle, baseline or repair role before revisions and scheduling.&quot;,
+          build: [
+            &quot;Separate position-free self state from minimal public player state.&quot;,
+            &quot;Complete authoritative monster and loot upserts with explicit removals.&quot;,
+            &quot;State-free combat, spell, effect, death and healing presentation.&quot;,
+            &quot;Requester-only correlation, prepared-spell, cooldown and read-model refresh facts.&quot;,
+            &quot;Detached computed realtime facts and throwing server/browser validation.&quot;,
+            &quot;Exact logical publication groups with visible events scoped to their zone.&quot;
+          ],
+          guarantee: [
+            &quot;Presentation controllers cannot mutate player, monster or loot authority.&quot;,
+            &quot;Ordinary self-state updates cannot overwrite locally predicted position.&quot;,
+            &quot;Remote players receive no private statistics, request IDs or cooldown facts.&quot;,
+            &quot;Ordinary monster omission cannot delete an authoritative entity.&quot;,
+            &quot;State role is independent from its future delivery class.&quot;
+          ],
+          exit: [
+            &quot;Legacy broad snapshots and partial-vitals payloads are removed.&quot;,
+            &quot;Same-zone and out-of-zone recipient tests pass.&quot;,
+            &quot;Presentation-isolation tests leave authoritative scene state unchanged.&quot;,
+            &quot;Baseline, state, lifecycle, private result and correction validators reject malformed data.&quot;,
+            &quot;Every current frame remains FIFO and non-coalescing.&quot;
+          ],
+          watch: &quot;One logical mutation may still emit several sequential frames. Stage 3 will revision normalized state and removals; Stage 4 will schedule those roles independently.&quot;
+        },
         revisions: {
           label: &quot;Stage 3&quot;,
           title: &quot;Authoritative entity revisions&quot;,
@@ -1759,7 +1791,7 @@ html&gt;body{padding:0}&lt;/style&gt;
             &quot;Fresh-login and zone-snapshot replacement of the relevant revision maps.&quot;
           ],
           guarantee: [
-            &quot;Delayed player state cannot overwrite newer HP or equipment.&quot;,
+            &quot;Delayed self or public player state cannot overwrite a newer projection.&quot;,
             &quot;Delayed monster state cannot resurrect a killed monster.&quot;,
             &quot;A newer removal tombstone dominates older upserts.&quot;,
             &quot;A delayed tombstone cannot delete a legitimate newer reappearance.&quot;,
@@ -1786,7 +1818,7 @@ html&gt;body{padding:0}&lt;/style&gt;
             &quot;Small TTL-bound ephemeral lane.&quot;,
             &quot;Fair scheduling plus combined per-connection and global memory budgets.&quot;,
             &quot;Zone-snapshot purge and activation boundary.&quot;,
-            &quot;Split authoritative combat state from presentation cues.&quot;
+            &quot;Map normalized payload roles to delivery classes without changing their meaning.&quot;
           ],
           guarantee: [
             &quot;Superseded state is removed before consuming bandwidth.&quot;,
@@ -1893,9 +1925,19 @@ html&gt;body{padding:0}&lt;/style&gt;
           &quot;Initial and zone-transition routing activates only after snapshot admission.&quot;,
           &quot;Every terminated connection requires a fresh character selection and login.&quot;
         ],
+        normalization: [
+          &quot;The world snapshot uses distinct self, public-player, monster and loot projections.&quot;,
+          &quot;Ordinary self state omits position and correction repairs position only.&quot;,
+          &quot;Monster and loot updates are complete upserts; removals are explicit.&quot;,
+          &quot;Combat, spell, effect, death and healing presentation carries no authority.&quot;,
+          &quot;Private correlation and read-model facts are never broadcast.&quot;,
+          &quot;Visible presentation reaches the exact current zone and no other zone.&quot;,
+          &quot;Runtime and browser validators throw before malformed state is applied.&quot;,
+          &quot;All current delivery remains FIFO and non-coalescing.&quot;
+        ],
         revisions: [
           &quot;Revisions are allocated at the authoritative mutation boundary.&quot;,
-          &quot;Player, monster and loot state carry comparable revisions.&quot;,
+          &quot;Normalized self/public-player, monster and loot state carry comparable revisions.&quot;,
           &quot;Initial and zone snapshots seed the client revision maps.&quot;,
           &quot;Actual authoritative removal has a revisioned tombstone.&quot;,
           &quot;Clients reject older state without undoing newer state.&quot;,
@@ -1940,6 +1982,7 @@ html&gt;body{padding:0}&lt;/style&gt;
         foundation: &quot;Stage 1 · Transport isolation&quot;,
         persistence: &quot;Gate P · Runtime persistence&quot;,
         restart: &quot;Stage 2 · Terminal session restart&quot;,
+        normalization: &quot;Stage 2.5 · Realtime protocol normalization&quot;,
         revisions: &quot;Stage 3 · Authoritative entity revisions&quot;,
         semantic: &quot;Stage 4 · Connection-local semantic outbox&quot;,
         interest: &quot;Stage 5 · Spatial interest management&quot;,

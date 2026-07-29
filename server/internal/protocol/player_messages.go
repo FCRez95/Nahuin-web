@@ -16,30 +16,6 @@ type DevPlayerResponse struct {
 	Equipment      content.PlayerEquipment `json:"equipment"`
 }
 
-type PlayerSnapshot struct {
-	PlayerID       string                      `json:"playerId"`
-	Name           string                      `json:"name"`
-	ZoneID         string                      `json:"zoneId"`
-	Position       world.Position              `json:"position"`
-	Stats          character.PlayerStats       `json:"stats"`
-	CharacterLevel character.Progress          `json:"characterLevel"`
-	CurrentHP      int                         `json:"currentHp"`
-	CurrentMana    int                         `json:"currentMana"`
-	Equipment      content.PlayerEquipment     `json:"equipment"`
-	ActiveEffects  []PlayerStatusEffectPayload `json:"activeEffects"`
-}
-
-type PlayerStatusEffectPayload struct {
-	EffectType           string  `json:"effectType"`
-	ElementMarkID        string  `json:"elementMarkId,omitempty"`
-	ExpiresAtUnix        int64   `json:"expiresAtUnix"`
-	AttackSpeedPercent   float64 `json:"attackSpeedPercent,omitempty"`
-	MovementSpeedPercent float64 `json:"movementSpeedPercent,omitempty"`
-	DefensePercent       float64 `json:"defensePercent,omitempty"`
-	DodgeChancePercent   float64 `json:"dodgeChancePercent,omitempty"`
-	BlockChancePercent   float64 `json:"blockChancePercent,omitempty"`
-}
-
 type EnterWorldPayload struct {
 	CharacterID string `json:"characterId"`
 	AccessToken string `json:"accessToken"`

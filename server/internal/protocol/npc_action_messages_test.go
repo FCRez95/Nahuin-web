@@ -13,7 +13,7 @@ func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T
 	result := world.NPCActionResult{
 		PlayerID: "player", ZoneID: "zone", NPCID: content.NPCIDRookGuardHealer,
 		ActionID: content.NPCActionIDHeal,
-		Healing:  &world.NPCActionHealingResult{Amount: 25, CurrentHP: 100, MaxHP: 100},
+		Healing:  &world.NPCActionHealingResult{Amount: 25},
 	}
 	message, err := BuildNPCActionSucceededMessage("request", result)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T
 		{PlayerID: "player", NPCID: "npc", ActionID: content.NPCActionIDHeal},
 		{PlayerID: "", NPCID: "npc", ActionID: content.NPCActionIDHeal, Healing: result.Healing},
 		{PlayerID: "player", NPCID: "npc", ActionID: "unknown", Healing: result.Healing},
-		{PlayerID: "player", NPCID: "npc", ActionID: content.NPCActionIDHeal, Healing: &world.NPCActionHealingResult{Amount: -1, MaxHP: 100}},
+		{PlayerID: "player", NPCID: "npc", ActionID: content.NPCActionIDHeal, Healing: &world.NPCActionHealingResult{Amount: -1}},
 	} {
 		if _, err := BuildNPCActionSucceededMessage("request", invalid); err == nil {
 			t.Fatalf("invalid action result succeeded: %+v", invalid)

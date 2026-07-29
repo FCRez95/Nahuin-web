@@ -135,13 +135,13 @@ func TestAuthoritativeMonsterAndLootProjectionOwnership(t *testing.T) {
 
 func TestPresentationContractsContainNoAuthorityOrPrivateCorrelation(t *testing.T) {
 	payloads := []any{
-		AttackPresentationPayload{
+		AttackResultPayload{
 			AttackerID: "player", TargetID: "monster", Outcome: CombatResultHit, Damage: 4,
 		},
-		MonsterAttackPresentationPayload{
+		MonsterAttackResultPayload{
 			MonsterID: "monster", PlayerID: "player", Outcome: CombatResultBlocked,
 		},
-		SpellPresentationPayload{
+		SpellResultPayload{
 			EventKind: "damage", SourceID: "player", SourceKind: "player",
 			TargetID: "monster", TargetKind: "monster", Amount: 4,
 		},
@@ -165,17 +165,11 @@ func TestSpellPrivateResultsDoNotCarryRealtimeVitalsOrBacklashPresentation(t *te
 			SpellID:     "spell",
 			DisplayName: "Spell",
 		},
-		80,
-		40,
 		123,
 	)
 	failed := BuildSpellCreationFailedMessage(
 		"player",
 		"invalid path",
-		70,
-		20,
-		10,
-		true,
 		456,
 	)
 	for _, message := range []any{created, failed} {
@@ -191,7 +185,7 @@ func TestPrivateActionAndProgressionResultsDoNotCarrySceneAuthority(t *testing.T
 		PlayerID: "player",
 		NPCID:    content.NPCIDRookGuardHealer,
 		ActionID: content.NPCActionIDHeal,
-		Healing:  &world.NPCActionHealingResult{Amount: 10, CurrentHP: 80, MaxHP: 100},
+		Healing:  &world.NPCActionHealingResult{Amount: 10},
 	})
 	if err != nil {
 		t.Fatal(err)

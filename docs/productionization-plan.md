@@ -14,6 +14,7 @@ Implemented:
 - Server movement validation for walkability, monster collision, player collision in online zones, speed, and dead-player state.
 - Server-ticked monster movement, attacks, status effects, and player auto attacks.
 - Loot-complete replace-all zone snapshots with snapshot-first bootstrapping and route-aware broadcasts.
+- Normalized realtime ownership with private self state, minimal public player state, complete monster/loot upserts, explicit removals, state-free zone presentation, and private correlated results.
 - Bounded per-connection outbox/bootstrap delivery with a sole writer, slow-client termination, and cleanup-timeout abort.
 - Disposable one-shot game sessions with blocking terminal presentation, manual fresh entry, and typed Gate P refusal while a disconnect snapshot is pending.
 - Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
@@ -54,12 +55,15 @@ Not production-ready:
 - Persistence fencing assumes one authoritative game-server process and is not a distributed ownership lease.
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
 - Slow clients and failed writes terminate through bounded per-connection FIFO pressure and write deadlines, but there is no semantic coalescing, process-wide delivery budget, or load-shedding policy.
-- Full-zone monster-state broadcasts can become expensive as zone complexity grows.
+- Complete changed-entity projections and visible presentation still fan out to the full zone and can become expensive as zone complexity grows.
+- One logical mutation may publish several sequential state, presentation, and private-result frames. They have explicit roles but are not yet revisioned, coalesced, prioritized, or atomic on the wire.
 
 Production work:
 
 - Define reconnect semantics and session recovery windows.
-- Add session epochs, replay/resnapshot rules, client-visible entity revisions, and command idempotency before reusing any live session automatically.
+- Add process-lifetime entity revisions to the normalized self/public-player/monster/loot projections and explicit removals before reusing any live session automatically. Keep local position correction outside the revision ledger.
+- Add semantic scheduling independently from payload role: ordered barriers and private results, keyed replaceable state/hints, and ephemeral presentation.
+- Add session epochs, replay/resnapshot rules, and command idempotency before automatic session reuse.
 - Add durable inspection/export/merge policy for terminal conflicting branches.
 - Add distributed character ownership before running multiple authoritative game-server processes.
 

@@ -1050,13 +1050,13 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		log.Printf("invalid create_spell payload: %v", err)
-		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload", 0, 0, 0, false))
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "invalid create_spell payload", 0))
 	}
 
 	playerID := client.PlayerID
 	if playerID == "" {
 		log.Printf("create_spell before enter_world")
-		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "player not in world", 0, 0, 0, false))
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "player not in world", 0))
 	}
 
 	creation := s.State.BeginPlayerSpellCreation(
@@ -1066,17 +1066,13 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	)
 	if !creation.PlayerFound {
 		log.Printf("create_spell failed. player not found: %s", playerID)
-		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false))
+		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0))
 	}
 	if creation.CooldownActive {
 		log.Printf("create_spell failed. player=%s reason=spell cooldown", playerID)
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
 			playerID,
 			"spell cooldown",
-			creation.CurrentHP,
-			creation.CurrentMana,
-			0,
-			false,
 			creation.NextSpellCastUnix,
 		),
 		)
@@ -1106,10 +1102,7 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
 			playerID,
 			err.Error(),
-			failure.CurrentHP,
-			failure.CurrentMana,
-			failure.BacklashDamage,
-			failure.PlayerKilled,
+			0,
 		),
 		)
 	}
@@ -1126,10 +1119,7 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
 			playerID,
 			"could not store prepared spell",
-			failure.CurrentHP,
-			failure.CurrentMana,
-			failure.BacklashDamage,
-			failure.PlayerKilled,
+			0,
 		),
 		)
 	}
@@ -1158,8 +1148,6 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 	return s.EnqueueJSON(client, protocol.BuildSpellCreatedMessage(
 		playerID,
 		result.PreparedSpell,
-		success.CurrentHP,
-		success.CurrentMana,
 		success.NextSpellCastUnix,
 	),
 	)

@@ -72,7 +72,7 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 	var fields map[string]any
 	_ = json.Unmarshal(encoded, &fields)
 	if _, exists := fields["quests"]; exists {
-		t.Fatal("PlayerSnapshot leaked quest journal")
+		t.Fatal("self snapshot leaked quest journal")
 	}
 	empty, _ := json.Marshal(BuildQuestJournalSummary(registry, nil))
 	if string(empty) != "{\"activeQuests\":[],\"questHistory\":[]}" {
@@ -305,25 +305,6 @@ func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
 	}
 	if item.Definition.Name != "Battle Axe" {
 		t.Fatalf("expected Battle Axe definition name, got %q", item.Definition.Name)
-	}
-}
-
-func TestPlayerToSnapshotUsesLevelAdjustedMaxVitals(t *testing.T) {
-	stats := character.NewBasePlayerStats()
-	snapshot := PlayerToSnapshot(testContentRegistry(t).Items(), world.RuntimePlayer{
-		PlayerID:       "player-1",
-		Name:           "Noahk",
-		CharacterLevel: character.Progress{Level: 3},
-		CurrentHP:      100,
-		CurrentMana:    100,
-		Stats:          stats,
-	})
-
-	if snapshot.Stats.MaxHP != 116 {
-		t.Fatalf("expected level-adjusted max HP 116, got %d", snapshot.Stats.MaxHP)
-	}
-	if snapshot.Stats.MaxMana != 110 {
-		t.Fatalf("expected level-adjusted max mana 110, got %d", snapshot.Stats.MaxMana)
 	}
 }
 

@@ -131,9 +131,6 @@ func processPlayerAttackLocked(
 			TargetPosition:   monster.Position,
 			Outcome:          combatOutcome(defensiveResult.Dodged, defensiveResult.Blocked, false, 0),
 			Damage:           0,
-			PlayerID:         player.PlayerID,
-			Dodged:           defensiveResult.Dodged,
-			Blocked:          defensiveResult.Blocked,
 		}
 
 		return PlayerAttackOutcome{
@@ -221,8 +218,6 @@ func processPlayerAttackLocked(
 		TargetPosition:   monster.Position,
 		Outcome:          combatOutcome(false, false, killed, damage),
 		Damage:           damage,
-		PlayerID:         player.PlayerID,
-		Killed:           killed,
 	}
 
 	outcome := PlayerAttackOutcome{

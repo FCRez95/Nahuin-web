@@ -11,56 +11,6 @@ import (
 	"nahuin/server/internal/world"
 )
 
-func MonsterToSnapshot(monster world.RuntimeMonster) MonsterSnapshot {
-	return MonsterSnapshot{
-		MonsterID:   monster.MonsterID,
-		MonsterType: monster.MonsterType,
-		Position: world.Position{
-			X: roundPosition(monster.Position.X),
-			Y: roundPosition(monster.Position.Y),
-		},
-		CurrentHP:     monster.CurrentHP,
-		MaxHP:         monster.Stats.MaxHP,
-		State:         monster.State,
-		ActiveEffects: BuildMonsterStatusEffectSummary(monster.ActiveEffects),
-	}
-}
-
-func PlayerToSnapshot(items *content.ItemRegistry, player world.RuntimePlayer) PlayerSnapshot {
-	finalStats := world.PlayerFinalBattleStats(&player, items, time.Now().UnixMilli())
-	stats := player.Stats
-	stats.MaxHP = finalStats.MaxHP
-	stats.MaxMana = finalStats.MaxMana
-
-	return PlayerSnapshot{
-		PlayerID:       player.PlayerID,
-		Name:           player.Name,
-		ZoneID:         player.ZoneID,
-		Position:       player.Position,
-		Stats:          stats,
-		CharacterLevel: player.CharacterLevel,
-		CurrentHP:      player.CurrentHP,
-		CurrentMana:    player.CurrentMana,
-		Equipment:      player.Equipment,
-		ActiveEffects:  BuildPlayerStatusEffectSummary(player.ActiveEffects),
-	}
-}
-
-type PlayerProgressionSnapshot struct {
-	CharacterLevel character.Progress `json:"characterLevel"`
-	MaxHP          int                `json:"maxHp"`
-	MaxMana        int                `json:"maxMana"`
-}
-
-func PlayerToProgressionSnapshot(items *content.ItemRegistry, player world.RuntimePlayer) PlayerProgressionSnapshot {
-	finalStats := world.PlayerFinalBattleStats(&player, items, time.Now().UnixMilli())
-	return PlayerProgressionSnapshot{
-		CharacterLevel: player.CharacterLevel,
-		MaxHP:          finalStats.MaxHP,
-		MaxMana:        finalStats.MaxMana,
-	}
-}
-
 func BuildWorldSnapshot(
 	registry *content.Registry,
 	zoneID string,
@@ -358,45 +308,6 @@ func BuildInventorySummary(
 	return summary, nil
 }
 
-func BuildMonsterStatusEffectSummary(effects []world.MonsterStatusEffect) []MonsterStatusEffectPayload {
-	summary := make([]MonsterStatusEffectPayload, 0, len(effects))
-
-	for _, effect := range effects {
-		summary = append(summary, MonsterStatusEffectPayload{
-			EffectType:      string(effect.EffectType),
-			ExpiresAtUnix:   effect.ExpiresAtUnix,
-			DamagePerSecond: effect.DamagePerSecond,
-			SlowPercent:     effect.SlowPercent,
-		})
-	}
-
-	return summary
-}
-
-func BuildPlayerStatusEffectSummary(effects []world.PlayerStatusEffect) []PlayerStatusEffectPayload {
-	now := time.Now().UnixMilli()
-	summary := make([]PlayerStatusEffectPayload, 0, len(effects))
-
-	for _, effect := range effects {
-		if effect.ExpiresAtUnix > 0 && now >= effect.ExpiresAtUnix {
-			continue
-		}
-
-		summary = append(summary, PlayerStatusEffectPayload{
-			EffectType:           string(effect.EffectType),
-			ElementMarkID:        effect.ElementMarkID,
-			ExpiresAtUnix:        effect.ExpiresAtUnix,
-			AttackSpeedPercent:   effect.AttackSpeedPercent,
-			MovementSpeedPercent: effect.MovementSpeedPercent,
-			DefensePercent:       effect.DefensePercent,
-			DodgeChancePercent:   effect.DodgeChancePercent,
-			BlockChancePercent:   effect.BlockChancePercent,
-		})
-	}
-
-	return summary
-}
-
 func BuildCharacterMagicSummary(
 	characterMagic magic.CharacterMagicState,
 	specializationPoints int,
@@ -464,8 +375,6 @@ func BuildMagicSpecializationPointSpendFailedMessage(
 func BuildSpellCreatedMessage(
 	playerID string,
 	preparedSpell magic.PreparedSpell,
-	currentHP int,
-	currentMana int,
 	nextSpellCastUnix int64,
 ) SpellCreatedMessage {
 	return SpellCreatedMessage{
@@ -536,23 +445,14 @@ func BuildSpellBuffEffectPayload(
 func BuildSpellCreationFailedMessage(
 	playerID string,
 	reason string,
-	currentHP int,
-	currentMana int,
-	backlashDamage int,
-	playerKilled bool,
-	nextSpellCastUnix ...int64,
+	nextSpellCastUnix int64,
 ) SpellCreationFailedMessage {
-	nextCastUnix := int64(0)
-	if len(nextSpellCastUnix) > 0 {
-		nextCastUnix = nextSpellCastUnix[0]
-	}
-
 	return SpellCreationFailedMessage{
 		Type: "spell_creation_failed",
 		Payload: SpellCreationFailedPayload{
 			PlayerID:          playerID,
 			Reason:            reason,
-			NextSpellCastUnix: nextCastUnix,
+			NextSpellCastUnix: nextSpellCastUnix,
 		},
 	}
 }

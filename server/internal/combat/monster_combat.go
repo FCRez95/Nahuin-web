@@ -91,7 +91,6 @@ func processSingleMonsterAttack(
 			PlayerPosition:  target.Position,
 			Outcome:         combatOutcome(true, false, false, 0),
 			Damage:          0,
-			Dodged:          true,
 		}
 		outcome := withMonsterQuestFact(MonsterAttackOutcome{
 			MutationTimeUnix: now,
@@ -118,7 +117,6 @@ func processSingleMonsterAttack(
 			PlayerPosition:  target.Position,
 			Outcome:         combatOutcome(false, true, false, 0),
 			Damage:          0,
-			Blocked:         true,
 		}
 		outcome := withMonsterQuestFact(MonsterAttackOutcome{
 			MutationTimeUnix: now,
@@ -155,7 +153,6 @@ func processSingleMonsterAttack(
 		PlayerPosition:  target.Position,
 		Outcome:         combatOutcome(false, false, killed, damage),
 		Damage:          damage,
-		Killed:          killed,
 	}
 
 	outcome := withMonsterQuestFact(

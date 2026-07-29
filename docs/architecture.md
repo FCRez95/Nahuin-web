@@ -32,7 +32,7 @@ Responsibilities:
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
 - Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `perform_item_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `create_spell`, and `spell_cast`.
-- Apply server messages such as `world_snapshot`, `npc_interaction_started`, `npc_action_succeeded`, `item_action_succeeded`, `item_action_failed`, `player_item_effect_applied`, `merchant_trade_succeeded`, `merchant_trade_failed`, `quest_accepted`, `quest_completed`, `monster_state`, `player_moved`, `player_position_correction`, `attack_result`, `spell_result`, and loot/progression updates.
+- Apply complete baseline and entity projections such as `world_snapshot`, `self_player_state`, `player_state`, `monster_state`, `monster_removed`, and loot lifecycle messages separately from presentation, private results, and correction messages.
 - Treat one `GameClient` and one `GameConnection` as disposable, one-shot objects. An unexpected close, socket error, invalid server JSON, or failed ordered message application destroys the complete game object graph before a standalone blocking terminal dialog is mounted.
 - Offer exactly one terminal action: return to character selection without attempting save-and-leave or automatic reconnect. Normal route cleanup and successful navigation are expected closes and do not show that dialog.
 - Use Supabase JS for login, signup, character creation, character deletion, and first-login flags.
@@ -54,7 +54,7 @@ Responsibilities:
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
-- Broadcast updates to clients, usually scoped by zone.
+- Publish complete state projections and state-free visible presentation to the exact affected zone; publish correlated results and private refreshes only to the bound requester.
 - Keep gameplay delivery eligibility separate from world membership through inactive, bootstrapping, and active per-connection routes.
 - Admit all direct and gameplay frames through one bounded connection-owned entry/byte budget and one sole writer.
 - Advance a world-locked persistence revision for every accepted durable player mutation.
@@ -160,11 +160,13 @@ Important outbound messages:
 
 - `enter_world_failed`
 - `world_snapshot`
+- `self_player_state`
 - `player_joined`
-- `player_moved`
+- `player_state`
 - `player_left`
 - `player_position_correction`
 - `monster_state`
+- `monster_removed`
 - `attack_result`
 - `monster_attack_result`
 - `spell_created`
@@ -180,37 +182,42 @@ Important outbound messages:
 - `npc_action_failed`
 - `item_action_succeeded`
 - `item_action_failed`
-- `player_item_effect_applied`
+- `healing_applied`
 - `quest_accepted`
 - `quest_completed`
 - `character_refresh_required`
 
-The client sends player position updates at most every 150 ms and only after a minimum movement distance. The server broadcasts accepted movement to other clients in the same online zone. Rejected movement produces a direct correction message to the moving client.
+The client sends player position updates at most every 150 ms and only after a minimum movement distance. The server publishes the mover's complete public projection to other clients in the same online zone. It does not echo ordinary accepted movement to the mover: local position remains prediction-owned. Rejected movement produces a direct, position-only correction that cannot overwrite unrelated self state.
 
 Action dialogues are authored separately from quest dialogues even though both render through the same `ConversationModal`. Opening any NPC conversation uses `interact_npc`, performs the ordinary NPC-interaction quest fact, and resolves a typed server-authored payload. Choosing an action sends a second `perform_npc_action` intent containing only a request ID, NPC ID, and canonical action ID; it never contains a player ID, HP amount, target HP, or spell.
 
-`world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, or emit quest/skill facts. Nonzero healing advances the player's persistence revision under that lock but performs no database I/O in the gameplay handler. Failures return only to the requester. Success is broadcast to the current online zone so all clients update the healed player's vitals, while request/player/NPC/action correlation permits only the originating browser conversation to advance. Autosave or a final lifecycle snapshot makes the resulting current HP durable.
+`world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, or emit quest/skill facts. Nonzero healing advances the player's persistence revision under that lock but performs no database I/O in the gameplay handler. The requester receives the correlated action result and exact private refresh. The zone receives a state-free `healing_applied` presentation and the healed player's complete public state; zero healing emits neither. Autosave or a final lifecycle snapshot makes the resulting current HP durable.
 
-Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. A private `item_action_succeeded` returns both the local player snapshot and complete Character Summary for direct reconciliation; failures return a closed, correlated reason. Successful potion use additionally emits only item identity, restored life, and current/max HP to other players in the same zone through `player_item_effect_applied`. Inventory and request identity are never broadcast.
+Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. Correlated success or failure and the Character Summary refresh remain private. A successful potion emits the same state-free `healing_applied` presentation used by NPC healing, plus complete self and public projections for their respective audiences. Inventory and request identity are never broadcast.
 
 ## Realtime State Synchronization
 
-State sync is snapshot-plus-events:
+Payload role and delivery class are separate concepts. The current transport still admits every frame through the same bounded FIFO; a future scheduler may make baselines or repairs ordered barriers, state replaceable, and presentation ephemeral without changing what any payload means.
+
+State sync is snapshot-plus-projections:
 
 - `world_snapshot` replaces the current zone baseline with the local player, visible players, monsters, NPCs, quest journal, and every current nonempty loot container in that exact zone.
 - Snapshot loot is deeply detached and replace-all. The browser validates duplicate container IDs before any snapshot mutation, replaces rendered containers, and reconciles the selected container, selected item, and open loot modal before later incremental loot messages continue.
-- Incremental messages update players, monsters, loot containers, combat effects, and level changes. Ordinary quest and non-leveling skill progress has no dedicated gameplay message.
-- Successful NPC actions publish narrow zone-visible vitals. A late action success still corrects local or remote HP but cannot advance a stale conversation.
-- Successful item actions reconcile the requester directly from returned authority. A lost private response causes one authenticated Character Summary refresh without retrying the mutation; a late valid response may still reconcile unless a newer item action is pending. Other players receive only the narrow healing effect.
-- The gameplay HUD is event-driven: the world snapshot initializes it, and narrow authoritative WebSocket results update it. HTTP character summaries never replace scene or HUD state.
+- `self_player_state` is the complete position-free realtime projection for the owner. It contains computed maximum resources, the equipment-adjusted pre-transient movement-speed basis, and the owner's visible active-effect facts. `player_state` is the minimal public projection used for remote rendering and collision.
+- `monster_state` is complete per included monster and upsert-only. `monster_removed` is the only incremental removal signal. Authoritative monster storage is independent from render-view existence, so a dead or temporarily unrendered entity does not become an implicit deletion.
+- Loot state messages are complete per container, and removal is explicit. Ordinary projection omission never means deletion.
+- Attack, spell, status-effect, death, and healing presentation carries its own render anchors and visual facts but cannot write player, monster, or loot authority. The browser presentation controllers expose render-only scene surfaces.
+- Correlated action settlement, prepared-spell and cooldown state, Character Summary refreshes, quest journals, and personal level or skill cues are direct. Request identifiers and other private facts do not enter zone traffic.
+- The gameplay HUD is event-driven: the world snapshot initializes it and complete self-state projections replace its realtime values. HTTP character summaries never replace scene or HUD state.
 - Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
-- Full `monster_state` payloads are broadcast when monster movement, status effects, lair corpse removal, or lair respawn changes a zone roster. The payload is the complete server roster for that zone, so the client removes omitted server monsters while explicitly preserving its one local Stage 1 Crystal Dummy.
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
 
 An exact initial or transition baseline is created under a short exclusive publication gate. Mutations that already publish gameplay frames use the shared side for their mutation and publication. State committed before the cut is represented in the detached snapshot; matching frames actually published after the cut are retained in a writer-invisible bootstrap FIFO. The snapshot is admitted to the normal outbox first, already-reserved bootstrap frames transfer behind it without resetting age or accounting, and activation occurs only after that generation is empty.
 
-The bootstrap FIFO and writer outbox share one per-connection ceiling for entries and bytes, including direct lifecycle traffic. Each immutable frame reserves once, retains its original admission timestamp when transferred, and releases exactly once on dequeue, abort, failed admission, or route invalidation. This is bounded FIFO delivery, not a client-visible revision protocol or semantic coalescing system.
+Mutation methods return detached logical publication groups with their exact zone, private recipient, changed self/public/monster/loot projections, removals, and presentation. Transport never reconstructs post-mutation authority from a later world lookup. One accepted action may therefore publish several frames, and those frames preserve the current FIFO order. They are not yet atomic on the wire, revisioned, coalesced, prioritized, or dropped by semantic class.
+
+Runtime validators reject inconsistent loaded player or snapshot facts before publication, and browser validators throw before applying malformed normalized authority. The bootstrap FIFO and writer outbox share one per-connection ceiling for entries and bytes, including direct lifecycle traffic. Each immutable frame reserves once, retains its original admission timestamp when transferred, and releases exactly once on dequeue, abort, failed admission, or route invalidation. This is bounded FIFO delivery, not a client-visible revision protocol or semantic coalescing system.
 
 There is no event replay log, deterministic rollback, delta compression, binary protocol, or server reconciliation history yet. Those are productionization topics, not current implementation.
 
@@ -318,7 +325,7 @@ Current assumptions:
 - The state mutex is acceptable for a small prototype.
 - A 100 ms server tick is enough for thirty stable lair-slot lookups, monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
-- Broadcasting full monster snapshots on monster-state changes is acceptable for small zones.
+- Broadcasting complete changed-monster projections on monster-state changes is acceptable for small zones.
 - Supabase runtime saves are staggered per dirty player and final lifecycle snapshot, not synchronously on each quest, movement, or combat mutation.
 - Quest reward idempotence is guaranteed only inside this one authoritative process; distributed ownership and cross-process reconciliation are not implemented.
 
@@ -326,7 +333,7 @@ Scaling risks:
 
 - One process cannot horizontally scale shared zones without partitioning, sticky routing, or shared state infrastructure.
 - A single state lock will become a bottleneck as player and monster counts grow.
-- Full monster-state broadcasts waste bandwidth as zone populations and monster counts grow.
+- Zone-wide complete changed-entity projections and visible presentation will need interest management as populations grow.
 - Per-connection outbox/bootstrap pressure is bounded and slow clients are terminally disconnected, but there is no semantic coalescing, process-wide delivery budget, or load shedding policy.
 - There is no load shedding or per-client rate limiting.
 - In-memory world state is lost on process crash.

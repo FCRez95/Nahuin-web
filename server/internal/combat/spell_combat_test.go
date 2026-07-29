@@ -49,8 +49,8 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
-	if outcome.SpellResult.Damage != 1 {
-		t.Fatalf("expected deterministic spell damage 1, got %d", outcome.SpellResult.Damage)
+	if len(outcome.Presentations) != 1 || outcome.Presentations[0].Amount != 1 {
+		t.Fatalf("expected deterministic spell damage 1, got %+v", outcome.Presentations)
 	}
 	if !outcome.PrivateRefresh {
 		t.Fatal("magic XP did not invalidate the private character summary")
@@ -74,10 +74,10 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	if playerCopy.NextSpellCastUnix <= beforeCastUnix {
 		t.Fatalf("expected player spell cooldown to be set, got %d", playerCopy.NextSpellCastUnix)
 	}
-	if outcome.SpellResult.NextSpellCastUnix != playerCopy.NextSpellCastUnix {
-		t.Fatalf("expected spell result to report next cast time %d, got %d",
+	if outcome.NextSpellCastUnix != playerCopy.NextSpellCastUnix {
+		t.Fatalf("expected private outcome to report next cast time %d, got %d",
 			playerCopy.NextSpellCastUnix,
-			outcome.SpellResult.NextSpellCastUnix,
+			outcome.NextSpellCastUnix,
 		)
 	}
 }
@@ -156,17 +156,16 @@ func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing
 	if !casted {
 		t.Fatal("expected heal spell to cast")
 	}
-	if outcome.SpellResult.Healing != 10 {
-		t.Fatalf("expected heal amount 10, got %d", outcome.SpellResult.Healing)
+	if len(outcome.Presentations) != 1 || outcome.Presentations[0].Amount != 10 {
+		t.Fatalf("expected heal amount 10, got %+v", outcome.Presentations)
 	}
-	if outcome.SpellResult.PlayerCurrentHP != 90 {
-		t.Fatalf("expected result player hp 90, got %d", outcome.SpellResult.PlayerCurrentHP)
+	if len(outcome.Players) != 1 ||
+		outcome.Players[0].Facts.Player.CurrentHP != 90 ||
+		outcome.Players[0].Facts.MaxHP != stats.MaxHP {
+		t.Fatalf("expected exact healed self state, got %+v", outcome.Players)
 	}
-	if outcome.SpellResult.PlayerMaxHP != stats.MaxHP {
-		t.Fatalf("expected result player max hp %d, got %d", stats.MaxHP, outcome.SpellResult.PlayerMaxHP)
-	}
-	if outcome.SpellResult.ElementMarkID != string(magic.MarkWater) {
-		t.Fatalf("expected water result element, got %q", outcome.SpellResult.ElementMarkID)
+	if outcome.Presentations[0].ElementMarkID != string(magic.MarkWater) {
+		t.Fatalf("expected water result element, got %q", outcome.Presentations[0].ElementMarkID)
 	}
 
 	playerCopy, ok := state.PlayerCopy(player.PlayerID)
@@ -215,8 +214,9 @@ func TestFullHealthHealChangesOnlyTransientSpellState(t *testing.T) {
 	state.AddOrUpdatePlayer(player)
 
 	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
-	if !casted || outcome.SpellResult.Healing != 0 {
-		t.Fatalf("full-health cast = (%t, %+v)", casted, outcome.SpellResult)
+	if !casted || len(outcome.Presentations) != 1 ||
+		outcome.Presentations[0].Amount != 0 {
+		t.Fatalf("full-health cast = (%t, %+v)", casted, outcome.Presentations)
 	}
 	status, _ := state.PlayerPersistenceStatus(player.PlayerID)
 	if status.Revision != 0 || status.Dirty {
@@ -257,14 +257,17 @@ func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing
 	if !casted {
 		t.Fatal("expected buff spell to cast")
 	}
-	if outcome.SpellResult.BuffEffect == nil {
-		t.Fatal("expected spell result buff effect")
+	if len(outcome.Presentations) != 1 ||
+		outcome.Presentations[0].EventKind != "buff_applied" ||
+		outcome.Presentations[0].ExpiresAtUnix <= beforeCastUnix {
+		t.Fatalf("expected state-free buff presentation, got %+v", outcome.Presentations)
 	}
-	if len(outcome.SpellResult.PlayerActiveEffects) != 1 {
-		t.Fatalf("expected one active player effect, got %+v", outcome.SpellResult.PlayerActiveEffects)
+	if len(outcome.Players) != 1 ||
+		len(outcome.Players[0].Facts.Player.ActiveEffects) != 1 {
+		t.Fatalf("expected one active player effect, got %+v", outcome.Players)
 	}
-	if outcome.SpellResult.PlayerActiveEffects[0].ElementMarkID != string(magic.MarkFire) {
-		t.Fatalf("expected fire active effect, got %+v", outcome.SpellResult.PlayerActiveEffects[0])
+	if outcome.Players[0].Facts.Player.ActiveEffects[0].ElementMarkID != string(magic.MarkFire) {
+		t.Fatalf("expected fire active effect, got %+v", outcome.Players[0].Facts.Player.ActiveEffects[0])
 	}
 
 	playerCopy, ok := state.PlayerCopy(player.PlayerID)
@@ -353,11 +356,12 @@ func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
 				t.Fatal("expected spell to cast")
 			}
 
-			if outcome.SpellResult.Damage != test.expectedDamage {
-				t.Fatalf("expected damage %d, got %d", test.expectedDamage, outcome.SpellResult.Damage)
+			if len(outcome.Presentations) == 0 ||
+				outcome.Presentations[0].Amount != test.expectedDamage {
+				t.Fatalf("expected damage %d, got %+v", test.expectedDamage, outcome.Presentations)
 			}
-			if outcome.SpellResult.ElementMarkID != string(test.element) {
-				t.Fatalf("expected result element %q, got %q", test.element, outcome.SpellResult.ElementMarkID)
+			if outcome.Presentations[0].ElementMarkID != string(test.element) {
+				t.Fatalf("expected result element %q, got %q", test.element, outcome.Presentations[0].ElementMarkID)
 			}
 			if monster.CurrentHP != monster.Stats.MaxHP-test.expectedDamage {
 				t.Fatalf("expected monster hp %d, got %d",
@@ -446,8 +450,8 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 			if !casted {
 				t.Fatal("expected spell to cast")
 			}
-			if !outcome.MonsterStateChanged {
-				t.Fatal("expected monster state to change")
+			if len(outcome.Monsters) != 1 || len(outcome.Presentations) != 2 {
+				t.Fatalf("expected monster state and effect presentation, got %+v", outcome)
 			}
 			if len(monster.ActiveEffects) != 1 {
 				t.Fatalf("expected one active effect, got %+v", monster.ActiveEffects)
@@ -496,8 +500,8 @@ func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
-	if !outcome.MonsterStateChanged {
-		t.Fatal("expected monster state to change")
+	if len(outcome.Monsters) != 1 {
+		t.Fatalf("expected changed monster projection, got %+v", outcome.Monsters)
 	}
 	if monster.Position.X <= 2 {
 		t.Fatalf("expected monster to be pushed away on x axis, got %+v", monster.Position)
@@ -538,26 +542,27 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	state.Monsters[monster.MonsterID] = monster
 
 	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
-	if !result.StateChanged {
-		t.Fatal("expected monster state to change")
+	if len(result.Groups) != 1 {
+		t.Fatalf("expected one changed-monster group, got %+v", result.Groups)
 	}
-	if len(result.Outcomes) != 1 || !result.Outcomes[0].PrivateRefresh ||
-		result.Outcomes[0].SkillLevelChange == nil ||
-		result.Outcomes[0].SkillLevelChange.SkillID != content.SkillIDMagic ||
-		result.Outcomes[0].SkillLevelChange.Level != 2 {
-		t.Fatalf("expected identified Magic level change, got %+v", result.Outcomes)
+	group := result.Groups[0]
+	if len(group.Outcomes) != 1 || !group.Outcomes[0].PrivateRefresh ||
+		group.Outcomes[0].SkillLevelChange == nil ||
+		group.Outcomes[0].SkillLevelChange.SkillID != content.SkillIDMagic ||
+		group.Outcomes[0].SkillLevelChange.Level != 2 {
+		t.Fatalf("expected identified Magic level change, got %+v", group.Outcomes)
 	}
 	if monster.CurrentHP != monster.Stats.MaxHP-8 {
 		t.Fatalf("expected burn to deal 8 damage, got hp=%d", monster.CurrentHP)
 	}
-	if len(result.SpellResults) != 1 {
-		t.Fatalf("expected one burn damage result, got %+v", result.SpellResults)
+	if len(group.Presentations) != 1 {
+		t.Fatalf("expected one burn damage result, got %+v", group.Presentations)
 	}
-	if result.SpellResults[0].SpellID != "weak_burn" {
-		t.Fatalf("expected weak burn spell result, got %+v", result.SpellResults[0])
+	if group.Presentations[0].SpellID != "weak_burn" {
+		t.Fatalf("expected weak burn spell result, got %+v", group.Presentations[0])
 	}
-	if result.SpellResults[0].Damage != 8 {
-		t.Fatalf("expected burn result damage 8, got %+v", result.SpellResults[0])
+	if group.Presentations[0].Amount != 8 {
+		t.Fatalf("expected burn result damage 8, got %+v", group.Presentations[0])
 	}
 	if len(monster.ActiveEffects) != 0 {
 		t.Fatalf("expected expired burn to be removed, got %+v", monster.ActiveEffects)
@@ -593,19 +598,20 @@ func TestProcessMonsterStatusEffectsAppliesElementalDamageModifiersToBurn(t *tes
 	state.Monsters[monster.MonsterID] = monster
 
 	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
-	if !result.StateChanged {
-		t.Fatal("expected monster state to change")
+	if len(result.Groups) != 1 {
+		t.Fatalf("expected one changed-monster group, got %+v", result.Groups)
 	}
 	if monster.CurrentHP != 90 {
 		t.Fatalf("expected fire weakness burn to deal 10 damage, got hp=%d", monster.CurrentHP)
 	}
-	if len(result.SpellResults) != 1 {
-		t.Fatalf("expected one burn damage result, got %+v", result.SpellResults)
+	group := result.Groups[0]
+	if len(group.Presentations) != 1 {
+		t.Fatalf("expected one burn damage result, got %+v", group.Presentations)
 	}
-	if result.SpellResults[0].Damage != 10 {
-		t.Fatalf("expected burn result damage 10, got %+v", result.SpellResults[0])
+	if group.Presentations[0].Amount != 10 {
+		t.Fatalf("expected burn result damage 10, got %+v", group.Presentations[0])
 	}
-	if result.SpellResults[0].ElementMarkID != string(magic.MarkFire) {
-		t.Fatalf("expected burn result element %q, got %+v", magic.MarkFire, result.SpellResults[0])
+	if group.Presentations[0].ElementMarkID != string(magic.MarkFire) {
+		t.Fatalf("expected burn result element %q, got %+v", magic.MarkFire, group.Presentations[0])
 	}
 }

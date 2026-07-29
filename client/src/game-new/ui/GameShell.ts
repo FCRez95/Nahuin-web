@@ -3,10 +3,10 @@ import type {
   LootContainerPayload,
   LocalMonsterRenderState,
   AuthoritativeMonsterState,
-  MonsterStatusEffect,
-  PlayerStatusEffect,
   LocalPlayerState,
-  SpellCreatedMessage
+  SelfPlayerEffect,
+  SpellCreatedMessage,
+  VisibleMonsterEffect
 } from "../../shared/types";
 import {
   CharacterModal,
@@ -337,7 +337,7 @@ export class GameShell {
     this.schedulePlayerEffectRefresh(activeEffects);
   }
 
-  private schedulePlayerEffectRefresh(activeEffects: PlayerStatusEffect[]) {
+  private schedulePlayerEffectRefresh(activeEffects: SelfPlayerEffect[]) {
     this.clearPlayerEffectRefreshTimer();
 
     const now = Date.now();
@@ -390,7 +390,7 @@ export class GameShell {
     this.scheduleTargetEffectRefresh(activeEffects);
   }
 
-  private scheduleTargetEffectRefresh(activeEffects: MonsterStatusEffect[]) {
+  private scheduleTargetEffectRefresh(activeEffects: VisibleMonsterEffect[]) {
     this.clearTargetEffectRefreshTimer();
 
     const now = Date.now();
@@ -522,17 +522,17 @@ function appendSpellStatusStat(parent: HTMLDListElement, label: string, value: s
   parent.append(stat);
 }
 
-function activePlayerEffects(effects: PlayerStatusEffect[]) {
+function activePlayerEffects(effects: SelfPlayerEffect[]) {
   const now = Date.now();
   return effects.filter((effect) => effect.expiresAtUnix <= 0 || effect.expiresAtUnix > now);
 }
 
-function activeMonsterEffects(effects: MonsterStatusEffect[]) {
+function activeMonsterEffects(effects: VisibleMonsterEffect[]) {
   const now = Date.now();
   return effects.filter((effect) => effect.expiresAtUnix <= 0 || effect.expiresAtUnix > now);
 }
 
-function uniqueMonsterEffectTypes(effects: MonsterStatusEffect[]) {
+function uniqueMonsterEffectTypes(effects: VisibleMonsterEffect[]) {
   const effectTypes: string[] = [];
   for (const effect of effects) {
     if (effectTypes.includes(effect.effectType)) {

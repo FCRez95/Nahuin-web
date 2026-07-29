@@ -17,14 +17,6 @@ type AttackResultPayload struct {
 	TargetPosition   world.Position `json:"targetPosition"`
 	Outcome          string         `json:"outcome"`
 	Damage           int            `json:"damage"`
-
-	// Compatibility facts are available to server-side callers and old
-	// behavioral tests, but are deliberately not part of the presentation
-	// wire contract.
-	PlayerID string `json:"-"`
-	Killed   bool   `json:"-"`
-	Dodged   bool   `json:"-"`
-	Blocked  bool   `json:"-"`
 }
 
 type AttackResultMessage struct {
@@ -39,10 +31,6 @@ type MonsterAttackResultPayload struct {
 	PlayerPosition  world.Position `json:"playerPosition"`
 	Outcome         string         `json:"outcome"`
 	Damage          int            `json:"damage"`
-
-	Killed  bool `json:"-"`
-	Dodged  bool `json:"-"`
-	Blocked bool `json:"-"`
 }
 
 type MonsterAttackResultMessage struct {

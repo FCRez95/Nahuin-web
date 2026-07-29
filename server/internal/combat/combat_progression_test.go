@@ -7,6 +7,7 @@ import (
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 )
@@ -44,7 +45,8 @@ func TestPlayerAttackAppliesAtomicWeaponFactsAndIdentifiedLevelChange(t *testing
 		t.Fatalf("expected one attack, got %+v", outcomes)
 	}
 	outcome := outcomes[0]
-	if !outcome.AttackResult.Killed || outcome.AttackResult.Damage <= 0 {
+	if outcome.AttackResult.Outcome != protocol.CombatResultKilled ||
+		outcome.AttackResult.Damage <= 0 {
 		t.Fatalf("expected a damaging kill: %+v", outcome.AttackResult)
 	}
 	if !outcome.PrivateRefresh {
@@ -90,7 +92,8 @@ func TestUnarmedCombatIsLearnedOnlyByPositiveUnarmedDamage(t *testing.T) {
 		outcomes := processPlayerAutoAttacksWithRolls(
 			state, nil, &sequenceRolls{values: []float64{0}},
 		)
-		if len(outcomes) != 1 || !outcomes[0].AttackResult.Dodged {
+		if len(outcomes) != 1 ||
+			outcomes[0].AttackResult.Outcome != protocol.CombatResultDodged {
 			t.Fatalf("expected dodged attack: %+v", outcomes)
 		}
 		if player.Stats.Skills.UnarmedCombat != nil {
@@ -172,7 +175,7 @@ func TestMonsterAttackEmitsExclusiveDefenseFactAndIdentifiedLevelChange(t *testi
 			},
 			rolls: []float64{0},
 			assertKind: func(t *testing.T, outcome MonsterAttackOutcome) {
-				if !outcome.AttackResult.Dodged || outcome.AttackResult.Blocked {
+				if outcome.AttackResult.Outcome != protocol.CombatResultDodged {
 					t.Fatalf("unexpected dodge result: %+v", outcome.AttackResult)
 				}
 			},
@@ -185,7 +188,7 @@ func TestMonsterAttackEmitsExclusiveDefenseFactAndIdentifiedLevelChange(t *testi
 			},
 			rolls: []float64{0.99, 0},
 			assertKind: func(t *testing.T, outcome MonsterAttackOutcome) {
-				if outcome.AttackResult.Dodged || !outcome.AttackResult.Blocked {
+				if outcome.AttackResult.Outcome != protocol.CombatResultBlocked {
 					t.Fatalf("unexpected block result: %+v", outcome.AttackResult)
 				}
 			},
@@ -198,7 +201,7 @@ func TestMonsterAttackEmitsExclusiveDefenseFactAndIdentifiedLevelChange(t *testi
 			},
 			rolls: []float64{0.99, 0.99, 0.99},
 			assertKind: func(t *testing.T, outcome MonsterAttackOutcome) {
-				if outcome.AttackResult.Dodged || outcome.AttackResult.Blocked ||
+				if outcome.AttackResult.Outcome != protocol.CombatResultHit ||
 					outcome.AttackResult.Damage <= 0 {
 					t.Fatalf("unexpected connected result: %+v", outcome.AttackResult)
 				}
@@ -264,7 +267,7 @@ func TestConnectedZeroDamageAttackStillAdvancesShieldLesson(t *testing.T) {
 		state, registry, &sequenceRolls{values: []float64{0.99, 0.99, 0}},
 	)
 	if len(outcomes) != 1 || outcomes[0].AttackResult.Damage != 0 ||
-		outcomes[0].AttackResult.Dodged || outcomes[0].AttackResult.Blocked {
+		outcomes[0].AttackResult.Outcome != protocol.CombatResultNoDamage {
 		t.Fatalf("expected connected zero-damage attack: %+v", outcomes)
 	}
 	if len(outcomes[0].QuestApplications) != 1 ||

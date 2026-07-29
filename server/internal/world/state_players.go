@@ -63,8 +63,6 @@ type SpellCreationStartResult struct {
 	CharacterMagic    magic.CharacterMagicState
 	MagicLevel        int
 	ManaSpent         int
-	CurrentHP         int
-	CurrentMana       int
 	NextSpellCastUnix int64
 }
 
@@ -75,17 +73,12 @@ type SpellCreationFailureResult struct {
 	RealtimeFacts    PlayerRealtimeFacts
 	HasRealtimeFacts bool
 	PublishPublic    bool
-	CurrentHP        int
-	CurrentMana      int
-	BacklashDamage   int
 	AppliedDamage    int
 	PlayerKilled     bool
 }
 
 type SpellCreationSuccessResult struct {
 	PlayerFound       bool
-	CurrentHP         int
-	CurrentMana       int
 	NextSpellCastUnix int64
 }
 
@@ -558,8 +551,6 @@ func (s *State) BeginPlayerSpellCreation(
 		return SpellCreationStartResult{
 			PlayerFound:       true,
 			CooldownActive:    true,
-			CurrentHP:         player.CurrentHP,
-			CurrentMana:       player.CurrentMana,
 			NextSpellCastUnix: player.NextSpellCastUnix,
 		}
 	}
@@ -594,8 +585,6 @@ func (s *State) BeginPlayerSpellCreation(
 		CharacterMagic:    characterMagic,
 		MagicLevel:        magicLevel,
 		ManaSpent:         manaSpent,
-		CurrentHP:         player.CurrentHP,
-		CurrentMana:       player.CurrentMana,
 		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
 	if manaSpent > 0 && len(itemRegistries) > 0 && itemRegistries[0] != nil {
@@ -643,9 +632,6 @@ func (s *State) FailPlayerSpellCreation(
 		MutationTimeUnix: now,
 		ZoneID:           player.ZoneID,
 		PublishPublic:    wasAlive != (player.CurrentHP > 0),
-		CurrentHP:        player.CurrentHP,
-		CurrentMana:      player.CurrentMana,
-		BacklashDamage:   backlashDamage,
 		AppliedDamage:    previousHP - player.CurrentHP,
 		PlayerKilled:     player.CurrentHP <= 0,
 	}
@@ -671,8 +657,6 @@ func (s *State) CompletePlayerSpellCreation(
 	player.PreparedSpell = &preparedSpell
 	return SpellCreationSuccessResult{
 		PlayerFound:       true,
-		CurrentHP:         player.CurrentHP,
-		CurrentMana:       player.CurrentMana,
 		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
 }

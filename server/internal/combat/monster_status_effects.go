@@ -12,11 +12,10 @@ import (
 )
 
 type MonsterStatusEffectOutcome struct {
-	PlayerID             string
-	PrivateRefresh       bool
-	CharacterLeveledUp   bool
-	SkillLevelChange     *character.SkillLevelChange
-	CreatedLootContainer *world.LootContainer
+	PlayerID           string
+	PrivateRefresh     bool
+	CharacterLeveledUp bool
+	SkillLevelChange   *character.SkillLevelChange
 }
 
 type MonsterStatusEffectGroup struct {
@@ -30,10 +29,7 @@ type MonsterStatusEffectGroup struct {
 }
 
 type MonsterStatusEffectsResult struct {
-	StateChanged bool
-	Outcomes     []MonsterStatusEffectOutcome
-	SpellResults []protocol.SpellResultPayload
-	Groups       []MonsterStatusEffectGroup
+	Groups []MonsterStatusEffectGroup
 }
 
 func ProcessMonsterStatusEffects(
@@ -52,22 +48,22 @@ func ProcessMonsterStatusEffects(
 			continue
 		}
 
-		changed, outcomes, spellResults := processSingleMonsterStatusEffectsLocked(state, monster, now, items)
+		changed, outcomes, spellResults, createdLoot := processSingleMonsterStatusEffectsLocked(
+			state,
+			monster,
+			now,
+			items,
+		)
 		if changed {
-			result.StateChanged = true
-			for index := range outcomes {
-				if outcomes[index].CreatedLootContainer == nil {
-					continue
-				}
-				detachedLoot := world.DetachLootContainer(outcomes[index].CreatedLootContainer)
-				outcomes[index].CreatedLootContainer = &detachedLoot
-			}
 			group := MonsterStatusEffectGroup{
 				MutationTimeUnix: now,
 				ZoneID:           monster.ZoneID,
 				Monster:          world.DetachRuntimeMonster(monster),
 				Presentations:    append([]protocol.SpellResultPayload(nil), spellResults...),
 				Outcomes:         outcomes,
+			}
+			if createdLoot != nil {
+				group.Loot = append(group.Loot, world.DetachLootContainer(createdLoot))
 			}
 			for index := range group.Outcomes {
 				if group.Outcomes[index].CharacterLeveledUp {
@@ -79,17 +75,9 @@ func ProcessMonsterStatusEffects(
 						})
 					}
 				}
-				if group.Outcomes[index].CreatedLootContainer == nil {
-					continue
-				}
-				detachedLoot := *group.Outcomes[index].CreatedLootContainer
-				group.Loot = append(group.Loot, detachedLoot)
-				group.Outcomes[index].CreatedLootContainer = &group.Loot[len(group.Loot)-1]
 			}
 			result.Groups = append(result.Groups, group)
 		}
-		result.Outcomes = append(result.Outcomes, outcomes...)
-		result.SpellResults = append(result.SpellResults, spellResults...)
 		damageByPlayer := statusEffectDamageByPlayer(monster, spellResults)
 		for playerID, damage := range damageByPlayer {
 			player := state.Players[playerID]
@@ -117,8 +105,8 @@ func statusEffectDamageByPlayer(
 ) map[string]int {
 	damageByPlayer := map[string]int{}
 	for _, result := range results {
-		if result.TargetID == monster.MonsterID && result.Damage > 0 {
-			damageByPlayer[result.PlayerID] += result.Damage
+		if result.TargetID == monster.MonsterID && result.Amount > 0 {
+			damageByPlayer[result.SourceID] += result.Amount
 		}
 	}
 	return damageByPlayer
@@ -192,9 +180,9 @@ func processSingleMonsterStatusEffectsLocked(
 	monster *world.RuntimeMonster,
 	now int64,
 	items *content.ItemRegistry,
-) (bool, []MonsterStatusEffectOutcome, []protocol.SpellResultPayload) {
+) (bool, []MonsterStatusEffectOutcome, []protocol.SpellResultPayload, *world.LootContainer) {
 	if len(monster.ActiveEffects) == 0 {
-		return false, nil, nil
+		return false, nil, nil, nil
 	}
 
 	activeEffects := make([]world.MonsterStatusEffect, 0, len(monster.ActiveEffects))
@@ -235,6 +223,7 @@ func processSingleMonsterStatusEffectsLocked(
 	outcomes := buildStatusEffectDamageOutcomesLocked(state, monster, damageByPlayer)
 	spellResults := buildStatusEffectSpellResults(state, monster, damageByPlayer, damageElementByPlayer)
 
+	var createdLootContainer *world.LootContainer
 	if monster.CurrentHP <= 0 {
 		changed = true
 		monster.CurrentHP = 0
@@ -251,21 +240,20 @@ func processSingleMonsterStatusEffectsLocked(
 					&player.CharacterLevel,
 					monster.Stats.ExperienceReward,
 				)
-				createdLootContainer := createLootContainerForMonsterLocked(state, player, monster, items)
+				createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, items)
 				outcome := outcomeForPlayer(&outcomes, killPlayerID)
 				outcome.PrivateRefresh = outcome.PrivateRefresh ||
 					monster.Stats.ExperienceReward > 0
 				outcome.CharacterLeveledUp = outcome.CharacterLeveledUp || characterLeveledUp
-				outcome.CreatedLootContainer = createdLootContainer
 			}
 		}
 
 		clearSelectedTargetForMonsterLocked(state, monster.MonsterID)
-		return changed, outcomes, spellResults
+		return changed, outcomes, spellResults, createdLootContainer
 	}
 
 	monster.ActiveEffects = activeEffects
-	return changed, outcomes, spellResults
+	return changed, outcomes, spellResults, nil
 }
 
 func tickBurnDamage(effect *world.MonsterStatusEffect, now int64, monster *world.RuntimeMonster) int {
@@ -350,35 +338,23 @@ func buildStatusEffectSpellResults(
 			sourcePosition = player.Position
 		}
 		results = append(results, protocol.SpellResultPayload{
-			EventKind:        "effect_tick",
-			SourceID:         playerID,
-			SourceKind:       "player",
-			TargetID:         monster.MonsterID,
-			TargetKind:       "monster",
-			SourcePosition:   sourcePosition,
-			TargetPosition:   monster.Position,
-			SpellID:          "weak_burn",
-			DisplayName:      "Weak Burn",
-			ElementMarkID:    damageElementByPlayer[playerID],
-			EffectType:       "burn",
-			Amount:           damage,
-			Killed:           monster.CurrentHP <= 0,
-			PlayerID:         playerID,
-			Damage:           damage,
-			MonsterCurrentHP: nonNegativeHP(monster.CurrentHP),
-			MonsterMaxHP:     monster.Stats.MaxHP,
+			EventKind:      "effect_tick",
+			SourceID:       playerID,
+			SourceKind:     "player",
+			TargetID:       monster.MonsterID,
+			TargetKind:     "monster",
+			SourcePosition: sourcePosition,
+			TargetPosition: monster.Position,
+			SpellID:        "weak_burn",
+			DisplayName:    "Weak Burn",
+			ElementMarkID:  damageElementByPlayer[playerID],
+			EffectType:     "burn",
+			Amount:         damage,
+			Killed:         monster.CurrentHP <= 0,
 		})
 	}
 
 	return results
-}
-
-func nonNegativeHP(currentHP int) int {
-	if currentHP < 0 {
-		return 0
-	}
-
-	return currentHP
 }
 
 func outcomeForPlayer(outcomes *[]MonsterStatusEffectOutcome, playerID string) *MonsterStatusEffectOutcome {

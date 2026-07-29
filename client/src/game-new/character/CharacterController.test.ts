@@ -4,8 +4,7 @@ import type {
   CharacterSummaryResponse,
   ItemActionFailedMessage,
   ItemActionSucceededMessage,
-  ItemDefinition,
-  PlayerSnapshot
+  ItemDefinition
 } from "../../shared/types";
 import type { GameShell } from "../ui/GameShell";
 import type { CharacterModalState } from "../ui/CharacterModal";
@@ -61,29 +60,8 @@ function summary(quantity = 2, currentHp = 50): CharacterSummaryResponse {
   };
 }
 
-function player(currentHp = 50): PlayerSnapshot {
-  return {
-    playerId: "local",
-    name: "Local",
-    zoneId: "rookguard_zone2",
-    position: { x: 10, y: 10 },
-    currentHp,
-    currentMana: 20,
-    characterLevel: { level: 1, currentExperience: 0, experienceToNext: 100 },
-    stats: {
-      maxHp: 100,
-      maxMana: 20,
-      baseAttackPower: 1,
-      baseAttackInterval: 1,
-      baseAttackRange: 1,
-      baseMovementSpeed: 1,
-      baseDodgeChance: 0,
-      baseBlockChance: 0,
-      baseDefense: 0,
-      hpRegen: 0,
-      manaRegen: 0
-    }
-  };
+function player() {
+  return { playerId: "local" };
 }
 
 function success(

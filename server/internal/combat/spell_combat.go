@@ -23,12 +23,8 @@ type SpellCastOutcome struct {
 	Loot              []world.LootContainer
 	PrivateRefresh    bool
 
-	// Compatibility fields for existing server-side behavioral tests.
-	SpellResult          protocol.SpellResultPayload
-	CharacterLeveledUp   bool
-	SkillLevelChange     *character.SkillLevelChange
-	CreatedLootContainer *world.LootContainer
-	MonsterStateChanged  bool
+	CharacterLeveledUp bool
+	SkillLevelChange   *character.SkillLevelChange
 }
 
 func ProcessPreparedSpellCast(
@@ -60,7 +56,7 @@ func ProcessPreparedSpellCast(
 			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		}
 		outcome := processPreparedHealSpellCastLocked(player, spell, now, items)
-		if outcome.SpellResult.Healing > 0 {
+		if outcome.PrivateRefresh {
 			state.AdvancePlayerPersistenceRevisionLocked(player)
 		}
 		return outcome, true
@@ -147,23 +143,18 @@ func ProcessPreparedSpellCast(
 
 	killed := monster.State == world.MonsterStateDead
 	presentation := protocol.SpellResultPayload{
-		EventKind:         "damage",
-		SourceID:          player.PlayerID,
-		SourceKind:        "player",
-		TargetID:          monster.MonsterID,
-		TargetKind:        "monster",
-		SourcePosition:    player.Position,
-		TargetPosition:    monster.Position,
-		SpellID:           spell.SpellID,
-		DisplayName:       spell.DisplayName,
-		ElementMarkID:     preparedSpellElementID(spell),
-		Amount:            damage,
-		Killed:            killed,
-		PlayerID:          player.PlayerID,
-		Damage:            damage,
-		MonsterCurrentHP:  monster.CurrentHP,
-		MonsterMaxHP:      monster.Stats.MaxHP,
-		NextSpellCastUnix: nextSpellCastUnix,
+		EventKind:      "damage",
+		SourceID:       player.PlayerID,
+		SourceKind:     "player",
+		TargetID:       monster.MonsterID,
+		TargetKind:     "monster",
+		SourcePosition: player.Position,
+		TargetPosition: monster.Position,
+		SpellID:        spell.SpellID,
+		DisplayName:    spell.DisplayName,
+		ElementMarkID:  preparedSpellElementID(spell),
+		Amount:         damage,
+		Killed:         killed,
 	}
 	presentations := []protocol.SpellResultPayload{presentation}
 	if monsterStateChanged && spell.ElementalEffect != nil {
@@ -180,21 +171,18 @@ func ProcessPreparedSpellCast(
 			ElementMarkID:  preparedSpellElementID(spell),
 			EffectType:     string(spell.ElementalEffect.EffectType),
 			ExpiresAtUnix:  now + durationToMilliseconds(spell.ElementalEffect.DurationSeconds),
-			PlayerID:       player.PlayerID,
 		})
 	}
 
 	outcome := SpellCastOutcome{
-		MutationTimeUnix:    now,
-		ZoneID:              player.ZoneID,
-		PlayerID:            player.PlayerID,
-		SpellID:             spell.SpellID,
-		NextSpellCastUnix:   nextSpellCastUnix,
-		Presentations:       presentations,
-		SpellResult:         presentation,
-		CharacterLeveledUp:  characterLeveledUp,
-		SkillLevelChange:    skillLevelChange,
-		MonsterStateChanged: monsterStateChanged,
+		MutationTimeUnix:   now,
+		ZoneID:             player.ZoneID,
+		PlayerID:           player.PlayerID,
+		SpellID:            spell.SpellID,
+		NextSpellCastUnix:  nextSpellCastUnix,
+		Presentations:      presentations,
+		CharacterLeveledUp: characterLeveledUp,
+		SkillLevelChange:   skillLevelChange,
 		PrivateRefresh: (damage > 0 &&
 			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
 			(killed && monster.Stats.ExperienceReward > 0),
@@ -212,7 +200,6 @@ func ProcessPreparedSpellCast(
 	if createdLootContainer != nil {
 		detachedLoot := world.DetachLootContainer(createdLootContainer)
 		outcome.Loot = append(outcome.Loot, detachedLoot)
-		outcome.CreatedLootContainer = &detachedLoot
 	}
 	return outcome, true
 }
@@ -262,27 +249,7 @@ func processPreparedHealSpellCastLocked(
 			DisplayName:    spell.DisplayName,
 			ElementMarkID:  preparedSpellElementID(spell),
 			Amount:         healing,
-			PlayerID:       player.PlayerID,
-			Healing:        healing,
 		}},
-		SpellResult: protocol.SpellResultPayload{
-			EventKind:         "healing",
-			SourceID:          player.PlayerID,
-			SourceKind:        "player",
-			TargetID:          player.PlayerID,
-			TargetKind:        "player",
-			SourcePosition:    player.Position,
-			TargetPosition:    player.Position,
-			SpellID:           spell.SpellID,
-			DisplayName:       spell.DisplayName,
-			ElementMarkID:     preparedSpellElementID(spell),
-			Amount:            healing,
-			PlayerID:          player.PlayerID,
-			Healing:           healing,
-			PlayerCurrentHP:   player.CurrentHP,
-			PlayerMaxHP:       playerMaxHP,
-			NextSpellCastUnix: nextSpellCastUnix,
-		},
 		SkillLevelChange: skillLevelChange,
 		PrivateRefresh:   healing > 0,
 	}
@@ -327,21 +294,17 @@ func processPreparedBuffSpellCastLocked(
 	}
 
 	presentation := protocol.SpellResultPayload{
-		EventKind:           "buff_applied",
-		SourceID:            player.PlayerID,
-		SourceKind:          "player",
-		TargetID:            player.PlayerID,
-		TargetKind:          "player",
-		SourcePosition:      player.Position,
-		TargetPosition:      player.Position,
-		SpellID:             spell.SpellID,
-		DisplayName:         spell.DisplayName,
-		ElementMarkID:       preparedSpellElementID(spell),
-		EffectType:          "buff",
-		PlayerID:            player.PlayerID,
-		PlayerActiveEffects: protocol.BuildPlayerStatusEffectSummary(player.ActiveEffects),
-		BuffEffect:          protocol.BuildSpellBuffEffectPayload(spell.BuffEffect),
-		NextSpellCastUnix:   nextSpellCastUnix,
+		EventKind:      "buff_applied",
+		SourceID:       player.PlayerID,
+		SourceKind:     "player",
+		TargetID:       player.PlayerID,
+		TargetKind:     "player",
+		SourcePosition: player.Position,
+		TargetPosition: player.Position,
+		SpellID:        spell.SpellID,
+		DisplayName:    spell.DisplayName,
+		ElementMarkID:  preparedSpellElementID(spell),
+		EffectType:     "buff",
 	}
 	if spell.BuffEffect != nil {
 		presentation.ExpiresAtUnix = now + durationToMilliseconds(spell.BuffEffect.DurationSeconds)
@@ -352,7 +315,6 @@ func processPreparedBuffSpellCastLocked(
 		PlayerID:          player.PlayerID,
 		SpellID:           spell.SpellID,
 		NextSpellCastUnix: nextSpellCastUnix,
-		SpellResult:       presentation,
 		SkillLevelChange:  skillLevelChange,
 		PrivateRefresh:    appliedBuff,
 	}

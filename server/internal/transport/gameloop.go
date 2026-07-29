@@ -147,17 +147,17 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					)
 				}
 
-				s.sendLevelUpNotificationsAlreadyHeld(outcome.AttackResult.PlayerID,
+				s.sendLevelUpNotificationsAlreadyHeld(outcome.AttackResult.AttackerID,
 					characterLevelFromPublications(
 						outcome.Players,
-						outcome.AttackResult.PlayerID,
+						outcome.AttackResult.AttackerID,
 						outcome.CharacterLeveledUp,
 					),
 					outcome.SkillLevelChange,
 				)
 				if outcome.PrivateRefresh {
 					s.enqueueJSONToPlayerAlreadyHeld(
-						outcome.AttackResult.PlayerID,
+						outcome.AttackResult.AttackerID,
 						protocol.Message{Type: "character_refresh_required"},
 					)
 				}
