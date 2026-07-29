@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -50,8 +49,7 @@ type Client struct {
 	routeState          clientRouteState
 	routeZoneID         string
 	routeGeneration     uint64
-	bootstrapFrames     []reservedFrame
-	bootstrapBytes      int
+	bootstrapOutbox     *outbox
 
 	deliveryMu      sync.Mutex
 	outbox          *outbox
@@ -65,6 +63,8 @@ type Client struct {
 	activeWriteStop context.CancelFunc
 	deliveryMetrics *deliveryMetrics
 	pendingBudget   clientPendingBudget
+
+	deliveryAdmissionSequence atomic.Uint64
 }
 
 type Server struct {
@@ -250,7 +250,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 	s.clientsMu.Lock()
 	playerID := client.PlayerID
 	delete(s.clients, client)
-	bootstrapFrames := invalidateClientRouteLocked(client)
+	bootstrapOutbox := invalidateClientRouteLocked(client)
 
 	wasActive := false
 	if playerID != "" && s.playerClients[playerID] == client {
@@ -260,7 +260,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
-	releaseReservedFrames(bootstrapFrames)
+	releaseBootstrapOutbox(bootstrapOutbox)
 
 	// Recipient visibility is removed before sealing, so no later producer can
 	// discover this client through the server maps.
@@ -278,12 +278,42 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 }
 
 func (s *Server) EnqueueJSON(client *Client, message any) error {
-	payload, err := json.Marshal(message)
+	prepared, err := prepareDelivery(
+		message,
+		deliveryIntentDefault,
+		s.deliveryConfig,
+	)
 	if err != nil {
-		return fmt.Errorf("encode outbound message: %w", err)
+		return err
 	}
+	if client == nil {
+		return ErrClientDeliveryNotInitialized
+	}
+	s.clientsMu.RLock()
+	route := deliveryRouteContext{
+		state:      client.routeState,
+		generation: client.routeGeneration,
+		zoneID:     client.routeZoneID,
+		playerID:   client.PlayerID,
+	}
+	s.clientsMu.RUnlock()
+	client.deliveryMu.Lock()
+	target := client.outbox
+	client.deliveryMu.Unlock()
 
-	return s.enqueueEncoded(client, payload)
+	s.deliveryMetrics.recordEnqueueAttempt()
+	err = s.admitPreparedToOutbox(
+		client,
+		target,
+		prepared,
+		route,
+		time.Now(),
+	)
+	s.deliveryMetrics.recordEnqueueResult(err)
+	if err != nil {
+		s.terminalizeDeliveryAdmission(client, err)
+	}
+	return err
 }
 
 func (s *Server) enqueueEncoded(client *Client, payload []byte) error {
@@ -373,10 +403,10 @@ func (s *Server) ReleaseClientPlayerID(client *Client) {
 	if client.PlayerID != "" && s.playerClients[client.PlayerID] == client {
 		delete(s.playerClients, client.PlayerID)
 	}
-	bootstrapFrames := invalidateClientRouteLocked(client)
+	bootstrapOutbox := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
-	releaseReservedFrames(bootstrapFrames)
+	releaseBootstrapOutbox(bootstrapOutbox)
 }
 
 func clearClientPersistenceBinding(client *Client) {

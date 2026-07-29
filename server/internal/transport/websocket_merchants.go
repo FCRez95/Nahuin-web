@@ -70,9 +70,10 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 			"merchant trade result invariant",
 		)
 	}
-	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-		Type: "character_refresh_required",
-	})
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
 	inventory, err := protocol.BuildInventorySummary(s.Content.Items(), result.Inventory)
 	if err != nil {
 		log.Printf("merchant_trade_committed_projection_invariant: %v", err)

@@ -1,7 +1,6 @@
 package transport
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -34,25 +33,56 @@ type clientRouteSnapshot struct {
 	suspensionGeneration uint64
 }
 
+type deliveryRouteContext struct {
+	state      clientRouteState
+	generation uint64
+	zoneID     string
+	playerID   string
+}
+
+type semanticDeliveryRecipient struct {
+	client *Client
+	target *outbox
+	route  deliveryRouteContext
+}
+
 func (s *Server) beginClientRouteBootstrap(
 	client *Client,
 	zoneID string,
 ) (uint64, bool) {
+	if client == nil {
+		return 0, false
+	}
+	client.deliveryMu.Lock()
+	activeOutbox := client.outbox
+	client.deliveryMu.Unlock()
+	if activeOutbox == nil {
+		return 0, false
+	}
+	bootstrapOutbox, err := newSemanticOutbox(
+		activeOutbox.limits,
+		activeOutbox.semantic,
+	)
+	if err != nil {
+		return 0, false
+	}
+	bootstrapOutbox.owner = client
+
 	s.clientsMu.Lock()
 	defer s.clientsMu.Unlock()
-	if client == nil || zoneID == "" {
+	if zoneID == "" {
 		return 0, false
 	}
 	if _, registered := s.clients[client]; !registered ||
 		client.PlayerID == "" ||
 		client.routeState != clientRouteInactive ||
-		len(client.bootstrapFrames) != 0 ||
+		client.bootstrapOutbox != nil ||
 		!advanceClientRouteGenerationLocked(client) {
 		return 0, false
 	}
 	client.routeState = clientRouteBootstrapping
 	client.routeZoneID = zoneID
-	client.bootstrapBytes = 0
+	client.bootstrapOutbox = bootstrapOutbox
 	return client.routeGeneration, true
 }
 
@@ -94,7 +124,7 @@ func (s *Server) restoreClientRoute(
 		client.PlayerID != route.playerID ||
 		client.routeState != clientRouteInactive ||
 		client.routeGeneration != route.suspensionGeneration ||
-		len(client.bootstrapFrames) != 0 {
+		client.bootstrapOutbox != nil {
 		return false
 	}
 	client.routeState = route.state
@@ -107,15 +137,16 @@ func (s *Server) admitSnapshotDrainBootstrapAndActivate(
 	generation uint64,
 	snapshot protocol.WorldSnapshotMessage,
 ) error {
-	payload, err := json.Marshal(snapshot)
+	prepared, err := prepareDelivery(
+		snapshot,
+		deliveryIntentDefault,
+		s.deliveryConfig,
+	)
 	if err != nil {
 		s.terminalizeClientRoute(
 			client,
-			fmt.Errorf("encode world snapshot: %w", err),
+			fmt.Errorf("prepare world snapshot: %w", err),
 		)
-		return err
-	}
-	if err := s.enqueueEncoded(client, payload); err != nil {
 		return err
 	}
 
@@ -134,32 +165,37 @@ func (s *Server) admitSnapshotDrainBootstrapAndActivate(
 		s.terminalizeClientRoute(client, err)
 		return err
 	}
-	frames := client.bootstrapFrames
-	client.bootstrapFrames = nil
-	client.bootstrapBytes = 0
+	route := deliveryRouteContext{
+		state:      client.routeState,
+		generation: client.routeGeneration,
+		zoneID:     client.routeZoneID,
+		playerID:   client.PlayerID,
+	}
+	bootstrapOutbox := client.bootstrapOutbox
 	s.clientsMu.Unlock()
 
-	for index, frame := range frames {
-		client.deliveryMu.Lock()
-		outbox := client.outbox
-		client.deliveryMu.Unlock()
-		if outbox == nil {
-			releaseReservedFrames(frames[index:])
-			err := ErrClientDeliveryNotInitialized
-			s.terminalizeClientRoute(client, err)
-			return err
-		}
-		if err := outbox.TryEnqueueReserved(frame); err != nil {
-			releaseReservedFrames(frames[index:])
-			client.AbortDelivery(
-				err,
-				websocket.StatusInternalError,
-				deliveryFailedCloseReason,
-			)
-			s.stopClientReader(client)
-			s.invalidateClientRoute(client)
-			return err
-		}
+	client.deliveryMu.Lock()
+	activeOutbox := client.outbox
+	client.deliveryMu.Unlock()
+	if activeOutbox == nil || bootstrapOutbox == nil {
+		err := ErrClientDeliveryNotInitialized
+		s.terminalizeClientRoute(client, err)
+		return err
+	}
+
+	activeOutbox.PurgeReplaceableOutside(deliveryScope{
+		RouteGeneration: generation,
+		ZoneID:          route.zoneID,
+	})
+	if err := s.admitPreparedToOutbox(
+		client,
+		activeOutbox,
+		prepared,
+		route,
+		time.Now(),
+	); err != nil {
+		s.terminalizeClientRoute(client, err)
+		return err
 	}
 
 	s.clientsMu.Lock()
@@ -168,15 +204,42 @@ func (s *Server) admitSnapshotDrainBootstrapAndActivate(
 		client,
 		generation,
 		clientRouteBootstrapping,
-	) && len(client.bootstrapFrames) == 0
+	) && client.bootstrapOutbox == bootstrapOutbox
+	if !valid {
+		s.clientsMu.Unlock()
+		s.terminalizeClientRoute(client, ErrClientRouteStale)
+		return ErrClientRouteStale
+	}
+	client.bootstrapOutbox = nil
+	s.clientsMu.Unlock()
+
+	candidates, err := bootstrapOutbox.DrainForTransfer(generation)
+	if err != nil {
+		s.terminalizeClientRoute(client, err)
+		return err
+	}
+	if _, err := activeOutbox.TryAdmitBatch(candidates); err != nil {
+		s.terminalizeClientRoute(client, err)
+		return err
+	}
+
+	s.clientsMu.Lock()
+	valid = clientRouteMatchesLocked(
+		s,
+		client,
+		generation,
+		clientRouteBootstrapping,
+	) && client.bootstrapOutbox == nil
 	if valid {
 		client.routeState = clientRouteActive
-		s.clientsMu.Unlock()
-		return nil
 	}
 	s.clientsMu.Unlock()
-	s.terminalizeClientRoute(client, ErrClientRouteStale)
-	return ErrClientRouteStale
+	if !valid {
+		s.terminalizeClientRoute(client, ErrClientRouteStale)
+		return ErrClientRouteStale
+	}
+	activeOutbox.FinalizeRouteBarrier(generation)
+	return nil
 }
 
 func clientRouteMatchesLocked(
@@ -198,22 +261,21 @@ func clientRouteMatchesLocked(
 
 func (s *Server) invalidateClientRoute(client *Client) {
 	s.clientsMu.Lock()
-	frames := invalidateClientRouteLocked(client)
+	bootstrapOutbox := invalidateClientRouteLocked(client)
 	s.clientsMu.Unlock()
-	releaseReservedFrames(frames)
+	releaseBootstrapOutbox(bootstrapOutbox)
 }
 
-func invalidateClientRouteLocked(client *Client) []reservedFrame {
+func invalidateClientRouteLocked(client *Client) *outbox {
 	if client == nil {
 		return nil
 	}
 	_ = advanceClientRouteGenerationLocked(client)
 	client.routeState = clientRouteInactive
 	client.routeZoneID = ""
-	frames := client.bootstrapFrames
-	client.bootstrapFrames = nil
-	client.bootstrapBytes = 0
-	return frames
+	bootstrapOutbox := client.bootstrapOutbox
+	client.bootstrapOutbox = nil
+	return bootstrapOutbox
 }
 
 func advanceClientRouteGenerationLocked(client *Client) bool {
@@ -224,9 +286,9 @@ func advanceClientRouteGenerationLocked(client *Client) bool {
 	return true
 }
 
-func releaseReservedFrames(frames []reservedFrame) {
-	for _, frame := range frames {
-		releaseReservedFrame(frame)
+func releaseBootstrapOutbox(bootstrapOutbox *outbox) {
+	if bootstrapOutbox != nil {
+		bootstrapOutbox.Abort(ErrClientRouteUnavailable)
 	}
 }
 
@@ -246,6 +308,7 @@ func (s *Server) terminalizeClientRoute(client *Client, cause error) {
 func (s *Server) broadcastJSONAlreadyHeld(message any) {
 	s.publishGameplayJSONAlreadyHeld(
 		message,
+		deliveryIntentDefault,
 		"broadcast",
 		func(*Client) bool { return true },
 	)
@@ -262,6 +325,7 @@ func (s *Server) broadcastJSONToZoneExceptAlreadyHeld(
 ) {
 	s.publishGameplayJSONAlreadyHeld(
 		message,
+		deliveryIntentDefault,
 		"zone broadcast",
 		func(client *Client) bool {
 			return client.routeZoneID == zoneID &&
@@ -273,6 +337,7 @@ func (s *Server) broadcastJSONToZoneExceptAlreadyHeld(
 func (s *Server) enqueueJSONToPlayerAlreadyHeld(playerID string, message any) {
 	s.publishGameplayJSONAlreadyHeld(
 		message,
+		deliveryIntentDefault,
 		"player delivery",
 		func(client *Client) bool {
 			return client.PlayerID == playerID
@@ -282,22 +347,22 @@ func (s *Server) enqueueJSONToPlayerAlreadyHeld(playerID string, message any) {
 
 func (s *Server) publishGameplayJSONAlreadyHeld(
 	message any,
+	intent deliveryIntent,
 	logDescription string,
 	match func(*Client) bool,
 ) {
-	payload, err := json.Marshal(message)
+	prepared, err := prepareDelivery(
+		message,
+		intent,
+		s.deliveryConfig,
+	)
 	if err != nil {
-		log.Printf("%s encode error: %v", logDescription, err)
+		log.Printf("%s preparation error: %v", logDescription, err)
 		return
 	}
 
 	admittedAt := time.Now()
-	activeClients := make([]*Client, 0)
-	type failedBootstrap struct {
-		client *Client
-		err    error
-	}
-	failures := make([]failedBootstrap, 0)
+	recipients := make([]semanticDeliveryRecipient, 0)
 
 	s.clientsMu.Lock()
 	for client := range s.clients {
@@ -306,39 +371,187 @@ func (s *Server) publishGameplayJSONAlreadyHeld(
 		}
 		switch client.routeState {
 		case clientRouteActive:
-			activeClients = append(activeClients, client)
+			recipients = append(recipients, semanticDeliveryRecipient{
+				client: client,
+				target: client.outbox,
+				route: deliveryRouteContext{
+					state:      client.routeState,
+					generation: client.routeGeneration,
+					zoneID:     client.routeZoneID,
+					playerID:   client.PlayerID,
+				},
+			})
 		case clientRouteBootstrapping:
-			s.deliveryMetrics.recordEnqueueAttempt()
-			frame, reserveErr := client.reserveFreshFrame(payload, admittedAt)
-			if reserveErr != nil {
-				s.deliveryMetrics.recordEnqueueResult(reserveErr)
-				failures = append(failures, failedBootstrap{
-					client: client,
-					err:    reserveErr,
-				})
-				continue
-			}
-			client.bootstrapFrames = append(client.bootstrapFrames, frame)
-			client.bootstrapBytes += len(payload)
-			s.deliveryMetrics.recordEnqueueResult(nil)
+			recipients = append(recipients, semanticDeliveryRecipient{
+				client: client,
+				target: client.bootstrapOutbox,
+				route: deliveryRouteContext{
+					state:      client.routeState,
+					generation: client.routeGeneration,
+					zoneID:     client.routeZoneID,
+					playerID:   client.PlayerID,
+				},
+			})
 		}
 	}
 	s.clientsMu.Unlock()
 
-	for _, client := range activeClients {
-		if err := s.enqueueEncoded(client, payload); err != nil {
+	for _, recipient := range recipients {
+		s.deliveryMetrics.recordEnqueueAttempt()
+		err := s.admitPreparedToOutbox(
+			recipient.client,
+			recipient.target,
+			prepared,
+			recipient.route,
+			admittedAt,
+		)
+		s.deliveryMetrics.recordEnqueueResult(err)
+		if err != nil {
 			log.Printf("%s enqueue rejected: %v", logDescription, err)
+			s.terminalizeDeliveryAdmission(recipient.client, err)
 		}
 	}
-	for _, failure := range failures {
-		err := errors.Join(ErrOutboxAborted, failure.err)
-		failure.client.AbortDelivery(
-			err,
-			websocket.StatusPolicyViolation,
-			clientTooSlowCloseReason,
-		)
-		s.stopClientReader(failure.client)
-		s.invalidateClientRoute(failure.client)
-		log.Printf("%s bootstrap admission rejected: %v", logDescription, err)
+}
+
+func (s *Server) admitPreparedToOutbox(
+	client *Client,
+	target *outbox,
+	prepared preparedDelivery,
+	route deliveryRouteContext,
+	admittedAt time.Time,
+) error {
+	if client == nil || target == nil {
+		return ErrClientDeliveryNotInitialized
 	}
+	candidates, err := deliveryCandidatesForRoute(
+		prepared,
+		route,
+		admittedAt,
+	)
+	if err != nil {
+		return err
+	}
+	_, err = target.TryAdmitBatch(candidates)
+	return err
+}
+
+func deliveryCandidatesForRoute(
+	prepared preparedDelivery,
+	route deliveryRouteContext,
+	admittedAt time.Time,
+) ([]deliveryCandidate, error) {
+	candidates := make(
+		[]deliveryCandidate,
+		0,
+		len(prepared.Projections),
+	)
+	routeScope := deliveryScope{
+		RouteGeneration: route.generation,
+		ZoneID:          route.zoneID,
+	}
+	for index := range prepared.Projections {
+		projection := prepared.Projections[index]
+		candidate := deliveryCandidate{
+			Class:          prepared.Class,
+			Revision:       projection.Revision,
+			Projection:     projection,
+			FirstPendingAt: admittedAt,
+			RouteBarrier:   route.generation,
+			Lifecycle:      prepared.Lifecycle,
+			Snapshot:       prepared.Snapshot,
+		}
+		if prepared.TTL > 0 {
+			candidate.ExpiresAt = admittedAt.Add(prepared.TTL)
+		}
+
+		var key *deliveryKey
+		switch projection.EntityKind {
+		case deliveryCharacterSummary:
+			if route.playerID == "" {
+				return nil, preparationError(
+					"character refresh has no bound player",
+				)
+			}
+			privateKey := deliveryKey{
+				Scope: deliveryScope{Private: true},
+				Kind:  deliveryCharacterSummary,
+				ID:    route.playerID,
+			}
+			key = &privateKey
+		case "":
+			if prepared.Class == deliveryEphemeral {
+				ephemeralKey := deliveryKey{Scope: routeScope}
+				key = &ephemeralKey
+			}
+		default:
+			if projection.ZoneID != route.zoneID ||
+				route.zoneID == "" ||
+				route.generation == 0 {
+				return nil, preparationError(
+					"optimized delivery does not match recipient route",
+				)
+			}
+			entityKey := deliveryKey{
+				Scope: routeScope,
+				Kind:  projection.EntityKind,
+				ID:    projection.EntityID,
+			}
+			key = &entityKey
+		}
+		candidate.Key = key
+		candidates = append(candidates, candidate)
+	}
+	return candidates, nil
+}
+
+func (s *Server) terminalizeDeliveryAdmission(
+	client *Client,
+	cause error,
+) {
+	if client == nil {
+		return
+	}
+	code := websocket.StatusInternalError
+	reason := deliveryFailedCloseReason
+	if errors.Is(cause, ErrOutboxEntryLimit) ||
+		errors.Is(cause, ErrOutboxByteLimit) ||
+		errors.Is(cause, ErrOutboxTooOld) {
+		code = websocket.StatusPolicyViolation
+		reason = clientTooSlowCloseReason
+	}
+	client.AbortDelivery(
+		errors.Join(ErrOutboxAborted, cause),
+		code,
+		reason,
+	)
+	s.stopClientReader(client)
+	s.invalidateClientRoute(client)
+}
+
+func (s *Server) broadcastLatestMonsterStateAlreadyHeld(
+	zoneID string,
+	message protocol.MonsterStateMessage,
+) {
+	s.publishGameplayJSONAlreadyHeld(
+		message,
+		deliveryIntentDefault,
+		"latest monster state",
+		func(client *Client) bool {
+			return client.routeZoneID == zoneID
+		},
+	)
+}
+
+func (s *Server) broadcastMonsterLifecycleAlreadyHeld(
+	zoneID string,
+	message protocol.MonsterStateMessage,
+) {
+	s.publishGameplayJSONAlreadyHeld(
+		message,
+		deliveryIntentMonsterLifecycle,
+		"monster lifecycle",
+		func(client *Client) bool {
+			return client.routeZoneID == zoneID
+		},
+	)
 }

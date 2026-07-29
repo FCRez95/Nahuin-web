@@ -83,6 +83,57 @@ describe("GameClient entity revision convergence", () => {
     expect(harness.self.revision).toBe(110);
   });
 
+  it("applies mixed monster revisions independently within one batch", async () => {
+    const harness = createHarness();
+    const baseline = snapshot(90);
+    await harness.apply(baseline);
+    const monster = baseline.payload.monsters[0];
+
+    await harness.apply({
+      type: "monster_state",
+      payload: {
+        monsters: [
+          { ...monster, revision: 102, currentHp: 4 },
+          {
+            ...monster,
+            monsterId: "other-monster",
+            revision: 205,
+            currentHp: 8
+          }
+        ]
+      }
+    });
+    await harness.apply({
+      type: "monster_state",
+      payload: {
+        monsters: [
+          { ...monster, revision: 101, currentHp: 9 },
+          {
+            ...monster,
+            monsterId: "other-monster",
+            revision: 206,
+            currentHp: 3
+          }
+        ]
+      }
+    });
+
+    expect(harness.monsters.get("monster")).toMatchObject({
+      revision: 102,
+      currentHp: 4
+    });
+    expect(harness.monsters.get("other-monster")).toMatchObject({
+      revision: 206,
+      currentHp: 3
+    });
+    expect(harness.applyMonsterUpserts.mock.calls.at(-1)?.[0]).toEqual([
+      expect.objectContaining({
+        monsterId: "other-monster",
+        revision: 206
+      })
+    ]);
+  });
+
   it("replaces old-zone ledgers with a complete transition snapshot", async () => {
     const harness = createHarness();
     await harness.apply(snapshot(100));

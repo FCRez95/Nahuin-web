@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -24,8 +25,8 @@ func TestClientRouteBootstrapAdmitsSnapshotBeforeBufferedFrames(t *testing.T) {
 	if stats := client.outbox.Stats(); stats.entries != 0 {
 		t.Fatalf("bootstrapping outbox entries = %d, want 0", stats.entries)
 	}
-	if len(client.bootstrapFrames) != 2 {
-		t.Fatalf("bootstrap frames = %d, want 2", len(client.bootstrapFrames))
+	if stats := client.bootstrapOutbox.Stats(); stats.entries != 2 {
+		t.Fatalf("bootstrap entries = %d, want 2", stats.entries)
 	}
 
 	if err := server.admitSnapshotDrainBootstrapAndActivate(
@@ -45,10 +46,14 @@ func TestClientRouteBootstrapAdmitsSnapshotBeforeBufferedFrames(t *testing.T) {
 	}
 	server.clientsMu.RLock()
 	state := client.routeState
-	buffered := len(client.bootstrapFrames)
+	bootstrapOutbox := client.bootstrapOutbox
 	server.clientsMu.RUnlock()
-	if state != clientRouteActive || buffered != 0 {
-		t.Fatalf("route state=%v buffered=%d", state, buffered)
+	if state != clientRouteActive || bootstrapOutbox != nil {
+		t.Fatalf(
+			"route state=%v bootstrap=%p",
+			state,
+			bootstrapOutbox,
+		)
 	}
 }
 
@@ -105,8 +110,8 @@ func TestInactiveBoundClientReceivesDirectButNoGameplayTraffic(t *testing.T) {
 	if got := queuedMessageTypes(t, client); len(got) != 1 || got[0] != "welcome" {
 		t.Fatalf("inactive route messages = %v, want direct welcome only", got)
 	}
-	if len(client.bootstrapFrames) != 0 {
-		t.Fatalf("inactive route retained %d bootstrap frames", len(client.bootstrapFrames))
+	if client.bootstrapOutbox != nil {
+		t.Fatal("inactive route retained a bootstrap outbox")
 	}
 }
 
@@ -161,8 +166,11 @@ func TestBootstrapTransferPreservesReservationAndOriginalAdmissionTime(t *testin
 	server.BroadcastJSONToZone("zone_1", protocol.Message{Type: "after_cut"})
 
 	server.clientsMu.RLock()
-	original := client.bootstrapFrames[0]
+	bootstrapOutbox := client.bootstrapOutbox
 	server.clientsMu.RUnlock()
+	bootstrapOutbox.mu.Lock()
+	original := bootstrapOutbox.slots[bootstrapOutbox.head]
+	bootstrapOutbox.mu.Unlock()
 	if entries, _ := client.pendingBudgetSnapshot(); entries != 1 {
 		t.Fatalf("pre-transfer entries = %d, want 1", entries)
 	}
@@ -196,9 +204,15 @@ func TestExpiredBootstrapTransferNeverActivatesAndReleasesBudget(t *testing.T) {
 	}
 	server.BroadcastJSONToZone("zone_1", protocol.Message{Type: "expired"})
 	server.clientsMu.Lock()
-	client.bootstrapFrames[0].admittedAt = time.Now().Add(-2 * limits.MaxAge)
-	client.bootstrapFrames[0].enqueuedAt = client.bootstrapFrames[0].admittedAt
+	bootstrapOutbox := client.bootstrapOutbox
 	server.clientsMu.Unlock()
+	bootstrapOutbox.mu.Lock()
+	bootstrapOutbox.slots[bootstrapOutbox.head].admittedAt = time.Now().Add(
+		-2 * limits.MaxAge,
+	)
+	bootstrapOutbox.slots[bootstrapOutbox.head].enqueuedAt =
+		bootstrapOutbox.slots[bootstrapOutbox.head].admittedAt
+	bootstrapOutbox.mu.Unlock()
 
 	err := server.admitSnapshotDrainBootstrapAndActivate(
 		client,
@@ -296,6 +310,250 @@ func TestSuccessfulTransitionExcludesOldZoneAndBuffersNewZoneBehindSnapshot(
 	}
 }
 
+func TestSemanticBootstrapCoalescesAndTransfersBehindSnapshot(t *testing.T) {
+	server := newTestServer(t)
+	client := registerQueuedRouteClient(
+		t,
+		server,
+		"player",
+		DefaultDeliveryConfig().Outbox,
+	)
+	generation, ok := server.beginClientRouteBootstrap(client, "zone_1")
+	if !ok {
+		t.Fatal("failed to begin semantic bootstrap")
+	}
+
+	server.BroadcastJSONToZone(
+		"zone_1",
+		testMonsterStateMessage(testMonsterState("monster", "zone_1", 101)),
+	)
+	bootstrap := client.bootstrapOutbox
+	monsterKey := deliveryKey{
+		Scope: deliveryScope{
+			RouteGeneration: generation,
+			ZoneID:          "zone_1",
+		},
+		Kind: deliveryMonster,
+		ID:   "monster",
+	}
+	bootstrap.mu.Lock()
+	first := *bootstrap.latest[monsterKey]
+	bootstrap.mu.Unlock()
+
+	server.BroadcastJSONToZone(
+		"zone_1",
+		testMonsterStateMessage(testMonsterState("monster", "zone_1", 102)),
+	)
+	server.EnqueueJSONToPlayer(
+		"player",
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
+
+	bootstrap.mu.Lock()
+	replaced := *bootstrap.latest[monsterKey]
+	bootstrapEntries := bootstrap.totalEntriesLocked()
+	bootstrap.mu.Unlock()
+	if bootstrapEntries != 2 {
+		t.Fatalf(
+			"bootstrap entries = %d, want one monster and one refresh",
+			bootstrapEntries,
+		)
+	}
+	if replaced.Revision != 102 ||
+		replaced.Reservation != first.Reservation ||
+		!replaced.FirstPendingAt.Equal(first.FirstPendingAt) {
+		t.Fatalf(
+			"bootstrap replacement = revision %d reservation %p age %v; first reservation %p age %v",
+			replaced.Revision,
+			replaced.Reservation,
+			replaced.FirstPendingAt,
+			first.Reservation,
+			first.FirstPendingAt,
+		)
+	}
+
+	if err := server.admitSnapshotDrainBootstrapAndActivate(
+		client,
+		generation,
+		emptyWorldSnapshot("zone_1"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	client.outbox.mu.Lock()
+	transferred := *client.outbox.latest[monsterKey]
+	client.outbox.schedulerCursor = 2
+	client.outbox.mu.Unlock()
+	if transferred.Revision != 102 ||
+		transferred.Reservation != first.Reservation ||
+		!transferred.FirstPendingAt.Equal(first.FirstPendingAt) {
+		t.Fatal("semantic bootstrap transfer changed retained monster ownership")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	snapshotSelection, err := client.outbox.DequeueSelection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selectedMessageType(t, snapshotSelection); got != "world_snapshot" {
+		t.Fatalf(
+			"state-biased scheduler selected %q before snapshot",
+			got,
+		)
+	}
+	snapshotSelection.complete()
+
+	seen := make(map[string][]byte)
+	for range 2 {
+		selection, err := client.outbox.DequeueSelection(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := selectedPayload(t, selection)
+		seen[selectedMessageType(t, selection)] = payload
+		selection.complete()
+	}
+	if _, ok := seen["character_refresh_required"]; !ok {
+		t.Fatal("initial-bootstrap character refresh did not survive snapshot")
+	}
+	monsterPayload, ok := seen["monster_state"]
+	if !ok {
+		t.Fatal("transferred monster state was not selected after snapshot")
+	}
+	var monsterMessage protocol.MonsterStateMessage
+	if err := json.Unmarshal(monsterPayload, &monsterMessage); err != nil {
+		t.Fatal(err)
+	}
+	if len(monsterMessage.Payload.Monsters) != 1 ||
+		monsterMessage.Payload.Monsters[0].Revision != 102 {
+		t.Fatalf(
+			"transferred monster payload = %#v, want only revision 102",
+			monsterMessage.Payload.Monsters,
+		)
+	}
+}
+
+func TestTransitionPurgesOldReplaceableButPreservesPrivateRefreshAndOrdered(
+	t *testing.T,
+) {
+	server := newTestServer(t)
+	client := registerQueuedRouteClient(
+		t,
+		server,
+		"player",
+		DefaultDeliveryConfig().Outbox,
+	)
+	server.clientsMu.Lock()
+	client.routeState = clientRouteActive
+	client.routeZoneID = "old-zone"
+	client.routeGeneration = 3
+	server.clientsMu.Unlock()
+
+	server.BroadcastJSONToZone(
+		"old-zone",
+		testMonsterStateMessage(testMonsterState("old", "old-zone", 10)),
+	)
+	server.BroadcastJSONToZone(
+		"old-zone",
+		protocol.AttackResultMessage{Type: "attack_result"},
+	)
+	server.EnqueueJSONToPlayer(
+		"player",
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
+	server.BroadcastJSONToZone(
+		"old-zone",
+		protocol.Message{Type: "old_ordered"},
+	)
+
+	route, ok := server.suspendClientRoute(client)
+	if !ok {
+		t.Fatal("failed to suspend old route")
+	}
+	generation, ok := server.beginClientRouteBootstrap(client, "new-zone")
+	if !ok {
+		t.Fatal("failed to begin replacement route")
+	}
+	if generation <= route.suspensionGeneration {
+		t.Fatalf(
+			"replacement generation %d did not follow %d",
+			generation,
+			route.suspensionGeneration,
+		)
+	}
+	server.BroadcastJSONToZone(
+		"new-zone",
+		testMonsterStateMessage(testMonsterState("new", "new-zone", 20)),
+	)
+
+	if err := server.admitSnapshotDrainBootstrapAndActivate(
+		client,
+		generation,
+		emptyWorldSnapshot("new-zone"),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	client.outbox.mu.Lock()
+	latestKinds := make(map[deliveryEntityKind][]string)
+	for key := range client.outbox.latest {
+		latestKinds[key.Kind] = append(latestKinds[key.Kind], key.ID)
+	}
+	ephemeralCount := len(client.outbox.ephemeral)
+	client.outbox.mu.Unlock()
+	if !reflect.DeepEqual(
+		latestKinds,
+		map[deliveryEntityKind][]string{
+			deliveryCharacterSummary: {"player"},
+			deliveryMonster:          {"new"},
+		},
+	) {
+		t.Fatalf("post-transition latest keys = %#v", latestKinds)
+	}
+	if ephemeralCount != 0 {
+		t.Fatalf(
+			"post-transition ephemeral entries = %d, want old cue purged",
+			ephemeralCount,
+		)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	sawOldOrdered := false
+	sawSnapshot := false
+	for !sawSnapshot {
+		selection, err := client.outbox.DequeueSelection(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := selectedMessageType(t, selection)
+		switch got {
+		case "old_ordered":
+			sawOldOrdered = true
+		case "character_refresh_required":
+		case "world_snapshot":
+			sawSnapshot = true
+		case "monster_state":
+			t.Fatal("new-route monster state crossed the snapshot barrier")
+		default:
+			t.Fatalf("unexpected transition selection %q", got)
+		}
+		selection.complete()
+	}
+	if !sawOldOrdered {
+		t.Fatal("old ordered work did not remain before the snapshot")
+	}
+
+	selection, err := client.outbox.DequeueSelection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selectedMessageType(t, selection); got != "monster_state" {
+		t.Fatalf("first post-snapshot transition selection = %q", got)
+	}
+	selection.complete()
+}
+
 func TestUnregisterReleasesBootstrapReservations(t *testing.T) {
 	server := newTestServer(t)
 	client := registerQueuedRouteClient(t, server, "player", routeTestOutboxLimits())
@@ -352,6 +610,7 @@ func registerQueuedRouteClient(
 			limits: limits,
 		},
 	}
+	outbox.owner = client
 	server.clientsMu.Lock()
 	server.clients[client] = struct{}{}
 	server.playerClients[playerID] = client
@@ -411,4 +670,36 @@ func queuedMessageTypes(t *testing.T, client *Client) []string {
 		types = append(types, message.Type)
 	}
 	return types
+}
+
+func selectedPayload(
+	t *testing.T,
+	selection *outboundSelection,
+) []byte {
+	t.Helper()
+	if len(selection.fragments) == 0 {
+		return selection.payload
+	}
+	payload, err := assembleMonsterState(
+		selection.fragments,
+		64,
+		routeTestOutboxLimits().MaxFrameBytes,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
+func selectedMessageType(
+	t *testing.T,
+	selection *outboundSelection,
+) string {
+	t.Helper()
+	payload := selectedPayload(t, selection)
+	var message protocol.Message
+	if err := json.Unmarshal(payload, &message); err != nil {
+		t.Fatal(err)
+	}
+	return message.Type
 }

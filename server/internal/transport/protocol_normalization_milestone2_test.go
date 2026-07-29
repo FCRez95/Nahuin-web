@@ -227,7 +227,7 @@ func TestLootRemovalStaysInExactContainerZone(t *testing.T) {
 	}
 }
 
-func TestOutOfMutationOrderEnqueueRetainsWorldAssignedRevisions(t *testing.T) {
+func TestOutOfMutationOrderEnqueueCoversStalePendingRevision(t *testing.T) {
 	state := world.NewState()
 	player := normalizedTestPlayer("player", "zone_1", world.Position{X: 1, Y: 1})
 	state.AddOrUpdatePlayer(player)
@@ -262,20 +262,20 @@ func TestOutOfMutationOrderEnqueueRetainsWorldAssignedRevisions(t *testing.T) {
 	)
 
 	frames := queuedPayloads(t, client)
-	if len(frames) != 2 {
-		t.Fatalf("queued frames = %d, want 2", len(frames))
+	if len(frames) != 1 {
+		t.Fatalf("queued frames = %d, want one latest state", len(frames))
 	}
-	var first, second protocol.SelfPlayerStateMessage
-	if err := json.Unmarshal(frames[0], &first); err != nil {
+	var selected protocol.SelfPlayerStateMessage
+	if err := json.Unmarshal(frames[0], &selected); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(frames[1], &second); err != nil {
-		t.Fatal(err)
-	}
-	if first.Payload.Revision != later.RealtimeFacts.Player.ReplicationVersion.Revision ||
-		second.Payload.Revision != earlier.RealtimeFacts.Player.ReplicationVersion.Revision ||
-		first.Payload.Revision <= second.Payload.Revision {
-		t.Fatalf("reverse enqueue lost mutation identity: first=%+v second=%+v", first, second)
+	if selected.Payload.Revision !=
+		later.RealtimeFacts.Player.ReplicationVersion.Revision {
+		t.Fatalf(
+			"reverse enqueue retained revision %d, want latest %d",
+			selected.Payload.Revision,
+			later.RealtimeFacts.Player.ReplicationVersion.Revision,
+		)
 	}
 }
 

@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -139,16 +140,42 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 		"requestId": "heal-one", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
 		"playerId": "observer", "amount": 9999,
 	})
+	requesterMessages := make(map[string]json.RawMessage, 4)
+	for range 4 {
+		var message protocol.Message
+		readJSON(t, requester, &message)
+		requesterMessages[message.Type] = message.Payload
+	}
 	var selfState protocol.SelfPlayerStateMessage
-	readJSON(t, requester, &selfState)
+	selfState.Type = "self_player_state"
+	if err := json.Unmarshal(
+		requesterMessages["self_player_state"],
+		&selfState.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	var requesterHealing protocol.HealingAppliedMessage
+	requesterHealing.Type = "healing_applied"
+	if err := json.Unmarshal(
+		requesterMessages["healing_applied"],
+		&requesterHealing.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	var observerHealing protocol.HealingAppliedMessage
-	readJSON(t, requester, &requesterHealing)
 	readJSON(t, observer, &observerHealing)
-	var refresh protocol.Message
-	readJSON(t, requester, &refresh)
+	refresh := protocol.Message{Type: "character_refresh_required"}
+	if _, exists := requesterMessages[refresh.Type]; !exists {
+		t.Fatal("requester did not receive character refresh")
+	}
 	var requesterSuccess protocol.NPCActionSucceededMessage
-	readJSON(t, requester, &requesterSuccess)
+	requesterSuccess.Type = "npc_action_succeeded"
+	if err := json.Unmarshal(
+		requesterMessages["npc_action_succeeded"],
+		&requesterSuccess.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if requesterSuccess.Payload.RequestID != "heal-one" ||
 		requesterSuccess.Payload.PlayerID != "requester" || requesterSuccess.Payload.Healing == nil ||
 		requesterSuccess.Payload.Healing.Amount <= 0 {

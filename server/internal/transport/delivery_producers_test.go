@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -307,6 +309,230 @@ func TestBroadcastJSONToZoneDoesNotWaitForSlowWriter(t *testing.T) {
 	}
 }
 
+func TestSemanticMonsterBroadcastCoalescesBeforeBlockedWriterBandwidth(
+	t *testing.T,
+) {
+	config := DefaultDeliveryConfig()
+	config.Writer.WriteTimeout = 5 * time.Second
+	server, err := NewServerWithDeliveryConfig(newTestWorldState(t), config)
+	if err != nil {
+		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)
+	}
+
+	slowWriteStarted := make(chan struct{})
+	releaseSlowWrite := make(chan struct{})
+	slowPayloads := make(chan []byte, 4)
+	var releaseSlowWriteOnce sync.Once
+	releaseSlow := func() {
+		releaseSlowWriteOnce.Do(func() {
+			close(releaseSlowWrite)
+		})
+	}
+	t.Cleanup(releaseSlow)
+
+	var slowWriteCalls atomic.Int32
+	slowSocket := &fakeClientSocketWriter{
+		write: func(
+			_ context.Context,
+			_ websocket.MessageType,
+			payload []byte,
+		) error {
+			slowPayloads <- append([]byte(nil), payload...)
+			if slowWriteCalls.Add(1) == 1 {
+				close(slowWriteStarted)
+				<-releaseSlowWrite
+			}
+			return nil
+		},
+	}
+	healthyPayloads := make(chan []byte, 8)
+	healthySocket := &fakeClientSocketWriter{
+		write: func(
+			_ context.Context,
+			_ websocket.MessageType,
+			payload []byte,
+		) error {
+			healthyPayloads <- append([]byte(nil), payload...)
+			return nil
+		},
+	}
+
+	slowClient := server.registerClientWithSocket(
+		context.Background(),
+		nil,
+		slowSocket,
+	)
+	healthyClient := server.registerClientWithSocket(
+		context.Background(),
+		nil,
+		healthySocket,
+	)
+	cleanupRegisteredClient(t, server, slowClient)
+	cleanupRegisteredClient(t, server, healthyClient)
+	activateDeliveryTestRoute(t, server, slowClient, "slow", "zone_1")
+	activateDeliveryTestRoute(t, server, healthyClient, "healthy", "zone_1")
+
+	server.BroadcastJSONToZone("zone_1", protocol.Message{Type: "hold_writer"})
+	waitForWriterSignal(t, slowWriteStarted, "slow writer to block")
+	waitForPayloadType(t, healthyPayloads, "hold_writer")
+
+	server.BroadcastJSONToZone(
+		"zone_1",
+		testMonsterStateMessage(
+			testMonsterState("a", "zone_1", 101),
+			testMonsterState("b", "zone_1", 201),
+		),
+	)
+	server.BroadcastJSONToZone(
+		"zone_1",
+		testMonsterStateMessage(
+			testMonsterState("a", "zone_1", 102),
+			testMonsterState("b", "zone_1", 202),
+		),
+	)
+
+	slowClient.outbox.mu.Lock()
+	pendingRevisions := make(map[string]world.EntityRevision)
+	for key, candidate := range slowClient.outbox.latest {
+		pendingRevisions[key.ID] = candidate.Revision
+	}
+	slowClient.outbox.mu.Unlock()
+	if !reflect.DeepEqual(
+		pendingRevisions,
+		map[string]world.EntityRevision{"a": 102, "b": 202},
+	) {
+		t.Fatalf(
+			"blocked writer pending monster revisions = %#v",
+			pendingRevisions,
+		)
+	}
+
+	waitForMonsterRevision(t, healthyPayloads, "a", 102)
+	releaseSlow()
+	waitForPayloadType(t, slowPayloads, "hold_writer")
+	slowAggregate := waitForPayloadType(t, slowPayloads, "monster_state")
+
+	var message protocol.MonsterStateMessage
+	if err := json.Unmarshal(slowAggregate, &message); err != nil {
+		t.Fatalf("decode slow monster aggregate: %v", err)
+	}
+	gotRevisions := make(map[string]world.EntityRevision)
+	for _, monster := range message.Payload.Monsters {
+		gotRevisions[monster.MonsterID] = monster.Revision
+	}
+	if !reflect.DeepEqual(
+		gotRevisions,
+		map[string]world.EntityRevision{"a": 102, "b": 202},
+	) {
+		t.Fatalf("slow aggregate revisions = %#v", gotRevisions)
+	}
+}
+
+func TestSemanticRefreshExpiryAndCorrelatedOrdering(t *testing.T) {
+	server := newTestServer(t)
+	client := registerQueuedRouteClient(
+		t,
+		server,
+		"player",
+		DefaultDeliveryConfig().Outbox,
+	)
+	server.clientsMu.Lock()
+	client.routeState = clientRouteActive
+	client.routeZoneID = "zone_1"
+	client.routeGeneration = 1
+	server.clientsMu.Unlock()
+
+	refresh := protocol.BuildCharacterRefreshRequiredMessage()
+	server.EnqueueJSONToPlayer("player", refresh)
+	server.EnqueueJSONToPlayer("player", refresh)
+	server.BroadcastJSONToZone(
+		"zone_1",
+		protocol.AttackResultMessage{Type: "attack_result"},
+	)
+	server.EnqueueJSONToPlayer(
+		"player",
+		protocol.Message{Type: "correlated_result_one"},
+	)
+	server.EnqueueJSONToPlayer(
+		"player",
+		protocol.Message{Type: "correlated_result_two"},
+	)
+
+	client.outbox.mu.Lock()
+	latestCount := len(client.outbox.latest)
+	ephemeralCount := len(client.outbox.ephemeral)
+	orderedCount := client.outbox.count
+	client.outbox.schedulerCursor = 1
+	client.outbox.mu.Unlock()
+	if latestCount != 1 || ephemeralCount != 1 || orderedCount != 2 {
+		t.Fatalf(
+			"semantic lane counts = latest %d ephemeral %d ordered %d",
+			latestCount,
+			ephemeralCount,
+			orderedCount,
+		)
+	}
+
+	reclaimed := client.outbox.ReclaimEphemeral(
+		time.Now().Add(2*time.Second),
+		false,
+	)
+	if reclaimed.Entries != 1 {
+		t.Fatalf("expired presentation reclaimed = %#v, want one entry", reclaimed)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	selection, err := client.outbox.DequeueSelection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selectedMessageType(t, selection); got !=
+		"character_refresh_required" {
+		t.Fatalf("state selection type = %q, want character refresh", got)
+	}
+	selection.complete()
+
+	server.EnqueueJSONToPlayer("player", refresh)
+	client.outbox.mu.Lock()
+	postSelectionRefreshes := len(client.outbox.latest)
+	client.outbox.mu.Unlock()
+	if postSelectionRefreshes != 1 {
+		t.Fatalf(
+			"post-selection refresh entries = %d, want a new obligation",
+			postSelectionRefreshes,
+		)
+	}
+	client.outbox.mu.Lock()
+	client.outbox.schedulerCursor = 0
+	client.outbox.mu.Unlock()
+
+	wantCorrelated := []string{
+		"correlated_result_one",
+		"correlated_result_two",
+	}
+	correlatedIndex := 0
+	for correlatedIndex < len(wantCorrelated) {
+		selection, err := client.outbox.DequeueSelection(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := selectedMessageType(t, selection)
+		selection.complete()
+		if got == "character_refresh_required" {
+			continue
+		}
+		if got != wantCorrelated[correlatedIndex] {
+			t.Fatalf(
+				"correlated selection = %q, want %q",
+				got,
+				wantCorrelated[correlatedIndex],
+			)
+		}
+		correlatedIndex++
+	}
+}
+
 type countingOutboundMessage struct {
 	Sequence int
 	calls    *atomic.Int32
@@ -336,7 +562,14 @@ func newQueuedDeliveryTestClient(t *testing.T) *Client {
 	t.Cleanup(func() {
 		outbox.Abort(nil)
 	})
-	return &Client{outbox: outbox}
+	client := &Client{
+		outbox: outbox,
+		pendingBudget: clientPendingBudget{
+			limits: outbox.limits,
+		},
+	}
+	outbox.owner = client
+	return client
 }
 
 func queuedPayloads(t *testing.T, client *Client) [][]byte {
@@ -345,10 +578,148 @@ func queuedPayloads(t *testing.T, client *Client) [][]byte {
 	client.outbox.mu.Lock()
 	defer client.outbox.mu.Unlock()
 
-	payloads := make([][]byte, client.outbox.count)
+	payloads := make(
+		[][]byte,
+		0,
+		client.outbox.totalEntriesLocked(),
+	)
 	for i := 0; i < client.outbox.count; i++ {
 		slot := (client.outbox.head + i) % len(client.outbox.slots)
-		payloads[i] = client.outbox.slots[slot].payload
+		frame := client.outbox.slots[slot]
+		payloads = append(payloads, frame.payload)
+	}
+	for _, key := range client.outbox.latestOrder {
+		candidate := client.outbox.latest[key]
+		if candidate == nil {
+			continue
+		}
+		payload := candidate.Projection.Payload
+		if candidate.Projection.Kind == projectionMonsterFragment {
+			var err error
+			payload, err = assembleMonsterState(
+				[][]byte{payload},
+				client.outbox.semantic.StateBatchMaxEntries,
+				client.outbox.limits.MaxFrameBytes,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		payloads = append(payloads, payload)
+	}
+	for index := range client.outbox.ephemeral {
+		candidate := client.outbox.ephemeral[index]
+		payloads = append(payloads, candidate.Projection.Payload)
 	}
 	return payloads
+}
+
+func activateDeliveryTestRoute(
+	t *testing.T,
+	server *Server,
+	client *Client,
+	playerID string,
+	zoneID string,
+) {
+	t.Helper()
+	if !server.TrySetClientPlayerID(client, playerID) {
+		t.Fatalf("failed to bind delivery test client %q", playerID)
+	}
+	server.clientsMu.Lock()
+	client.routeState = clientRouteActive
+	client.routeZoneID = zoneID
+	client.routeGeneration = 1
+	server.clientsMu.Unlock()
+}
+
+func testMonsterState(
+	monsterID string,
+	zoneID string,
+	revision world.EntityRevision,
+) protocol.AuthoritativeMonsterState {
+	return protocol.AuthoritativeMonsterState{
+		Revision:      revision,
+		MonsterID:     monsterID,
+		MonsterType:   "slime",
+		ZoneID:        zoneID,
+		Position:      world.Position{X: 1, Y: 1},
+		CurrentHP:     10,
+		MaxHP:         10,
+		State:         "idle",
+		ActiveEffects: []protocol.VisibleMonsterEffect{},
+	}
+}
+
+func testMonsterStateMessage(
+	monsters ...protocol.AuthoritativeMonsterState,
+) protocol.MonsterStateMessage {
+	return protocol.MonsterStateMessage{
+		Type: "monster_state",
+		Payload: protocol.MonsterStatePayload{
+			Monsters: monsters,
+		},
+	}
+}
+
+func waitForPayloadType(
+	t *testing.T,
+	payloads <-chan []byte,
+	wantType string,
+) []byte {
+	t.Helper()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case payload := <-payloads:
+			var envelope protocol.Message
+			if err := json.Unmarshal(payload, &envelope); err != nil {
+				t.Fatalf("decode outbound payload: %v", err)
+			}
+			if envelope.Type == wantType {
+				return payload
+			}
+		case <-timer.C:
+			t.Fatalf("timed out waiting for outbound type %q", wantType)
+		}
+	}
+}
+
+func waitForMonsterRevision(
+	t *testing.T,
+	payloads <-chan []byte,
+	monsterID string,
+	wantRevision world.EntityRevision,
+) {
+	t.Helper()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case payload := <-payloads:
+			var envelope protocol.Message
+			if err := json.Unmarshal(payload, &envelope); err != nil {
+				t.Fatalf("decode healthy outbound payload: %v", err)
+			}
+			if envelope.Type != "monster_state" {
+				continue
+			}
+			var message protocol.MonsterStateMessage
+			if err := json.Unmarshal(payload, &message); err != nil {
+				t.Fatalf("decode healthy monster state: %v", err)
+			}
+			for _, monster := range message.Payload.Monsters {
+				if monster.MonsterID == monsterID &&
+					monster.Revision == wantRevision {
+					return
+				}
+			}
+		case <-timer.C:
+			t.Fatalf(
+				"timed out waiting for monster %q revision %d",
+				monsterID,
+				wantRevision,
+			)
+		}
+	}
 }

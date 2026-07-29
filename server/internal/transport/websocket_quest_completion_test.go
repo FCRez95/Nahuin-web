@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -371,21 +372,47 @@ func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) 
 	defer conn.CloseNow()
 
 	sendInstructorCompletion(t, conn, "complete")
+	messages := make(map[string]json.RawMessage, 4)
+	for range 4 {
+		var message protocol.Message
+		readJSON(t, conn, &message)
+		messages[message.Type] = message.Payload
+	}
 	var selfState protocol.SelfPlayerStateMessage
-	readJSON(t, conn, &selfState)
+	selfState.Type = "self_player_state"
+	if err := json.Unmarshal(
+		messages["self_player_state"],
+		&selfState.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if selfState.Type != "self_player_state" {
 		t.Fatalf("instructor completion self state = %+v", selfState)
 	}
 	var skillCue protocol.SkillLevelUpMessage
-	readJSON(t, conn, &skillCue)
+	skillCue.Type = "skill_level_up"
+	if err := json.Unmarshal(
+		messages["skill_level_up"],
+		&skillCue.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if skillCue.Type != "skill_level_up" ||
 		skillCue.Payload.SkillID != content.SkillIDRunning ||
 		skillCue.Payload.Level != 1 {
 		t.Fatalf("instructor completion skill cue = %+v", skillCue)
 	}
-	readCharacterRefresh(t, conn)
+	if _, exists := messages["character_refresh_required"]; !exists {
+		t.Fatal("instructor completion omitted character refresh")
+	}
 	var completed protocol.QuestCompletedMessage
-	readJSON(t, conn, &completed)
+	completed.Type = "quest_completed"
+	if err := json.Unmarshal(
+		messages["quest_completed"],
+		&completed.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if !completed.Payload.NewlyCompleted || completed.Payload.RewardExperience != 25 ||
 		completed.Payload.LearnedSkill == nil ||
 		completed.Payload.LearnedSkill.SkillID != content.SkillIDRunning ||

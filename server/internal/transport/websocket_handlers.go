@@ -83,9 +83,10 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		result.NewlyAccepted,
 	)
 	if result.NewlyAccepted {
-		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.BuildCharacterRefreshRequiredMessage(),
+		)
 	}
 	return s.EnqueueJSON(client, message)
 }
@@ -139,9 +140,10 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 		return fail("interaction_unavailable")
 	}
 	if len(applications) > 0 {
-		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.BuildCharacterRefreshRequiredMessage(),
+		)
 	}
 	player, _, playerFound, _ = s.State.PlayerNPCContext(playerID, payload.NPCID)
 	if !playerFound {
@@ -256,9 +258,10 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 				},
 			})
 		}
-		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.BuildCharacterRefreshRequiredMessage(),
+		)
 	}
 	return s.EnqueueJSON(client, message)
 }
@@ -857,7 +860,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		if result.PrivateRefresh {
 			s.enqueueJSONToPlayerAlreadyHeld(
 				playerID,
-				protocol.Message{Type: "character_refresh_required"},
+				protocol.BuildCharacterRefreshRequiredMessage(),
 			)
 		}
 		if result.SkillLevelChange != nil {
@@ -869,7 +872,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		if world.IsOnlinePlayerZone(result.Player.ZoneID) {
 			s.broadcastJSONToZoneExceptAlreadyHeld(result.Player.ZoneID,
 				result.Player.PlayerID,
-				protocol.BuildPlayerStateMessage(result.Player),
+				protocol.BuildPublicPlayerStateMessage(result.Player),
 			)
 		}
 		return
@@ -989,9 +992,10 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 			protocol.BuildLootContainerRemovedMessage(result.Removal),
 		)
 	}
-	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-		Type: "character_refresh_required",
-	})
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
 }
 
 func (s *Server) handleSpendMagicSpecializationPoint(
@@ -1039,9 +1043,10 @@ func (s *Server) handleSpendMagicSpecializationPoint(
 		result.Path.Depth,
 		result.SpecializationPoints,
 	)
-	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-		Type: "character_refresh_required",
-	})
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
 }
 
 func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -1141,7 +1146,7 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		)
 		s.enqueueJSONToPlayerAlreadyHeld(
 			playerID,
-			protocol.Message{Type: "character_refresh_required"},
+			protocol.BuildCharacterRefreshRequiredMessage(),
 		)
 	}
 	return s.EnqueueJSON(client, protocol.BuildSpellCreatedMessage(
@@ -1188,7 +1193,7 @@ func (s *Server) publishSpellCreationFailureAlreadyHeld(
 	}
 	s.enqueueJSONToPlayerAlreadyHeld(
 		playerID,
-		protocol.Message{Type: "character_refresh_required"},
+		protocol.BuildCharacterRefreshRequiredMessage(),
 	)
 }
 
@@ -1230,11 +1235,11 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 	if outcome.PrivateRefresh {
 		s.enqueueJSONToPlayerAlreadyHeld(
 			outcome.PlayerID,
-			protocol.Message{Type: "character_refresh_required"},
+			protocol.BuildCharacterRefreshRequiredMessage(),
 		)
 	}
 	if len(outcome.Monsters) > 0 {
-		s.broadcastJSONToZoneAlreadyHeld(
+		s.broadcastLatestMonsterStateAlreadyHeld(
 			outcome.ZoneID,
 			protocol.BuildMonsterStateMessage(outcome.Monsters),
 		)

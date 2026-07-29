@@ -77,9 +77,10 @@ func (s *Server) handlePerformItemAction(
 			},
 		)
 	}
-	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-		Type: "character_refresh_required",
-	})
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.BuildCharacterRefreshRequiredMessage(),
+	)
 
 	summary, err := protocol.BuildCharacterSummaryResponse(s.Content, &result.Player)
 	if err != nil {

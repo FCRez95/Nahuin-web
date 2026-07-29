@@ -40,10 +40,10 @@ func (s *Server) HandleOnlinePersistenceConflict(
 		return
 	}
 	delete(s.playerClients, event.PlayerID)
-	bootstrapFrames := invalidateClientRouteLocked(client)
+	bootstrapOutbox := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
-	releaseReservedFrames(bootstrapFrames)
+	releaseBootstrapOutbox(bootstrapOutbox)
 	s.broadcastJSONToZoneAlreadyHeld(
 		event.ZoneID,
 		protocol.BuildPlayerLeftMessage(event.Removal),

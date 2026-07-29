@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -110,19 +111,45 @@ func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) 
 		"healthRestoreAmount": 9_999,
 		"quantity":            999,
 	})
+	requesterMessages := make(map[string]json.RawMessage, 4)
+	for range 4 {
+		var message protocol.Message
+		readJSON(t, requester, &message)
+		requesterMessages[message.Type] = message.Payload
+	}
 	var selfState protocol.SelfPlayerStateMessage
-	readJSON(t, requester, &selfState)
+	selfState.Type = "self_player_state"
+	if err := json.Unmarshal(
+		requesterMessages["self_player_state"],
+		&selfState.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if selfState.Type != "self_player_state" ||
 		selfState.Payload.PlayerID != "requester" ||
 		selfState.Payload.CurrentHP != 75 {
 		t.Fatalf("unexpected self state: %+v", selfState)
 	}
 	var requesterHealing protocol.HealingAppliedMessage
-	readJSON(t, requester, &requesterHealing)
-	var refresh protocol.Message
-	readJSON(t, requester, &refresh)
+	requesterHealing.Type = "healing_applied"
+	if err := json.Unmarshal(
+		requesterMessages["healing_applied"],
+		&requesterHealing.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
+	refresh := protocol.Message{Type: "character_refresh_required"}
+	if _, exists := requesterMessages[refresh.Type]; !exists {
+		t.Fatal("requester did not receive character refresh")
+	}
 	var success protocol.ItemActionSucceededMessage
-	readJSON(t, requester, &success)
+	success.Type = "item_action_succeeded"
+	if err := json.Unmarshal(
+		requesterMessages["item_action_succeeded"],
+		&success.Payload,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if success.Type != "item_action_succeeded" ||
 		success.Payload.RequestID != "use-one" ||
 		success.Payload.Action != world.ItemActionUse ||

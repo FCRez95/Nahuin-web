@@ -129,12 +129,20 @@ func (b *clientPendingBudget) canAddLocked(
 	}
 
 	if class != deliveryOrdered {
+		nonorderedEntries := b.entries -
+			b.classes[deliveryOrdered].entries
+		nonorderedBytes := b.bytes -
+			b.classes[deliveryOrdered].bytes
 		if entries >
-			b.limits.MaxEntries-b.semantic.OrderedReserveEntries-b.entries {
+			b.limits.MaxEntries-
+				b.semantic.OrderedReserveEntries-
+				nonorderedEntries {
 			return ErrOutboxEntryLimit
 		}
 		if logicalBytes >
-			b.limits.MaxBytes-b.semantic.OrderedReserveBytes-b.bytes {
+			b.limits.MaxBytes-
+				b.semantic.OrderedReserveBytes-
+				nonorderedBytes {
 			return ErrOutboxByteLimit
 		}
 	}

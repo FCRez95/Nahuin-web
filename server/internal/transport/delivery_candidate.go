@@ -1,9 +1,14 @@
 package transport
 
 import (
+	"errors"
 	"time"
 
 	"nahuin/server/internal/world"
+)
+
+var ErrDeliveryAdmissionSequenceExhausted = errors.New(
+	"delivery admission sequence exhausted",
 )
 
 type deliveryClass uint8

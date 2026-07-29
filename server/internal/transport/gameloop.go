@@ -44,7 +44,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 						protocol.BuildSpellResultMessage(spellResult),
 					)
 				}
-				s.broadcastJSONToZoneAlreadyHeld(
+				s.broadcastLatestMonsterStateAlreadyHeld(
 					group.ZoneID,
 					protocol.BuildMonsterStateMessage([]world.RuntimeMonster{group.Monster}),
 				)
@@ -68,7 +68,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					if outcome.PrivateRefresh {
 						s.enqueueJSONToPlayerAlreadyHeld(
 							outcome.PlayerID,
-							protocol.Message{Type: "character_refresh_required"},
+							protocol.BuildCharacterRefreshRequiredMessage(),
 						)
 					}
 				}
@@ -85,14 +85,18 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					)
 				}
 				if len(group.Upserts) > 0 {
-					s.broadcastJSONToZoneAlreadyHeld(
-						group.ZoneID,
-						protocol.BuildMonsterStateMessage(group.Upserts),
-					)
+					for index := range group.Upserts {
+						s.broadcastMonsterLifecycleAlreadyHeld(
+							group.ZoneID,
+							protocol.BuildMonsterStateMessage(
+								[]world.RuntimeMonster{group.Upserts[index]},
+							),
+						)
+					}
 				}
 			}
 			for _, group := range s.State.UpdateMonsterMovement(deltaSeconds) {
-				s.broadcastJSONToZoneAlreadyHeld(
+				s.broadcastLatestMonsterStateAlreadyHeld(
 					group.ZoneID,
 					protocol.BuildMonsterStateMessage(group.Monsters),
 				)
@@ -132,7 +136,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.PrivateRefresh {
 					s.enqueueJSONToPlayerAlreadyHeld(
 						outcome.AttackResult.PlayerID,
-						protocol.Message{Type: "character_refresh_required"},
+						protocol.BuildCharacterRefreshRequiredMessage(),
 					)
 				}
 			}
@@ -150,7 +154,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 					)
 				}
 				if len(outcome.Monsters) > 0 {
-					s.broadcastJSONToZoneAlreadyHeld(
+					s.broadcastLatestMonsterStateAlreadyHeld(
 						outcome.ZoneID,
 						protocol.BuildMonsterStateMessage(outcome.Monsters),
 					)
@@ -178,7 +182,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.PrivateRefresh {
 					s.enqueueJSONToPlayerAlreadyHeld(
 						outcome.AttackResult.AttackerID,
-						protocol.Message{Type: "character_refresh_required"},
+						protocol.BuildCharacterRefreshRequiredMessage(),
 					)
 				}
 			}

@@ -98,9 +98,10 @@ func (s *Server) handlePerformNPCAction(
 				},
 			},
 		)
-		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
-			Type: "character_refresh_required",
-		})
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.BuildCharacterRefreshRequiredMessage(),
+		)
 	}
 	return s.EnqueueJSON(client, message)
 }
