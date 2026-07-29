@@ -410,7 +410,7 @@ func TestSemanticOutboxMonsterSelectionLeavesByteOverflowPending(
 	selection.complete()
 }
 
-func TestDeliverySchedulerSustainsConfiguredCycle(t *testing.T) {
+func TestNoStarvationDeliverySchedulerSustainsConfiguredCycle(t *testing.T) {
 	t.Parallel()
 
 	outbox, _ := newSemanticTestOutbox(t)
@@ -450,19 +450,16 @@ func TestDeliverySchedulerSustainsConfiguredCycle(t *testing.T) {
 		admitClass(class)
 	}
 
-	want := []deliveryClass{
-		deliveryOrdered,
-		deliveryLatestState,
-		deliveryOrdered,
-		deliveryLatestState,
-		deliveryEphemeral,
+	cycle := []deliveryClass{
 		deliveryOrdered,
 		deliveryLatestState,
 		deliveryOrdered,
 		deliveryLatestState,
 		deliveryEphemeral,
 	}
-	for index, expected := range want {
+	const cycleCount = 100
+	for index := 0; index < len(cycle)*cycleCount; index++ {
+		expected := cycle[index%len(cycle)]
 		selection, err := outbox.DequeueSelection(context.Background())
 		if err != nil {
 			t.Fatal(err)

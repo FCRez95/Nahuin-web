@@ -272,3 +272,100 @@ func TestDeliveryMetricsTrackRegisteredWriterLifecycleAndWrites(
 		)
 	}
 }
+
+func TestDeliveryMetricsExposeSemanticAndInFlightLogicalEvidence(
+	t *testing.T,
+) {
+	server := newGlobalPressureTestServer(t, 32, 32)
+	client := registerGlobalQueuedClient(t, server, 1, "private-player")
+	key := testDeliveryKey("private-monster")
+	base := time.Now()
+
+	first := testLatestCandidate(
+		key,
+		1,
+		[]byte(`{"revision":1,"state":"first"}`),
+	)
+	first.FirstPendingAt = base
+	if _, err := client.outbox.TryAdmit(first); err != nil {
+		t.Fatal(err)
+	}
+	replacement := testLatestCandidate(
+		key,
+		2,
+		[]byte(`{"revision":2,"state":"newest"}`),
+	)
+	replacement.FirstPendingAt = base.Add(time.Millisecond)
+	if _, err := client.outbox.TryAdmit(replacement); err != nil {
+		t.Fatal(err)
+	}
+	stale := testLatestCandidate(
+		key,
+		1,
+		[]byte(`{"revision":1,"state":"stale"}`),
+	)
+	if _, err := client.outbox.TryAdmit(stale); err != nil {
+		t.Fatal(err)
+	}
+	ephemeral := testFullCandidate(
+		deliveryEphemeral,
+		[]byte(`{"type":"attack_result"}`),
+	)
+	ephemeral.FirstPendingAt = base
+	ephemeral.ExpiresAt = base.Add(100 * time.Millisecond)
+	if _, err := client.outbox.TryAdmit(ephemeral); err != nil {
+		t.Fatal(err)
+	}
+	client.outbox.ReclaimEphemeral(base.Add(time.Second), false)
+
+	selection, err := client.outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := server.deliveryMetricsSnapshot()
+	if snapshot.GlobalLogical.Current.Entries != 1 ||
+		snapshot.GlobalLogical.InFlight.Entries != 1 ||
+		snapshot.GlobalLogical.InFlightByClass.LatestState.Entries != 1 {
+		t.Fatalf("logical delivery metrics = %#v", snapshot.GlobalLogical)
+	}
+	if snapshot.AcceptedCandidates.LatestState != 2 ||
+		snapshot.AcceptedCandidates.Ephemeral != 1 ||
+		snapshot.SchedulerSelections.LatestState != 1 {
+		t.Fatalf(
+			"semantic class metrics = accepted %#v scheduler %#v",
+			snapshot.AcceptedCandidates,
+			snapshot.SchedulerSelections,
+		)
+	}
+	if snapshot.Semantic.Replacements != 1 ||
+		snapshot.Semantic.SupersededLogicalBytes == 0 ||
+		snapshot.Semantic.StaleCandidatesCovered != 1 ||
+		snapshot.Semantic.EphemeralExpired != 1 {
+		t.Fatalf("semantic counters = %#v", snapshot.Semantic)
+	}
+
+	recorder := httptest.NewRecorder()
+	server.DeliveryMetricsHandler(
+		recorder,
+		httptest.NewRequest(
+			http.MethodGet,
+			"/debug/delivery-metrics",
+			nil,
+		),
+	)
+	for _, forbidden := range []string{
+		"private-player",
+		"private-monster",
+		"routeGeneration",
+		"payload",
+	} {
+		if strings.Contains(recorder.Body.String(), forbidden) {
+			t.Fatalf(
+				"semantic metrics exposed forbidden value %q: %s",
+				forbidden,
+				recorder.Body.String(),
+			)
+		}
+	}
+	selection.complete()
+}

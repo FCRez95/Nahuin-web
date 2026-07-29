@@ -65,6 +65,7 @@ type Client struct {
 	pendingBudget   clientPendingBudget
 
 	deliveryAdmissionSequence atomic.Uint64
+	deliveryRegistration      uint64
 }
 
 type Server struct {
@@ -79,6 +80,8 @@ type Server struct {
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics
 	globalDelivery  *globalDeliveryBudget
+
+	nextDeliveryRegistration atomic.Uint64
 
 	clientsMu          sync.RWMutex
 	clients            map[*Client]struct{}
@@ -219,6 +222,10 @@ func (s *Server) registerClientWithSocket(
 	}
 
 	ownedWriterCtx, writerCancel := context.WithCancel(writerCtx)
+	registration := s.nextDeliveryRegistration.Add(1)
+	if registration == 0 {
+		panic("delivery registration sequence exhausted")
+	}
 	client := &Client{
 		Conn:            conn,
 		outbox:          outbox,
@@ -230,6 +237,7 @@ func (s *Server) registerClientWithSocket(
 			semantic: s.deliveryConfig.Semantic,
 			global:   s.globalDelivery,
 		},
+		deliveryRegistration: registration,
 	}
 	outbox.owner = client
 

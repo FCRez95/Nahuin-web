@@ -51,11 +51,11 @@ func (c *Client) AbortDelivery(
 	cause error,
 	code websocket.StatusCode,
 	reason string,
-) {
+) bool {
 	c.deliveryMu.Lock()
 	if c.deliveryState == clientDeliveryAborted {
 		c.deliveryMu.Unlock()
-		return
+		return false
 	}
 
 	c.deliveryState = clientDeliveryAborted
@@ -74,11 +74,15 @@ func (c *Client) AbortDelivery(
 	outbox.Abort(cause)
 	if activeWriteStop != nil {
 		activeWriteStop()
+		if c.deliveryMetrics != nil {
+			c.deliveryMetrics.activeWriteCancellations.Add(1)
+		}
 	}
 	if cancelWriter != nil {
 		cancelWriter()
 	}
 	activeSelection.complete()
+	return true
 }
 
 // closeRequestSnapshot returns the writer's current fixed graceful-close

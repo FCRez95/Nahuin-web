@@ -11,7 +11,9 @@ type clientPendingBudget struct {
 	entries  int
 	bytes    int
 	classes  [3]budgetClassTotals
-	inFlight budgetClassTotals
+	inFlight [3]budgetClassTotals
+
+	reservations map[*deliveryReservation]struct{}
 
 	limits   OutboxLimits
 	semantic SemanticDeliveryConfig
@@ -88,13 +90,21 @@ func (c *Client) reserveDelivery(
 	budget.classes[class].entries += entries
 	budget.classes[class].bytes += logicalBytes
 
-	return &deliveryReservation{
+	reservation := &deliveryReservation{
 		budget:         budget,
 		class:          class,
 		entries:        entries,
 		logicalBytes:   logicalBytes,
 		firstPendingAt: firstPendingAt,
-	}, nil
+	}
+	if budget.reservations == nil {
+		budget.reservations = make(
+			map[*deliveryReservation]struct{},
+			1,
+		)
+	}
+	budget.reservations[reservation] = struct{}{}
+	return reservation, nil
 }
 
 func (b *clientPendingBudget) ensureLimitsLocked(client *Client) {
@@ -196,9 +206,12 @@ func (r *deliveryReservation) Resize(logicalBytes int) error {
 	budget.bytes += delta
 	budget.classes[r.class].bytes += delta
 	if r.inFlight {
-		budget.inFlight.bytes += delta
+		budget.inFlight[r.class].bytes += delta
 	}
 	r.logicalBytes = logicalBytes
+	if r.inFlight && budget.global != nil {
+		budget.global.resizeInFlight(r.class, delta)
+	}
 	return nil
 }
 
@@ -212,10 +225,17 @@ func (r *deliveryReservation) markInFlight() {
 		return
 	}
 	r.budget.mu.Lock()
-	r.budget.inFlight.entries += r.entries
-	r.budget.inFlight.bytes += r.logicalBytes
+	r.budget.inFlight[r.class].entries += r.entries
+	r.budget.inFlight[r.class].bytes += r.logicalBytes
 	r.budget.mu.Unlock()
 	r.inFlight = true
+	if r.budget.global != nil {
+		r.budget.global.markInFlight(
+			r.class,
+			r.entries,
+			r.logicalBytes,
+		)
+	}
 }
 
 func (r *deliveryReservation) Release() {
@@ -236,12 +256,20 @@ func (r *deliveryReservation) Release() {
 	budget.classes[r.class].entries -= r.entries
 	budget.classes[r.class].bytes -= r.logicalBytes
 	if r.inFlight {
-		budget.inFlight.entries -= r.entries
-		budget.inFlight.bytes -= r.logicalBytes
+		budget.inFlight[r.class].entries -= r.entries
+		budget.inFlight[r.class].bytes -= r.logicalBytes
 	}
+	delete(budget.reservations, r)
 	budget.mu.Unlock()
 
 	if budget.global != nil {
+		if r.inFlight {
+			budget.global.unmarkInFlight(
+				r.class,
+				r.entries,
+				r.logicalBytes,
+			)
+		}
 		budget.global.release(r.class, r.entries, r.logicalBytes)
 	}
 }
@@ -262,4 +290,64 @@ func (c *Client) pendingBudgetSnapshot() (entries int, bytes int) {
 	c.pendingBudget.mu.Lock()
 	defer c.pendingBudget.mu.Unlock()
 	return c.pendingBudget.entries, c.pendingBudget.bytes
+}
+
+type clientObligationSnapshot struct {
+	registration uint64
+	entries      int
+	bytes        int
+	classes      [3]budgetClassTotals
+	inFlight     [3]budgetClassTotals
+
+	oldestProtected time.Time
+	oldestEphemeral time.Time
+}
+
+func (c *Client) obligationSnapshot() clientObligationSnapshot {
+	if c == nil {
+		return clientObligationSnapshot{}
+	}
+	budget := &c.pendingBudget
+	budget.mu.Lock()
+	defer budget.mu.Unlock()
+
+	snapshot := clientObligationSnapshot{
+		registration: c.deliveryRegistration,
+		entries:      budget.entries,
+		bytes:        budget.bytes,
+		classes:      budget.classes,
+		inFlight:     budget.inFlight,
+	}
+	for reservation := range budget.reservations {
+		switch reservation.class {
+		case deliveryEphemeral:
+			if snapshot.oldestEphemeral.IsZero() ||
+				reservation.firstPendingAt.Before(
+					snapshot.oldestEphemeral,
+				) {
+				snapshot.oldestEphemeral =
+					reservation.firstPendingAt
+			}
+		default:
+			if snapshot.oldestProtected.IsZero() ||
+				reservation.firstPendingAt.Before(
+					snapshot.oldestProtected,
+				) {
+				snapshot.oldestProtected =
+					reservation.firstPendingAt
+			}
+		}
+	}
+	return snapshot
+}
+
+func (s clientObligationSnapshot) oldest() time.Time {
+	if s.oldestProtected.IsZero() {
+		return s.oldestEphemeral
+	}
+	if s.oldestEphemeral.IsZero() ||
+		s.oldestProtected.Before(s.oldestEphemeral) {
+		return s.oldestProtected
+	}
+	return s.oldestEphemeral
 }

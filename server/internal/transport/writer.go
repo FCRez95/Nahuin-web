@@ -125,6 +125,18 @@ func runClientWriter(
 				}
 				return failure
 			}
+			if owner != nil && owner.deliveryMetrics != nil {
+				owner.deliveryMetrics.monsterAggregateFrames.Add(1)
+				owner.deliveryMetrics.monsterAggregateEntries.Add(
+					uint64(len(selection.fragments)),
+				)
+				separateBytes := selectionLogicalBytes(selection)
+				if separateBytes > len(payload) {
+					owner.deliveryMetrics.monsterEnvelopeBytesSaved.Add(
+						uint64(separateBytes - len(payload)),
+					)
+				}
+			}
 		}
 
 		// A new deadline context is created for every individual frame.
@@ -180,6 +192,22 @@ func runClientWriter(
 
 		return failure
 	}
+}
+
+func selectionLogicalBytes(selection *outboundSelection) int {
+	if selection == nil {
+		return 0
+	}
+	total := 0
+	for _, reservation := range selection.reservations {
+		if reservation == nil {
+			continue
+		}
+		reservation.mu.Lock()
+		total += reservation.logicalBytes
+		reservation.mu.Unlock()
+	}
+	return total
 }
 
 func completeWriterSelection(

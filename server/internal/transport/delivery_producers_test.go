@@ -426,6 +426,12 @@ func TestSemanticMonsterBroadcastCoalescesBeforeBlockedWriterBandwidth(
 	) {
 		t.Fatalf("slow aggregate revisions = %#v", gotRevisions)
 	}
+	metrics := server.deliveryMetrics.countersSnapshot().Semantic
+	if metrics.MonsterAggregateFrames == 0 ||
+		metrics.MonsterAggregateEntries < 2 ||
+		metrics.MonsterEnvelopeBytesSaved == 0 {
+		t.Fatalf("monster aggregation metrics = %#v", metrics)
+	}
 }
 
 func TestSemanticRefreshExpiryAndCorrelatedOrdering(t *testing.T) {

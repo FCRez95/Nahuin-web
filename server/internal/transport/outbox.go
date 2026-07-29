@@ -418,6 +418,7 @@ func (o *outbox) tryAdmitLocked(
 func (o *outbox) admitOrderedLocked(
 	candidate deliveryCandidate,
 ) (admissionResult, error) {
+	transferred := candidate.Reservation != nil
 	if candidate.Projection.Kind != projectionFullFrame {
 		candidate.Reservation.Release()
 		return admissionResult{}, o.abortLocked(ErrDeliveryPreparation)
@@ -435,6 +436,9 @@ func (o *outbox) admitOrderedLocked(
 	}
 
 	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+		if isGlobalDeliveryLimit(err) {
+			return admissionResult{}, err
+		}
 		return admissionResult{}, o.abortLocked(err)
 	}
 	if o.count >= len(o.slots) {
@@ -474,12 +478,14 @@ func (o *outbox) admitOrderedLocked(
 		o.routeBarriers[candidate.RouteBarrier] = routeBarrierPending
 	}
 	o.signalLocked()
+	o.recordAcceptedCandidate(candidate.Class, transferred)
 	return admissionResult{Disposition: admissionInserted}, nil
 }
 
 func (o *outbox) admitLatestLocked(
 	candidate deliveryCandidate,
 ) (admissionResult, error) {
+	transferred := candidate.Reservation != nil
 	if candidate.Key == nil {
 		candidate.Reservation.Release()
 		return admissionResult{}, o.abortLocked(ErrDeliveryPreparation)
@@ -490,6 +496,7 @@ func (o *outbox) admitLatestLocked(
 		if barrier.revision >= uint64(candidate.Revision) &&
 			candidate.Revision != 0 {
 			candidate.Reservation.Release()
+			o.recordStaleCovered()
 			return admissionResult{Disposition: admissionCovered}, nil
 		}
 	}
@@ -502,6 +509,7 @@ func (o *outbox) admitLatestLocked(
 		switch {
 		case candidate.Revision < current.Revision:
 			candidate.Reservation.Release()
+			o.recordStaleCovered()
 			return admissionResult{Disposition: admissionCovered}, nil
 		case candidate.Revision == current.Revision:
 			candidate.Reservation.Release()
@@ -509,8 +517,10 @@ func (o *outbox) admitLatestLocked(
 				candidate.Projection.Payload,
 				current.Projection.Payload,
 			) {
+				o.recordIdenticalCovered()
 				return admissionResult{Disposition: admissionCovered}, nil
 			}
+			o.recordConflictingRevision()
 			return admissionResult{}, o.abortLocked(
 				ErrConflictingEntityRevision,
 			)
@@ -523,15 +533,26 @@ func (o *outbox) admitLatestLocked(
 				candidate.Projection.LogicalBytes,
 			); err != nil {
 				candidate.Reservation.Release()
+				if isGlobalDeliveryLimit(err) {
+					return admissionResult{}, err
+				}
 				return admissionResult{}, o.abortLocked(err)
 			}
 		} else if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+			if isGlobalDeliveryLimit(err) {
+				return admissionResult{}, err
+			}
 			return admissionResult{}, o.abortLocked(err)
 		}
 		candidate.Reservation.Release()
 		current.Revision = candidate.Revision
 		current.Projection = candidate.Projection
 		o.semanticBytes += candidate.Projection.LogicalBytes - oldBytes
+		o.recordReplacement(
+			candidate.Class,
+			oldBytes,
+			transferred,
+		)
 		return admissionResult{
 			Disposition:     admissionReplaced,
 			SupersededBytes: oldBytes,
@@ -539,6 +560,9 @@ func (o *outbox) admitLatestLocked(
 	}
 
 	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+		if isGlobalDeliveryLimit(err) {
+			return admissionResult{}, err
+		}
 		return admissionResult{}, o.abortLocked(err)
 	}
 	candidateCopy := candidate
@@ -546,18 +570,22 @@ func (o *outbox) admitLatestLocked(
 	o.latestOrder = append(o.latestOrder, key)
 	o.semanticBytes += candidate.Projection.LogicalBytes
 	o.signalLocked()
+	o.recordAcceptedCandidate(candidate.Class, transferred)
 	return admissionResult{Disposition: admissionInserted}, nil
 }
 
 func (o *outbox) admitEphemeralLocked(
 	candidate deliveryCandidate,
 ) (admissionResult, error) {
+	transferred := candidate.Reservation != nil
 	expired := o.expireEphemeralLocked(o.now())
 	if candidate.ExpiresAt.IsZero() {
 		candidate.ExpiresAt = candidate.FirstPendingAt.Add(o.semantic.EphemeralTTL)
 	}
 	if !candidate.ExpiresAt.After(o.now()) {
 		candidate.Reservation.Release()
+		o.recordEphemeralIncomingDropped()
+		o.recordEphemeralExpired(1)
 		return admissionResult{
 			Disposition:       admissionEphemeralDropped,
 			ExpiredCandidates: expired + 1,
@@ -565,6 +593,7 @@ func (o *outbox) admitEphemeralLocked(
 	}
 	if len(o.ephemeral) >= o.semantic.EphemeralMaxEntries {
 		candidate.Reservation.Release()
+		o.recordEphemeralIncomingDropped()
 		return admissionResult{
 			Disposition:       admissionEphemeralDropped,
 			ExpiredCandidates: expired,
@@ -572,6 +601,13 @@ func (o *outbox) admitEphemeralLocked(
 	}
 	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
 		candidate.Reservation.Release()
+		if isGlobalDeliveryLimit(err) {
+			return admissionResult{
+				Disposition:       admissionEphemeralDropped,
+				ExpiredCandidates: expired,
+			}, err
+		}
+		o.recordEphemeralIncomingDropped()
 		return admissionResult{
 			Disposition:       admissionEphemeralDropped,
 			ExpiredCandidates: expired,
@@ -580,6 +616,7 @@ func (o *outbox) admitEphemeralLocked(
 	o.ephemeral = append(o.ephemeral, candidate)
 	o.semanticBytes += candidate.Projection.LogicalBytes
 	o.signalLocked()
+	o.recordAcceptedCandidate(candidate.Class, transferred)
 	return admissionResult{
 		Disposition:       admissionInserted,
 		ExpiredCandidates: expired,
@@ -642,6 +679,9 @@ func (o *outbox) reclaimOldestEphemeralLocked() bool {
 	o.ephemeral = o.ephemeral[:len(o.ephemeral)-1]
 	o.semanticBytes -= candidate.Projection.LogicalBytes
 	candidate.Reservation.Release()
+	if metrics := o.metrics(); metrics != nil {
+		metrics.ephemeralLocallyReclaimed.Add(1)
+	}
 	return true
 }
 
@@ -660,12 +700,18 @@ func (o *outbox) reclaimEphemeralLocked(
 			result.Bytes += candidate.Projection.LogicalBytes
 			o.semanticBytes -= candidate.Projection.LogicalBytes
 			candidate.Reservation.Release()
+			if expired {
+				result.ExpiredEntries++
+			} else {
+				result.ReclaimedEntries++
+			}
 			continue
 		}
 		retained = append(retained, candidate)
 	}
 	clear(o.ephemeral[len(retained):])
 	o.ephemeral = retained
+	o.recordEphemeralExpired(result.ExpiredEntries)
 	return result
 }
 
@@ -726,6 +772,7 @@ func (o *outbox) expireEphemeralLocked(now time.Time) int {
 	}
 	clear(o.ephemeral[len(retained):])
 	o.ephemeral = retained
+	o.recordEphemeralExpired(expired)
 	return expired
 }
 
@@ -837,6 +884,9 @@ func (o *outbox) selectNextLocked() *outboundSelection {
 			selection = o.selectEphemeralLocked()
 		}
 		if selection != nil {
+			if metrics := o.metrics(); metrics != nil {
+				metrics.schedulerSelections[class].Add(1)
+			}
 			return selection
 		}
 	}
@@ -1199,12 +1249,18 @@ func (o *outbox) PurgeReplaceableOutside(
 	}
 	clear(o.ephemeral[len(retained):])
 	o.ephemeral = retained
+	if metrics := o.metrics(); metrics != nil {
+		metrics.oldScopePurgedEntries.Add(uint64(result.Entries))
+		metrics.oldScopePurgedBytes.Add(uint64(result.Bytes))
+	}
 	return result
 }
 
 type reclaimResult struct {
-	Entries int
-	Bytes   int
+	Entries          int
+	Bytes            int
+	ExpiredEntries   int
+	ReclaimedEntries int
 }
 
 func (o *outbox) ReclaimEphemeral(
@@ -1214,6 +1270,75 @@ func (o *outbox) ReclaimEphemeral(
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.reclaimEphemeralLocked(now, reclaimUnexpired)
+}
+
+func (o *outbox) metrics() *deliveryMetrics {
+	if o.owner == nil {
+		return nil
+	}
+	return o.owner.deliveryMetrics
+}
+
+func (o *outbox) recordAcceptedCandidate(
+	class deliveryClass,
+	transferred bool,
+) {
+	if transferred {
+		return
+	}
+	if metrics := o.metrics(); metrics != nil {
+		metrics.acceptedCandidates[class].Add(1)
+	}
+}
+
+func (o *outbox) recordReplacement(
+	class deliveryClass,
+	supersededBytes int,
+	transferred bool,
+) {
+	if transferred {
+		return
+	}
+	if metrics := o.metrics(); metrics != nil {
+		metrics.acceptedCandidates[class].Add(1)
+		metrics.replacements.Add(1)
+		metrics.supersededLogicalBytes.Add(
+			uint64(supersededBytes),
+		)
+	}
+}
+
+func (o *outbox) recordStaleCovered() {
+	if metrics := o.metrics(); metrics != nil {
+		metrics.staleCandidatesCovered.Add(1)
+	}
+}
+
+func (o *outbox) recordIdenticalCovered() {
+	if metrics := o.metrics(); metrics != nil {
+		metrics.identicalRevisionCovered.Add(1)
+	}
+}
+
+func (o *outbox) recordConflictingRevision() {
+	if metrics := o.metrics(); metrics != nil {
+		metrics.conflictingRevisionInvariants.Add(1)
+	}
+}
+
+func (o *outbox) recordEphemeralExpired(entries int) {
+	if entries <= 0 {
+		return
+	}
+	if metrics := o.metrics(); metrics != nil {
+		metrics.ephemeralExpired.Add(uint64(entries))
+	}
+}
+
+func (o *outbox) recordEphemeralIncomingDropped() {
+	if metrics := o.metrics(); metrics != nil {
+		metrics.ephemeralIncomingDropped.Add(1)
+	}
 }
 
 func (o *outbox) Seal() {

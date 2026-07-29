@@ -431,8 +431,26 @@ func (s *Server) admitPreparedToOutbox(
 	if err != nil {
 		return err
 	}
-	_, err = target.TryAdmitBatch(candidates)
-	return err
+	remaining := candidates
+	maxPressureAttempts := len(s.registeredClientsSnapshot())*2 + 2
+	for pressureAttempts := 0; ; {
+		results, admitErr := target.TryAdmitBatch(remaining)
+		remaining = remaining[len(results):]
+		if !isGlobalDeliveryLimit(admitErr) {
+			return admitErr
+		}
+		if prepared.Class == deliveryEphemeral {
+			s.deliveryMetrics.ephemeralIncomingDropped.Add(
+				uint64(len(remaining)),
+			)
+			return nil
+		}
+		if pressureAttempts >= maxPressureAttempts ||
+			!s.relieveGlobalDeliveryPressure() {
+			return admitErr
+		}
+		pressureAttempts++
+	}
 }
 
 func deliveryCandidatesForRoute(
