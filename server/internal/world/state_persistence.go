@@ -96,6 +96,7 @@ func (s *State) RemovePlayerForPersistence(playerID string) (PlayerPersistenceSn
 	snapshot := playerPersistenceSnapshotLocked(player)
 	s.EnsureEntityRevisionAvailableLocked()
 	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		Kind:     SpatialEntityPlayer,
 		EntityID: player.PlayerID,
 		ZoneID:   player.ZoneID,
 	}})

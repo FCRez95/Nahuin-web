@@ -191,13 +191,10 @@ func applyPreparedSpellElementalEffect(
 		if gameplayMap == nil {
 			gameplayMap = state.GameplayMap
 		}
-		return world.PushMonsterAway(
+		return state.PushMonsterAwayLocked(
 			monster,
 			player.Position,
 			effect.PushDistanceTiles,
-			state.Players,
-			state.Monsters,
-			state.NPCs,
 			gameplayMap,
 		)
 	default:

@@ -61,16 +61,26 @@ func (s *State) UpdateMonsterMovement(deltaSeconds float64) []MonsterMovementPub
 		for _, monsterID := range monsterIDsByZone[zoneID] {
 			monster := s.Monsters[monsterID]
 			gameplayMap := s.gameplayMapForZoneLocked(monster.ZoneID)
+			previousPosition := monster.Position
 			if updateSingleMonsterMovement(
+				s,
 				monster,
-				s.Players,
-				s.Monsters,
-				s.NPCs,
 				gameplayMap,
 				deltaSeconds,
 				nowUnix,
 			) {
 				changedMonsters = append(changedMonsters, monster)
+			}
+			if monster.Position != previousPosition {
+				s.upsertSpatialEntityLocked(
+					SpatialEntityKey{
+						Kind: SpatialEntityMonster,
+						ID:   monster.MonsterID,
+					},
+					monster.ZoneID,
+					monster.Position,
+					monster.BodyRadius,
+				)
 			}
 		}
 		if len(changedMonsters) == 0 {
@@ -103,20 +113,39 @@ func sortedRuntimeMonsterIDs(monsters map[string]*RuntimeMonster) []string {
 }
 
 func updateSingleMonsterMovement(
+	state *State,
 	monster *RuntimeMonster,
-	players map[string]*RuntimePlayer,
-	monsters map[string]*RuntimeMonster,
-	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 	deltaSeconds float64,
 	now int64,
 ) bool {
-	nearestPlayer, distanceToPlayer, foundPlayer := findNearestLivingPlayer(
-		monster.ZoneID,
-		monster.Position,
-		players,
-		monster.Stats.ChaseRange,
-	)
+	var nearestPlayer *RuntimePlayer
+	var distanceToPlayer float64
+	var foundPlayer bool
+	switch monster.State {
+	case MonsterStateIdle:
+		nearestPlayer, distanceToPlayer, foundPlayer = findNearestLivingPlayer(
+			monster.ZoneID,
+			monster.Position,
+			state.spatialPlayersLocked(
+				monster.ZoneID,
+				monster.Position,
+				monster.Stats.AggroRange,
+			),
+			monster.Stats.AggroRange,
+		)
+	case MonsterStateChasing:
+		nearestPlayer, distanceToPlayer, foundPlayer = findNearestLivingPlayer(
+			monster.ZoneID,
+			monster.Position,
+			state.spatialPlayersLocked(
+				monster.ZoneID,
+				monster.Position,
+				monster.Stats.ChaseRange,
+			),
+			monster.Stats.ChaseRange,
+		)
+	}
 
 	previousPosition := monster.Position
 	previousState := monster.State
@@ -130,7 +159,14 @@ func updateSingleMonsterMovement(
 			break
 		}
 
-		updateIdleWander(monster, players, monsters, npcs, gameplayMap, movementSpeed, deltaSeconds, now)
+		updateIdleWander(
+			state,
+			monster,
+			gameplayMap,
+			movementSpeed,
+			deltaSeconds,
+			now,
+		)
 	case MonsterStateChasing:
 		if !foundPlayer || distanceToPlayer > monster.Stats.ChaseRange {
 			monster.WanderTarget = nil
@@ -141,14 +177,18 @@ func updateSingleMonsterMovement(
 		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, nearestPlayer.Position, stepDistance)
 
-		if canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
+		if state.canMonsterMoveToLocked(monster, nextPosition, gameplayMap) {
 			monster.Position = nextPosition
 		}
 	case MonsterStateReturning:
 		distanceToSpawn := DistanceBetween(monster.Position, monster.SpawnPosition)
 
 		if distanceToSpawn <= spawnReturnStopDistance {
-			if !canMonsterMoveTo(monster, monster.SpawnPosition, players, monsters, npcs, gameplayMap) {
+			if !state.canMonsterMoveToLocked(
+				monster,
+				monster.SpawnPosition,
+				gameplayMap,
+			) {
 				break
 			}
 			monster.Position = monster.SpawnPosition
@@ -161,7 +201,7 @@ func updateSingleMonsterMovement(
 		stepDistance := movementSpeed * deltaSeconds
 		nextPosition := MoveToward(monster.Position, monster.SpawnPosition, stepDistance)
 
-		if canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
+		if state.canMonsterMoveToLocked(monster, nextPosition, gameplayMap) {
 			monster.Position = nextPosition
 		}
 	default:
@@ -172,10 +212,8 @@ func updateSingleMonsterMovement(
 }
 
 func updateIdleWander(
+	state *State,
 	monster *RuntimeMonster,
-	players map[string]*RuntimePlayer,
-	monsters map[string]*RuntimeMonster,
-	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 	movementSpeed float64,
 	deltaSeconds float64,
@@ -205,7 +243,7 @@ func updateIdleWander(
 	stepDistance := movementSpeed * deltaSeconds
 	nextPosition := MoveToward(monster.Position, *monster.WanderTarget, stepDistance)
 
-	if !canMonsterMoveTo(monster, nextPosition, players, monsters, npcs, gameplayMap) {
+	if !state.canMonsterMoveToLocked(monster, nextPosition, gameplayMap) {
 		monster.WanderTarget = nil
 		monster.NextWanderUnix = now + wanderIntervalMs
 		return
@@ -255,7 +293,9 @@ func findNearestLivingPlayer(
 		}
 
 		distance := DistanceBetween(position, player.Position)
-		if distance <= nearestDistance {
+		if distance < nearestDistance ||
+			(distance == nearestDistance &&
+				(nearestPlayer == nil || player.PlayerID < nearestPlayer.PlayerID)) {
 			nearestPlayer = player
 			nearestDistance = distance
 		}
@@ -293,6 +333,26 @@ func canMonsterMoveTo(
 	}
 
 	return true
+}
+
+func (s *State) canMonsterMoveToLocked(
+	monster *RuntimeMonster,
+	nextPosition Position,
+	gameplayMap *GameplayMap,
+) bool {
+	players, monsters, npcs := s.spatialCollisionCandidatesLocked(
+		monster.ZoneID,
+		nextPosition,
+		monster.BodyRadius,
+	)
+	return canMonsterMoveTo(
+		monster,
+		nextPosition,
+		players,
+		monsters,
+		npcs,
+		gameplayMap,
+	)
 }
 
 const playerBodyRadius = 0.35

@@ -22,8 +22,8 @@ func TestEntityRevisionAllocatorSharesOneVersionAndIncreasesAcrossKinds(t *testi
 			LootContainers: []*LootContainer{loot, loot},
 		},
 		Removals: []EntityRemovalIntent{
-			{EntityID: "gone", ZoneID: "zone"},
-			{EntityID: "gone", ZoneID: "zone"},
+			{Kind: SpatialEntityMonster, EntityID: "gone", ZoneID: "zone"},
+			{Kind: SpatialEntityMonster, EntityID: "gone", ZoneID: "zone"},
 		},
 	})
 	state.EnsureEntityRevisionAvailableLocked()

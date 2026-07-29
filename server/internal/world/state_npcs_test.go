@@ -186,6 +186,9 @@ func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 			player.ZoneID = test.playerZone
 			state.AddOrUpdatePlayer(player)
 			state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: test.npcZone, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
+			if err := state.RebuildSpatialIndex(); err != nil {
+				t.Fatal(err)
+			}
 			result := state.UpdatePlayerPosition("player", test.next, PlayerPositionValidationOptions{}, nil)
 			if result.Accepted == test.wantBlocked {
 				t.Fatalf("accepted=%t wantBlocked=%t result=%+v", result.Accepted, test.wantBlocked, result)
@@ -237,16 +240,22 @@ func TestReturningMonsterDoesNotSnapIntoNPC(t *testing.T) {
 	monster.Position = Position{X: 2.04, Y: 2}
 	monster.State = MonsterStateReturning
 	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: monster.SpawnPosition, BodyRadius: 0.35}
+	state := NewState()
+	state.Monsters[monster.MonsterID] = monster
+	state.NPCs[npc.NPCID] = npc
+	if err := state.RebuildSpatialIndex(); err != nil {
+		t.Fatal(err)
+	}
 
+	state.Lock()
 	changed := updateSingleMonsterMovement(
+		state,
 		monster,
-		nil,
-		map[string]*RuntimeMonster{monster.MonsterID: monster},
-		map[string]*RuntimeNPC{npc.NPCID: npc},
 		nil,
 		0.1,
 		1,
 	)
+	state.Unlock()
 	if changed || monster.Position != (Position{X: 2.04, Y: 2}) || monster.State != MonsterStateReturning {
 		t.Fatalf("return snap overlapped NPC: changed=%t monster=%+v", changed, monster)
 	}

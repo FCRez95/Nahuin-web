@@ -211,6 +211,7 @@ func (s *State) MovePlayerToZone(
 				Players: []*RuntimePlayer{player},
 			},
 			Removals: []EntityRemovalIntent{{
+				Kind:     SpatialEntityPlayer,
 				EntityID: player.PlayerID,
 				ZoneID:   result.PreviousZoneID,
 			}},
@@ -234,6 +235,7 @@ func (s *State) RemovePlayer(playerID string) (RuntimePlayer, EntityTombstone, b
 
 	s.EnsureEntityRevisionAvailableLocked()
 	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		Kind:     SpatialEntityPlayer,
 		EntityID: player.PlayerID,
 		ZoneID:   player.ZoneID,
 	}})
@@ -276,20 +278,45 @@ func (s *State) UpdatePlayerPosition(
 		return result
 	}
 
-	if isPlayerMovementBlockedByMonster(player.ZoneID, player.Position, position, playerBodyRadius, s.Monsters) {
+	candidatePlayers, candidateMonsters, candidateNPCs :=
+		s.spatialCollisionCandidatesLocked(
+			player.ZoneID,
+			position,
+			playerBodyRadius,
+		)
+	if isPlayerMovementBlockedByMonster(
+		player.ZoneID,
+		player.Position,
+		position,
+		playerBodyRadius,
+		candidateMonsters,
+	) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionMonsterCollision
 		return result
 	}
 
-	if isMovementBlockedByNPC(player.ZoneID, player.Position, position, playerBodyRadius, s.NPCs) {
+	if isMovementBlockedByNPC(
+		player.ZoneID,
+		player.Position,
+		position,
+		playerBodyRadius,
+		candidateNPCs,
+	) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionNPCCollision
 		return result
 	}
 
 	if IsOnlinePlayerZone(player.ZoneID) &&
-		isPlayerMovementBlockedByOtherPlayer(player.ZoneID, playerID, player.Position, position, playerBodyRadius, s.Players) {
+		isPlayerMovementBlockedByOtherPlayer(
+			player.ZoneID,
+			playerID,
+			player.Position,
+			position,
+			playerBodyRadius,
+			candidatePlayers,
+		) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionPlayerCollision
 		return result

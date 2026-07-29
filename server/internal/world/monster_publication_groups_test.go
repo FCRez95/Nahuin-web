@@ -128,6 +128,9 @@ func TestRespawnCanMoveInASeparateLaterGroupDuringTheSameOuterTick(t *testing.T)
 		Position:  Position{X: monster.Position.X + 1, Y: monster.Position.Y},
 		CurrentHP: 10,
 	}
+	if err := state.RebuildSpatialIndex(); err != nil {
+		t.Fatal(err)
+	}
 	moved := state.UpdateMonsterMovement(0.1)
 	if len(moved) != 1 ||
 		len(moved[0].Monsters) == 0 ||

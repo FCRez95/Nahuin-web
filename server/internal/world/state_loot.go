@@ -41,6 +41,7 @@ func (s *State) RemoveLootContainer(containerID string) (EntityTombstone, bool) 
 	}
 	s.EnsureEntityRevisionAvailableLocked()
 	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		Kind:     SpatialEntityLoot,
 		EntityID: container.ContainerID,
 		ZoneID:   container.ZoneID,
 	}})
@@ -174,6 +175,7 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 
 	if container.IsEmpty() {
 		commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+			Kind:     SpatialEntityLoot,
 			EntityID: container.ContainerID,
 			ZoneID:   container.ZoneID,
 		}})

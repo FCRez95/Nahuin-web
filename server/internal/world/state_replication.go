@@ -46,6 +46,7 @@ func (tombstone EntityTombstone) Valid() bool {
 }
 
 type EntityRemovalIntent struct {
+	Kind     SpatialEntityKind
 	EntityID string
 	ZoneID   string
 }
@@ -105,6 +106,41 @@ func (s *State) CommitEntityPublicationGroupLocked(
 	}
 	for _, container := range lootContainers {
 		container.ReplicationVersion = version
+	}
+
+	s.ensureSpatialIndexLocked()
+	for _, removal := range removals {
+		s.removeSpatialEntityLocked(SpatialEntityKey{
+			Kind: removal.Kind,
+			ID:   removal.EntityID,
+		})
+	}
+	for _, player := range players {
+		s.upsertSpatialEntityLocked(
+			SpatialEntityKey{Kind: SpatialEntityPlayer, ID: player.PlayerID},
+			player.ZoneID,
+			player.Position,
+			playerBodyRadius,
+		)
+	}
+	for _, monster := range monsters {
+		s.upsertSpatialEntityLocked(
+			SpatialEntityKey{Kind: SpatialEntityMonster, ID: monster.MonsterID},
+			monster.ZoneID,
+			monster.Position,
+			monster.BodyRadius,
+		)
+	}
+	for _, container := range lootContainers {
+		key := SpatialEntityKey{
+			Kind: SpatialEntityLoot,
+			ID:   container.ContainerID,
+		}
+		if container.IsEmpty() {
+			s.removeSpatialEntityLocked(key)
+			continue
+		}
+		s.upsertSpatialEntityLocked(key, container.ZoneID, container.Position, 0)
 	}
 
 	tombstones := make([]EntityTombstone, 0, len(removals))
@@ -191,7 +227,7 @@ func uniqueRemovalIntents(values []EntityRemovalIntent) []EntityRemovalIntent {
 	result := make([]EntityRemovalIntent, 0, len(values))
 	seen := make(map[EntityRemovalIntent]struct{}, len(values))
 	for _, value := range values {
-		if value.EntityID == "" || value.ZoneID == "" {
+		if !value.Kind.Valid() || value.EntityID == "" || value.ZoneID == "" {
 			panic(fmt.Errorf("%w: removal identity is empty", ErrInvalidEntityPublication))
 		}
 		if _, exists := seen[value]; exists {

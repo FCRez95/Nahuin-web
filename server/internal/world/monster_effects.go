@@ -107,6 +107,54 @@ func PushMonsterAway(
 	return false
 }
 
+// PushMonsterAwayLocked performs the same authoritative push while using the
+// State spatial index for each proposed endpoint. The caller must hold the
+// State write lock.
+func (s *State) PushMonsterAwayLocked(
+	monster *RuntimeMonster,
+	source Position,
+	distance float64,
+	gameplayMap *GameplayMap,
+) bool {
+	if monster == nil || distance <= 0 {
+		return false
+	}
+
+	directionX := monster.Position.X - source.X
+	directionY := monster.Position.Y - source.Y
+	directionLength := math.Hypot(directionX, directionY)
+	if directionLength == 0 {
+		return false
+	}
+	unitX := directionX / directionLength
+	unitY := directionY / directionLength
+
+	const attempts = 10
+	for attempt := attempts; attempt >= 1; attempt-- {
+		attemptDistance := distance * float64(attempt) / attempts
+		nextPosition := Position{
+			X: monster.Position.X + unitX*attemptDistance,
+			Y: monster.Position.Y + unitY*attemptDistance,
+		}
+		if !s.canMonsterMoveToLocked(monster, nextPosition, gameplayMap) {
+			continue
+		}
+		monster.Position = nextPosition
+		monster.WanderTarget = nil
+		s.upsertSpatialEntityLocked(
+			SpatialEntityKey{
+				Kind: SpatialEntityMonster,
+				ID:   monster.MonsterID,
+			},
+			monster.ZoneID,
+			monster.Position,
+			monster.BodyRadius,
+		)
+		return true
+	}
+	return false
+}
+
 func isExpiredMonsterStatusEffect(effect MonsterStatusEffect, now int64) bool {
 	return effect.ExpiresAtUnix > 0 && now >= effect.ExpiresAtUnix
 }

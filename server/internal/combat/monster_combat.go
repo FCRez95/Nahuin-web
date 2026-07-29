@@ -59,7 +59,15 @@ func processSingleMonsterAttack(
 	}
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
 
-	target, distance, found := findNearestAttackablePlayer(monster, state.Players, monsterFinalStats.AttackRange)
+	target, distance, found := findNearestAttackablePlayer(
+		monster,
+		state.PlayerCandidatesLocked(
+			monster.ZoneID,
+			monster.Position,
+			monsterFinalStats.AttackRange,
+		),
+		monsterFinalStats.AttackRange,
+	)
 	if !found {
 		return MonsterAttackOutcome{}, false
 	}
@@ -239,7 +247,9 @@ func findNearestAttackablePlayer(
 		}
 
 		distance := world.DistanceBetween(monster.Position, player.Position)
-		if distance <= nearestDistance {
+		if distance < nearestDistance ||
+			(distance == nearestDistance &&
+				(nearestPlayer == nil || player.PlayerID < nearestPlayer.PlayerID)) {
 			nearestPlayer = player
 			nearestDistance = distance
 		}

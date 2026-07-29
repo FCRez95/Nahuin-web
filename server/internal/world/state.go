@@ -13,6 +13,9 @@ type State struct {
 	GameplayMap             *GameplayMap
 	GameplayMaps            map[string]*GameplayMap
 	lastEntityRevision      EntityRevision
+	spatialIndex            *worldSpatialIndex
+	spatialIndexReady       bool
+	spatialMetrics          spatialIndexMetrics
 }
 
 func NewState() *State {

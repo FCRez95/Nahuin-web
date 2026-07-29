@@ -34,3 +34,17 @@ func (s *State) ClearPlayerTarget(playerID string) bool {
 	player.SelectedTargetID = ""
 	return true
 }
+
+func (s *State) ClearPlayerTargetIfMatches(
+	playerID string,
+	monsterID string,
+) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	player := s.Players[playerID]
+	if player == nil || player.SelectedTargetID != monsterID {
+		return false
+	}
+	player.SelectedTargetID = ""
+	return true
+}

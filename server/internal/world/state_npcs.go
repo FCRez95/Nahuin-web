@@ -82,6 +82,7 @@ func (s *State) InitializeNPCs(registry *content.Registry) error {
 		npcs[candidate.NPCID] = candidate
 	}
 	s.NPCs = npcs
+	s.rebuildSpatialIndexLocked()
 	return nil
 }
 

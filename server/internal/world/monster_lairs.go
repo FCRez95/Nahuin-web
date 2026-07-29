@@ -401,6 +401,7 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 				if exists && monster != nil {
 					s.EnsureEntityRevisionAvailableLocked()
 					commit := s.CommitEntityRemovalLocked(now, []EntityRemovalIntent{{
+						Kind:     SpatialEntityMonster,
 						EntityID: slot.MonsterID,
 						ZoneID:   lair.ZoneID,
 					}})
@@ -422,6 +423,7 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 				if exists {
 					s.EnsureEntityRevisionAvailableLocked()
 					commit := s.CommitEntityRemovalLocked(now, []EntityRemovalIntent{{
+						Kind:     SpatialEntityMonster,
 						EntityID: slot.MonsterID,
 						ZoneID:   lair.ZoneID,
 					}})
