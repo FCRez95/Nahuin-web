@@ -27,12 +27,12 @@ The completed implementation must preserve authoritative behavior. Monsters stil
 - [x] (2026-07-29 19:21Z) Created this implementation-ready Stage 5 ExecPlan without changing application code, tests, protocol payloads, database schema, maps, assets, or active documentation.
 - [x] (2026-07-29 19:21Z) Completed the initial plan self-review: introduced route/entity visibility cycles, distinguished the virtual maximum camera from smaller actual viewports, required intra-tick world-index updates for grouped monster movement, and added the exhaustive action/message routing audit.
 - [x] (2026-07-29 20:07Z) Incorporated the independent concurrency and geometry review: ordered transitions now pass through a bounded reservation-accounted pre-ring sequencer; sequencer permits close the late-admission lifetime; entity and viewer reconciliation have concrete revision watermarks; target selection is serialized against exit cleanup; camera geometry preserves JavaScript rounding; and input retains separate stage-local and shell-local coordinates.
-- [ ] Milestone 1: add the reusable world-cell grid, the authoritative world entity index, and exact query contracts.
-- [ ] Milestone 2: migrate simulation broad phases while proving unchanged action behavior.
-- [ ] Milestone 3: establish the fixed viewport/camera contract and browser visibility-exit lifecycle.
-- [ ] Milestone 4: add transport viewer indexing, visible/reverse sets, and exact snapshot bootstrap ownership.
-- [ ] Milestone 5: route entity state, lifecycle, presentation, and direct action admission through interest while preserving Stage 4 ordering.
-- [ ] Milestone 6: add representative-load evidence, fixed-cardinality metrics, documentation, race validation, and final audits.
+- [x] (2026-07-29 20:49Z) Milestone 1: added the generic validated grid, typed authoritative world index, mutation/rebuild seams, exact radius queries, randomized brute-force comparison, and 4/6/8-cell benchmark.
+- [x] (2026-07-29 20:49Z) Milestone 2: migrated player/monster/NPC collision, monster perception, chase, attacks, and knockback broad phases while preserving exact action predicates and immediate intra-tick monster index updates.
+- [x] (2026-07-29 20:49Z) Milestone 3: capped and centered the viewport, shared deterministic JavaScript-rounded camera geometry, separated stage/shell pointer coordinates, and added strict browser visibility-exit handling with kind-scoped ledger forgetting and UI cleanup.
+- [x] (2026-07-29 20:49Z) Milestone 4: added camera-indexed exact route viewers, visible/reverse ownership, entity/camera watermarks, 13/15 hysteresis, filtered online snapshots, and bootstrap seeding under the publication cut.
+- [x] (2026-07-29 20:49Z) Milestone 5: routed dynamic entry/state/exit/removal and 16-tile anchored presentation through reservation-accounted per-route/entity sequencing; added transactional latest-state purge and visible-membership admission for target and loot actions.
+- [x] (2026-07-29 20:49Z) Milestone 6: added fixed-cardinality spatial/interest/reduction metrics, the deterministic 100-viewer queued-writer fixture, active documentation, normal/race/vet/client/build verification, and final formatting/diff audits.
 
 
 ## Surprises & Discoveries
@@ -93,6 +93,12 @@ The completed implementation must preserve authoritative behavior. Monsters stil
 
 - Observation: offline and online zones already have an explicit authority boundary.
   Evidence: `server/internal/world/zones.go` classifies `rookguard_zone1` as offline and `rookguard_zone2` plus `zone_1` as online, rejecting unknown zones. The world index can optimize simulation in any map, while viewer indexing and multiplayer visibility lifecycle apply only to explicitly online zones.
+
+- Observation: several transport tests construct active routes directly instead of passing through production snapshot bootstrap.
+  Evidence: those fixtures have no viewer record or seeded membership. Treating their incomplete setup as complete Stage 5 coverage silently dropped their expected legacy zone delivery. Production routes always register interest under the exclusive bootstrap cut; transport now fails open to the conservative zone path unless every active or bootstrapping route in that online zone has an exact viewer record.
+
+- Observation: a player whose snapshot fails before route activation was never a holder and must not receive or cause holder-scoped tombstone traffic.
+  Evidence: the previous terminal-session fixture expected an observer to receive `player_left` for a subject whose entry snapshot failed. Holder-only authoritative removal correctly emits no tombstone for an entity that never entered that observer’s visible set, while canonical subject cleanup and terminal failure still occur.
 
 
 ## Decision Log
@@ -209,6 +215,10 @@ The completed implementation must preserve authoritative behavior. Monsters stil
   Rationale: requester-only results, self state, corrections, character refresh, level/skill cues, snapshot/control, and terminal messages are not spatial fan-out. Known world presentation gets explicit anchor routing. Any remaining zone-scoped message without a safe geometry policy stays ordered and zone-wide until a later plan classifies it; interest must fail open for observability, not silently lose protected semantics.
   Date/Author: 2026-07-29 / Codex.
 
+- Decision: treat incomplete viewer registration in an online zone as a conservative routing fallback, not as permission to drop recipients.
+  Rationale: production entry and transition install every viewer under the exclusive snapshot cut, but direct transport fixtures and any future invariant breach can expose an active route without Stage 5 state. Interest routing activates only when coverage is complete for the zone. Otherwise the existing zone route remains observable and safe; this does not run dual publication and does not weaken the production bootstrap invariant.
+  Date/Author: 2026-07-29 / Codex.
+
 - Decision: bypass multiplayer interest routing in explicitly offline zones while retaining world-cell simulation optimization.
   Rationale: `rookguard_zone1` intentionally has no shared-player audience. Its existing snapshot and direct behavior remain unchanged, including full monster, NPC, and loot baseline where applicable. Unknown zone classification still fails closed. The reusable world index may accelerate authoritative collision or monster queries regardless of network mode.
   Date/Author: 2026-07-29 / User and Codex.
@@ -224,7 +234,13 @@ The completed implementation must preserve authoritative behavior. Monsters stil
 
 ## Outcomes & Retrospective
 
-Stage 5 has not been implemented yet. At completion, replace this paragraph with the observable result, the final world-cell and radius policies, the actual simulation queries migrated, transition and snapshot ordering evidence, representative fan-out and logical-byte reductions, final metric names, test counts, and any deferred production tuning. Explicitly compare the result with the promise that geometry changes candidate selection and recipients without changing authoritative simulation.
+Stage 5 is implemented. One validated generic grid now serves separate six-tile authoritative-world and transport-viewer indexes. Player and monster movement collision, monster perception/chase, monster attacks, and knockback use cell candidates followed by their unchanged exact body/range and gameplay predicates; authoritative outer ticks, status effects, lair timing, direct target lookups, offline behavior, and action ranges remain unchanged. Randomized comparison covered 400 points and 200 queries at each of cell sizes 4, 6, and 8 with zero exact mismatches. The deterministic 10,000-point benchmark accepted the same 30 exact entities while six-tile cells returned 110 broad candidates.
+
+Online route bootstrap now filters dynamic snapshot entities from the deterministic virtual camera center and atomically seeds viewer, visible, reverse-holder, entity-watermark, and camera-watermark state under the existing publication cut. Nonholders enter at 13 tiles, holders remain through 15, and known state-free presentation uses exact 16-tile anchor routing. A complete entry, ordinary state, nonauthoritative `entity_visibility_exit`, same-revision re-entry, and authoritative tombstone share a bounded per-route/entity pre-outbox sequencer; every waiting permit owns its ordinary Stage 4 reservation. Exit atomically purges pending latest state, removes only the local projection, forgets one browser kind/ID baseline, and clears stale target/loot UI. True removal remains revisioned and is sent only to holders.
+
+The representative queued-writer fixture uses 100 viewers across multiple cells, clustered and distant monsters, repeated entity and viewer movement, boundary transitions, and anchored presentation. For its fixed publications, the zone-wide counter estimated 699 recipient obligations and 142,729 logical bytes; interest routing produced 225 and 39,842 respectively, reductions of 67.8 percent and 72.1 percent. Final membership is checked against exact 13/15 geometry, all outboxes remain writer-stalled during the fixture, and no sequencer waiter leaks. These numbers are regression evidence, not a capacity claim.
+
+`/debug/delivery-metrics` now includes identifier-free `interest` evidence for world-cell queries, reconciliations, entries/retention/exits, stale route/entity/camera rejections, tickets created/waited/admitted/covered/canceled, current/peak waiters, exact latest-state purge, nonvisible state/actions, presentation candidates/recipients, initial dynamic entities, and estimated zone-wide versus interest recipient/logical-byte totals and avoided amounts. Final validation passed `gofmt`, `go vet ./...`, `go test ./...`, `go test -race ./...`, 34 client test files with 127 tests, and the production build with 825 transformed modules.
 
 Keep limitations honest. Even after this plan, the server remains a single-process in-memory world with no replay, automatic resume, browser application acknowledgement, distributed zone ownership, inbound admission queue, or session-scoped command idempotency. NPCs remain static full-zone snapshot content. The viewport is capped but desktop entry is not blocked. Interest radii and six-tile cells are initial policy values that need representative production observation. Compact removed-entity revision watermarks may remain until a safe exclusive publication quiescence point or process restart; correctness metadata is never evicted merely to satisfy an arbitrary cache size.
 
@@ -601,37 +617,41 @@ Before each commit, run `git diff --check` and the focused milestone suites. Nev
 Keep concise evidence here as implementation proceeds. At minimum, record:
 
     Grid brute-force comparison:
-      seed/layout:
-      cell sizes:
-      query count:
+      seed/layout: 1605; 400 points in [-60,60) per cell size
+      cell sizes: 4, 6, 8
+      query count: 200 per cell size; 600 total
       exact mismatches: 0
 
     Simulation comparison:
-      fixtures:
+      fixtures: existing movement, collision, monster AI/combat, effects,
+        lair, persistence, and world replication suites under normal and race
       authoritative outcome mismatches: 0
-      candidate reduction:
+      candidate reduction: deterministic 10,000-point nine-tile query;
+        six-tile cells returned 110 broad candidates and 30 exact matches
 
     Representative delivery fixture:
-      viewers:
-      entities:
-      publications:
-      zone-wide recipient obligations / logical bytes:
-      interest recipient obligations / logical bytes:
-      reduction:
+      viewers: 100 active queued-writer routes in a 10-by-10 layout
+      entities: 100 players, one clustered monster, one distant monster
+      publications: two monster entries, three repeated monster moves,
+        one viewer/public-player move, and one anchored presentation
+      zone-wide recipient obligations / logical bytes: 699 / 142729
+      interest recipient obligations / logical bytes: 225 / 39842
+      reduction: 67.8 percent recipients / 72.1 percent logical bytes
 
     Ordering/revision evidence:
-      maximum reservation-accounted sequencer waiters:
+      maximum reservation-accounted sequencer waiters: exported by fixed-cardinality metric;
+        0 at completion of deterministic fixture
       entry/exit reverse-scheduling mismatches: 0
       released-twice or leaked ticket reservations: 0
       stale entity/camera membership mutations: 0
 
     Final validation:
-      gofmt:
-      go vet:
-      Go normal:
-      Go race:
-      client tests:
-      client build:
+      gofmt: gofmt -l over every Go file returned no paths
+      go vet: GOCACHE=/tmp/nahuin-go-cache go vet ./... passed
+      Go normal: GOCACHE=/tmp/nahuin-go-cache go test ./... passed
+      Go race: GOCACHE=/tmp/nahuin-go-cache go test -race ./... passed
+      client tests: npm test -- --run passed 34 files / 127 tests
+      client build: npm run build passed; 825 modules transformed
 
 The Stage 4 planning baseline at `0d661fd` was green on 2026-07-29: all Go packages passed, 32 client test files with 122 tests passed, and the production client build transformed 825 modules. The npm `store-dir` warning and Vite chunk-size advisory predate this plan.
 
@@ -953,3 +973,5 @@ Preserve these existing boundaries:
 2026-07-29: Tightened the initial plan after its concurrency and geometry self-review. Visibility was described here as a checked per-route/entity cycle whose entry prerequisite and closed state bind retroactively when state, entry, exit, or tombstone admissions race; the independent-review revision below supersedes that impossible ordered-ring mechanism with the pre-ring sequencer. The server camera is explicitly the virtual 956-by-440 maximum while smaller client views must be proven nested. Grouped monster movement updates the working world index immediately so later monsters see earlier moves before the shared revision commit. The context now contains an exhaustive current action/message policy audit.
 
 2026-07-29: Incorporated the independent review before implementation. Replaced the impossible promise of retroactively reordering Stage 4’s ordered ring with a bounded per-route/entity pre-ring sequencer: every interest candidate receives a semantic ticket and ordinary Stage 4 reservation, retains only the publication read gate while waiting without the world/interest/client/outbox locks or new goroutines, and reaches the unchanged tail/head FIFO only after prior same-key tickets settle. This same permit lifetime proves no old-cycle candidate can arrive after exit, so writer completion remains generic. Added authoritative entity and viewer-camera revision watermarks, snapshot/bootstrap seeding, stale geometry/removal race tests, and safe watermark pruning only at exclusive publication quiescence. Made `select_target` exclusive across membership validation and world mutation. Preserved post-clamp JavaScript rounding in client/server camera formulas and separated stage-local scene coordinates from shell-local joystick placement. No application, test, schema, map, asset, or active documentation implementation was made.
+
+2026-07-29: Implemented and verified all six Stage 5 milestones from repository head `a0da111`. Added the shared grid and authoritative world index, migrated safe simulation broad phases, established the capped viewport and strict browser exit lifecycle, installed transport viewer/membership/reverse/watermark state under snapshot bootstrap, routed dynamic authority and presentation through a reservation-accounted pre-outbox sequencer, and added fixed-cardinality evidence plus the deterministic 100-viewer reduction fixture. Active documentation now describes the implementation and its remaining single-process/replay/capacity limitations. No database migration, dependency, map, or asset change was required.

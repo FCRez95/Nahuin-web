@@ -176,6 +176,7 @@ Important outbound messages:
 - `loot_container_spawned`
 - `loot_container_updated`
 - `loot_container_removed`
+- `entity_visibility_exit`
 - `character_level_up`
 - `skill_level_up`
 - `npc_interaction_started`
@@ -202,7 +203,7 @@ Payload role and delivery class are separate concepts. Before recipient fan-out,
 
 State sync is snapshot-plus-projections:
 
-- `world_snapshot` replaces the current zone baseline with the local player, visible players, monsters, NPCs, quest journal, and every current nonempty loot container in that exact zone. The browser validates the whole baseline before scene mutation and replaces its self-player, public-player, monster, and loot revision maps after the scene and loot baseline apply.
+- `world_snapshot` replaces the current route baseline with the local player, camera-visible public players, monsters, and nonempty loot containers, plus every static NPC and the private quest journal. The browser validates the whole baseline before scene mutation and replaces its self-player, public-player, monster, and loot revision maps after the scene and loot baseline apply.
 - Snapshot loot is deeply detached and replace-all. The browser validates duplicate container IDs before any snapshot mutation, replaces rendered containers, and reconciles the selected container, selected item, and open loot modal before later incremental loot messages continue.
 - `self_player_state` is the complete position-free realtime projection for the owner. It contains computed maximum resources, the equipment-adjusted pre-transient movement-speed basis, and the owner's visible active-effect facts. `player_state` is the minimal public projection used for remote rendering and collision.
 - `monster_state` is complete per included monster and upsert-only. `monster_removed` is the only incremental removal signal. Authoritative monster storage is independent from render-view existence, so a dead or temporarily unrendered entity does not become an implicit deletion.
@@ -214,6 +215,14 @@ State sync is snapshot-plus-projections:
 - Character and Magic panels may fetch a bearer-authenticated point-in-time summary. Each request obtains the current browser session token and updates only generation-checked panel-local state.
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
+
+Online dynamic visibility is a second routing layer inside the zone boundary. A reusable grid divides every map into six-tile world cells. `world.State` owns an index of players, monsters, NPCs, and nonempty loot for simulation candidates and snapshot assembly; transport separately owns camera-center viewer cells, one visible set per exact connection route generation, and the reverse entity-to-holder relation. A cell lookup is only a broad phase. Simulation and delivery retain their exact squared-distance and gameplay predicates in tile units.
+
+The browser stage is centered and capped at 956 by 440 logical CSS pixels, using 44 pixels per tile. Client and server apply the same clamped, post-clamp JavaScript-rounded camera transform with the player anchored at 50 percent horizontally and 58 percent vertically. Transport admits a nonholder at camera distance 13 tiles or less, retains a holder through 15 tiles, and routes state-free presentation to viewers within 16 tiles of any typed event anchor. Smaller actual viewports are nested inside this conservative virtual maximum.
+
+Every dynamic entry is a complete ordered projection. Moving beyond the exit radius sends `entity_visibility_exit`, atomically purges pending latest state for that route/entity, removes the browser projection, closes selected-target or loot UI when relevant, and forgets only that kind-and-ID revision baseline. It is deliberately nonauthoritative and has no entity revision. A true death, despawn, disconnect, or zone departure still sends the existing revisioned tombstone only to current holders. Re-entering at 13 tiles may therefore send the same authoritative revision again.
+
+A server-only route/entity visibility cycle and pre-outbox ticket sequence orders entry, ordinary state, visibility exit, re-entry, and removal before Stage 4’s unchanged FIFO. Tickets reserve local and global logical delivery capacity before waiting; route invalidation cancels them and releases reservations exactly once. Entity and camera revision watermarks reject stale geometry. Online target selection is exclusive across membership validation and world mutation, loot pickup requires current visible membership, and all existing exact action ranges remain authoritative.
 
 Each connection has three bounded service lanes:
 
@@ -331,7 +340,7 @@ The server loads multiple gameplay maps:
 - `rookguard_zone1`
 - `rookguard_zone2`
 
-Player visibility is classified explicitly and fails closed. `rookguard_zone1` is private/offline and hides other players and other-player collision. `rookguard_zone2` and `zone_1` are online and include visible players, collision, and movement broadcasts. An unknown zone does not silently become multiplayer-visible. Private-zone clients still receive their own monster, combat, and loot route after activation.
+Player visibility is classified explicitly and fails closed. `rookguard_zone1` is private/offline and hides other players and other-player collision. `rookguard_zone2` and `zone_1` are online and use camera-centered spatial interest for public players, monsters, loot, and presentation. An unknown zone does not silently become multiplayer-visible. Private-zone clients keep the complete existing monster, combat, and loot route after activation rather than acquiring connection interest state.
 
 `rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, four instructors, the Healer, and the Shop Keeper. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut at `(28,41)` and the Shop Keeper occupies its northeast hut at `(35,41)`. A second empty hut shares the outer north and west walls. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
 
@@ -343,7 +352,7 @@ Current assumptions:
 - The state mutex is acceptable for a small prototype.
 - A 100 ms server tick is enough for thirty stable lair-slot lookups, monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
-- Broadcasting complete changed-monster projections on monster-state changes is acceptable for small zones.
+- Complete changed-entity projections are camera-interest-routed within online zones and remain complete rather than delta encoded.
 - Supabase runtime saves are staggered per dirty player and final lifecycle snapshot, not synchronously on each quest, movement, or combat mutation.
 - Quest reward idempotence is guaranteed only inside this one authoritative process; distributed ownership and cross-process reconciliation are not implemented.
 
@@ -351,9 +360,9 @@ Scaling risks:
 
 - One process cannot horizontally scale shared zones without partitioning, sticky routing, or shared state infrastructure.
 - A single state lock will become a bottleneck as player and monster counts grow.
-- Zone-wide complete changed-entity projections and visible presentation will need interest management as populations grow.
+- The six-tile grids reduce candidate and recipient scans, but the single world lock and per-publication reconciliation still need representative production measurement.
 - Per-connection and process-wide logical delivery obligations are bounded, same-key state coalesces, presentation expires, and oldest pressured connections are terminally shed. The defaults still need production load observation.
-- Recipient selection remains whole-zone rather than spatially interest-managed, and there is no inbound command rate limiting.
+- Offline zones deliberately retain coarse routing, and there is no inbound command rate limiting.
 - In-memory world state is lost on process crash.
 
 ## Security Model
@@ -380,7 +389,7 @@ Known security gaps:
 
 ## Observability
 
-Current observability is mostly plain logs, `/healthz`, and fixed-cardinality debug endpoints. `/debug/persistence-metrics` reports persistence coordination. `/debug/delivery-metrics` reports actual socket writes plus aggregate current/peak logical obligations and in-flight work by class; admission, replacement, coverage/conflict, aggregation savings, expiry/reclaim/purge, scheduler, pressure, and active-write cancellation counters. It exposes no player, connection, entity, route, key, payload, or close-reason values. There are no production dashboards, traces, or frontend error reports.
+Current observability is mostly plain logs, `/healthz`, and fixed-cardinality debug endpoints. `/debug/persistence-metrics` reports persistence coordination. `/debug/delivery-metrics` reports actual socket writes plus aggregate current/peak logical obligations and in-flight work by class; admission, replacement, coverage/conflict, aggregation savings, expiry/reclaim/purge, scheduler, pressure, and active-write cancellation counters. Its `interest` section adds world-cell query totals, reconciliations, transitions, stale-plan rejections, sequencer waiters, nonvisible skips, purged state, presentation fan-out, initial dynamic population, and estimated zone-wide versus interest-routed recipient/byte totals. It exposes no player, connection, entity, route, key, payload, map, zone, or close-reason values. There are no production dashboards, traces, or frontend error reports.
 
 Useful future signals:
 

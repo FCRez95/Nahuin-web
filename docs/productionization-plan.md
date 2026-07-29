@@ -17,6 +17,7 @@ Implemented:
 - Normalized realtime ownership with private self state, minimal public player state, complete monster/loot upserts, explicit removals, state-free zone presentation, and private correlated results.
 - Process-lifetime safe-integer entity revisions with per-kind/per-ID browser convergence, revisioned tombstones, complete snapshot-map replacement, and newer same-ID respawn.
 - Bounded three-lane per-connection and process-wide logical delivery, semantic bootstrap transfer, same-key state coalescing, TTL presentation, fair sole-writer scheduling, oldest-pressure terminalization, and cleanup-timeout abort.
+- Six-tile authoritative simulation broad phases and camera-centered online interest with filtered snapshots, 13/15-tile visibility hysteresis, 16-tile presentation routing, explicit nonauthoritative visibility exit, and reservation-accounted lifecycle sequencing.
 - Disposable one-shot game sessions with blocking terminal presentation, manual fresh entry, and typed Gate P refusal while a disconnect snapshot is pending.
 - Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
 - Tests for many core Go systems.
@@ -56,7 +57,7 @@ Not production-ready:
 - Persistence fencing assumes one authoritative game-server process and is not a distributed ownership lease.
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
 - Slow clients and failed writes terminate through bounded semantic per-connection pressure, write deadlines, and a process-wide logical budget. Global exhaustion reclaims presentation and then terminally sheds the oldest obligated disposable connection; the default thresholds still lack production tuning.
-- Complete changed-entity projections and visible presentation still fan out to the full zone and can become expensive as zone complexity grows.
+- Online changed-entity projections and visible presentation are spatially interest-routed, but reconciliation, the world lock, JSON encoding, and the single-process owner still need production-representative measurement.
 - One logical mutation may publish several role-specific revisioned-state, presentation, and private-result messages. Pending same-key state can coalesce and classes are fairly scheduled, but the mutation is not atomic on the wire or acknowledged by the browser.
 - Entity revisions reset with the process and disposable sessions. There is no replay log, tombstone journal, or resumable-session protocol.
 - Logical delivery bytes bound per-recipient obligations, not exact heap. Each concurrent in-flight monster aggregate can temporarily allocate one maximum frame plus bounded metadata.
@@ -115,6 +116,7 @@ Current state:
 - `/healthz`.
 - Fixed-cardinality `/debug/persistence-metrics`.
 - Fixed-cardinality `/debug/delivery-metrics` with actual socket counters; current/peak global, per-class, and in-flight logical obligations; semantic replacement/coverage/conflict and aggregation savings; expiry/reclaim/purge; scheduler; and global-pressure evidence.
+- The delivery endpoint also reports fixed-cardinality world-cell queries, viewer/entity reconciliations, visibility transitions, stale geometry rejections, sequencer waiters, nonvisible skips, presentation candidates/recipients, initial dynamic entities, and estimated zone-wide versus interest-routed recipient and logical-byte totals.
 - No production metrics exporter, traces, dashboards, or frontend error reporting.
 
 Needed signals:
@@ -151,7 +153,7 @@ Current scaling model:
 - Single Go process.
 - Single shared `world.State`.
 - Mutex-protected maps.
-- Zone-scoped but still coarse broadcasts.
+- Zone ownership with six-tile camera-interest routing for online dynamic entities and presentation; offline routes remain deliberately coarse.
 - JSON messages.
 - Supabase used for character persistence, not high-frequency state sync.
 
@@ -159,8 +161,8 @@ Risks:
 
 - One process is a hard ceiling for shared-zone capacity.
 - The global state lock can become a bottleneck.
-- Monster movement and combat loops scale with active players and monsters.
-- Changed-monster groups still fan out to the full zone and scale poorly with zone population.
+- Monster movement and combat outer loops still scale with active monsters even though nearby-player and collision candidate work uses world cells.
+- Interest reconciliation reduces recipients but still scales with affected holders and nearby viewers, and it remains single-process.
 - Semantic outboxes and a process logical budget bound recipient obligations, but the defaults are uncalibrated and the byte limit is not an exact heap ceiling.
 - Multiple server instances would need sticky routing or zone ownership.
 - Cross-instance player visibility and zone transfer are not designed.
@@ -172,8 +174,8 @@ Production options:
 - Run one authoritative owner per zone.
 - Add sticky routing for WebSocket sessions.
 - Use a broker only for cross-zone/global events, not per-frame gameplay.
-- Replace full-state broadcasts with deltas and interest management.
-- Add spatial interest management before raising zone population or per-connection bounds; retain semantic coalescing and explicit old-route purge within each resulting scope.
+- Consider deltas only after measuring the implemented complete-projection interest path; retain semantic coalescing and exact per-entity purge within each scope.
+- Measure world-cell selectivity, interest reconciliation cost, sequencer waiters, and avoided recipient obligations before raising zone population or per-connection bounds.
 - Add binary or compressed protocol only after measuring message pressure.
 - Load test before choosing infrastructure.
 
@@ -188,7 +190,7 @@ Production options:
 7. Export the existing fixed-cardinality debug evidence into structured production metrics and logging.
 8. Containerize the server and document deployment.
 9. Measure tick duration, message rate, correction behavior, transient aggregate allocation, and global-pressure frequency.
-10. Introduce interest management, zone ownership, or partitioning only after the single-process ceiling is measured.
+10. Introduce zone ownership or partitioning only after the implemented interest-managed single-process ceiling is measured.
 11. Expand the magic/content systems with tests and tooling rather than hand-editing every behavior.
 
 ## Production Readiness Definition

@@ -187,7 +187,7 @@ Ordinary upserts and removals apply only when strictly newer for that kind and i
 
 **Why:** World mutation order and concurrent transport enqueue order can differ. Capturing the revision with exact detached state under the world lock makes delayed frames harmless without coupling authority to scheduler timing. One shared transition revision covers departure and arrival; movement groups changed monsters per zone/tick; each lair slot transition has its own revision; and restoration returns the exact newly versioned player.
 
-**Tradeoffs:** Revisions reset when the process restarts and every old session ends. The server stores no tombstone journal or replay log. Semantic delivery cannot retract authority that already completed a socket write, so the browser ledger remains necessary. Interest management, replay/resume, and distributed world ownership remain future work.
+**Tradeoffs:** Revisions reset when the process restarts and every old session ends. The server stores no tombstone journal or replay log. Semantic delivery cannot retract authority that already completed a socket write, so the browser ledger remains necessary. Spatial interest can forget one local baseline for same-revision re-entry, but replay/resume and distributed world ownership remain future work.
 
 ## 17. Connection-Local Semantic Outbox And Global Logical Pressure
 
@@ -201,4 +201,18 @@ Lifecycle eligibility is key- and revision-specific in both admission directions
 
 **Decision:** Bound logical obligations globally at 8,192 entries and 64 MiB by default, counted once per recipient through socket completion. Under protected global exhaustion, select the registered connection with the oldest outstanding obligation, break ties by monotonic registration order, reclaim all of its stored ephemeral work, retry, and terminally cancel that disposable connection only if pressure remains. Incoming ephemeral work drops. Checked atomic reservations enforce the ceilings without a global lock in the outbox path.
 
-**Tradeoffs:** Logical bytes are not exact Go heap. Immutable projections may share storage while accounting remains deliberately per recipient, and each concurrent monster aggregate may transiently allocate up to one maximum frame plus bounded metadata. Socket-write success is not application acknowledgement. There is no replay, automatic resume, session epoch, spatial interest management, or inbound admission policy. Numeric weights and ceilings need production observation.
+**Tradeoffs:** Logical bytes are not exact Go heap. Immutable projections may share storage while accounting remains deliberately per recipient, and each concurrent monster aggregate may transiently allocate up to one maximum frame plus bounded metadata. Socket-write success is not application acknowledgement. There is no replay, automatic resume, session epoch, or inbound admission policy. Numeric weights and ceilings need production observation.
+
+## 18. Two-Layer World-Cell Spatial Interest
+
+**Decision:** Use one generic six-tile world-cell grid implementation under two independent owners. `world.State` indexes authoritative players, monsters, NPCs, and nonempty loot for broad-phase simulation and snapshot queries. Transport indexes active or bootstrapping viewer camera centers and owns exact route-generation visible sets, reverse holders, geometry watermarks, and lifecycle sequences. Every cell result is followed by the existing exact squared-distance or gameplay predicate.
+
+Online visibility is measured from the deterministic virtual 956-by-440 camera center, not directly from the player. A nonholder enters at 13 tiles, a holder exits only beyond 15, and state-free presentation uses 16 tiles around typed anchors. Offline zones retain their previous complete local routing. The browser stage is capped and centered, and scene input is stage-local while the fixed joystick remains shell-local.
+
+**Decision:** Make visibility exit distinct from authoritative removal. `entity_visibility_exit` carries a closed entity kind, ID, and zone but no revision. Its ordered admission purges pending latest state, removes the projection, and forgets only the matching browser ledger entry. Re-entry is a complete ordered projection and may reuse the same authoritative revision. True removals retain revisioned tombstone semantics and go only to current holders.
+
+A reservation-accounted per-route/entity sequencer orders entry, state, exit, re-entry, and removal before the unchanged semantic outbox. Stale entity and camera plans are rejected by watermarks. Online target selection and loot pickup require current visible membership in addition to their existing exact authoritative rules.
+
+**Why:** World cells reduce simulation candidates without changing combat or collision meaning, while per-connection interest bounds recipient multiplication before Stage 4 delivery accounting. Separate owners avoid coupling world-lock mutation to connection teardown. Camera-centered hysteresis prevents edge popping and boundary flicker, and the nonauthoritative exit preserves the Stage 3 tombstone contract.
+
+**Tradeoffs:** Interest state, watermarks, and visible sets are process-local and reconstructed from canonical state and a new snapshot after restart. The fixed maximum viewport can conservatively deliver entities just outside a smaller phone’s pixels. Reconciliation still runs in one process under shared publication coordination, and a deterministic 100-viewer fixture is correctness and reduction evidence rather than a production capacity measurement.
