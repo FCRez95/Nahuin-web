@@ -46,7 +46,7 @@ func (s *Server) HandleOnlinePersistenceConflict(
 	releaseReservedFrames(bootstrapFrames)
 	s.broadcastJSONToZoneAlreadyHeld(
 		event.ZoneID,
-		protocol.BuildPlayerLeftMessage(event.PlayerID, event.ZoneID),
+		protocol.BuildPlayerLeftMessage(event.Removal),
 	)
 	s.routePublicationMu.RUnlock()
 

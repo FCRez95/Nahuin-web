@@ -73,6 +73,7 @@ import {
   validateWorldSnapshot,
   type ActiveWorldContext
 } from "./replication/authoritativeMessageValidation";
+import { EntityRevisionLedger } from "./replication/EntityRevisionLedger";
 import { TargetController } from "./targeting/TargetController";
 import { RookGuardStageOneController } from "./tutorials/RookGuardStageOneController";
 import {
@@ -98,6 +99,7 @@ export type GameClientOptions = {
 };
 
 export class GameClient {
+  private readonly entityRevisions = new EntityRevisionLedger();
   private destroyed = false;
   private shell?: GameShell;
   private input?: GameInput;
@@ -223,6 +225,7 @@ export class GameClient {
 
   destroy() {
     this.destroyed = true;
+    this.entityRevisions.clear();
     this.removeTickerHandler?.();
     this.removeTickerHandler = undefined;
     this.input?.destroy();
@@ -501,6 +504,15 @@ export class GameClient {
 
   private applySelfPlayerState(message: SelfPlayerStateMessage) {
     const state = validateSelfPlayerState(message.payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptUpsert(
+        "self-player",
+        state.playerId,
+        state.revision
+      )
+    ) {
+      return;
+    }
     const player = this.scene?.applySelfPlayerState(state);
     this.shell?.setPlayer(player);
     this.magicController?.syncWithPlayer();
@@ -508,22 +520,59 @@ export class GameClient {
 
   private applyPublicPlayerState(payload: unknown) {
     const state = validatePublicPlayerState(payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptUpsert(
+        "public-player",
+        state.playerId,
+        state.revision
+      )
+    ) {
+      return;
+    }
     this.scene?.applyPublicPlayerState(state);
   }
 
   private applyPlayerLeft(message: PlayerLeftMessage) {
     const removal = validatePlayerRemoval(message.payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptRemoval(
+        "public-player",
+        removal.playerId,
+        removal.revision
+      )
+    ) {
+      return;
+    }
     this.scene?.applyPlayerLeft({ type: "player_left", payload: removal });
   }
 
   private applyMonsterState(message: MonsterStateMessage) {
     const states = validateMonsterStates(message.payload, this.activeWorldContext());
-    this.scene?.applyMonsterUpserts(states);
+    const accepted = states.filter((state) =>
+      this.entityRevisions.acceptUpsert(
+        "monster",
+        state.monsterId,
+        state.revision
+      )
+    );
+    if (accepted.length === 0) {
+      return;
+    }
+    this.scene?.applyMonsterUpserts(accepted);
     this.targetController?.syncWithScene();
   }
 
   private applyMonsterRemoved(message: MonsterRemovedMessage) {
     const removal = validateMonsterRemoval(message.payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptRemoval(
+        "monster",
+        removal.monsterId,
+        removal.revision
+      )
+    ) {
+      return;
+    }
     this.scene?.removeAuthoritativeMonster(removal.monsterId, removal.zoneId);
     this.targetController?.handleMonsterRemoved(removal.monsterId);
   }
@@ -541,11 +590,29 @@ export class GameClient {
 
   private applyLootContainer(message: LootContainerMessage) {
     const payload = validateLootState(message.payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptUpsert(
+        "loot",
+        payload.containerId,
+        payload.revision
+      )
+    ) {
+      return;
+    }
     this.lootController?.applyContainer({ ...message, payload });
   }
 
   private applyLootRemoval(message: LootContainerRemovedMessage) {
     const payload = validateLootRemoval(message.payload, this.activeWorldContext());
+    if (
+      !this.entityRevisions.acceptRemoval(
+        "loot",
+        payload.containerId,
+        payload.revision
+      )
+    ) {
+      return;
+    }
     this.lootController?.removeContainer({ ...message, payload });
   }
 
@@ -581,12 +648,14 @@ export class GameClient {
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
     const snapshot = validateWorldSnapshot(message.payload);
+    const revisionBaseline = this.entityRevisions.prepareSnapshot(snapshot);
     await this.scene?.applyWorldSnapshot(snapshot);
     if (this.destroyed) {
       return;
     }
 
     this.lootController?.applySnapshot(snapshot.lootContainers);
+    this.entityRevisions.replaceSnapshot(revisionBaseline);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();

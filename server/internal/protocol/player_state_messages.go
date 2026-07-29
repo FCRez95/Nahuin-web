@@ -12,39 +12,42 @@ type SelfPlayerEffect struct {
 }
 
 type SelfPlayerSnapshot struct {
-	PlayerID           string             `json:"playerId"`
-	Name               string             `json:"name"`
-	ZoneID             string             `json:"zoneId"`
-	Position           world.Position     `json:"position"`
-	Level              int                `json:"level"`
-	CurrentHP          int                `json:"currentHp"`
-	MaxHP              int                `json:"maxHp"`
-	CurrentMana        int                `json:"currentMana"`
-	MaxMana            int                `json:"maxMana"`
-	MovementSpeedBasis float64            `json:"movementSpeedBasis"`
-	ActiveEffects      []SelfPlayerEffect `json:"activeEffects"`
+	Revision           world.EntityRevision `json:"revision"`
+	PlayerID           string               `json:"playerId"`
+	Name               string               `json:"name"`
+	ZoneID             string               `json:"zoneId"`
+	Position           world.Position       `json:"position"`
+	Level              int                  `json:"level"`
+	CurrentHP          int                  `json:"currentHp"`
+	MaxHP              int                  `json:"maxHp"`
+	CurrentMana        int                  `json:"currentMana"`
+	MaxMana            int                  `json:"maxMana"`
+	MovementSpeedBasis float64              `json:"movementSpeedBasis"`
+	ActiveEffects      []SelfPlayerEffect   `json:"activeEffects"`
 }
 
 type SelfPlayerState struct {
-	PlayerID           string             `json:"playerId"`
-	Name               string             `json:"name"`
-	ZoneID             string             `json:"zoneId"`
-	Level              int                `json:"level"`
-	CurrentHP          int                `json:"currentHp"`
-	MaxHP              int                `json:"maxHp"`
-	CurrentMana        int                `json:"currentMana"`
-	MaxMana            int                `json:"maxMana"`
-	MovementSpeedBasis float64            `json:"movementSpeedBasis"`
-	ActiveEffects      []SelfPlayerEffect `json:"activeEffects"`
+	Revision           world.EntityRevision `json:"revision"`
+	PlayerID           string               `json:"playerId"`
+	Name               string               `json:"name"`
+	ZoneID             string               `json:"zoneId"`
+	Level              int                  `json:"level"`
+	CurrentHP          int                  `json:"currentHp"`
+	MaxHP              int                  `json:"maxHp"`
+	CurrentMana        int                  `json:"currentMana"`
+	MaxMana            int                  `json:"maxMana"`
+	MovementSpeedBasis float64              `json:"movementSpeedBasis"`
+	ActiveEffects      []SelfPlayerEffect   `json:"activeEffects"`
 }
 
 type PublicPlayerState struct {
-	PlayerID string         `json:"playerId"`
-	Name     string         `json:"name"`
-	ZoneID   string         `json:"zoneId"`
-	Position world.Position `json:"position"`
-	Level    int            `json:"level"`
-	Alive    bool           `json:"alive"`
+	Revision world.EntityRevision `json:"revision"`
+	PlayerID string               `json:"playerId"`
+	Name     string               `json:"name"`
+	ZoneID   string               `json:"zoneId"`
+	Position world.Position       `json:"position"`
+	Level    int                  `json:"level"`
+	Alive    bool                 `json:"alive"`
 }
 
 type SelfPlayerStateMessage struct {
@@ -60,6 +63,7 @@ type PublicPlayerStateMessage struct {
 func SelfPlayerToSnapshot(facts world.PlayerRealtimeFacts) SelfPlayerSnapshot {
 	player := facts.Player
 	return SelfPlayerSnapshot{
+		Revision:           player.ReplicationVersion.Revision,
 		PlayerID:           player.PlayerID,
 		Name:               player.Name,
 		ZoneID:             player.ZoneID,
@@ -77,6 +81,7 @@ func SelfPlayerToSnapshot(facts world.PlayerRealtimeFacts) SelfPlayerSnapshot {
 func SelfPlayerToState(facts world.PlayerRealtimeFacts) SelfPlayerState {
 	player := facts.Player
 	return SelfPlayerState{
+		Revision:           player.ReplicationVersion.Revision,
 		PlayerID:           player.PlayerID,
 		Name:               player.Name,
 		ZoneID:             player.ZoneID,
@@ -92,6 +97,7 @@ func SelfPlayerToState(facts world.PlayerRealtimeFacts) SelfPlayerState {
 
 func PlayerToPublicState(player world.RuntimePlayer) PublicPlayerState {
 	return PublicPlayerState{
+		Revision: player.ReplicationVersion.Revision,
 		PlayerID: player.PlayerID,
 		Name:     player.Name,
 		ZoneID:   player.ZoneID,

@@ -11,6 +11,7 @@ import (
 )
 
 type MonsterAttackOutcome struct {
+	Version               world.EntityVersion
 	MutationTimeUnix      int64
 	ZoneID                string
 	AttackResult          protocol.MonsterAttackResultPayload
@@ -137,6 +138,9 @@ func processSingleMonsterAttack(
 		len(target.Quests) > 0 {
 		state.EnsurePlayerPersistenceRevisionAvailableLocked(target)
 	}
+	if damage > 0 {
+		state.EnsureEntityRevisionAvailableLocked()
+	}
 	wasAlive := target.CurrentHP > 0
 	target.CurrentHP -= damage
 
@@ -166,17 +170,27 @@ func processSingleMonsterAttack(
 		registry,
 		questflow.ActionFactIncomingHit,
 	)
-	if damage > 0 {
-		outcome.Players = append(outcome.Players, PlayerPublication{
-			Facts:           world.PlayerRealtimeFactsAt(*target, registry.Items(), now),
-			PublishToSelf:   true,
-			PublishToPublic: wasAlive != (target.CurrentHP > 0),
-		})
-	}
 	if damage > 0 ||
 		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
 		len(outcome.QuestApplications) > 0 {
 		state.AdvancePlayerPersistenceRevisionLocked(target)
+	}
+	if damage > 0 {
+		outcome.Version = state.CommitEntityMutationLocked(
+			time.UnixMilli(now),
+			world.EntityMutationSet{
+				Players: []*world.RuntimePlayer{target},
+			},
+		)
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts: world.PlayerRealtimeFactsAt(
+				*target,
+				registry.Items(),
+				target.ReplicationVersion.ChangedAtUnix,
+			),
+			PublishToSelf:   true,
+			PublishToPublic: wasAlive != (target.CurrentHP > 0),
+		})
 	}
 	outcome.PrivateRefresh = damage > 0 ||
 		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||

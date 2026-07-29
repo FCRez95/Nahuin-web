@@ -280,7 +280,7 @@ func TestCoordinatorLeaveUsesTypedCompletionAndRestoreResults(t *testing.T) {
 		config.MaxAttempts = 1
 		coordinator := newTestCoordinator(t, config, store, state, nil)
 		ticket, snapshot := dirtyDetachedPlayer(t, state, coordinator, "restore")
-		if err := state.RestorePlayerFromPersistence(snapshot); err != nil {
+		if _, err := state.RestorePlayerFromPersistence(snapshot); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, _ = state.RemovePlayerForPersistence("restore")
@@ -317,7 +317,7 @@ func TestCoordinatorLeaveUsesTypedCompletionAndRestoreResults(t *testing.T) {
 		}
 		coordinator := newTestCoordinator(t, testCoordinatorConfig(), store, state, nil)
 		ticket, snapshot := dirtyDetachedPlayer(t, state, coordinator, "completion-race")
-		if err := state.RestorePlayerFromPersistence(snapshot); err != nil {
+		if _, err := state.RestorePlayerFromPersistence(snapshot); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, _ = state.RemovePlayerForPersistence("completion-race")

@@ -48,16 +48,18 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 		t.Fatalf("unexpected requirement join: %+v", quest.Requirements)
 	}
 	player := world.RuntimePlayer{
-		PlayerID: "player-1",
-		ZoneID:   world.ZoneRookGuard2,
-		Stats:    character.NewBasePlayerStats(),
-		Quests:   []character.QuestProgress{progress},
+		PlayerID:           "player-1",
+		ZoneID:             world.ZoneRookGuard2,
+		Stats:              character.NewBasePlayerStats(),
+		Quests:             []character.QuestProgress{progress},
+		ReplicationVersion: testEntityVersion(1),
 	}
 	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
 	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &facts, []world.RuntimePlayer{{
-		PlayerID: "other",
-		ZoneID:   world.ZoneRookGuard2,
-		Quests:   []character.QuestProgress{progress},
+		PlayerID:           "other",
+		ZoneID:             world.ZoneRookGuard2,
+		Quests:             []character.QuestProgress{progress},
+		ReplicationVersion: testEntityVersion(2),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +170,9 @@ func TestWorldSnapshotRequiresOwnerAndRejectsCrossZoneProjections(t *testing.T) 
 
 	owner := testSnapshotOwner(registry, world.ZoneRookGuard2)
 	otherZonePlayer := world.RuntimePlayer{
-		PlayerID: "other",
-		ZoneID:   world.ZoneRookGuard1,
+		PlayerID:           "other",
+		ZoneID:             world.ZoneRookGuard1,
+		ReplicationVersion: testEntityVersion(2),
 	}
 	if _, err := BuildWorldSnapshot(
 		registry,
@@ -184,8 +187,9 @@ func TestWorldSnapshotRequiresOwnerAndRejectsCrossZoneProjections(t *testing.T) 
 	}
 
 	otherZoneMonster := world.RuntimeMonster{
-		MonsterID: "monster",
-		ZoneID:    world.ZoneRookGuard1,
+		MonsterID:          "monster",
+		ZoneID:             world.ZoneRookGuard1,
+		ReplicationVersion: testEntityVersion(2),
 	}
 	if _, err := BuildWorldSnapshot(
 		registry,
@@ -200,6 +204,54 @@ func TestWorldSnapshotRequiresOwnerAndRejectsCrossZoneProjections(t *testing.T) 
 	}
 }
 
+func TestWorldSnapshotRejectsUnversionedAuthority(t *testing.T) {
+	registry := testContentRegistry(t)
+	owner := testSnapshotOwner(registry, world.ZoneRookGuard2)
+
+	unversionedOwner := *owner
+	unversionedOwner.Player.ReplicationVersion = world.EntityVersion{}
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		nil,
+		&unversionedOwner,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted an unversioned owner")
+	}
+
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		[]world.RuntimeMonster{{
+			MonsterID: "monster",
+			ZoneID:    world.ZoneRookGuard2,
+		}},
+		nil,
+		nil,
+		owner,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted an unversioned monster")
+	}
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		[]world.LootContainer{{
+			ContainerID: "loot",
+			ZoneID:      world.ZoneRookGuard2,
+		}},
+		owner,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted unversioned loot")
+	}
+}
+
 func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
 	registry := testContentRegistry(t)
 	item, ok := registry.Items().Get("battle_axe")
@@ -207,8 +259,9 @@ func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
 		t.Fatal("battle axe definition is unavailable")
 	}
 	loot := []world.LootContainer{{
-		ContainerID: "loot-1",
-		ZoneID:      world.ZoneRookGuard2,
+		ContainerID:        "loot-1",
+		ZoneID:             world.ZoneRookGuard2,
+		ReplicationVersion: testEntityVersion(2),
 		Items: []world.LootItemInstance{{
 			InstanceID: "loot-item-1",
 			ItemID:     item.ItemID,
@@ -311,14 +364,16 @@ func TestBuildInventorySummaryIncludesBattleAxe(t *testing.T) {
 func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
 	registry := testContentRegistry(t)
 	player := world.RuntimePlayer{
-		PlayerID:       "player-1",
-		ZoneID:         world.ZoneRookGuard2,
-		CharacterLevel: character.Progress{Level: 1},
-		Stats:          character.NewBasePlayerStats(),
-		Coins:          1_000,
+		PlayerID:           "player-1",
+		ZoneID:             world.ZoneRookGuard2,
+		CharacterLevel:     character.Progress{Level: 1},
+		Stats:              character.NewBasePlayerStats(),
+		Coins:              1_000,
+		ReplicationVersion: testEntityVersion(1),
 	}
 	other := player
 	other.PlayerID = "other"
+	other.ReplicationVersion = testEntityVersion(2)
 	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
 	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &facts, []world.RuntimePlayer{other})
 	if err != nil {
@@ -411,14 +466,22 @@ func testSnapshotOwner(
 	zoneID string,
 ) *world.PlayerRealtimeFacts {
 	player := world.RuntimePlayer{
-		PlayerID:       "snapshot-owner",
-		Name:           "Owner",
-		ZoneID:         zoneID,
-		CharacterLevel: character.Progress{Level: 1},
-		Stats:          character.NewBasePlayerStats(),
-		CurrentHP:      100,
-		CurrentMana:    100,
+		PlayerID:           "snapshot-owner",
+		Name:               "Owner",
+		ZoneID:             zoneID,
+		CharacterLevel:     character.Progress{Level: 1},
+		Stats:              character.NewBasePlayerStats(),
+		CurrentHP:          100,
+		CurrentMana:        100,
+		ReplicationVersion: testEntityVersion(1),
 	}
 	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
 	return &facts
+}
+
+func testEntityVersion(revision world.EntityRevision) world.EntityVersion {
+	return world.EntityVersion{
+		Revision:      revision,
+		ChangedAtUnix: 1,
+	}
 }

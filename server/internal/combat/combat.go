@@ -34,6 +34,7 @@ func (randomRollSource) Float64() float64 {
 }
 
 type PlayerAttackOutcome struct {
+	Version               world.EntityVersion
 	MutationTimeUnix      int64
 	ZoneID                string
 	AttackResult          protocol.AttackResultPayload
@@ -143,6 +144,7 @@ func processPlayerAttackLocked(
 	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats, rolls)
 	if damage > 0 {
 		state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		state.EnsureEntityRevisionAvailableLocked()
 	}
 	monster.CurrentHP -= damage
 
@@ -210,6 +212,23 @@ func processPlayerAttackLocked(
 		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
+	var version world.EntityVersion
+	if damage > 0 {
+		mutation := world.EntityMutationSet{
+			Monsters: []*world.RuntimeMonster{monster},
+		}
+		if characterLeveledUp {
+			mutation.Players = append(mutation.Players, player)
+		}
+		if createdLootContainer != nil {
+			mutation.LootContainers = append(
+				mutation.LootContainers,
+				createdLootContainer,
+			)
+		}
+		version = state.CommitEntityMutationLocked(time.UnixMilli(now), mutation)
+	}
+
 	killed := monster.State == world.MonsterStateDead
 	attackResult := protocol.AttackResultPayload{
 		AttackerID:       player.PlayerID,
@@ -221,6 +240,7 @@ func processPlayerAttackLocked(
 	}
 
 	outcome := PlayerAttackOutcome{
+		Version:               version,
 		MutationTimeUnix:      now,
 		ZoneID:                player.ZoneID,
 		AttackResult:          attackResult,
@@ -235,7 +255,11 @@ func processPlayerAttackLocked(
 	}
 	if characterLeveledUp {
 		outcome.Players = append(outcome.Players, PlayerPublication{
-			Facts:           world.PlayerRealtimeFactsAt(*player, registry.Items(), now),
+			Facts: world.PlayerRealtimeFactsAt(
+				*player,
+				registry.Items(),
+				player.ReplicationVersion.ChangedAtUnix,
+			),
 			PublishToSelf:   true,
 			PublishToPublic: true,
 		})
@@ -274,7 +298,7 @@ func createLootContainerForMonsterLocked(
 		return nil
 	}
 
-	state.AddLootContainer(container)
+	state.LootContainers[container.ContainerID] = container
 	log.Printf(
 		"created loot container %s from monster %s with %d item(s)",
 		container.ContainerID,

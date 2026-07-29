@@ -28,16 +28,19 @@ export type NormalizedWorldSnapshotPayload = {
 export type MonsterRemoval = {
   monsterId: string;
   zoneId: string;
+  revision: number;
 };
 
 export type PlayerRemoval = {
   playerId: string;
   zoneId: string;
+  revision: number;
 };
 
 export type LootRemoval = {
   containerId: string;
   zoneId: string;
+  revision: number;
 };
 
 export type PlayerCorrection = {
@@ -106,6 +109,7 @@ export function validatePublicPlayerState(
   }
   const zoneId = exactZone(value.zoneId, context.zoneId, "public player");
   return {
+    revision: positiveSafeInteger(value.revision, "public player revision"),
     playerId,
     name: text(value.name, "public player name"),
     zoneId,
@@ -134,7 +138,8 @@ export function validateMonsterRemoval(
   const value = record(payload, "monster removal");
   return {
     monsterId: identifier(value.monsterId, "monster removal monsterId"),
-    zoneId: exactZone(value.zoneId, context.zoneId, "monster removal")
+    zoneId: exactZone(value.zoneId, context.zoneId, "monster removal"),
+    revision: positiveSafeInteger(value.revision, "monster removal revision")
   };
 }
 
@@ -149,7 +154,8 @@ export function validatePlayerRemoval(
   }
   return {
     playerId,
-    zoneId: exactZone(value.zoneId, context.zoneId, "player removal")
+    zoneId: exactZone(value.zoneId, context.zoneId, "player removal"),
+    revision: positiveSafeInteger(value.revision, "player removal revision")
   };
 }
 
@@ -175,6 +181,7 @@ export function validateLootState(
   assertUnique(items.map((entry) => entry.instanceId), "loot item");
 
   return {
+    revision: positiveSafeInteger(value.revision, "loot revision"),
     containerId: identifier(value.containerId, "loot containerId"),
     zoneId: exactZone(value.zoneId, context.zoneId, "loot"),
     position: position(value.position, "loot position"),
@@ -189,7 +196,8 @@ export function validateLootRemoval(
   const value = record(payload, "loot removal");
   return {
     containerId: identifier(value.containerId, "loot removal containerId"),
-    zoneId: exactZone(value.zoneId, context.zoneId, "loot removal")
+    zoneId: exactZone(value.zoneId, context.zoneId, "loot removal"),
+    revision: positiveSafeInteger(value.revision, "loot removal revision")
   };
 }
 
@@ -231,6 +239,7 @@ function validateSelfPlayerValue(
   const currentHp = resource(value.currentHp, maxHp, "self player currentHp");
   const currentMana = resource(value.currentMana, maxMana, "self player currentMana");
   return {
+    revision: positiveSafeInteger(value.revision, "self player revision"),
     playerId: identifier(value.playerId, "self player playerId"),
     name: text(value.name, "self player name"),
     zoneId: exactZone(value.zoneId, expectedZoneId, "self player"),
@@ -311,6 +320,7 @@ function validateMonsterState(
   );
 
   return {
+    revision: positiveSafeInteger(value.revision, "monster revision"),
     monsterId: identifier(value.monsterId, "monsterId"),
     monsterType: identifier(value.monsterType, "monsterType"),
     zoneId: exactZone(value.zoneId, expectedZoneId, "monster"),

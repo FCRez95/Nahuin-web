@@ -19,6 +19,7 @@ type MonsterStatusEffectOutcome struct {
 }
 
 type MonsterStatusEffectGroup struct {
+	Version          world.EntityVersion
 	MutationTimeUnix int64
 	ZoneID           string
 	Monster          world.RuntimeMonster
@@ -48,6 +49,9 @@ func ProcessMonsterStatusEffects(
 			continue
 		}
 
+		if len(monster.ActiveEffects) > 0 {
+			state.EnsureEntityRevisionAvailableLocked()
+		}
 		changed, outcomes, spellResults, createdLoot := processSingleMonsterStatusEffectsLocked(
 			state,
 			monster,
@@ -55,7 +59,29 @@ func ProcessMonsterStatusEffects(
 			items,
 		)
 		if changed {
+			mutation := world.EntityMutationSet{
+				Monsters: []*world.RuntimeMonster{monster},
+			}
+			if createdLoot != nil {
+				mutation.LootContainers = append(
+					mutation.LootContainers,
+					createdLoot,
+				)
+			}
+			for index := range outcomes {
+				if !outcomes[index].CharacterLeveledUp {
+					continue
+				}
+				if player := state.Players[outcomes[index].PlayerID]; player != nil {
+					mutation.Players = append(mutation.Players, player)
+				}
+			}
+			version := state.CommitEntityMutationLocked(
+				time.UnixMilli(now),
+				mutation,
+			)
 			group := MonsterStatusEffectGroup{
+				Version:          version,
 				MutationTimeUnix: now,
 				ZoneID:           monster.ZoneID,
 				Monster:          world.DetachRuntimeMonster(monster),
@@ -69,7 +95,11 @@ func ProcessMonsterStatusEffects(
 				if group.Outcomes[index].CharacterLeveledUp {
 					if player := state.Players[group.Outcomes[index].PlayerID]; player != nil {
 						group.Players = append(group.Players, PlayerPublication{
-							Facts:           world.PlayerRealtimeFactsAt(*player, items, now),
+							Facts: world.PlayerRealtimeFactsAt(
+								*player,
+								items,
+								player.ReplicationVersion.ChangedAtUnix,
+							),
 							PublishToSelf:   true,
 							PublishToPublic: true,
 						})

@@ -53,6 +53,7 @@ func TestPerformNPCActionHealsOnlyMissingHP(t *testing.T) {
 	before.persistenceRevision = after.persistenceRevision
 	before.persistedRevision = after.persistedRevision
 	before.persistenceDirtySince = after.persistenceDirtySince
+	before.ReplicationVersion = after.ReplicationVersion
 	if !reflect.DeepEqual(after, before) {
 		t.Fatalf("healing changed unrelated player state:\nafter:  %+v\nbefore: %+v", after, before)
 	}

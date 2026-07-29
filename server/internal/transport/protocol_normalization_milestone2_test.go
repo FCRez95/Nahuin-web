@@ -18,6 +18,7 @@ func TestAcceptedMovementPublishesPublicStateOnlyToSameZoneObservers(t *testing.
 	state.AddOrUpdatePlayer(mover)
 	state.AddOrUpdatePlayer(observer)
 	state.AddOrUpdatePlayer(outOfZone)
+	initialMoverRevision := mover.ReplicationVersion.Revision
 
 	server := newTestServerWithState(t, state)
 	moverClient := activeQueuedRouteClient(t, server, mover.PlayerID, mover.ZoneID)
@@ -50,7 +51,8 @@ func TestAcceptedMovementPublishesPublicStateOnlyToSameZoneObservers(t *testing.
 	}
 	if message.Type != "player_state" ||
 		message.Payload.PlayerID != mover.PlayerID ||
-		message.Payload.Position != (world.Position{X: 2, Y: 2}) {
+		message.Payload.Position != (world.Position{X: 2, Y: 2}) ||
+		message.Payload.Revision <= initialMoverRevision {
 		t.Fatalf("observer movement message = %+v", message)
 	}
 	encoded := string(got[0])
@@ -101,6 +103,66 @@ func TestRejectedMovementSendsOnlyNarrowDirectCorrection(t *testing.T) {
 	}
 }
 
+func TestZoneTransitionSharesOneSnapshotAndArrivalRevision(t *testing.T) {
+	state := world.NewState()
+	mover := normalizedTestPlayer(
+		"mover",
+		world.ZoneRookGuard1,
+		world.Position{X: 6, Y: 4},
+	)
+	newObserver := normalizedTestPlayer(
+		"new-observer",
+		world.ZoneRookGuard2,
+		world.Position{X: 2, Y: 2},
+	)
+	state.AddOrUpdatePlayer(mover)
+	state.AddOrUpdatePlayer(newObserver)
+	server := newTestServerWithState(t, state)
+	moverClient := activeQueuedRouteClient(t, server, mover.PlayerID, mover.ZoneID)
+	newObserverClient := activeQueuedRouteClient(
+		t,
+		server,
+		newObserver.PlayerID,
+		newObserver.ZoneID,
+	)
+
+	if err := server.handleAdvanceRookGuardStage(
+		context.Background(),
+		moverClient,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	moverFrames := queuedPayloads(t, moverClient)
+	newFrames := queuedPayloads(t, newObserverClient)
+	if len(moverFrames) != 1 || len(newFrames) != 1 {
+		t.Fatalf(
+			"transition frames mover=%d new=%d",
+			len(moverFrames),
+			len(newFrames),
+		)
+	}
+	var snapshot protocol.WorldSnapshotMessage
+	var arrival protocol.PlayerStateMessage
+	if err := json.Unmarshal(moverFrames[0], &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(newFrames[0], &arrival); err != nil {
+		t.Fatal(err)
+	}
+	revision := snapshot.Payload.Player.Revision
+	if revision <= 0 ||
+		arrival.Payload.Revision != revision ||
+		snapshot.Payload.Player.ZoneID != world.ZoneRookGuard2 ||
+		arrival.Payload.ZoneID != world.ZoneRookGuard2 {
+		t.Fatalf(
+			"transition revisions diverged: snapshot=%+v arrival=%+v",
+			snapshot,
+			arrival,
+		)
+	}
+}
+
 func TestLootRemovalStaysInExactContainerZone(t *testing.T) {
 	state := world.NewState()
 	player := normalizedTestPlayer("picker", "zone_1", world.Position{X: 1, Y: 1})
@@ -147,7 +209,9 @@ func TestLootRemovalStaysInExactContainerZone(t *testing.T) {
 		if err := json.Unmarshal(encoded, &message); err != nil {
 			t.Fatal(err)
 		}
-		if message.Payload.ContainerID != "loot" || message.Payload.ZoneID != "zone_1" {
+		if message.Payload.ContainerID != "loot" ||
+			message.Payload.ZoneID != "zone_1" ||
+			message.Payload.Revision <= 0 {
 			t.Fatalf("loot removal = %+v", message)
 		}
 	}
@@ -160,6 +224,58 @@ func TestLootRemovalStaysInExactContainerZone(t *testing.T) {
 	}
 	if got := queuedPayloads(t, outClient); len(got) != 0 {
 		t.Fatalf("out-of-zone route received loot removal: %s", got)
+	}
+}
+
+func TestOutOfMutationOrderEnqueueRetainsWorldAssignedRevisions(t *testing.T) {
+	state := world.NewState()
+	player := normalizedTestPlayer("player", "zone_1", world.Position{X: 1, Y: 1})
+	state.AddOrUpdatePlayer(player)
+	server := newTestServerWithState(t, state)
+	client := activeQueuedRouteClient(t, server, player.PlayerID, player.ZoneID)
+
+	earlier := state.UpdatePlayerPosition(
+		player.PlayerID,
+		world.Position{X: 2, Y: 1},
+		world.PlayerPositionValidationOptions{},
+		server.Content,
+	)
+	later := state.UpdatePlayerPosition(
+		player.PlayerID,
+		world.Position{X: 3, Y: 1},
+		world.PlayerPositionValidationOptions{},
+		server.Content,
+	)
+	if !earlier.Accepted || !later.Accepted ||
+		earlier.RealtimeFacts.Player.ReplicationVersion.Revision >=
+			later.RealtimeFacts.Player.ReplicationVersion.Revision {
+		t.Fatalf("mutation versions are not ordered: earlier=%+v later=%+v", earlier, later)
+	}
+
+	server.enqueueJSONToPlayerAlreadyHeld(
+		player.PlayerID,
+		protocol.BuildSelfPlayerStateMessage(later.RealtimeFacts),
+	)
+	server.enqueueJSONToPlayerAlreadyHeld(
+		player.PlayerID,
+		protocol.BuildSelfPlayerStateMessage(earlier.RealtimeFacts),
+	)
+
+	frames := queuedPayloads(t, client)
+	if len(frames) != 2 {
+		t.Fatalf("queued frames = %d, want 2", len(frames))
+	}
+	var first, second protocol.SelfPlayerStateMessage
+	if err := json.Unmarshal(frames[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(frames[1], &second); err != nil {
+		t.Fatal(err)
+	}
+	if first.Payload.Revision != later.RealtimeFacts.Player.ReplicationVersion.Revision ||
+		second.Payload.Revision != earlier.RealtimeFacts.Player.ReplicationVersion.Revision ||
+		first.Payload.Revision <= second.Payload.Revision {
+		t.Fatalf("reverse enqueue lost mutation identity: first=%+v second=%+v", first, second)
 	}
 }
 

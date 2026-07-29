@@ -31,6 +31,15 @@ func TestPlayerAttackOutcomeDetachesRouteStateAndRenderAnchors(t *testing.T) {
 	if len(outcome.Monsters) != 1 {
 		t.Fatalf("changed monster projections = %+v", outcome.Monsters)
 	}
+	if !outcome.Version.Valid() ||
+		outcome.Monsters[0].ReplicationVersion != outcome.Version {
+		t.Fatalf("attack authority version = %+v monster=%+v", outcome.Version, outcome.Monsters[0])
+	}
+	for _, loot := range outcome.Loot {
+		if loot.ReplicationVersion != outcome.Version {
+			t.Fatalf("attack loot version = %+v, want %+v", loot.ReplicationVersion, outcome.Version)
+		}
+	}
 
 	capturedHP := outcome.Monsters[0].CurrentHP
 	capturedPosition := outcome.Monsters[0].Position

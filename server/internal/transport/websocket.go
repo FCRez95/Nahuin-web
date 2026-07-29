@@ -56,8 +56,7 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 				s.broadcastJSONToZoneAlreadyHeld(
 					persistenceSnapshot.Player.ZoneID,
 					protocol.BuildPlayerLeftMessage(
-						persistenceSnapshot.Player.PlayerID,
-						persistenceSnapshot.Player.ZoneID,
+						persistenceSnapshot.Removal,
 					),
 				)
 			}

@@ -3,6 +3,8 @@ package world
 import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"sort"
+	"time"
 )
 
 type PlayerStatusEffectType string
@@ -95,4 +97,54 @@ func PlayerFinalBattleStats(
 
 func isExpiredPlayerStatusEffect(effect PlayerStatusEffect, now int64) bool {
 	return effect.ExpiresAtUnix > 0 && now >= effect.ExpiresAtUnix
+}
+
+type PlayerEffectExpirationGroup struct {
+	Version       EntityVersion
+	Facts         PlayerRealtimeFacts
+	PublishPublic bool
+}
+
+func (s *State) UpdatePlayerStatusEffects(
+	now time.Time,
+	items *content.ItemRegistry,
+) []PlayerEffectExpirationGroup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	playerIDs := make([]string, 0, len(s.Players))
+	for playerID := range s.Players {
+		playerIDs = append(playerIDs, playerID)
+	}
+	sort.Strings(playerIDs)
+
+	groups := make([]PlayerEffectExpirationGroup, 0)
+	nowUnix := now.UnixMilli()
+	for _, playerID := range playerIDs {
+		player := s.Players[playerID]
+		if player == nil || len(player.ActiveEffects) == 0 {
+			continue
+		}
+		active := ActivePlayerStatusEffects(player, nowUnix)
+		if len(active) == len(player.ActiveEffects) {
+			continue
+		}
+		before := copyRuntimePlayer(player)
+		s.EnsureEntityRevisionAvailableLocked()
+		player.ActiveEffects = active
+		version := s.CommitEntityMutationLocked(now, EntityMutationSet{
+			Players: []*RuntimePlayer{player},
+		})
+		detached := copyRuntimePlayer(player)
+		groups = append(groups, PlayerEffectExpirationGroup{
+			Version: version,
+			Facts: PlayerRealtimeFactsAt(
+				detached,
+				items,
+				version.ChangedAtUnix,
+			),
+			PublishPublic: PlayerPublicProjectionChanged(before, detached),
+		})
+	}
+	return groups
 }

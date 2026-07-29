@@ -1,5 +1,7 @@
 package protocol
 
+import "nahuin/server/internal/world"
+
 type WorldSnapshotPayload struct {
 	ZoneID         string                      `json:"zoneId"`
 	Player         SelfPlayerSnapshot          `json:"player"`
@@ -30,8 +32,9 @@ type PlayerStateMessage struct {
 }
 
 type PlayerLeftPayload struct {
-	PlayerID string `json:"playerId"`
-	ZoneID   string `json:"zoneId"`
+	PlayerID string               `json:"playerId"`
+	ZoneID   string               `json:"zoneId"`
+	Revision world.EntityRevision `json:"revision"`
 }
 
 type PlayerLeftMessage struct {

@@ -40,6 +40,7 @@ function fakeClock() {
 
 function player(playerId: string, currentHp = 25): LocalPlayerState {
   return {
+    revision: 1,
     playerId,
     name: playerId,
     zoneId: "rookguard_zone2",
@@ -56,6 +57,7 @@ function player(playerId: string, currentHp = 25): LocalPlayerState {
 
 function remotePlayer(playerId: string): PublicPlayerState {
   return {
+    revision: 1,
     playerId,
     name: playerId,
     zoneId: "rookguard_zone2",

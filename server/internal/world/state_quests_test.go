@@ -207,6 +207,63 @@ func TestQuestAcceptanceInventoryFailureDoesNotGrantOrAppendProgress(t *testing.
 	}
 }
 
+func TestPrivateOnlyQuestCompletionDoesNotRequireEntityRevisionCapacity(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, _ := registry.Quests().Get(content.QuestIDRookGuardFirstStepsBeyondStone)
+	acceptedAt := time.UnixMilli(1_700_000_000_000)
+	player := &RuntimePlayer{
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+		Quests: []character.QuestProgress{{
+			QuestID:        definition.QuestID,
+			Status:         character.QuestStatusReadyToTurnIn,
+			AcceptedAtUnix: acceptedAt.UnixMilli(),
+			Requirements: []character.QuestRequirementProgress{
+				{
+					RequirementID: definition.Requirements[0].RequirementID,
+					CurrentCount:  definition.Requirements[0].RequiredCount,
+					RequiredCount: definition.Requirements[0].RequiredCount,
+					SequenceIndex: 0,
+				},
+				{
+					RequirementID: definition.Requirements[1].RequirementID,
+					CurrentCount:  definition.Requirements[1].RequiredCount,
+					RequiredCount: definition.Requirements[1].RequiredCount,
+					SequenceIndex: 1,
+				},
+			},
+		}},
+	}
+	state := NewState()
+	state.AddOrUpdatePlayer(player)
+	beforeVersion := player.ReplicationVersion
+	state.lastEntityRevision = MaxEntityRevision
+
+	result, err := state.CompletePlayerQuest(
+		player.PlayerID,
+		definition,
+		acceptedAt.Add(time.Hour),
+		registry.Items(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.NewlyCompleted || result.PublishSelf || result.PublishPublic {
+		t.Fatalf("private-only completion = %+v", result)
+	}
+	if result.Player.ReplicationVersion != beforeVersion {
+		t.Fatalf(
+			"private-only completion changed entity version: got %+v want %+v",
+			result.Player.ReplicationVersion,
+			beforeVersion,
+		)
+	}
+}
+
 func worldQuestTestRegistry(t *testing.T) *content.Registry {
 	t.Helper()
 	quests := []content.QuestDefinition{

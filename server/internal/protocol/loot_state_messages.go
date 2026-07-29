@@ -13,10 +13,11 @@ type LootItemSnapshot struct {
 }
 
 type LootContainerSnapshot struct {
-	ContainerID string             `json:"containerId"`
-	ZoneID      string             `json:"zoneId"`
-	Position    world.Position     `json:"position"`
-	Items       []LootItemSnapshot `json:"items"`
+	Revision    world.EntityRevision `json:"revision"`
+	ContainerID string               `json:"containerId"`
+	ZoneID      string               `json:"zoneId"`
+	Position    world.Position       `json:"position"`
+	Items       []LootItemSnapshot   `json:"items"`
 }
 
 func LootToSnapshot(container world.LootContainer) LootContainerSnapshot {
@@ -43,6 +44,7 @@ func LootToSnapshot(container world.LootContainer) LootContainerSnapshot {
 		})
 	}
 	return LootContainerSnapshot{
+		Revision:    container.ReplicationVersion.Revision,
 		ContainerID: container.ContainerID,
 		ZoneID:      container.ZoneID,
 		Position:    roundedPosition(container.Position),

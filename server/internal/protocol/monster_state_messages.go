@@ -9,6 +9,7 @@ type VisibleMonsterEffect struct {
 }
 
 type AuthoritativeMonsterState struct {
+	Revision      world.EntityRevision   `json:"revision"`
 	MonsterID     string                 `json:"monsterId"`
 	MonsterType   string                 `json:"monsterType"`
 	ZoneID        string                 `json:"zoneId"`
@@ -20,8 +21,9 @@ type AuthoritativeMonsterState struct {
 }
 
 type MonsterRemovedPayload struct {
-	MonsterID string `json:"monsterId"`
-	ZoneID    string `json:"zoneId"`
+	MonsterID string               `json:"monsterId"`
+	ZoneID    string               `json:"zoneId"`
+	Revision  world.EntityRevision `json:"revision"`
 }
 
 type MonsterRemovedMessage struct {
@@ -40,6 +42,7 @@ func MonsterToAuthoritativeState(monster world.RuntimeMonster) AuthoritativeMons
 	}
 
 	return AuthoritativeMonsterState{
+		Revision:      monster.ReplicationVersion.Revision,
 		MonsterID:     monster.MonsterID,
 		MonsterType:   monster.MonsterType,
 		ZoneID:        monster.ZoneID,
@@ -66,12 +69,13 @@ func BuildAuthoritativeMonsterStateMessage(
 	}
 }
 
-func BuildMonsterRemovedMessage(monsterID string, zoneID string) MonsterRemovedMessage {
+func BuildMonsterRemovedMessage(tombstone world.EntityTombstone) MonsterRemovedMessage {
 	return MonsterRemovedMessage{
 		Type: "monster_removed",
 		Payload: MonsterRemovedPayload{
-			MonsterID: monsterID,
-			ZoneID:    zoneID,
+			MonsterID: tombstone.EntityID,
+			ZoneID:    tombstone.ZoneID,
+			Revision:  tombstone.Revision,
 		},
 	}
 }

@@ -527,7 +527,7 @@ func (s *Server) BeginPersistenceShutdown() int {
 			}
 			if err := s.PersistenceCoordinator.TransferToShutdown(ticket, snapshot); err != nil {
 				log.Printf("transfer player persistence to shutdown failed: %v", err)
-				if restoreErr := s.State.RestorePlayerFromPersistence(snapshot); restoreErr != nil {
+				if _, restoreErr := s.State.RestorePlayerFromPersistence(snapshot); restoreErr != nil {
 					log.Printf("restore player after failed shutdown transfer failed: %v", restoreErr)
 				}
 				continue

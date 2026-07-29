@@ -89,15 +89,23 @@ func (s *State) PerformNPCAction(
 		}
 		if amount > 0 {
 			s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+			s.EnsureEntityRevisionAvailableLocked()
 		}
 		player.CurrentHP += amount
 		if amount > 0 {
 			s.AdvancePlayerPersistenceRevisionLocked(player)
+			s.CommitEntityMutationLocked(now, EntityMutationSet{
+				Players: []*RuntimePlayer{player},
+			})
 		}
 		result.Healing = &NPCActionHealingResult{Amount: amount}
 		result.MutationTimeUnix = mutationTimeUnix
 		if amount > 0 {
-			result.RealtimeFacts = PlayerRealtimeFactsAt(*player, registry.Items(), mutationTimeUnix)
+			result.RealtimeFacts = PlayerRealtimeFactsAt(
+				*player,
+				registry.Items(),
+				player.ReplicationVersion.ChangedAtUnix,
+			)
 			result.PublishSelf = true
 			result.PublishPublic = PlayerPublicProjectionChanged(before, result.RealtimeFacts.Player)
 		}

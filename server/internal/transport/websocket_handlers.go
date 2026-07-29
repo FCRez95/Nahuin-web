@@ -584,7 +584,7 @@ func (s *Server) buildWorldSnapshotFromCopies(
 	facts := world.PlayerRealtimeFactsAt(
 		*copies.Player,
 		s.Content.Items(),
-		copies.ProjectedAtUnix,
+		copies.Player.ReplicationVersion.ChangedAtUnix,
 	)
 	return protocol.BuildWorldSnapshot(
 		s.Content,
@@ -639,7 +639,7 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 
 	if world.IsOnlinePlayerZone(result.PreviousZoneID) {
 		s.broadcastJSONToZoneAlreadyHeld(result.PreviousZoneID,
-			protocol.BuildPlayerLeftMessage(result.Player.PlayerID, result.PreviousZoneID),
+			protocol.BuildPlayerLeftMessage(result.Departure),
 		)
 	}
 
@@ -697,14 +697,14 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 	}
 
 	if s.PersistenceCoordinator == nil {
-		_ = s.State.RestorePlayerFromPersistence(persistenceSnapshot)
+		_, _ = s.State.RestorePlayerFromPersistence(persistenceSnapshot)
 		s.routePublicationMu.RUnlock()
 		return s.EnqueueJSON(client, protocol.BuildSaveAndLeaveWorldFailedMessage("character persistence is unavailable"))
 	}
 
 	leaveTicket, err := s.PersistenceCoordinator.BeginLeave(ticket, persistenceSnapshot)
 	if err != nil {
-		restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot)
+		_, restoreErr := s.State.RestorePlayerFromPersistence(persistenceSnapshot)
 		s.routePublicationMu.RUnlock()
 		if restoreErr != nil {
 			_ = s.PersistenceCoordinator.DetachOnline(ticket, persistenceSnapshot)
@@ -722,8 +722,7 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 			persistenceSnapshot.Player.ZoneID,
 			playerID,
 			protocol.BuildPlayerLeftMessage(
-				playerID,
-				persistenceSnapshot.Player.ZoneID,
+				persistenceSnapshot.Removal,
 			),
 		)
 	}
@@ -987,7 +986,7 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	if result.RemovedContainerID != "" {
 		s.broadcastJSONToZoneAlreadyHeld(
 			result.ZoneID,
-			protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID, result.ZoneID),
+			protocol.BuildLootContainerRemovedMessage(result.Removal),
 		)
 	}
 	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{

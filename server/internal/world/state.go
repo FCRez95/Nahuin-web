@@ -12,6 +12,7 @@ type State struct {
 	NextLootContainerNumber int
 	GameplayMap             *GameplayMap
 	GameplayMaps            map[string]*GameplayMap
+	lastEntityRevision      EntityRevision
 }
 
 func NewState() *State {

@@ -7,6 +7,7 @@ import type {
 import { GameScene } from "./GameScene";
 
 const self: SelfPlayerSnapshot = {
+  revision: 1,
   playerId: "self",
   name: "Self",
   zoneId: "zone",
@@ -21,6 +22,7 @@ const self: SelfPlayerSnapshot = {
 };
 
 const other: PublicPlayerState = {
+  revision: 1,
   playerId: "other",
   name: "Other",
   zoneId: "zone",
@@ -30,6 +32,7 @@ const other: PublicPlayerState = {
 };
 
 const monster: AuthoritativeMonsterState = {
+  revision: 1,
   monsterId: "monster",
   monsterType: "slime",
   zoneId: "zone",

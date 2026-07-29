@@ -81,8 +81,16 @@ func TestRemoveAndRestorePlayerPersistenceSnapshotIsDeepAndAtomic(t *testing.T) 
 		t.Fatalf("unexpected snapshot metadata: %+v", snapshot)
 	}
 
-	if err := state.RestorePlayerFromPersistence(snapshot); err != nil {
+	restoredResult, err := state.RestorePlayerFromPersistence(snapshot)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if restoredResult.ReplicationVersion.Revision <= snapshot.Player.ReplicationVersion.Revision {
+		t.Fatalf(
+			"restored replication version = %+v, removed player version = %+v",
+			restoredResult.ReplicationVersion,
+			snapshot.Player.ReplicationVersion,
+		)
 	}
 	restored, ok := state.PlayerPersistenceSnapshot(player.PlayerID)
 	if !ok || restored.Revision != snapshot.Revision ||

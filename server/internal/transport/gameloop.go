@@ -75,18 +75,38 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			}
 
 			lairResult := s.State.UpdateMonsterLairsWithChanges(now)
-			for _, removal := range lairResult.Removals {
+			for _, group := range lairResult.Groups {
+				for _, removal := range group.Removals {
+					s.broadcastJSONToZoneAlreadyHeld(
+						group.ZoneID,
+						protocol.BuildMonsterRemovedMessage(
+							removal,
+						),
+					)
+				}
+				if len(group.Upserts) > 0 {
+					s.broadcastJSONToZoneAlreadyHeld(
+						group.ZoneID,
+						protocol.BuildMonsterStateMessage(group.Upserts),
+					)
+				}
+			}
+			for _, group := range s.State.UpdateMonsterMovement(deltaSeconds) {
 				s.broadcastJSONToZoneAlreadyHeld(
-					removal.ZoneID,
-					protocol.BuildMonsterRemovedMessage(removal.MonsterID, removal.ZoneID),
+					group.ZoneID,
+					protocol.BuildMonsterStateMessage(group.Monsters),
 				)
 			}
-			movementChanged := s.State.UpdateMonsterMovement(deltaSeconds)
-			if len(lairResult.Upserts) > 0 || movementChanged {
-				for _, zoneID := range s.State.MonsterZoneIDs() {
-					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
-					s.broadcastJSONToZoneAlreadyHeld(zoneID, message)
-				}
+
+			for _, group := range s.State.UpdatePlayerStatusEffects(
+				now,
+				s.Content.Items(),
+			) {
+				s.publishPlayerRealtimeAlreadyHeld(
+					group.Facts,
+					true,
+					group.PublishPublic,
+				)
 			}
 
 			attackOutcomes := combat.ProcessMonsterAttacks(s.State, s.Content)

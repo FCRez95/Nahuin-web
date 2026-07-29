@@ -31,10 +31,24 @@ func BuildWorldSnapshot(
 			zoneID,
 		)
 	}
+	if !player.Player.ReplicationVersion.Valid() ||
+		player.ProjectedAtUnix != player.Player.ReplicationVersion.ChangedAtUnix {
+		return WorldSnapshotMessage{}, fmt.Errorf(
+			"snapshot owner %q has an invalid replication version",
+			player.Player.PlayerID,
+		)
+	}
 
 	snapshots := make([]AuthoritativeMonsterState, 0, len(monsters))
+	monsterIDs := make(map[string]struct{}, len(monsters))
 
 	for _, monster := range monsters {
+		if monster.MonsterID == "" || !monster.ReplicationVersion.Valid() {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"monster %q has an invalid replication version",
+				monster.MonsterID,
+			)
+		}
 		if monster.ZoneID != zoneID {
 			return WorldSnapshotMessage{}, fmt.Errorf(
 				"monster %q belongs to zone %q, not snapshot zone %q",
@@ -43,11 +57,25 @@ func BuildWorldSnapshot(
 				zoneID,
 			)
 		}
+		if _, exists := monsterIDs[monster.MonsterID]; exists {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"monster %q appears more than once",
+				monster.MonsterID,
+			)
+		}
+		monsterIDs[monster.MonsterID] = struct{}{}
 		snapshots = append(snapshots, MonsterToAuthoritativeState(monster))
 	}
 
 	playerSnapshots := make([]PublicPlayerState, 0, len(players))
+	playerIDs := make(map[string]struct{}, len(players))
 	for _, otherPlayer := range players {
+		if otherPlayer.PlayerID == "" || !otherPlayer.ReplicationVersion.Valid() {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"public player %q has an invalid replication version",
+				otherPlayer.PlayerID,
+			)
+		}
 		if otherPlayer.ZoneID != zoneID {
 			return WorldSnapshotMessage{}, fmt.Errorf(
 				"public player %q belongs to zone %q, not snapshot zone %q",
@@ -62,6 +90,13 @@ func BuildWorldSnapshot(
 				otherPlayer.PlayerID,
 			)
 		}
+		if _, exists := playerIDs[otherPlayer.PlayerID]; exists {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"public player %q appears more than once",
+				otherPlayer.PlayerID,
+			)
+		}
+		playerIDs[otherPlayer.PlayerID] = struct{}{}
 		playerSnapshots = append(playerSnapshots, PlayerToPublicState(otherPlayer))
 	}
 
@@ -83,7 +118,15 @@ func BuildWorldSnapshot(
 	}
 
 	lootSnapshots := make([]LootContainerSnapshot, 0, len(lootContainers))
+	lootIDs := make(map[string]struct{}, len(lootContainers))
 	for index := range lootContainers {
+		if lootContainers[index].ContainerID == "" ||
+			!lootContainers[index].ReplicationVersion.Valid() {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"loot container %q has an invalid replication version",
+				lootContainers[index].ContainerID,
+			)
+		}
 		if lootContainers[index].ZoneID != zoneID {
 			return WorldSnapshotMessage{}, fmt.Errorf(
 				"loot container %q belongs to zone %q, not snapshot zone %q",
@@ -92,6 +135,13 @@ func BuildWorldSnapshot(
 				zoneID,
 			)
 		}
+		if _, exists := lootIDs[lootContainers[index].ContainerID]; exists {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"loot container %q appears more than once",
+				lootContainers[index].ContainerID,
+			)
+		}
+		lootIDs[lootContainers[index].ContainerID] = struct{}{}
 		lootSnapshots = append(lootSnapshots, LootToSnapshot(lootContainers[index]))
 	}
 
@@ -200,12 +250,13 @@ func BuildPlayerStateMessage(player world.RuntimePlayer) PlayerStateMessage {
 	}
 }
 
-func BuildPlayerLeftMessage(playerID string, zoneID string) PlayerLeftMessage {
+func BuildPlayerLeftMessage(tombstone world.EntityTombstone) PlayerLeftMessage {
 	return PlayerLeftMessage{
 		Type: "player_left",
 		Payload: PlayerLeftPayload{
-			PlayerID: playerID,
-			ZoneID:   zoneID,
+			PlayerID: tombstone.EntityID,
+			ZoneID:   tombstone.ZoneID,
+			Revision: tombstone.Revision,
 		},
 	}
 }
@@ -273,12 +324,13 @@ func BuildLootContainerUpdatedMessage(container *world.LootContainer) LootContai
 	}
 }
 
-func BuildLootContainerRemovedMessage(containerID string, zoneID string) LootContainerRemovedMessage {
+func BuildLootContainerRemovedMessage(tombstone world.EntityTombstone) LootContainerRemovedMessage {
 	return LootContainerRemovedMessage{
 		Type: "loot_container_removed",
 		Payload: LootContainerRemovedPayload{
-			ContainerID: containerID,
-			ZoneID:      zoneID,
+			ContainerID: tombstone.EntityID,
+			ZoneID:      tombstone.ZoneID,
+			Revision:    tombstone.Revision,
 		},
 	}
 }

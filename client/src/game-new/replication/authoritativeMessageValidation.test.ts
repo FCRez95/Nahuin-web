@@ -15,6 +15,7 @@ const context = { playerId: "self", zoneId: "zone" };
 
 function selfState() {
   return {
+    revision: 10,
     playerId: "self",
     name: "Self",
     zoneId: "zone",
@@ -35,6 +36,7 @@ function selfState() {
 
 function publicPlayer() {
   return {
+    revision: 11,
     playerId: "other",
     name: "Other",
     zoneId: "zone",
@@ -46,6 +48,7 @@ function publicPlayer() {
 
 function monster() {
   return {
+    revision: 12,
     monsterId: "monster",
     monsterType: "slime",
     zoneId: "zone",
@@ -63,6 +66,7 @@ function monster() {
 
 function loot() {
   return {
+    revision: 13,
     containerId: "loot",
     zoneId: "zone",
     position: { x: 5, y: 6 },
@@ -85,19 +89,23 @@ describe("authoritative message validation", () => {
     expect(validateSelfPlayerState(selfState(), context).currentHp).toBe(8);
     expect(validatePublicPlayerState(publicPlayer(), context).playerId).toBe("other");
     expect(validateMonsterStates({ monsters: [monster()] }, context)).toHaveLength(1);
-    expect(validateMonsterRemoval({ monsterId: "monster", zoneId: "zone" }, context))
-      .toEqual({ monsterId: "monster", zoneId: "zone" });
+    expect(validateMonsterRemoval(
+      { monsterId: "monster", zoneId: "zone", revision: 14 },
+      context
+    )).toEqual({ monsterId: "monster", zoneId: "zone", revision: 14 });
     expect(validateLootState(loot(), context).containerId).toBe("loot");
-    expect(validateLootRemoval({ containerId: "loot", zoneId: "zone" }, context))
-      .toEqual({ containerId: "loot", zoneId: "zone" });
+    expect(validateLootRemoval(
+      { containerId: "loot", zoneId: "zone", revision: 15 },
+      context
+    )).toEqual({ containerId: "loot", zoneId: "zone", revision: 15 });
     expect(validatePlayerCorrection(
       { playerId: "self", x: 1, y: 2, reason: "blocked" },
       context
     )).toEqual({ playerId: "self", x: 1, y: 2, reason: "blocked" });
     expect(validatePlayerRemoval(
-      { playerId: "other", zoneId: "zone" },
+      { playerId: "other", zoneId: "zone", revision: 16 },
       context
-    )).toEqual({ playerId: "other", zoneId: "zone" });
+    )).toEqual({ playerId: "other", zoneId: "zone", revision: 16 });
   });
 
   it("validates a complete baseline before returning it", () => {
@@ -158,9 +166,16 @@ describe("authoritative message validation", () => {
       }]
     }, context)],
     ["wrong removal scope", () => validateMonsterRemoval(
-      { monsterId: "monster", zoneId: "other-zone" },
+      { monsterId: "monster", zoneId: "other-zone", revision: 14 },
       context
     )],
+    ["missing revision", () => validateMonsterStates({
+      monsters: [{ ...monster(), revision: undefined }]
+    }, context)],
+    ["unsafe revision", () => validateLootState({
+      ...loot(),
+      revision: Number.MAX_SAFE_INTEGER + 1
+    }, context)],
     ["wrong correction identity", () => validatePlayerCorrection(
       { playerId: "other", x: 1, y: 2, reason: "blocked" },
       context

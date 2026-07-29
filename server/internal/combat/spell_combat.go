@@ -12,6 +12,7 @@ import (
 )
 
 type SpellCastOutcome struct {
+	Version           world.EntityVersion
 	MutationTimeUnix  int64
 	ZoneID            string
 	PlayerID          string
@@ -54,8 +55,9 @@ func ProcessPreparedSpellCast(
 	if spell.TemplateID == magic.SpellTemplateHeal {
 		if player.CurrentHP < playerMaxHP(player, items) {
 			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+			state.EnsureEntityRevisionAvailableLocked()
 		}
-		outcome := processPreparedHealSpellCastLocked(player, spell, now, items)
+		outcome := processPreparedHealSpellCastLocked(state, player, spell, now, items)
 		if outcome.PrivateRefresh {
 			state.AdvancePlayerPersistenceRevisionLocked(player)
 		}
@@ -67,7 +69,10 @@ func ProcessPreparedSpellCast(
 			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
 			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		}
-		outcome := processPreparedBuffSpellCastLocked(player, spell, now, items)
+		if spell.BuffEffect != nil {
+			state.EnsureEntityRevisionAvailableLocked()
+		}
+		outcome := processPreparedBuffSpellCastLocked(state, player, spell, now, items)
 		if spell.BuffEffect != nil &&
 			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
 			state.AdvancePlayerPersistenceRevisionLocked(player)
@@ -102,6 +107,9 @@ func ProcessPreparedSpellCast(
 
 	damage := rollSpellDamage(spell.DamageMin, spell.DamageMax)
 	damage = applyPreparedSpellElementalDamageModifier(damage, spell, monster)
+	if damage > 0 || spell.ElementalEffect != nil {
+		state.EnsureEntityRevisionAvailableLocked()
+	}
 	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
 	if (damage > 0 && character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
 		(monster.CurrentHP-damage <= 0 && monster.Stats.ExperienceReward > 0) {
@@ -141,6 +149,23 @@ func ProcessPreparedSpellCast(
 		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
+	var version world.EntityVersion
+	if damage > 0 || monsterStateChanged || monster.State == world.MonsterStateDead {
+		mutation := world.EntityMutationSet{
+			Monsters: []*world.RuntimeMonster{monster},
+		}
+		if characterLeveledUp {
+			mutation.Players = append(mutation.Players, player)
+		}
+		if createdLootContainer != nil {
+			mutation.LootContainers = append(
+				mutation.LootContainers,
+				createdLootContainer,
+			)
+		}
+		version = state.CommitEntityMutationLocked(time.UnixMilli(now), mutation)
+	}
+
 	killed := monster.State == world.MonsterStateDead
 	presentation := protocol.SpellResultPayload{
 		EventKind:      "damage",
@@ -175,6 +200,7 @@ func ProcessPreparedSpellCast(
 	}
 
 	outcome := SpellCastOutcome{
+		Version:            version,
 		MutationTimeUnix:   now,
 		ZoneID:             player.ZoneID,
 		PlayerID:           player.PlayerID,
@@ -192,7 +218,11 @@ func ProcessPreparedSpellCast(
 	}
 	if characterLeveledUp {
 		outcome.Players = append(outcome.Players, PlayerPublication{
-			Facts:           world.PlayerRealtimeFactsAt(*player, items, now),
+			Facts: world.PlayerRealtimeFactsAt(
+				*player,
+				items,
+				player.ReplicationVersion.ChangedAtUnix,
+			),
 			PublishToSelf:   true,
 			PublishToPublic: true,
 		})
@@ -205,6 +235,7 @@ func ProcessPreparedSpellCast(
 }
 
 func processPreparedHealSpellCastLocked(
+	state *world.State,
 	player *world.RuntimePlayer,
 	spell *magic.PreparedSpell,
 	now int64,
@@ -254,8 +285,18 @@ func processPreparedHealSpellCastLocked(
 		PrivateRefresh:   healing > 0,
 	}
 	if healing > 0 {
+		outcome.Version = state.CommitEntityMutationLocked(
+			time.UnixMilli(now),
+			world.EntityMutationSet{
+				Players: []*world.RuntimePlayer{player},
+			},
+		)
 		outcome.Players = append(outcome.Players, PlayerPublication{
-			Facts:         world.PlayerRealtimeFactsAt(*player, items, now),
+			Facts: world.PlayerRealtimeFactsAt(
+				*player,
+				items,
+				player.ReplicationVersion.ChangedAtUnix,
+			),
 			PublishToSelf: true,
 		})
 	}
@@ -263,6 +304,7 @@ func processPreparedHealSpellCastLocked(
 }
 
 func processPreparedBuffSpellCastLocked(
+	state *world.State,
 	player *world.RuntimePlayer,
 	spell *magic.PreparedSpell,
 	now int64,
@@ -319,9 +361,19 @@ func processPreparedBuffSpellCastLocked(
 		PrivateRefresh:    appliedBuff,
 	}
 	if appliedBuff {
+		outcome.Version = state.CommitEntityMutationLocked(
+			time.UnixMilli(now),
+			world.EntityMutationSet{
+				Players: []*world.RuntimePlayer{player},
+			},
+		)
 		outcome.Presentations = append(outcome.Presentations, presentation)
 		outcome.Players = append(outcome.Players, PlayerPublication{
-			Facts:         world.PlayerRealtimeFactsAt(*player, items, now),
+			Facts: world.PlayerRealtimeFactsAt(
+				*player,
+				items,
+				player.ReplicationVersion.ChangedAtUnix,
+			),
 			PublishToSelf: true,
 		})
 	}

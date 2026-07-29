@@ -19,6 +19,7 @@ type PlayerPersistenceSnapshot struct {
 	Revision          int64
 	PersistedRevision int64
 	DirtySince        time.Time
+	Removal           EntityTombstone
 }
 
 type PlayerPersistenceStatus struct {
@@ -80,6 +81,7 @@ func ClonePlayerPersistenceSnapshot(snapshot PlayerPersistenceSnapshot) PlayerPe
 		Revision:          snapshot.Revision,
 		PersistedRevision: snapshot.PersistedRevision,
 		DirtySince:        snapshot.DirtySince,
+		Removal:           snapshot.Removal,
 	}
 }
 
@@ -92,13 +94,19 @@ func (s *State) RemovePlayerForPersistence(playerID string) (PlayerPersistenceSn
 		return PlayerPersistenceSnapshot{}, false
 	}
 	snapshot := playerPersistenceSnapshotLocked(player)
+	s.EnsureEntityRevisionAvailableLocked()
+	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		EntityID: player.PlayerID,
+		ZoneID:   player.ZoneID,
+	}})
+	snapshot.Removal = commit.Tombstones[0]
 	delete(s.Players, playerID)
 	return snapshot, true
 }
 
-func (s *State) RestorePlayerFromPersistence(snapshot PlayerPersistenceSnapshot) error {
+func (s *State) RestorePlayerFromPersistence(snapshot PlayerPersistenceSnapshot) (RuntimePlayer, error) {
 	if err := validatePlayerPersistenceSnapshot(snapshot); err != nil {
-		return err
+		return RuntimePlayer{}, err
 	}
 
 	s.mu.Lock()
@@ -106,14 +114,18 @@ func (s *State) RestorePlayerFromPersistence(snapshot PlayerPersistenceSnapshot)
 
 	playerID := snapshot.Player.PlayerID
 	if s.Players[playerID] != nil {
-		return ErrPersistencePlayerExists
+		return RuntimePlayer{}, ErrPersistencePlayerExists
 	}
 	player := copyRuntimePlayer(&snapshot.Player)
 	player.persistenceRevision = snapshot.Revision
 	player.persistedRevision = snapshot.PersistedRevision
 	player.persistenceDirtySince = snapshot.DirtySince
+	s.EnsureEntityRevisionAvailableLocked()
+	s.CommitEntityMutationLocked(time.Now(), EntityMutationSet{
+		Players: []*RuntimePlayer{&player},
+	})
 	s.Players[playerID] = &player
-	return nil
+	return copyRuntimePlayer(&player), nil
 }
 
 func (s *State) AcknowledgePlayerPersistence(playerID string, persistedRevision int64) error {

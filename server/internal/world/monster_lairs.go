@@ -300,6 +300,16 @@ func (s *State) InitializeMonsterLairs(definitions []MonsterLairDefinition, now 
 	for monsterID, monster := range candidateMonsters {
 		monsters[monsterID] = monster
 	}
+	if len(candidateMonsters) > 0 {
+		s.EnsureEntityRevisionAvailableLocked()
+		initialMonsters := make([]*RuntimeMonster, 0, len(candidateMonsters))
+		for _, monsterID := range sortedRuntimeMonsterIDs(candidateMonsters) {
+			initialMonsters = append(initialMonsters, candidateMonsters[monsterID])
+		}
+		s.CommitEntityMutationLocked(now, EntityMutationSet{
+			Monsters: initialMonsters,
+		})
+	}
 	s.MonsterLairs = candidateLairs
 	s.Monsters = monsters
 	return nil
@@ -352,19 +362,19 @@ func overlapsLivingMonster(zoneID string, position Position, monsters map[string
 	return false
 }
 
-type MonsterLairRemoval struct {
-	MonsterID string
-	ZoneID    string
+type MonsterLairPublicationGroup struct {
+	Version  EntityVersion
+	ZoneID   string
+	Upserts  []RuntimeMonster
+	Removals []EntityTombstone
 }
 
 type MonsterLairUpdateResult struct {
-	Changed  bool
-	Upserts  []RuntimeMonster
-	Removals []MonsterLairRemoval
+	Groups []MonsterLairPublicationGroup
 }
 
 func (s *State) UpdateMonsterLairs(now time.Time) bool {
-	return s.UpdateMonsterLairsWithChanges(now).Changed
+	return len(s.UpdateMonsterLairsWithChanges(now).Groups) > 0
 }
 
 func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateResult {
@@ -372,8 +382,7 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 	defer s.mu.Unlock()
 
 	result := MonsterLairUpdateResult{
-		Upserts:  []RuntimeMonster{},
-		Removals: []MonsterLairRemoval{},
+		Groups: []MonsterLairPublicationGroup{},
 	}
 	for _, lairID := range sortedMonsterLairIDs(s.MonsterLairs) {
 		lair := s.MonsterLairs[lairID]
@@ -390,10 +399,17 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 					continue
 				}
 				if exists && monster != nil {
+					s.EnsureEntityRevisionAvailableLocked()
+					commit := s.CommitEntityRemovalLocked(now, []EntityRemovalIntent{{
+						EntityID: slot.MonsterID,
+						ZoneID:   lair.ZoneID,
+					}})
 					delete(s.Monsters, slot.MonsterID)
-					result.Removals = append(result.Removals, MonsterLairRemoval{
-						MonsterID: slot.MonsterID,
-						ZoneID:    lair.ZoneID,
+					result.Groups = append(result.Groups, MonsterLairPublicationGroup{
+						Version:  commit.Version,
+						ZoneID:   lair.ZoneID,
+						Upserts:  []RuntimeMonster{},
+						Removals: commit.Tombstones,
 					})
 					for _, player := range s.Players {
 						if player != nil && player.SelectedTargetID == slot.MonsterID {
@@ -401,16 +417,21 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 						}
 					}
 					slot.RespawnAtUnixMilli = now.Add(slot.RespawnDelay).UnixMilli()
-					result.Changed = true
 					continue
 				}
 				if exists {
+					s.EnsureEntityRevisionAvailableLocked()
+					commit := s.CommitEntityRemovalLocked(now, []EntityRemovalIntent{{
+						EntityID: slot.MonsterID,
+						ZoneID:   lair.ZoneID,
+					}})
 					delete(s.Monsters, slot.MonsterID)
-					result.Removals = append(result.Removals, MonsterLairRemoval{
-						MonsterID: slot.MonsterID,
-						ZoneID:    lair.ZoneID,
+					result.Groups = append(result.Groups, MonsterLairPublicationGroup{
+						Version:  commit.Version,
+						ZoneID:   lair.ZoneID,
+						Upserts:  []RuntimeMonster{},
+						Removals: commit.Tombstones,
 					})
-					result.Changed = true
 				}
 				if slot.RespawnAtUnixMilli == 0 {
 					slot.RespawnAtUnixMilli = now.Add(slot.RespawnDelay).UnixMilli()
@@ -428,15 +449,18 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 				respawned.RespawnLocationID = location.LocationID
 				respawned.RespawnSlotID = slot.SlotID
 				respawned.NextWanderUnix = now.UnixMilli() + wanderIntervalMs
+				s.EnsureEntityRevisionAvailableLocked()
+				version := s.CommitEntityMutationLocked(now, EntityMutationSet{
+					Monsters: []*RuntimeMonster{respawned},
+				})
 				s.Monsters[slot.MonsterID] = respawned
-				respawnedCopy := *respawned
-				respawnedCopy.ActiveEffects = append(
-					[]MonsterStatusEffect(nil),
-					respawned.ActiveEffects...,
-				)
-				result.Upserts = append(result.Upserts, respawnedCopy)
+				result.Groups = append(result.Groups, MonsterLairPublicationGroup{
+					Version:  version,
+					ZoneID:   lair.ZoneID,
+					Upserts:  []RuntimeMonster{DetachRuntimeMonster(respawned)},
+					Removals: []EntityTombstone{},
+				})
 				slot.RespawnAtUnixMilli = 0
-				result.Changed = true
 			}
 		}
 	}

@@ -26,11 +26,11 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 - [x] (2026-07-28 22:44Z) Created this implementation-ready Stage 3 ExecPlan without changing application code, tests, protocol payloads, database schema, or documentation.
 - [x] (2026-07-29 04:15Z) Revised this plan against completed ExecPlan 13.5: attach revisions only to normalized self/public-player, monster, loot, snapshot, and removal authority; preserve its detached action groups and intended periodic group boundaries; keep presentation and private results revision-free; and keep position correction outside the entity ledger.
 - [x] (2026-07-29 08:18Z) Re-audited the completed 13.5 implementation and revised this plan: identified missing detached monster-movement and per-slot lair groups; preserved exact restored-player detachment and total protocol builders; selected one shared transition revision for old-zone departure and new-zone arrival; removed obsolete restoration and loot observations; refreshed the baseline and source audits; and added a full Go compilation gate to Milestone 1.
-- [ ] Milestone 1: finish the missing movement/lair publication boundaries, add the world-owned entity clock, version runtime entities, and complete the authoritative mutation audit.
-- [ ] Milestone 2: carry complete revisioned projections and typed removals through every current server dispatch.
-- [ ] Milestone 3: add the `GameClient` revision ledger, snapshot replacement, and revision-aware entity lifecycle application.
-- [ ] Milestone 4: prove normalized presentation/private/control traffic remains independent while every authoritative state and lifecycle route passes through the revision ledger.
-- [ ] Milestone 5: complete adversarial integration tests, audits, documentation, and full acceptance.
+- [x] (2026-07-29 08:56Z) Milestone 1: completed deterministic detached movement-per-zone and lair-per-slot publication boundaries; added the world-owned safe-integer entity clock, runtime versions, revisioned tombstones, exact restoration, explicit player-effect expiration, and the normalized player/monster/loot mutation audit. Focused world/combat tests and the full Go suite pass.
+- [x] (2026-07-29 08:56Z) Milestone 2: projected revisions through every normalized self/public-player, monster, loot, snapshot, and removal shape; routed exact world tombstones and restoration results; retained total projection builders; and proved reversed enqueue preserves world-assigned revisions.
+- [x] (2026-07-29 08:56Z) Milestone 3: added one `GameClient`-owned per-kind/per-ID revision ledger, strict runtime validation, explicit-tombstone ordering, complete snapshot replacement, same-ID reappearance, and ledger cleanup on destroy.
+- [x] (2026-07-29 08:56Z) Milestone 4: added real-dispatch adversarial tests for stale/equal/newer self, public-player, monster, and loot authority; kept presentation and position correction independent; and proved invalid authority reaches the existing terminal application gate.
+- [ ] Milestone 5: complete source-audit interpretation, documentation, final normal/race/build validation, implementation commits, and the acceptance record.
 
 
 ## Surprises & Discoveries
@@ -76,6 +76,15 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 
 - Observation: the browser already has the correct terminal recovery mechanism for invalid revisions.
   Evidence: an exception or rejected promise from `GameClient.handleServerMessage` terminalizes `ServerMessageApplicationGate`, `GameConnection` reports `application_failed`, and `GameClientPageSession` destroys the old client before mounting the return-only terminal modal. Stage 3 should use this path, not add in-place resynchronization or automatic reconnect.
+
+- Observation: loot creation needs two distinct insertion surfaces.
+  Evidence: ordinary setup insertion is its own logical live-entity mutation, while combat-created loot must share the attack/spell/status group revision with the changed monster and any changed player. `State.AddLootContainer` now performs standalone versioned insertion; combat inserts under its already-held world lock and includes the new container in the enclosing group commit.
+
+- Observation: exact projection comparison is necessary before revision preflight on mixed private/realtime mutations.
+  Evidence: quest completion can award experience without changing level or another normalized self/public field. Staging the candidate player and comparing complete projections lets private-only completion proceed without consuming or requiring entity-clock capacity, while an actual normalized change still preflights before resident state is touched.
+
+- Observation: local transport integration tests that use `httptest.NewServer` require listener permission in the managed sandbox.
+  Evidence: focused non-listener transport tests pass in the sandbox, while the save-and-leave WebSocket test fails at `listen tcp6 [::1]:0: bind: operation not permitted`. The exact full commands are rerun with the documented local-listener permission rather than replaced with mock-only evidence.
 
 
 ## Decision Log
@@ -175,7 +184,7 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 
 ## Outcomes & Retrospective
 
-Implementation has not begun. The completed 13.5 baseline provides normalized authority and exact detached action groups, but its movement and lair implementations do not yet satisfy their documented periodic group boundaries. This plan now closes those two gaps before versioning them. The expected outcome is a world-owned safe-integer clock, stable revisioned normalized self/public-player, monster, and loot projections, explicit removal records, one shared transition revision, exact newly versioned restoration results, total protocol projection builders, one browser revision ledger, complete snapshot replacement of that ledger, and deterministic convergence under out-of-mutation-order delivery. Presentation, private results, and position correction remain outside entity revisions. Update this section after every milestone with measured behavior, deviations, remaining gaps, and exact validation evidence.
+Implementation is in its final documentation and validation pass. Milestones 1 through 4 are complete: world mutations carry process-lifetime versions; periodic and action publication groups are exact and detached; normalized protocol candidates and typed tombstones project those versions; restoration publishes the exact newly installed player; and one `GameClient` ledger rejects stale authority while complete snapshots replace its baseline. Focused Go tests, the full normal Go suite, 30 focused client revision tests, all 119 client tests, and the production build pass. The remaining work is documentation, final source-audit interpretation, the full race detector, and final acceptance recording.
 
 
 ## Context and Orientation
@@ -591,6 +600,28 @@ Stage 3 inserts mutation identity at the beginning and convergence at the end:
       -> GameClient per-kind/per-ID revision decision
       -> accepted scene mutation and independent presentation
 
+Implementation evidence captured before the final documentation/race pass:
+
+    $ cd server
+    $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    ok  nahuin/server/internal/character
+    ok  nahuin/server/internal/combat
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/magic
+    ok  nahuin/server/internal/persistence
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/questflow
+    ok  nahuin/server/internal/transport
+    ok  nahuin/server/internal/world
+
+    $ cd client
+    $ npm test -- --run
+    Test Files  32 passed (32)
+    Tests       119 passed (119)
+
+The client build passes with the pre-existing Vite large-chunk warning and npm prints the pre-existing unknown `store-dir` project-config warning. Final counts will be refreshed after the remaining tests and documentation changes.
+
 
 ## Interfaces and Dependencies
 
@@ -755,3 +786,7 @@ Revision note (2026-07-28 22:44Z): Created the initial self-contained Stage 3 Ex
 Revision note (2026-07-29 04:15Z): Revised the plan after ExecPlan 13.5 normalized realtime ownership. Revisions now attach only to complete self/public-player, monster, loot, snapshot, and removal authority at the existing logical publication-group boundary. Presentation and private results remain revision-free, and position correction remains a narrow ordered repair outside the ledger. Removed the obsolete mixed-message projection adapters and equal-revision correction exception from the planned design.
 
 Revision note (2026-07-29 08:18Z): Revised the plan after auditing the completed ExecPlan 13.5 implementation and an independent review. The revision makes missing detached movement-per-zone and lair-per-slot boundaries the first part of Milestone 1; preserves exact restoration by returning the newly versioned detached player through `LeaveResolution`; keeps normalized protocol projection builders total; defines one shared revision for old-zone departure, destination player state, owner snapshot, and new-zone arrival; replaces obsolete restoration and global-loot observations; refreshes the baseline, audits, and client counts at `76c1650`; and adds the full Go compilation gate required after world/combat contract changes. No application implementation was made.
+
+Revision note (2026-07-29 08:31Z): Began implementation. Added the world revision allocator and runtime versions, completed deterministic detached movement and per-slot lair publication groups, versioned initial and mutated player/monster/loot authority, added revisioned persistence removal/restoration facts and player-effect expiration, and kept combined combat-created loot inside its originating mutation group. Focused affected Go packages pass; Milestone 1 remains open for adversarial tests, audit refinements, race, and full validation.
+
+Revision note (2026-07-29 08:56Z): Completed Milestones 1 through 4. Added revision projection and typed tombstones across server dispatch, exact restoration and zone-transition propagation, the browser ledger and complete snapshot replacement, and adversarial server/client tests including reverse enqueue, same-ID respawn, snapshot atomicity, role independence, and invalid-revision gate termination. Refined quest completion to preflight against the exact candidate projection. Focused and full normal suites pass; documentation and final race/build acceptance remain.

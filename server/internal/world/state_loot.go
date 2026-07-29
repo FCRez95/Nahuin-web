@@ -5,6 +5,7 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"sort"
+	"time"
 )
 
 const lootPickupRange = 1
@@ -14,6 +15,12 @@ func (s *State) AddLootContainer(container *LootContainer) {
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.EnsureEntityRevisionAvailableLocked()
+	s.CommitEntityMutationLocked(time.Now(), EntityMutationSet{
+		LootContainers: []*LootContainer{container},
+	})
 	s.LootContainers[container.ContainerID] = container
 }
 
@@ -25,8 +32,20 @@ func (s *State) GetLootContainer(containerID string) (*LootContainer, bool) {
 	return container, ok
 }
 
-func (s *State) RemoveLootContainer(containerID string) {
+func (s *State) RemoveLootContainer(containerID string) (EntityTombstone, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	container := s.LootContainers[containerID]
+	if container == nil {
+		return EntityTombstone{}, false
+	}
+	s.EnsureEntityRevisionAvailableLocked()
+	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		EntityID: container.ContainerID,
+		ZoneID:   container.ZoneID,
+	}})
 	delete(s.LootContainers, containerID)
+	return commit.Tombstones[0], true
 }
 
 func (s *State) LootContainerCopiesInZone(zoneID string) []LootContainer {
@@ -143,6 +162,7 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 		return LootPickupResult{}
 	}
 
+	s.EnsureEntityRevisionAvailableLocked()
 	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	player.Inventory = candidateInventory
 	s.AdvancePlayerPersistenceRevisionLocked(player)
@@ -153,17 +173,24 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 	}
 
 	if container.IsEmpty() {
+		commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+			EntityID: container.ContainerID,
+			ZoneID:   container.ZoneID,
+		}})
 		delete(s.LootContainers, containerID)
 
 		return LootPickupResult{
 			PickedUp:           true,
 			RemovedContainerID: containerID,
 			ZoneID:             container.ZoneID,
+			Removal:            commit.Tombstones[0],
 		}
 	}
 
-	containerCopy := *container
-	containerCopy.Items = append([]LootItemInstance(nil), container.Items...)
+	s.CommitEntityMutationLocked(time.Now(), EntityMutationSet{
+		LootContainers: []*LootContainer{container},
+	})
+	containerCopy := copyLootContainer(container)
 
 	return LootPickupResult{
 		PickedUp:         true,

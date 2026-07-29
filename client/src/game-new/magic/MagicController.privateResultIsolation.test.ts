@@ -10,6 +10,7 @@ import { MagicController } from "./MagicController";
 describe("MagicController private result isolation", () => {
   it("updates prepared-spell UI without changing replicated player state", () => {
     const player: LocalPlayerState = {
+      revision: 1,
       playerId: "player",
       name: "Player",
       zoneId: "zone_1",

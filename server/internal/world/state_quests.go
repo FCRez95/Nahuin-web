@@ -235,22 +235,41 @@ func (s *State) CompletePlayerQuest(
 	if err := questflow.ValidateCompletionTransition(definition, progress, completed); err != nil {
 		return QuestCompletionResult{}, err
 	}
-	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 	beforePlayer := copyRuntimePlayer(player)
+	candidatePlayer := copyRuntimePlayer(player)
 	characterLeveledUp := character.AwardCharacterXP(
-		&player.CharacterLevel,
+		&candidatePlayer.CharacterLevel,
 		definition.RewardExperience,
 	)
 	newlyLearned := false
 	if definition.RewardLearnedSkill != "" {
 		var err error
-		newlyLearned, err = character.LearnSkill(&player.Stats.Skills, definition.RewardLearnedSkill)
+		newlyLearned, err = character.LearnSkill(
+			&candidatePlayer.Stats.Skills,
+			definition.RewardLearnedSkill,
+		)
 		if err != nil {
 			return QuestCompletionResult{}, err
 		}
 	}
-	player.Quests[questIndex] = completed
-	s.AdvancePlayerPersistenceRevisionLocked(player)
+	candidatePlayer.Quests[questIndex] = completed
+	var items *content.ItemRegistry
+	if len(itemRegistries) > 0 {
+		items = itemRegistries[0]
+	}
+	beforeFacts := PlayerRealtimeFactsAt(beforePlayer, items, completedAt)
+	afterFacts := PlayerRealtimeFactsAt(candidatePlayer, items, completedAt)
+	publishSelf := PlayerSelfProjectionChanged(beforeFacts, afterFacts)
+	publishPublic := PlayerPublicProjectionChanged(beforePlayer, candidatePlayer)
+	s.EnsurePlayerPersistenceRevisionAvailableLocked(&candidatePlayer)
+	if publishSelf || publishPublic {
+		s.EnsureEntityRevisionAvailableLocked()
+		s.CommitEntityMutationLocked(now, EntityMutationSet{
+			Players: []*RuntimePlayer{&candidatePlayer},
+		})
+	}
+	s.AdvancePlayerPersistenceRevisionLocked(&candidatePlayer)
+	*player = candidatePlayer
 	result := questCompletionResult(
 		player,
 		completed,
@@ -261,12 +280,15 @@ func (s *State) CompletePlayerQuest(
 	)
 	result.MutationTimeUnix = completedAt
 	result.CharacterLeveledUp = characterLeveledUp
-	if len(itemRegistries) > 0 && itemRegistries[0] != nil {
-		beforeFacts := PlayerRealtimeFactsAt(beforePlayer, itemRegistries[0], completedAt)
-		result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, itemRegistries[0], completedAt)
+	if items != nil {
+		projectedAtUnix := completedAt
+		if result.Player.ReplicationVersion.Valid() {
+			projectedAtUnix = result.Player.ReplicationVersion.ChangedAtUnix
+		}
+		result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, projectedAtUnix)
 		result.HasRealtimeFacts = true
-		result.PublishSelf = PlayerSelfProjectionChanged(beforeFacts, result.RealtimeFacts)
-		result.PublishPublic = PlayerPublicProjectionChanged(beforePlayer, result.Player)
+		result.PublishSelf = publishSelf
+		result.PublishPublic = publishPublic
 	}
 	return result, nil
 }

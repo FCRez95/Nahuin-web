@@ -103,6 +103,7 @@ function monsterSnapshot(
   position = { x: 1, y: 1 }
 ): AuthoritativeMonsterState {
   return {
+    revision: 1,
     monsterId,
     monsterType: "slime",
     zoneId: "test",

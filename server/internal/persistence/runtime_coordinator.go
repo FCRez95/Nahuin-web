@@ -78,6 +78,7 @@ type OnlinePersistenceConflictEvent struct {
 	Ticket         PersistenceTicket
 	PlayerID       string
 	ZoneID         string
+	Removal        world.EntityTombstone
 	ConflictReason string
 }
 
@@ -89,7 +90,7 @@ type RuntimePersistenceWorld interface {
 	PlayerPersistenceStatus(string) (world.PlayerPersistenceStatus, bool)
 	PlayerPersistenceSnapshot(string) (world.PlayerPersistenceSnapshot, bool)
 	RemovePlayerForPersistence(string) (world.PlayerPersistenceSnapshot, bool)
-	RestorePlayerFromPersistence(world.PlayerPersistenceSnapshot) error
+	RestorePlayerFromPersistence(world.PlayerPersistenceSnapshot) (world.RuntimePlayer, error)
 	AcknowledgePlayerPersistence(string, int64) error
 }
 
@@ -436,9 +437,10 @@ func (coordinator *Coordinator) ResolveLeave(
 				}
 			}
 			restoredSnapshot := copySnapshot(*record.finalSnapshot)
-			if restoreErr := coordinator.world.RestorePlayerFromPersistence(
+			restoredPlayer, restoreErr := coordinator.world.RestorePlayerFromPersistence(
 				*restoredSnapshot,
-			); restoreErr != nil {
+			)
+			if restoreErr != nil {
 				terminalIncident = coordinator.toTerminalLocked(record, "restore_failed", restoreErr)
 				return LeaveResolution{
 					Outcome: LeaveTerminalReserved,
@@ -455,7 +457,7 @@ func (coordinator *Coordinator) ResolveLeave(
 			return LeaveResolution{
 				Outcome:           LeaveRestored,
 				OnlineTicket:      ticketFor(record),
-				RestoredPlayer:    restoredSnapshot.Player,
+				RestoredPlayer:    restoredPlayer,
 				HasRestoredPlayer: true,
 			}
 		case LeaveFallbackDetach:
@@ -983,6 +985,7 @@ func (coordinator *Coordinator) quarantineOnlineConflict(
 		Ticket:         ticket,
 		PlayerID:       record.playerID,
 		ZoneID:         snapshot.Player.ZoneID,
+		Removal:        snapshot.Removal,
 		ConflictReason: reason,
 	}
 }

@@ -3,6 +3,7 @@ package world
 import (
 	"math"
 	"math/rand"
+	"sort"
 	"time"
 )
 
@@ -21,25 +22,84 @@ const (
 	wanderStopDistance = 0.1
 )
 
-func (s *State) UpdateMonsterMovement(deltaSeconds float64) bool {
+type MonsterMovementPublicationGroup struct {
+	Version          EntityVersion
+	MutationTimeUnix int64
+	ZoneID           string
+	Monsters         []RuntimeMonster
+}
+
+func (s *State) UpdateMonsterMovement(deltaSeconds float64) []MonsterMovementPublicationGroup {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	changed := false
-	now := time.Now().UnixMilli()
-
-	for _, monster := range s.Monsters {
-		if monster.CurrentHP <= 0 || monster.State == MonsterStateDead {
+	now := time.Now()
+	nowUnix := now.UnixMilli()
+	monsterIDsByZone := map[string][]string{}
+	for _, monsterID := range sortedRuntimeMonsterIDs(s.Monsters) {
+		monster := s.Monsters[monsterID]
+		if monster == nil ||
+			monster.CurrentHP <= 0 ||
+			monster.State == MonsterStateDead {
 			continue
 		}
-
-		gameplayMap := s.gameplayMapForZoneLocked(monster.ZoneID)
-		if updateSingleMonsterMovement(monster, s.Players, s.Monsters, s.NPCs, gameplayMap, deltaSeconds, now) {
-			changed = true
-		}
+		monsterIDsByZone[monster.ZoneID] = append(
+			monsterIDsByZone[monster.ZoneID],
+			monsterID,
+		)
 	}
+	zoneIDs := make([]string, 0, len(monsterIDsByZone))
+	for zoneID := range monsterIDsByZone {
+		zoneIDs = append(zoneIDs, zoneID)
+	}
+	sort.Strings(zoneIDs)
 
-	return changed
+	groups := make([]MonsterMovementPublicationGroup, 0, len(zoneIDs))
+	for _, zoneID := range zoneIDs {
+		s.EnsureEntityRevisionAvailableLocked()
+		changedMonsters := make([]*RuntimeMonster, 0)
+		for _, monsterID := range monsterIDsByZone[zoneID] {
+			monster := s.Monsters[monsterID]
+			gameplayMap := s.gameplayMapForZoneLocked(monster.ZoneID)
+			if updateSingleMonsterMovement(
+				monster,
+				s.Players,
+				s.Monsters,
+				s.NPCs,
+				gameplayMap,
+				deltaSeconds,
+				nowUnix,
+			) {
+				changedMonsters = append(changedMonsters, monster)
+			}
+		}
+		if len(changedMonsters) == 0 {
+			continue
+		}
+		version := s.CommitEntityMutationLocked(now, EntityMutationSet{
+			Monsters: changedMonsters,
+		})
+		detached := make([]RuntimeMonster, 0, len(changedMonsters))
+		for _, monster := range changedMonsters {
+			detached = append(detached, DetachRuntimeMonster(monster))
+		}
+		groups = append(groups, MonsterMovementPublicationGroup{
+			Version:          version,
+			MutationTimeUnix: nowUnix,
+			ZoneID:           zoneID,
+			Monsters:         detached,
+		})
+	}
+	return groups
+}
+
+func sortedRuntimeMonsterIDs(monsters map[string]*RuntimeMonster) []string {
+	monsterIDs := make([]string, 0, len(monsters))
+	for monsterID := range monsters {
+		monsterIDs = append(monsterIDs, monsterID)
+	}
+	sort.Strings(monsterIDs)
+	return monsterIDs
 }
 
 func updateSingleMonsterMovement(

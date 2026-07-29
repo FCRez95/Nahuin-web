@@ -14,11 +14,12 @@ type LootItemInstance struct {
 }
 
 type LootContainer struct {
-	ContainerID     string             `json:"containerId"`
-	ZoneID          string             `json:"zoneId"`
-	SourceMonsterID string             `json:"sourceMonsterId"`
-	Position        Position           `json:"position"`
-	Items           []LootItemInstance `json:"items"`
+	ContainerID        string             `json:"containerId"`
+	ZoneID             string             `json:"zoneId"`
+	SourceMonsterID    string             `json:"sourceMonsterId"`
+	Position           Position           `json:"position"`
+	Items              []LootItemInstance `json:"items"`
+	ReplicationVersion EntityVersion      `json:"-"`
 }
 
 type LootPickupResult struct {
@@ -26,6 +27,7 @@ type LootPickupResult struct {
 	UpdatedContainer   *LootContainer
 	RemovedContainerID string
 	ZoneID             string
+	Removal            EntityTombstone
 }
 
 type LootTableEntry = content.LootTableEntry

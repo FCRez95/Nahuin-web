@@ -51,6 +51,7 @@ type PlayerZoneTransitionResult struct {
 	Reason         string
 	PreviousZoneID string
 	Player         RuntimePlayer
+	Departure      EntityTombstone
 }
 
 type SpellCreationStartResult struct {
@@ -105,6 +106,7 @@ type RuntimePlayer struct {
 	PreparedSpell             *magic.PreparedSpell      `json:"-"`
 	ActiveEffects             []PlayerStatusEffect      `json:"activeEffects,omitempty"`
 	Quests                    []character.QuestProgress `json:"-"`
+	ReplicationVersion        EntityVersion             `json:"-"`
 	persistenceRevision       int64
 	persistedRevision         int64
 	persistenceDirtySince     time.Time
@@ -130,9 +132,16 @@ func BuildDevPlayer() *RuntimePlayer {
 }
 
 func (s *State) AddOrUpdatePlayer(player *RuntimePlayer) {
+	if player == nil || player.PlayerID == "" {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.EnsureEntityRevisionAvailableLocked()
+	s.CommitEntityMutationLocked(time.Now(), EntityMutationSet{
+		Players: []*RuntimePlayer{player},
+	})
 	s.Players[player.PlayerID] = player
 }
 
@@ -189,6 +198,7 @@ func (s *State) MovePlayerToZone(
 	durableChanged := player.ZoneID != nextZoneID || player.Position != position
 	if durableChanged {
 		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		s.EnsureEntityRevisionAvailableLocked()
 	}
 	player.ZoneID = nextZoneID
 	player.Position = position
@@ -196,6 +206,16 @@ func (s *State) MovePlayerToZone(
 	player.LastPositionUnix = time.Now().UnixMilli()
 	if durableChanged {
 		s.AdvancePlayerPersistenceRevisionLocked(player)
+		commit := s.CommitEntityPublicationGroupLocked(time.Now(), EntityPublicationMutation{
+			Entities: EntityMutationSet{
+				Players: []*RuntimePlayer{player},
+			},
+			Removals: []EntityRemovalIntent{{
+				EntityID: player.PlayerID,
+				ZoneID:   result.PreviousZoneID,
+			}},
+		})
+		result.Departure = commit.Tombstones[0]
 	}
 
 	result.Accepted = true
@@ -203,19 +223,24 @@ func (s *State) MovePlayerToZone(
 	return result
 }
 
-func (s *State) RemovePlayer(playerID string) (RuntimePlayer, bool) {
+func (s *State) RemovePlayer(playerID string) (RuntimePlayer, EntityTombstone, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	player, ok := s.Players[playerID]
 	if !ok || player == nil {
-		return RuntimePlayer{}, false
+		return RuntimePlayer{}, EntityTombstone{}, false
 	}
 
+	s.EnsureEntityRevisionAvailableLocked()
+	commit := s.CommitEntityRemovalLocked(time.Now(), []EntityRemovalIntent{{
+		EntityID: player.PlayerID,
+		ZoneID:   player.ZoneID,
+	}})
 	playerCopy := copyRuntimePlayer(player)
 
 	delete(s.Players, playerID)
-	return playerCopy, true
+	return playerCopy, commit.Tombstones[0], true
 }
 
 func (s *State) UpdatePlayerPosition(
@@ -283,6 +308,7 @@ func (s *State) UpdatePlayerPosition(
 	distance := DistanceBetween(player.Position, position)
 	if distance > 0 {
 		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		s.EnsureEntityRevisionAvailableLocked()
 	}
 	player.Position = position
 	player.LastPositionUnix = now
@@ -320,12 +346,19 @@ func (s *State) UpdatePlayerPosition(
 	}
 	if distance > 0 {
 		s.AdvancePlayerPersistenceRevisionLocked(player)
+		s.CommitEntityMutationLocked(time.UnixMilli(now), EntityMutationSet{
+			Players: []*RuntimePlayer{player},
+		})
 	}
 
 	result.Accepted = true
 	result.CorrectedPosition = position
 	result.Player = copyRuntimePlayer(player)
-	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, now)
+	result.RealtimeFacts = PlayerRealtimeFactsAt(
+		result.Player,
+		items,
+		result.Player.ReplicationVersion.ChangedAtUnix,
+	)
 	result.QuestApplications = applications
 	result.QuestProgressionError = progressionError
 	result.PrivateRefresh = runningXPAwarded || len(applications) > 0
@@ -565,11 +598,15 @@ func (s *State) BeginPlayerSpellCreation(
 
 	if manaSpent > 0 {
 		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		s.EnsureEntityRevisionAvailableLocked()
 	}
 	player.CurrentMana -= manaSpent
 	player.PreparedSpell = nil
 	if manaSpent > 0 {
 		s.AdvancePlayerPersistenceRevisionLocked(player)
+		s.CommitEntityMutationLocked(time.UnixMilli(now), EntityMutationSet{
+			Players: []*RuntimePlayer{player},
+		})
 	}
 
 	characterMagic := magic.CopyCharacterMagicState(player.Magic)
@@ -588,7 +625,11 @@ func (s *State) BeginPlayerSpellCreation(
 		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
 	if manaSpent > 0 && len(itemRegistries) > 0 && itemRegistries[0] != nil {
-		result.RealtimeFacts = PlayerRealtimeFactsAt(*player, itemRegistries[0], now)
+		result.RealtimeFacts = PlayerRealtimeFactsAt(
+			*player,
+			itemRegistries[0],
+			player.ReplicationVersion.ChangedAtUnix,
+		)
 		result.HasRealtimeFacts = true
 	}
 	return result
@@ -619,12 +660,16 @@ func (s *State) FailPlayerSpellCreation(
 	}
 	if nextHP != player.CurrentHP {
 		s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
+		s.EnsureEntityRevisionAvailableLocked()
 	}
 	previousHP := player.CurrentHP
 	player.CurrentHP = nextHP
 	player.PreparedSpell = nil
 	if player.CurrentHP != previousHP {
 		s.AdvancePlayerPersistenceRevisionLocked(player)
+		s.CommitEntityMutationLocked(time.UnixMilli(now), EntityMutationSet{
+			Players: []*RuntimePlayer{player},
+		})
 	}
 
 	result := SpellCreationFailureResult{
@@ -636,7 +681,11 @@ func (s *State) FailPlayerSpellCreation(
 		PlayerKilled:     player.CurrentHP <= 0,
 	}
 	if previousHP != player.CurrentHP && len(itemRegistries) > 0 && itemRegistries[0] != nil {
-		result.RealtimeFacts = PlayerRealtimeFactsAt(*player, itemRegistries[0], now)
+		result.RealtimeFacts = PlayerRealtimeFactsAt(
+			*player,
+			itemRegistries[0],
+			player.ReplicationVersion.ChangedAtUnix,
+		)
 		result.HasRealtimeFacts = true
 	}
 	return result

@@ -71,6 +71,7 @@ export type SelfPlayerEffect = {
 };
 
 export type SelfPlayerSnapshot = {
+  revision: number;
   playerId: string;
   name: string;
   zoneId: string;
@@ -91,6 +92,7 @@ export type LocalPlayerState = SelfPlayerState & {
 };
 
 export type PublicPlayerState = {
+  revision: number;
   playerId: string;
   name: string;
   zoneId: string;
@@ -106,6 +108,7 @@ export type VisibleMonsterEffect = {
 };
 
 export type AuthoritativeMonsterState = {
+  revision: number;
   monsterId: string;
   monsterType: string;
   zoneId: string;
@@ -161,6 +164,7 @@ export type MonsterRemovedMessage = {
   payload: {
     monsterId: string;
     zoneId: string;
+    revision: number;
   };
 };
 
@@ -184,6 +188,7 @@ export type PlayerLeftMessage = {
   payload: {
     playerId: string;
     zoneId: string;
+    revision: number;
   };
 };
 
@@ -688,6 +693,7 @@ export type NPCActionFailedMessage = {
 };
 
 export type LootContainerPayload = {
+  revision: number;
   containerId: string;
   zoneId: string;
   position: Vec2;
@@ -706,6 +712,7 @@ export type LootContainerRemovedMessage = {
   payload: {
     containerId: string;
     zoneId: string;
+    revision: number;
   };
 };
 

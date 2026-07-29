@@ -17,6 +17,7 @@ describe("validateLootSnapshot", () => {
 
 function loot(containerId: string): LootContainerPayload {
   return {
+    revision: 1,
     containerId,
     zoneId: "zone_1",
     position: { x: 1, y: 1 },

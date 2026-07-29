@@ -42,6 +42,7 @@ func TestNormalizedPlayerProjectionOwnership(t *testing.T) {
 				MovementSpeedPercent: 99,
 			},
 		},
+		ReplicationVersion: world.EntityVersion{Revision: 11, ChangedAtUnix: 1_000},
 	}
 	facts := world.PlayerRealtimeFacts{
 		Player:             player,
@@ -58,7 +59,7 @@ func TestNormalizedPlayerProjectionOwnership(t *testing.T) {
 		t.Fatalf("self effects = %+v", self.ActiveEffects)
 	}
 	assertJSONFields(t, self, []string{
-		"playerId", "name", "zoneId", "level", "currentHp", "maxHp",
+		"revision", "playerId", "name", "zoneId", "level", "currentHp", "maxHp",
 		"currentMana", "maxMana", "movementSpeedBasis", "activeEffects",
 	}, []string{
 		"position", "equipment", "inventory", "stats", "skills", "quests",
@@ -70,7 +71,7 @@ func TestNormalizedPlayerProjectionOwnership(t *testing.T) {
 		t.Fatalf("public projection = %+v", public)
 	}
 	assertJSONFields(t, public, []string{
-		"playerId", "name", "zoneId", "position", "level", "alive",
+		"revision", "playerId", "name", "zoneId", "position", "level", "alive",
 	}, []string{
 		"currentHp", "maxHp", "currentMana", "maxMana", "activeEffects",
 		"equipment", "inventory", "stats", "skills", "quests",
@@ -95,6 +96,7 @@ func TestAuthoritativeMonsterAndLootProjectionOwnership(t *testing.T) {
 			SlowPercent:     6,
 			SourcePlayerID:  "private-source",
 		}},
+		ReplicationVersion: world.EntityVersion{Revision: 12, ChangedAtUnix: 1_000},
 	}
 	state := MonsterToAuthoritativeState(monster)
 	if state.Position != (world.Position{X: 3.46, Y: 4.44}) ||
@@ -103,7 +105,7 @@ func TestAuthoritativeMonsterAndLootProjectionOwnership(t *testing.T) {
 		t.Fatalf("monster state = %+v", state)
 	}
 	assertJSONFields(t, state, []string{
-		"monsterId", "monsterType", "zoneId", "position", "currentHp",
+		"revision", "monsterId", "monsterType", "zoneId", "position", "currentHp",
 		"maxHp", "state", "activeEffects",
 	}, []string{"damagePerSecond", "slowPercent", "sourcePlayerId", "requestId"})
 
@@ -123,14 +125,40 @@ func TestAuthoritativeMonsterAndLootProjectionOwnership(t *testing.T) {
 				ItemKind:    content.ItemKindIngredient,
 			},
 		}},
+		ReplicationVersion: world.EntityVersion{Revision: 13, ChangedAtUnix: 1_000},
 	}
 	loot := LootToSnapshot(container)
 	if len(loot.Items) != 1 || loot.Items[0].Definition.Name != "Herb" {
 		t.Fatalf("loot projection = %+v", loot)
 	}
 	assertJSONFields(t, loot, []string{
-		"containerId", "zoneId", "position", "items",
+		"revision", "containerId", "zoneId", "position", "items",
 	}, []string{"sourceMonsterId", "requestId"})
+}
+
+func TestRevisionedRemovalPayloadsProjectExactTombstones(t *testing.T) {
+	tombstone := world.EntityTombstone{
+		EntityID: "entity",
+		ZoneID:   "zone",
+		Revision: 42,
+	}
+	player := BuildPlayerLeftMessage(tombstone)
+	monster := BuildMonsterRemovedMessage(tombstone)
+	loot := BuildLootContainerRemovedMessage(tombstone)
+
+	if player.Payload.PlayerID != tombstone.EntityID ||
+		player.Payload.ZoneID != tombstone.ZoneID ||
+		player.Payload.Revision != tombstone.Revision ||
+		monster.Payload.MonsterID != tombstone.EntityID ||
+		monster.Payload.Revision != tombstone.Revision ||
+		loot.Payload.ContainerID != tombstone.EntityID ||
+		loot.Payload.Revision != tombstone.Revision {
+		t.Fatalf("removal projection changed tombstone: player=%+v monster=%+v loot=%+v",
+			player,
+			monster,
+			loot,
+		)
+	}
 }
 
 func TestPresentationContractsContainNoAuthorityOrPrivateCorrelation(t *testing.T) {

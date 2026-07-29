@@ -93,12 +93,25 @@ func (s *State) PerformItemAction(
 	}
 	s.EnsurePlayerPersistenceRevisionAvailableLocked(&candidatePlayer)
 	s.AdvancePlayerPersistenceRevisionLocked(&candidatePlayer)
+	candidateFacts := PlayerRealtimeFactsAt(candidatePlayer, items, mutationTimeUnix)
+	publishSelf := PlayerSelfProjectionChanged(beforeFacts, candidateFacts)
+	publishPublic := PlayerPublicProjectionChanged(beforePlayer, candidatePlayer)
+	if publishSelf || publishPublic {
+		s.EnsureEntityRevisionAvailableLocked()
+		s.CommitEntityMutationLocked(now, EntityMutationSet{
+			Players: []*RuntimePlayer{&candidatePlayer},
+		})
+	}
 	*player = candidatePlayer
 	result.Player = copyRuntimePlayer(player)
 	result.MutationTimeUnix = mutationTimeUnix
-	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, mutationTimeUnix)
-	result.PublishSelf = PlayerSelfProjectionChanged(beforeFacts, result.RealtimeFacts)
-	result.PublishPublic = PlayerPublicProjectionChanged(beforePlayer, result.Player)
+	projectedAtUnix := mutationTimeUnix
+	if result.Player.ReplicationVersion.Valid() {
+		projectedAtUnix = result.Player.ReplicationVersion.ChangedAtUnix
+	}
+	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, projectedAtUnix)
+	result.PublishSelf = publishSelf
+	result.PublishPublic = publishPublic
 	return result, nil
 }
 

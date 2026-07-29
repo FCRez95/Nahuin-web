@@ -120,6 +120,7 @@ function createHarness() {
 
 function loot(containerId: string, instanceId: string): LootContainerPayload {
   return {
+    revision: 1,
     containerId,
     zoneId: "zone_1",
     position: { x: 1, y: 1 },

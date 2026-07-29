@@ -257,7 +257,8 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	var restored protocol.PlayerStateMessage
 	readJSON(t, observerConn, &restored)
 	if restored.Type != "player_joined" ||
-		restored.Payload.PlayerID != player.PlayerID {
+		restored.Payload.PlayerID != player.PlayerID ||
+		restored.Payload.Revision <= left.Payload.Revision {
 		t.Fatalf("save restoration event = %+v", restored)
 	}
 	reattached, found := server.State.PlayerCopy("player")
