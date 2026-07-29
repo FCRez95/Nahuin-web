@@ -68,7 +68,7 @@ This document records the important technical choices in the current Nahuin prot
 - Zone transitions require leave/join messaging.
 - The current approach still sends complete changed-entity projections and presentation to every active connection in the zone.
 
-**Production direction:** Add client-visible entity revisions to the normalized projections, semantic coalescing, interest management, and bandwidth metrics.
+**Production direction:** Build semantic coalescing, interest management, process-wide delivery limits, and bandwidth metrics on top of the implemented client-visible entity revisions.
 
 ## 6. Supabase For Accounts And Character Persistence
 
@@ -161,7 +161,7 @@ Server terminal handlers admit their final response before requesting the sole w
 
 A short publication gate divides state represented by the snapshot from frames published afterward. The writer-invisible bootstrap FIFO and normal outbox share one per-connection entry/byte budget and preserve each frame’s original admission timestamp and single reservation ownership. Loot is replace-all on the browser, including selected-container/item/modal reconciliation.
 
-**Tradeoffs:** The connection-local route generation is only a strictly monotonic bootstrap-attempt identifier, not a client-visible entity revision. Current FIFO delivery does not provide semantic coalescing, tombstones, replay, same-ID reappearance rules, or automatic replication for mutations that publish no frame.
+**Tradeoffs:** The connection-local route generation is only a strictly monotonic bootstrap-attempt identifier, not the client-visible entity revision added later. Current FIFO delivery still does not provide semantic coalescing, replay, or automatic replication for mutations that publish no normalized frame.
 
 ## 14. Typed Gate P Early Re-entry Refusal
 
@@ -175,6 +175,16 @@ A short publication gate divides state represented by the snapshot from frames p
 
 The owner receives a position-free `self_player_state` after the baseline, while observers receive a minimal `player_state` containing only public render/collision facts. The server computes maximum resources and the pre-transient movement-speed basis into detached realtime facts, validates runtime inputs before projection, and publishes exact post-mutation groups rather than recopying mutable world state later. Authoritative monster storage is separate from render views, ordinary monster batches only upsert, and deletion requires `monster_removed`.
 
-**Why:** Mixed presentation and partial authority allowed delayed damage, healing, spell, quest, or level messages to overwrite selected fields and could move the predicted local player. Broad player snapshots also exposed private statistics, skills, equipment, request correlation, prepared-spell data, and cooldown to recipients that never used them. Normalization gives the future revision ledger exactly one complete state path per audience and gives the future scheduler semantically safe traffic.
+**Why:** Mixed presentation and partial authority allowed delayed damage, healing, spell, quest, or level messages to overwrite selected fields and could move the predicted local player. Broad player snapshots also exposed private statistics, skills, equipment, request correlation, prepared-spell data, and cooldown to recipients that never used them. Normalization gives the revision ledger exactly one complete state path per audience and gives a future scheduler semantically safe traffic.
 
-**Tradeoffs:** One logical mutation may currently publish several FIFO frames, so the projections and their presentation are not atomic on the wire. There are no entity revisions, semantic coalescing, priority classes, replay, or visibility-radius filtering yet. Stage 3 adds mutation revisions to normalized state and lifecycle only; correction remains outside that ledger. Stage 4 may independently schedule baselines, state, private results, refresh hints, presentation, and repairs without changing their payload roles.
+**Tradeoffs:** One logical mutation may currently publish several FIFO frames, so the projections and their presentation are not atomic on the wire. Entity revisions now make normalized authority converge, but there is still no semantic coalescing, priority class, replay, or visibility-radius filtering. Position correction remains outside the ledger. A later delivery stage may independently schedule baselines, state, private results, refresh hints, presentation, and repairs without changing their payload roles.
+
+## 16. World-Owned Entity Revisions And Browser Convergence
+
+**Decision:** Maintain one process-lifetime safe-integer clock inside `world.State`. Allocate once under the world write lock for each logical normalized player, monster, loot, or removal group; assign that version to every changed entity and tombstone in the group; and carry it through total protocol projections. The browser keeps separate newest-revision maps for self players, public players, monsters, and loot.
+
+Ordinary upserts and removals apply only when strictly newer for that kind and identifier. A removal retains its revision as authoritative absence, and a newer same-ID upsert recreates the entity. A complete validated snapshot replaces all four maps after its scene and loot baseline applies. Invalid required revisions terminalize the disposable session. Position-only correction, presentation, private results, refresh hints, route generations, and persistence revisions remain outside this ordering.
+
+**Why:** World mutation order and concurrent transport enqueue order can differ. Capturing the revision with exact detached state under the world lock makes delayed frames harmless without coupling authority to scheduler timing. One shared transition revision covers departure and arrival; movement groups changed monsters per zone/tick; each lair slot transition has its own revision; and restoration returns the exact newly versioned player.
+
+**Tradeoffs:** Revisions reset when the process restarts and every old session ends. The server stores no tombstone journal or replay log. Current delivery remains FIFO and non-coalescing, so a logical group may reach the browser as several sequential role-specific frames. Semantic lanes, global delivery budgets, interest management, replay/resume, and distributed world ownership remain future work.

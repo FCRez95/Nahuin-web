@@ -15,6 +15,7 @@ Implemented:
 - Server-ticked monster movement, attacks, status effects, and player auto attacks.
 - Loot-complete replace-all zone snapshots with snapshot-first bootstrapping and route-aware broadcasts.
 - Normalized realtime ownership with private self state, minimal public player state, complete monster/loot upserts, explicit removals, state-free zone presentation, and private correlated results.
+- Process-lifetime safe-integer entity revisions with per-kind/per-ID browser convergence, revisioned tombstones, complete snapshot-map replacement, and newer same-ID respawn.
 - Bounded per-connection outbox/bootstrap delivery with a sole writer, slow-client termination, and cleanup-timeout abort.
 - Disposable one-shot game sessions with blocking terminal presentation, manual fresh entry, and typed Gate P refusal while a disconnect snapshot is pending.
 - Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
@@ -56,12 +57,12 @@ Not production-ready:
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
 - Slow clients and failed writes terminate through bounded per-connection FIFO pressure and write deadlines, but there is no semantic coalescing, process-wide delivery budget, or load-shedding policy.
 - Complete changed-entity projections and visible presentation still fan out to the full zone and can become expensive as zone complexity grows.
-- One logical mutation may publish several sequential state, presentation, and private-result frames. They have explicit roles but are not yet revisioned, coalesced, prioritized, or atomic on the wire.
+- One logical mutation may publish several sequential revisioned-state, presentation, and private-result frames. Normalized authority converges by revision, but the group is not coalesced, prioritized, or atomic on the wire.
+- Entity revisions reset with the process and disposable sessions. There is no replay log, tombstone journal, or resumable-session protocol.
 
 Production work:
 
 - Define reconnect semantics and session recovery windows.
-- Add process-lifetime entity revisions to the normalized self/public-player/monster/loot projections and explicit removals before reusing any live session automatically. Keep local position correction outside the revision ledger.
 - Add semantic scheduling independently from payload role: ordered barriers and private results, keyed replaceable state/hints, and ephemeral presentation.
 - Add session epochs, replay/resnapshot rules, and command idempotency before automatic session reuse.
 - Add durable inspection/export/merge policy for terminal conflicting branches.
@@ -158,7 +159,7 @@ Risks:
 - One process is a hard ceiling for shared-zone capacity.
 - The global state lock can become a bottleneck.
 - Monster movement and combat loops scale with active players and monsters.
-- Full monster-state broadcasts scale poorly with zone size.
+- Changed-monster groups still fan out to the full zone and scale poorly with zone population.
 - FIFO outboxes bound one connection, but volatile duplicate state is not coalesced and total process delivery memory is not globally budgeted.
 - Multiple server instances would need sticky routing or zone ownership.
 - Cross-instance player visibility and zone transfer are not designed.
@@ -181,12 +182,13 @@ Production options:
 2. Add a documented demo path or seed flow so reviewers can run the game without private Supabase setup.
 3. Add browser smoke tests for auth, character creation, world entry, movement correction, combat, loot, and save-and-leave.
 4. Add durable inspection, export, and resolution for terminal persistence branches.
-5. Harden WebSocket origin checks and inbound message validation.
-6. Add structured logging and baseline metrics.
-7. Containerize the server and document deployment.
-8. Run a small local load test to measure tick duration, message rate, and correction behavior.
-9. Introduce zone ownership or partitioning only after the single-process ceiling is measured.
-10. Expand the magic/content systems with tests and tooling rather than hand-editing every behavior.
+5. Add semantic latest-state/private/presentation delivery lanes, coalescing, and a process-wide memory policy.
+6. Harden WebSocket origin checks and inbound message validation.
+7. Add structured logging and baseline metrics.
+8. Containerize the server and document deployment.
+9. Run a small local load test to measure tick duration, message rate, and correction behavior.
+10. Introduce zone ownership or partitioning only after the single-process ceiling is measured.
+11. Expand the magic/content systems with tests and tooling rather than hand-editing every behavior.
 
 ## Production Readiness Definition
 

@@ -19,7 +19,7 @@ type PlayerPersistenceSnapshot struct {
 	Revision          int64
 	PersistedRevision int64
 	DirtySince        time.Time
-	Removal           EntityTombstone
+	Removal           EntityTombstone `json:"-"`
 }
 
 type PlayerPersistenceStatus struct {

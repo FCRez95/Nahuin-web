@@ -59,6 +59,7 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Disposable WebSocket game sessions with one entry attempt per connection and one active session per character.
 - Loot-complete zone snapshots, exact snapshot-before-event routing, and bounded per-connection delivery.
 - Normalized realtime projections: private self state, minimal public player state, complete authoritative monster and loot state, explicit removals, and state-free presentation events.
+- World-assigned safe-integer entity revisions, revisioned tombstones, complete snapshot rebaselines, and per-kind/per-ID browser convergence for self, public players, monsters, and loot.
 - Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
 - Tile-map loading on both client and server.
@@ -72,9 +73,9 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Typed temporary refusal while an abrupt-disconnect snapshot is still being saved; a later manual attempt loads the covered state through fresh browser and server objects.
 - Go tests around transport/session behavior, world state rules, map validation, persistence mapping, protocol snapshots, combat, and magic progression.
 
-Realtime payload meaning is independent from delivery scheduling. `world_snapshot` establishes a complete baseline; `self_player_state`, `player_state`, `monster_state`, loot state, and explicit removals own replicated state; combat, spell, effect, death, and healing messages are render-only presentation; correlated results and character refreshes stay private; and `player_position_correction` is a narrow ordered repair. Visible presentation is sent to the exact online zone, while private request IDs, prepared-spell details, cooldowns, character summaries, and quest journals are never broadcast.
+Realtime payload meaning is independent from delivery scheduling. `world_snapshot` establishes a complete revision baseline; `self_player_state`, `player_state`, `monster_state`, loot state, and explicit revisioned removals own replicated state; combat, spell, effect, death, and healing messages are render-only presentation; correlated results and character refreshes stay private; and `player_position_correction` is a narrow ordered repair. Visible presentation is sent to the exact online zone, while private request IDs, prepared-spell details, cooldowns, character summaries, and quest journals are never broadcast.
 
-The local player position is prediction-owned after the baseline. Ordinary self-state refreshes deliberately omit position, so a delayed health, mana, level, or effect update cannot move the renderer. Rejected movement uses the position-only correction path. The server captures computed maximum resources and movement basis in detached realtime facts, validates runtime state before publication, and publishes complete monster state independently from transient render views.
+The server assigns one positive JSON-safe revision under the world lock to every logical normalized mutation group and shares it across the changed projections and tombstones in that group. The browser remembers the newest revision separately for self players, public players, monsters, and loot, rejects older or equal authority, retains removal revisions, accepts a newer same-ID respawn, and replaces all four maps after a complete validated snapshot applies. Invalid revisions terminate the disposable session. The local player position remains prediction-owned after the baseline: ordinary self-state refreshes omit position, and rejected movement uses the revision-free correction path.
 
 ## What Is Planned Or Incomplete
 
@@ -164,6 +165,6 @@ The repository has Vitest browser-unit tests but no end-to-end browser automatio
 
 ## Known Limitations
 
-This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability. Realtime gameplay delivery is still FIFO and non-coalescing; authoritative entity revisions and semantic delivery scheduling remain later roadmap stages.
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability. Entity revisions reset on process restart together with every disposable session, and the server keeps no replay log. Realtime gameplay delivery is still FIFO and non-coalescing; semantic delivery scheduling, interest management, replay, and resumable sessions remain later roadmap stages.
 
 Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.

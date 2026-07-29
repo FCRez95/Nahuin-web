@@ -30,7 +30,7 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 - [x] (2026-07-29 08:56Z) Milestone 2: projected revisions through every normalized self/public-player, monster, loot, snapshot, and removal shape; routed exact world tombstones and restoration results; retained total projection builders; and proved reversed enqueue preserves world-assigned revisions.
 - [x] (2026-07-29 08:56Z) Milestone 3: added one `GameClient`-owned per-kind/per-ID revision ledger, strict runtime validation, explicit-tombstone ordering, complete snapshot replacement, same-ID reappearance, and ledger cleanup on destroy.
 - [x] (2026-07-29 08:56Z) Milestone 4: added real-dispatch adversarial tests for stale/equal/newer self, public-player, monster, and loot authority; kept presentation and position correction independent; and proved invalid authority reaches the existing terminal application gate.
-- [ ] Milestone 5: complete source-audit interpretation, documentation, final normal/race/build validation, implementation commits, and the acceptance record.
+- [x] (2026-07-29 09:19Z) Milestone 5: updated all five required documents; interpreted the mutation, projection, client-seam, periodic-group, restoration, wire-revision, and counter-separation audits; ran `gofmt`, `go vet`, focused normal tests, the full Go suite normally and under the race detector, all 121 client tests, and the production build; and recorded the accepted implementation.
 
 
 ## Surprises & Discoveries
@@ -85,6 +85,9 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 
 - Observation: local transport integration tests that use `httptest.NewServer` require listener permission in the managed sandbox.
   Evidence: focused non-listener transport tests pass in the sandbox, while the save-and-leave WebSocket test fails at `listen tcp6 [::1]:0: bind: operation not permitted`. The exact full commands are rerun with the documented local-listener permission rather than replaced with mock-only evidence.
+
+- Observation: the final source audits preserve all separation boundaries.
+  Evidence: production game-loop transport calls `UpdateMonsterLairsWithChanges` and `UpdateMonsterMovement` directly and never follows them with `MonsterZoneIDs` or `MonsterCopiesInZone`; restoration join publication reads `LeaveResolution.RestoredPlayer`; production scene/loot authority callers are the private `GameClient` application seams; `lastEntityRevision`, `persistenceRevision`, `routeGeneration`, and `admittedAt` remain disjoint; and protocol `revision` fields are copied only from world entity versions or tombstones.
 
 
 ## Decision Log
@@ -184,7 +187,9 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 
 ## Outcomes & Retrospective
 
-Implementation is in its final documentation and validation pass. Milestones 1 through 4 are complete: world mutations carry process-lifetime versions; periodic and action publication groups are exact and detached; normalized protocol candidates and typed tombstones project those versions; restoration publishes the exact newly installed player; and one `GameClient` ledger rejects stale authority while complete snapshots replace its baseline. Focused Go tests, the full normal Go suite, 30 focused client revision tests, all 119 client tests, and the production build pass. The remaining work is documentation, final source-audit interpretation, the full race detector, and final acceptance recording.
+Stage 3 is complete. World mutations carry process-lifetime safe-integer versions; periodic and action publication groups are exact and detached; normalized protocol candidates and typed tombstones project those versions; restoration publishes the exact newly installed player; and one `GameClient` ledger rejects stale authority while complete snapshots replace its baseline. Older/equal state, delayed tombstones, same-ID respawn, private/presentation independence, position-only correction, invalid revision, transition reset, reverse enqueue, exhaustion, and persistence isolation all have focused coverage.
+
+The final acceptance matrix is green: `gofmt -l .` is empty, `go vet ./...` passes, focused server tests pass, `go test ./...` passes, `go test -race ./...` passes, all 32 client test files and 121 tests pass, and `npm run build` succeeds. The only output warnings are the pre-existing npm unknown `store-dir` configuration warning and Vite’s large-chunk advisory. No database migration or Stage 4 through Stage 6 behavior was introduced. Current limitations remain deliberate: revisions reset with the process and disposable sessions, there is no replay/tombstone journal or interest management, and delivery remains FIFO and non-coalescing.
 
 
 ## Context and Orientation
@@ -600,10 +605,26 @@ Stage 3 inserts mutation identity at the beginning and convergence at the end:
       -> GameClient per-kind/per-ID revision decision
       -> accepted scene mutation and independent presentation
 
-Implementation evidence captured before the final documentation/race pass:
+Final implementation evidence:
 
     $ cd server
+    $ gofmt -l .
+    # no output
+    $ GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    # passed
     $ GOCACHE=/tmp/nahuin-go-cache go test ./...
+    ok  nahuin/server/internal/character
+    ok  nahuin/server/internal/combat
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/magic
+    ok  nahuin/server/internal/persistence
+    ok  nahuin/server/internal/protocol
+    ok  nahuin/server/internal/questflow
+    ok  nahuin/server/internal/transport
+    ok  nahuin/server/internal/world
+
+    $ GOCACHE=/tmp/nahuin-go-cache go test -race ./...
     ok  nahuin/server/internal/character
     ok  nahuin/server/internal/combat
     ok  nahuin/server/internal/content
@@ -618,9 +639,13 @@ Implementation evidence captured before the final documentation/race pass:
     $ cd client
     $ npm test -- --run
     Test Files  32 passed (32)
-    Tests       119 passed (119)
+    Tests       121 passed (121)
 
-The client build passes with the pre-existing Vite large-chunk warning and npm prints the pre-existing unknown `store-dir` project-config warning. Final counts will be refreshed after the remaining tests and documentation changes.
+    $ npm run build
+    ✓ 825 modules transformed
+    ✓ built
+
+The client build emits the pre-existing Vite warning for the 697.44 kB main chunk, and npm prints the pre-existing unknown `store-dir` project-config warning.
 
 
 ## Interfaces and Dependencies
@@ -790,3 +815,5 @@ Revision note (2026-07-29 08:18Z): Revised the plan after auditing the completed
 Revision note (2026-07-29 08:31Z): Began implementation. Added the world revision allocator and runtime versions, completed deterministic detached movement and per-slot lair publication groups, versioned initial and mutated player/monster/loot authority, added revisioned persistence removal/restoration facts and player-effect expiration, and kept combined combat-created loot inside its originating mutation group. Focused affected Go packages pass; Milestone 1 remains open for adversarial tests, audit refinements, race, and full validation.
 
 Revision note (2026-07-29 08:56Z): Completed Milestones 1 through 4. Added revision projection and typed tombstones across server dispatch, exact restoration and zone-transition propagation, the browser ledger and complete snapshot replacement, and adversarial server/client tests including reverse enqueue, same-ID respawn, snapshot atomicity, role independence, and invalid-revision gate termination. Refined quest completion to preflight against the exact candidate projection. Focused and full normal suites pass; documentation and final race/build acceptance remain.
+
+Revision note (2026-07-29 09:19Z): Completed Milestone 5 and the plan. Updated `README.md` and the four required architecture/development/decision/production documents; confirmed source-audit invariants; excluded in-process removal/version metadata from persistence JSON; and passed the final formatting, vet, focused, full normal, full race, 121-client-test, and production-build matrix. Stage 3 is accepted with FIFO/non-coalescing delivery and process-lifetime revisions documented as current limits.

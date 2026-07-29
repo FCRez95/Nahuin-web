@@ -1,6 +1,8 @@
 package world
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"math"
 	"testing"
@@ -79,6 +81,14 @@ func TestRemoveAndRestorePlayerPersistenceSnapshotIsDeepAndAtomic(t *testing.T) 
 	}
 	if snapshot.Revision != 4 || snapshot.PersistedRevision != 3 || snapshot.DirtySince.IsZero() {
 		t.Fatalf("unexpected snapshot metadata: %+v", snapshot)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(encoded, []byte(`"Removal"`)) ||
+		bytes.Contains(encoded, []byte(`"ReplicationVersion"`)) {
+		t.Fatalf("in-process replication metadata entered persistence JSON: %s", encoded)
 	}
 
 	restoredResult, err := state.RestorePlayerFromPersistence(snapshot)
