@@ -1,8 +1,13 @@
 import { Container, Graphics, Sprite, type Ticker } from "pixi.js";
 import type {
+  AuthoritativeMonsterState,
   GameplayMap,
+  LocalPlayerState,
   LootContainerPayload,
   PlayerCorrectionMessage,
+  PublicPlayerState,
+  SelfPlayerSnapshot,
+  SelfPlayerState,
   PlayerSnapshot,
   PlayerJoinedMessage,
   PlayerLeftMessage,
@@ -73,6 +78,9 @@ export class GameScene {
   private monsterController?: MonsterController;
   private npcController?: NPCSceneController;
   private player?: PlayerSnapshot;
+  private authoritativePlayer?: LocalPlayerState;
+  private publicPlayerStates = new Map<string, PublicPlayerState>();
+  private authoritativeMonsterStates = new Map<string, AuthoritativeMonsterState>();
   private playerView?: PlayerView;
   private remotePlayers = new Map<string, PlayerView>();
   private monsters = new Map<string, MonsterView>();
@@ -107,6 +115,9 @@ export class GameScene {
     this.camera = undefined;
     this.monsterController = undefined;
     this.player = undefined;
+    this.authoritativePlayer = undefined;
+    this.publicPlayerStates.clear();
+    this.authoritativeMonsterStates.clear();
     this.playerView = undefined;
     this.remotePlayers.clear();
     this.monsters.clear();
@@ -142,6 +153,116 @@ export class GameScene {
     }
     this.updateCamera();
     return this.player;
+  }
+
+  establishAuthoritativeBaseline(
+    player: SelfPlayerSnapshot,
+    players: PublicPlayerState[],
+    monsters: AuthoritativeMonsterState[]
+  ) {
+    const publicStates = new Map<string, PublicPlayerState>();
+    for (const state of players) {
+      if (state.playerId === player.playerId || state.zoneId !== player.zoneId) {
+        throw new Error("Invalid public player in authoritative baseline");
+      }
+      if (publicStates.has(state.playerId)) {
+        throw new Error(`Duplicate public player ${state.playerId}`);
+      }
+      publicStates.set(state.playerId, state);
+    }
+
+    const monsterStates = new Map<string, AuthoritativeMonsterState>();
+    for (const state of monsters) {
+      if (state.zoneId !== player.zoneId) {
+        throw new Error("Invalid monster zone in authoritative baseline");
+      }
+      if (monsterStates.has(state.monsterId)) {
+        throw new Error(`Duplicate monster ${state.monsterId}`);
+      }
+      monsterStates.set(state.monsterId, state);
+    }
+
+    this.authoritativePlayer = {
+      ...player,
+      position: { ...player.position },
+      activeEffects: player.activeEffects.map((effect) => ({ ...effect }))
+    };
+    this.publicPlayerStates = publicStates;
+    this.authoritativeMonsterStates = monsterStates;
+  }
+
+  applySelfPlayerState(state: SelfPlayerState) {
+    const current = this.authoritativePlayer;
+    if (
+      !current ||
+      state.playerId !== current.playerId ||
+      state.zoneId !== current.zoneId
+    ) {
+      throw new Error("Self player state does not match the active scene");
+    }
+    this.authoritativePlayer = {
+      ...state,
+      position: { ...current.position },
+      activeEffects: state.activeEffects.map((effect) => ({ ...effect }))
+    };
+    return this.authoritativePlayer;
+  }
+
+  applyPublicPlayerState(state: PublicPlayerState) {
+    const current = this.authoritativePlayer;
+    if (
+      !current ||
+      state.playerId === current.playerId ||
+      state.zoneId !== current.zoneId
+    ) {
+      throw new Error("Public player state does not match the active scene");
+    }
+    this.publicPlayerStates.set(state.playerId, {
+      ...state,
+      position: { ...state.position }
+    });
+    return this.publicPlayerStates.get(state.playerId)!;
+  }
+
+  applyMonsterUpserts(states: AuthoritativeMonsterState[]) {
+    const current = this.authoritativePlayer;
+    if (!current) {
+      throw new Error("Monster state arrived before an authoritative baseline");
+    }
+    const seen = new Set<string>();
+    for (const state of states) {
+      if (state.zoneId !== current.zoneId || seen.has(state.monsterId)) {
+        throw new Error("Monster state batch does not match the active scene");
+      }
+      seen.add(state.monsterId);
+    }
+    for (const state of states) {
+      this.authoritativeMonsterStates.set(state.monsterId, {
+        ...state,
+        position: { ...state.position },
+        activeEffects: state.activeEffects.map((effect) => ({ ...effect }))
+      });
+    }
+  }
+
+  removeAuthoritativeMonster(monsterId: string, zoneId: string) {
+    const current = this.authoritativePlayer;
+    if (!current || zoneId !== current.zoneId) {
+      throw new Error("Monster removal does not match the active scene");
+    }
+    return this.authoritativeMonsterStates.delete(monsterId);
+  }
+
+  authoritativePlayerState() {
+    return this.authoritativePlayer;
+  }
+
+  publicPlayerState(playerId: string) {
+    return this.publicPlayerStates.get(playerId);
+  }
+
+  authoritativeMonsterState(monsterId: string) {
+    return this.authoritativeMonsterStates.get(monsterId);
   }
 
   applyMonsterState(message: MonsterStateMessage) {

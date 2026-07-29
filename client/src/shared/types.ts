@@ -108,6 +108,69 @@ export type FinalBattleStats = {
 
 export type PlayerSnapshot = PlayerState;
 
+export type SelfPlayerEffect = {
+  effectType: string;
+  elementMarkId?: string;
+  expiresAtUnix: number;
+  movementSpeedPercent?: number;
+};
+
+export type SelfPlayerSnapshot = {
+  playerId: string;
+  name: string;
+  zoneId: string;
+  position: Vec2;
+  level: number;
+  currentHp: number;
+  maxHp: number;
+  currentMana: number;
+  maxMana: number;
+  movementSpeedBasis: number;
+  activeEffects: SelfPlayerEffect[];
+};
+
+export type SelfPlayerState = Omit<SelfPlayerSnapshot, "position">;
+
+export type LocalPlayerState = SelfPlayerState & {
+  position: Vec2;
+};
+
+export type PublicPlayerState = {
+  playerId: string;
+  name: string;
+  zoneId: string;
+  position: Vec2;
+  level: number;
+  alive: boolean;
+};
+
+export type VisibleMonsterEffect = {
+  effectType: string;
+  elementMarkId?: string;
+  expiresAtUnix: number;
+};
+
+export type AuthoritativeMonsterState = {
+  monsterId: string;
+  monsterType: string;
+  zoneId: string;
+  position: Vec2;
+  currentHp: number;
+  maxHp: number;
+  state: "idle" | "chasing" | "returning" | "dead";
+  activeEffects: VisibleMonsterEffect[];
+};
+
+export type LocalMonsterRenderState = {
+  monsterId: string;
+  monsterType: string;
+  position: Vec2;
+  currentHp: number;
+  maxHp: number;
+  state: string;
+  activeEffects: VisibleMonsterEffect[];
+};
+
 export type MonsterSnapshot = {
   monsterId: string;
   monsterType: string;

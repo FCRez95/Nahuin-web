@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import {
+  validateLootRemoval,
+  validateLootState,
+  validateMonsterRemoval,
+  validateMonsterStates,
+  validatePlayerCorrection,
+  validatePublicPlayerState,
+  validateSelfPlayerState,
+  validateWorldSnapshot
+} from "./authoritativeMessageValidation";
+
+const context = { playerId: "self", zoneId: "zone" };
+
+function selfState() {
+  return {
+    playerId: "self",
+    name: "Self",
+    zoneId: "zone",
+    level: 2,
+    currentHp: 8,
+    maxHp: 10,
+    currentMana: 4,
+    maxMana: 10,
+    movementSpeedBasis: 1.2,
+    activeEffects: [{
+      effectType: "buff",
+      elementMarkId: "air",
+      expiresAtUnix: 100,
+      movementSpeedPercent: 10
+    }]
+  };
+}
+
+function publicPlayer() {
+  return {
+    playerId: "other",
+    name: "Other",
+    zoneId: "zone",
+    position: { x: 1, y: 2 },
+    level: 3,
+    alive: true
+  };
+}
+
+function monster() {
+  return {
+    monsterId: "monster",
+    monsterType: "slime",
+    zoneId: "zone",
+    position: { x: 3, y: 4 },
+    currentHp: 5,
+    maxHp: 10,
+    state: "idle",
+    activeEffects: [{
+      effectType: "slow",
+      elementMarkId: "water",
+      expiresAtUnix: 100
+    }]
+  };
+}
+
+function loot() {
+  return {
+    containerId: "loot",
+    zoneId: "zone",
+    position: { x: 5, y: 6 },
+    items: [{
+      instanceId: "loot-item",
+      itemId: "herb",
+      quantity: 1,
+      definition: {
+        itemId: "herb",
+        name: "Herb",
+        description: "A herb.",
+        itemKind: "ingredient"
+      }
+    }]
+  };
+}
+
+describe("authoritative message validation", () => {
+  it("validates every incremental authoritative payload", () => {
+    expect(validateSelfPlayerState(selfState(), context).currentHp).toBe(8);
+    expect(validatePublicPlayerState(publicPlayer(), context).playerId).toBe("other");
+    expect(validateMonsterStates({ monsters: [monster()] }, context)).toHaveLength(1);
+    expect(validateMonsterRemoval({ monsterId: "monster", zoneId: "zone" }, context))
+      .toEqual({ monsterId: "monster", zoneId: "zone" });
+    expect(validateLootState(loot(), context).containerId).toBe("loot");
+    expect(validateLootRemoval({ containerId: "loot", zoneId: "zone" }, context))
+      .toEqual({ containerId: "loot", zoneId: "zone" });
+    expect(validatePlayerCorrection(
+      { playerId: "self", x: 1, y: 2, reason: "blocked" },
+      context
+    )).toEqual({ playerId: "self", x: 1, y: 2, reason: "blocked" });
+  });
+
+  it("validates a complete baseline before returning it", () => {
+    const payload = {
+      zoneId: "zone",
+      player: { ...selfState(), position: { x: 0, y: 0 } },
+      players: [publicPlayer()],
+      monsters: [monster()],
+      npcs: [{
+        npcId: "npc",
+        name: "NPC",
+        zoneId: "zone",
+        position: { x: 2, y: 3 },
+        bodyRadius: 0.3,
+        interactionDistance: 2,
+        visualId: "guide"
+      }],
+      lootContainers: [loot()],
+      quests: { activeQuests: [], questHistory: [] }
+    };
+    expect(validateWorldSnapshot(payload)).toMatchObject({
+      zoneId: "zone",
+      player: { playerId: "self" }
+    });
+  });
+
+  it.each([
+    ["wrong self identity", () => validateSelfPlayerState(
+      { ...selfState(), playerId: "wrong" },
+      context
+    )],
+    ["wrong public zone", () => validatePublicPlayerState(
+      { ...publicPlayer(), zoneId: "other-zone" },
+      context
+    )],
+    ["public local collision", () => validatePublicPlayerState(
+      { ...publicPlayer(), playerId: "self" },
+      context
+    )],
+    ["non-finite monster position", () => validateMonsterStates({
+      monsters: [{ ...monster(), position: { x: Number.NaN, y: 0 } }]
+    }, context)],
+    ["duplicate monster", () => validateMonsterStates({
+      monsters: [monster(), monster()]
+    }, context)],
+    ["impossible health", () => validateMonsterStates({
+      monsters: [{ ...monster(), currentHp: 11 }]
+    }, context)],
+    ["unknown lifecycle", () => validateMonsterStates({
+      monsters: [{ ...monster(), state: "sleeping" }]
+    }, context)],
+    ["invalid effect", () => validateSelfPlayerState({
+      ...selfState(),
+      activeEffects: [{
+        effectType: "buff",
+        expiresAtUnix: -1,
+        movementSpeedPercent: -1
+      }]
+    }, context)],
+    ["wrong removal scope", () => validateMonsterRemoval(
+      { monsterId: "monster", zoneId: "other-zone" },
+      context
+    )],
+    ["wrong correction identity", () => validatePlayerCorrection(
+      { playerId: "other", x: 1, y: 2, reason: "blocked" },
+      context
+    )]
+  ])("throws for %s", (_name, apply) => {
+    expect(apply).toThrow(/Invalid authoritative message/);
+  });
+
+  it("rejects the complete baseline atomically when a later member is invalid", () => {
+    const payload = {
+      zoneId: "zone",
+      player: { ...selfState(), position: { x: 0, y: 0 } },
+      players: [publicPlayer(), { ...publicPlayer() }],
+      monsters: [monster()],
+      npcs: [],
+      lootContainers: [],
+      quests: { activeQuests: [], questHistory: [] }
+    };
+    expect(() => validateWorldSnapshot(payload)).toThrow(/duplicated/);
+  });
+});
