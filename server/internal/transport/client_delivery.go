@@ -65,12 +65,20 @@ func (c *Client) AbortDelivery(
 	}
 	outbox := c.outbox
 	cancelWriter := c.writerCancel
+	activeSelection := c.activeSelection
+	activeWriteStop := c.activeWriteStop
+	c.activeSelection = nil
+	c.activeWriteStop = nil
 	c.deliveryMu.Unlock()
 
 	outbox.Abort(cause)
+	if activeWriteStop != nil {
+		activeWriteStop()
+	}
 	if cancelWriter != nil {
 		cancelWriter()
 	}
+	activeSelection.complete()
 }
 
 // closeRequestSnapshot returns the writer's current fixed graceful-close
@@ -112,8 +120,47 @@ func (c *Client) runWriter(
 		outbox,
 		config,
 		c.closeRequestSnapshot,
+		c,
 	)
 	c.completeWriter(err)
+}
+
+func (c *Client) claimWriterSelection(
+	selection *outboundSelection,
+) bool {
+	c.deliveryMu.Lock()
+	defer c.deliveryMu.Unlock()
+	if c.deliveryState == clientDeliveryAborted {
+		return false
+	}
+	c.activeSelection = selection
+	return true
+}
+
+func (c *Client) setActiveWriteStop(
+	selection *outboundSelection,
+	cancel context.CancelFunc,
+) bool {
+	c.deliveryMu.Lock()
+	defer c.deliveryMu.Unlock()
+	if c.deliveryState == clientDeliveryAborted ||
+		c.activeSelection != selection {
+		return false
+	}
+	c.activeWriteStop = cancel
+	return true
+}
+
+func (c *Client) completeWriterSelection(
+	selection *outboundSelection,
+) {
+	c.deliveryMu.Lock()
+	if c.activeSelection == selection {
+		c.activeSelection = nil
+		c.activeWriteStop = nil
+	}
+	c.deliveryMu.Unlock()
+	selection.complete()
 }
 
 // completeWriter publishes the first writer result and closes writerDone

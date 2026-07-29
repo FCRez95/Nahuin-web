@@ -266,6 +266,337 @@ func TestDeliverySchedulerUsesConfiguredCycleAndSkipsEmptyLanes(t *testing.T) {
 	}
 }
 
+func TestSemanticOutboxSnapshotBarrierBlocksPostCutState(t *testing.T) {
+	t.Parallel()
+
+	outbox, _ := newSemanticTestOutbox(t)
+	const generation = 7
+	snapshot := testFullCandidate(
+		deliveryOrdered,
+		[]byte(`{"type":"world_snapshot"}`),
+	)
+	snapshot.Snapshot = true
+	snapshot.RouteBarrier = generation
+	if _, err := outbox.TryAdmit(snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	state := testLatestCandidate(
+		testDeliveryKey("monster-a"),
+		2,
+		[]byte(`{"revision":2}`),
+	)
+	state.RouteBarrier = generation
+	if _, err := outbox.TryAdmit(state); err != nil {
+		t.Fatal(err)
+	}
+	outbox.schedulerCursor = 1 // latest-state slot
+
+	first, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first.payload) != `{"type":"world_snapshot"}` {
+		t.Fatalf("first selection = %s, want snapshot", first.payload)
+	}
+	first.complete()
+
+	second, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(second.payload) != `{"revision":2}` {
+		t.Fatalf("second selection = %s, want post-cut state", second.payload)
+	}
+	second.complete()
+}
+
+func TestSemanticOutboxWaitsForEveryLifecyclePredecessor(t *testing.T) {
+	t.Parallel()
+
+	outbox, _ := newSemanticTestOutbox(t)
+	key := testDeliveryKey("monster-a")
+	if _, err := outbox.TryAdmit(
+		testMonsterFragmentCandidate(key, 304),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []world.EntityRevision{301, 303} {
+		if _, err := outbox.TryAdmit(
+			testLifecycleCandidate(key, revision),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outbox.schedulerCursor = 1 // latest-state slot
+
+	for _, revision := range []world.EntityRevision{301, 303} {
+		selection, err := outbox.DequeueSelection(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(
+			`{"type":"monster_state","lifecycle":%d}`,
+			revision,
+		)
+		if string(selection.payload) != want {
+			t.Fatalf(
+				"lifecycle selection = %s, want %s",
+				selection.payload,
+				want,
+			)
+		}
+		selection.complete()
+	}
+
+	selection, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection.fragments) != 1 ||
+		string(selection.fragments[0]) != `{"revision":304}` {
+		t.Fatalf("state selection = %+v, want revision 304", selection)
+	}
+	selection.complete()
+}
+
+func TestSemanticOutboxMonsterSelectionLeavesByteOverflowPending(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	firstPayload := []byte(`{"revision":1,"padding":"aaaaaaaa"}`)
+	maxFrameBytes := len(monsterStatePrefix) +
+		len(firstPayload) +
+		len(monsterStateSuffix)
+	config := DefaultDeliveryConfig()
+	config.Outbox.MaxFrameBytes = maxFrameBytes
+	config.Semantic.OrderedReserveBytes = maxFrameBytes
+	outbox, _ := newSemanticTestOutboxWithConfig(t, config)
+
+	first := testLatestCandidate(
+		testDeliveryKey("monster-a"),
+		1,
+		firstPayload,
+	)
+	first.Projection.Kind = projectionMonsterFragment
+	first.Projection.WireType = "monster_state"
+	first.Projection.LogicalBytes = maxFrameBytes
+	second := testLatestCandidate(
+		testDeliveryKey("monster-b"),
+		2,
+		[]byte(`{"revision":2,"padding":"bbbbbbbb"}`),
+	)
+	second.Projection.Kind = projectionMonsterFragment
+	second.Projection.WireType = "monster_state"
+	second.Projection.LogicalBytes = maxFrameBytes
+	for _, candidate := range []deliveryCandidate{first, second} {
+		if _, err := outbox.TryAdmit(candidate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outbox.schedulerCursor = 1
+
+	selection, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection.fragments) != 1 {
+		t.Fatalf("selected fragments = %d, want 1", len(selection.fragments))
+	}
+	if stats := outbox.Stats(); stats.entries != 1 {
+		t.Fatalf("pending after byte-bounded selection = %+v", stats)
+	}
+	selection.complete()
+}
+
+func TestDeliverySchedulerSustainsConfiguredCycle(t *testing.T) {
+	t.Parallel()
+
+	outbox, _ := newSemanticTestOutbox(t)
+	key := testDeliveryKey("monster-a")
+	revision := world.EntityRevision(1)
+	admitClass := func(class deliveryClass) {
+		t.Helper()
+		var candidate deliveryCandidate
+		switch class {
+		case deliveryOrdered:
+			candidate = testFullCandidate(
+				class,
+				[]byte(`{"type":"ordered"}`),
+			)
+		case deliveryLatestState:
+			candidate = testLatestCandidate(
+				key,
+				revision,
+				[]byte(fmt.Sprintf(`{"revision":%d}`, revision)),
+			)
+			revision++
+		case deliveryEphemeral:
+			candidate = testFullCandidate(
+				class,
+				[]byte(`{"type":"ephemeral"}`),
+			)
+		}
+		if _, err := outbox.TryAdmit(candidate); err != nil {
+			t.Fatalf("admit %v: %v", class, err)
+		}
+	}
+	for _, class := range []deliveryClass{
+		deliveryOrdered,
+		deliveryLatestState,
+		deliveryEphemeral,
+	} {
+		admitClass(class)
+	}
+
+	want := []deliveryClass{
+		deliveryOrdered,
+		deliveryLatestState,
+		deliveryOrdered,
+		deliveryLatestState,
+		deliveryEphemeral,
+		deliveryOrdered,
+		deliveryLatestState,
+		deliveryOrdered,
+		deliveryLatestState,
+		deliveryEphemeral,
+	}
+	for index, expected := range want {
+		selection, err := outbox.DequeueSelection(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if selection.class != expected {
+			t.Fatalf(
+				"selection %d class = %v, want %v",
+				index,
+				selection.class,
+				expected,
+			)
+		}
+		selection.complete()
+		admitClass(expected)
+	}
+}
+
+func TestSemanticOutboxReclaimsOldestEphemeralForProtectedAdmission(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	config := DefaultDeliveryConfig()
+	config.Outbox.MaxEntries = 4
+	config.Semantic.OrderedReserveEntries = 1
+	config.Semantic.EphemeralMaxEntries = 3
+	outbox, _ := newSemanticTestOutboxWithConfig(t, config)
+	for index := range 3 {
+		candidate := testFullCandidate(
+			deliveryEphemeral,
+			[]byte(fmt.Sprintf(`{"cue":%d}`, index)),
+		)
+		if _, err := outbox.TryAdmit(candidate); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	state := testLatestCandidate(
+		testDeliveryKey("monster-a"),
+		1,
+		[]byte(`{"revision":1}`),
+	)
+	if _, err := outbox.TryAdmit(state); err != nil {
+		t.Fatalf("protected admission after reclaim: %v", err)
+	}
+	if stats := outbox.Stats(); stats.entries != 3 {
+		t.Fatalf("entries after local reclaim = %d, want 3", stats.entries)
+	}
+
+	outbox.schedulerCursor = 1
+	selection, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selection.class != deliveryLatestState {
+		t.Fatalf("selected class = %v, want latest state", selection.class)
+	}
+	selection.complete()
+
+	outbox.schedulerCursor = 4
+	selection, err = outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(selection.payload) != `{"cue":1}` {
+		t.Fatalf(
+			"oldest retained cue = %s, want cue 1 after cue 0 reclaim",
+			selection.payload,
+		)
+	}
+	selection.complete()
+}
+
+func TestDeliveryReservationAbortReleasesInFlightSelectionImmediately(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	outbox, client := newSemanticTestOutbox(t)
+	if _, err := outbox.TryAdmit(
+		testLatestCandidate(
+			testDeliveryKey("monster-a"),
+			1,
+			[]byte(`{"revision":1}`),
+		),
+	); err != nil {
+		t.Fatal(err)
+	}
+	selection, err := outbox.DequeueSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !client.claimWriterSelection(selection) {
+		t.Fatal("client rejected in-flight selection")
+	}
+	writeCanceled := false
+	if !client.setActiveWriteStop(
+		selection,
+		func() { writeCanceled = true },
+	) {
+		t.Fatal("client rejected active write cancellation")
+	}
+	if entries, _ := client.pendingBudgetSnapshot(); entries != 1 {
+		t.Fatalf("in-flight entries = %d, want 1", entries)
+	}
+
+	client.AbortDelivery(
+		errors.New("test abort"),
+		0,
+		"test abort",
+	)
+
+	if !writeCanceled {
+		t.Fatal("AbortDelivery() did not cancel active write")
+	}
+	if entries, bytes := client.pendingBudgetSnapshot(); entries != 0 ||
+		bytes != 0 {
+		t.Fatalf(
+			"budget after in-flight abort = (%d,%d), want zero",
+			entries,
+			bytes,
+		)
+	}
+	selection.complete()
+	if entries, bytes := client.pendingBudgetSnapshot(); entries != 0 ||
+		bytes != 0 {
+		t.Fatalf(
+			"budget after writer cleanup = (%d,%d), want zero",
+			entries,
+			bytes,
+		)
+	}
+}
+
 func newSemanticTestOutbox(t *testing.T) (*outbox, *Client) {
 	t.Helper()
 	return newSemanticTestOutboxWithConfig(t, DefaultDeliveryConfig())

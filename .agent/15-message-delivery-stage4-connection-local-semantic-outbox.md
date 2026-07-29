@@ -27,6 +27,7 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 - [x] (2026-07-29 15:11Z) Incorporated the independent design review: lifecycle dependencies are revision-based and bind retroactively; refresh invalidation is connection-private and survives route purge; logical reservations include selected/in-flight writes; optimized catalog entries require an exact Go-type/wire-type/intent match; monster fit selection is separate from assembly; scheduler weight sums are bounded; and conflicting equal revisions are invariant failures.
 - [x] (2026-07-29 15:37Z) Milestone 1: added the strict semantic dispatch catalog, typed character-summary invalidation, immutable full-frame and per-monster projection forms, exact logical charges, bounded pure monster-state assembly, semantic configuration defaults/validation, and additive catalog/assembler tests while leaving the live FIFO path unchanged. The focused catalog suite and full Go suite pass.
 - [x] (2026-07-29 15:44Z) Milestone 2: replaced the active outbox internals with bounded ordered/latest/ephemeral lanes behind the compatibility-facing `outbox`; added revision replacement/conflict rules, bidirectional lifecycle barriers, snapshot-barrier state, deterministic 2:2:1 scheduling, exact bounded monster selection, TTL expiry/reclaim, class-aware reservations retained through write completion, and client-owned writer cancellation. Focused normal/race tests and the full Go suite pass.
+- [x] (2026-07-29 16:11Z) Reconciled Milestone 2 before production migration: protected admission now expires and then reclaims the oldest ephemeral obligations only as needed; `Client` explicitly owns the detached selection and active write cancellation so terminal abort releases in-flight reservations immediately even if socket cleanup is delayed; and deterministic tests now cover snapshot barriers, multiple lifecycle predecessors, byte-bounded carryover, sustained 2:2:1 service, local reclaim order, and release-once abort cleanup. Focused normal/race tests and the full Go suite pass.
 - [ ] Milestone 3: migrate every producer and Stage 2 bootstrap route to semantic candidates, enable replacement and ephemeral expiry, and prove snapshot/lifecycle boundaries.
 - [ ] Milestone 4: add the global logical outstanding-obligation budget, oldest-pressure relief, aggregate observability, and deterministic load/race coverage.
 - [ ] Milestone 5: audit the catalog and wire compatibility, update documentation, run final validation, and record the completed outcome.
@@ -81,6 +82,12 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 
 - Observation: retaining the existing `outbox` name and FIFO fields is useful as an incremental compatibility boundary.
   Evidence: Stage 1 tests inspect the fixed ordered ring directly, while Stage 4 needs maps and bounded slices for state and presentation. The implementation keeps the ordered lane in the existing fixed ring and adds bounded latest/ephemeral structures beside it, allowing old ordered-path tests and callers to remain valid while the writer consumes a new semantic `outboundSelection`.
+
+- Observation: canceling only the writer context does not itself retire a detached logical obligation.
+  Evidence: after `DequeueSelection`, the candidate no longer belongs to the outbox. A socket implementation may observe cancellation later, so `Client` must retain the selected reservation and complete it during `AbortDelivery`; the writer's eventual cleanup then observes the selection's release-once guard.
+
+- Observation: the initial Milestone 2 focused suite proved the core structures but did not exercise every acceptance edge named by the plan.
+  Evidence: the reconciliation added explicit snapshot-barrier, multiple-lifecycle, byte-carryover, sustained-cycle, local-reclaim, and in-flight-abort tests before any production publisher began using semantic admission.
 
 
 ## Decision Log
@@ -169,10 +176,18 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Rationale: the current wire projections and Stage 3 browser ledger already support mixed per-entry revisions and out-of-order convergence. No client message type, database schema, or persistence contract needs to change.
   Date/Author: 2026-07-29 / User and Codex.
 
+- Decision: make `Client` the explicit owner of the one detached/in-flight selection and its active write cancellation function.
+  Rationale: the outbox cannot release work it has already detached, while terminal abort must release logical accounting without waiting for a possibly delayed socket return. `AbortDelivery` clears and completes the client-owned selection, and normal writer cleanup uses the same release-once completion path.
+  Date/Author: 2026-07-29 / Codex.
+
+- Decision: under local pressure, expire cues and then reclaim unexpired ephemeral candidates oldest-first only until protected admission fits.
+  Rationale: protected work must not fail while disposable local work consumes its allowance, but reclaiming every cue when one removal is sufficient discards useful presentation unnecessarily. Global pressure may still reclaim all ephemeral work from a selected pressured connection before terminalization.
+  Date/Author: 2026-07-29 / Codex.
+
 
 ## Outcomes & Retrospective
 
-Implementation outcome after Milestone 2: every registered connection now owns the bounded three-lane outbox and fair scheduler, while production publishers still enter through the ordered compatibility adapter until Milestone 3. Latest replacement preserves first-pending age and reservation identity; stale/identical work is covered; conflicting equal revisions abort; lifecycle dependencies bind in either admission order; ephemeral work expires without terminalizing; monster selection detaches only the exact fitting subset; and reservations stay charged through final assembly/socket completion. Abort cancels the client-owned writer context. Focused race tests and the full Go suite pass. Milestones 3 through 5 remain.
+Implementation outcome after the reconciled Milestone 2: every registered connection now owns the bounded three-lane outbox and fair scheduler, while production publishers still enter through the ordered compatibility adapter until Milestone 3. Latest replacement preserves first-pending age and reservation identity; stale/identical work is covered; conflicting equal revisions abort; lifecycle dependencies bind in either admission order; ephemeral work expires and is reclaimed oldest-first for protected local admission; monster selection detaches only the exact fitting subset; and reservations stay charged through final assembly/socket completion. `Client` owns both the detached selection and active-write cancellation, so abort releases the in-flight obligation immediately and later writer cleanup is a no-op. Focused normal/race tests and the full Go suite pass. Milestones 3 through 5 remain.
 
 Update this section after every milestone. At completion, record the actual class catalog, final configuration defaults, replacement and aggregation savings observed in tests, global-pressure behavior, final test counts, any compatibility adapters retained, and any tuning deferred to production observation.
 
@@ -872,3 +887,5 @@ The final implementation must keep these existing public behaviors and ownership
 2026-07-29: Completed Milestone 1 additively. Introduced the typed private refresh message, catalog and projection contracts, strict optimized-message validation, ordinary monster fragmentation, bounded pure assembly, and semantic configuration validation. Preserved compatibility for pre-Stage-4 `DeliveryConfig` literals by deriving semantic defaults only when the entire semantic section is zero; this keeps focused small-limit transport tests meaningful without weakening validation of partially specified semantic configurations.
 
 2026-07-29: Completed Milestone 2 behind the existing outbox boundary. The fixed ring is now specifically the ordered lane, while bounded latest and ephemeral stores share its wake-up, terminal state, age checks, and client budget. The writer consumes detached semantic selections, assembles monster fragments outside the lock, and releases reservations only after write completion or failure. This preserves the Stage 1 public/test surface while enabling production semantic migration in Milestone 3.
+
+2026-07-29: Reconciled Milestone 2 before production activation. Added explicit client ownership of detached/in-flight selections, immediate release and active-write cancellation on terminal abort, incremental oldest-first local ephemeral reclamation for protected admission, and deterministic coverage for the barrier, batching, scheduling, pressure, and release-once cases that were named by the plan but not explicit in the first focused suite.

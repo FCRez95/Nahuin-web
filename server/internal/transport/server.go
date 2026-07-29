@@ -61,6 +61,8 @@ type Client struct {
 	writerDoneOnce  sync.Once
 	writerErr       error
 	writerCancel    context.CancelFunc
+	activeSelection *outboundSelection
+	activeWriteStop context.CancelFunc
 	deliveryMetrics *deliveryMetrics
 	pendingBudget   clientPendingBudget
 }

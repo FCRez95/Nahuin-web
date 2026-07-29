@@ -489,7 +489,8 @@ func (o *outbox) admitLatestLocked(
 
 		oldBytes := current.Projection.LogicalBytes
 		if current.Reservation != nil {
-			if err := current.Reservation.Resize(
+			if err := o.resizeProtectedReservationLocked(
+				current.Reservation,
 				candidate.Projection.LogicalBytes,
 			); err != nil {
 				candidate.Reservation.Release()
@@ -568,17 +569,81 @@ func (o *outbox) ensureCandidateReservationLocked(
 	if candidate.Reservation != nil || o.owner == nil {
 		return nil
 	}
-	reservation, err := o.owner.reserveDelivery(
-		candidate.Class,
-		1,
-		candidate.Projection.LogicalBytes,
-		candidate.FirstPendingAt,
-	)
+	reservation, err := o.reserveCandidateLocked(candidate)
+	if err != nil && candidate.Class != deliveryEphemeral {
+		o.expireEphemeralLocked(o.now())
+		for err != nil && o.reclaimOldestEphemeralLocked() {
+			reservation, err = o.reserveCandidateLocked(candidate)
+		}
+	}
 	if err != nil {
 		return err
 	}
 	candidate.Reservation = reservation
 	return nil
+}
+
+func (o *outbox) reserveCandidateLocked(
+	candidate *deliveryCandidate,
+) (*deliveryReservation, error) {
+	return o.owner.reserveDelivery(
+		candidate.Class,
+		1,
+		candidate.Projection.LogicalBytes,
+		candidate.FirstPendingAt,
+	)
+}
+
+func (o *outbox) resizeProtectedReservationLocked(
+	reservation *deliveryReservation,
+	logicalBytes int,
+) error {
+	err := reservation.Resize(logicalBytes)
+	if err == nil {
+		return nil
+	}
+	o.expireEphemeralLocked(o.now())
+	for err != nil && o.reclaimOldestEphemeralLocked() {
+		err = reservation.Resize(logicalBytes)
+	}
+	return err
+}
+
+func (o *outbox) reclaimOldestEphemeralLocked() bool {
+	if len(o.ephemeral) == 0 {
+		return false
+	}
+	candidate := o.ephemeral[0]
+	copy(o.ephemeral, o.ephemeral[1:])
+	o.ephemeral[len(o.ephemeral)-1] = deliveryCandidate{}
+	o.ephemeral = o.ephemeral[:len(o.ephemeral)-1]
+	o.semanticBytes -= candidate.Projection.LogicalBytes
+	candidate.Reservation.Release()
+	return true
+}
+
+func (o *outbox) reclaimEphemeralLocked(
+	now time.Time,
+	reclaimUnexpired bool,
+) reclaimResult {
+	var result reclaimResult
+	retained := o.ephemeral[:0]
+	for index := range o.ephemeral {
+		candidate := o.ephemeral[index]
+		expired := !candidate.ExpiresAt.IsZero() &&
+			!candidate.ExpiresAt.After(now)
+		if expired || reclaimUnexpired {
+			result.Entries++
+			result.Bytes += candidate.Projection.LogicalBytes
+			o.semanticBytes -= candidate.Projection.LogicalBytes
+			candidate.Reservation.Release()
+			continue
+		}
+		retained = append(retained, candidate)
+	}
+	clear(o.ephemeral[len(retained):])
+	o.ephemeral = retained
+	return result
 }
 
 func (o *outbox) totalEntriesLocked() int {
@@ -1003,24 +1068,7 @@ func (o *outbox) ReclaimEphemeral(
 ) reclaimResult {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	var result reclaimResult
-	retained := o.ephemeral[:0]
-	for index := range o.ephemeral {
-		candidate := o.ephemeral[index]
-		expired := !candidate.ExpiresAt.IsZero() &&
-			!candidate.ExpiresAt.After(now)
-		if expired || reclaimUnexpired {
-			result.Entries++
-			result.Bytes += candidate.Projection.LogicalBytes
-			o.semanticBytes -= candidate.Projection.LogicalBytes
-			candidate.Reservation.Release()
-			continue
-		}
-		retained = append(retained, candidate)
-	}
-	clear(o.ephemeral[len(retained):])
-	o.ephemeral = retained
-	return result
+	return o.reclaimEphemeralLocked(now, reclaimUnexpired)
 }
 
 func (o *outbox) Seal() {

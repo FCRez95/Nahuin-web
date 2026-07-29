@@ -79,11 +79,24 @@ func runClientWriter(
 	outbox *outbox,
 	config WriterConfig,
 	closeRequest func() writerCloseRequest,
+	owners ...*Client,
 ) error {
+	var owner *Client
+	if len(owners) > 0 {
+		owner = owners[0]
+	}
 	for {
 		selection, err := outbox.DequeueSelection(ctx)
 		if err != nil {
 			return finishClientWriter(socket, closeRequest, err)
+		}
+		if owner != nil && !owner.claimWriterSelection(selection) {
+			selection.complete()
+			return finishClientWriter(
+				socket,
+				closeRequest,
+				ErrOutboxAborted,
+			)
 		}
 
 		payload := selection.payload
@@ -94,7 +107,7 @@ func runClientWriter(
 				outbox.limits.MaxFrameBytes,
 			)
 			if err != nil {
-				selection.complete()
+				completeWriterSelection(owner, selection)
 				failure := errors.Join(
 					ErrClientWriteFailed,
 					err,
@@ -119,6 +132,16 @@ func runClientWriter(
 			ctx,
 			config.WriteTimeout,
 		)
+		if owner != nil &&
+			!owner.setActiveWriteStop(selection, cancel) {
+			cancel()
+			completeWriterSelection(owner, selection)
+			return finishClientWriter(
+				socket,
+				closeRequest,
+				ErrOutboxAborted,
+			)
+		}
 
 		writeErr := socket.Write(
 			writeCtx,
@@ -130,7 +153,7 @@ func runClientWriter(
 		// context.Canceled.
 		writeContextErr := writeCtx.Err()
 		cancel()
-		selection.complete()
+		completeWriterSelection(owner, selection)
 
 		if writeErr == nil {
 			continue
@@ -157,6 +180,17 @@ func runClientWriter(
 
 		return failure
 	}
+}
+
+func completeWriterSelection(
+	owner *Client,
+	selection *outboundSelection,
+) {
+	if owner != nil {
+		owner.completeWriterSelection(selection)
+		return
+	}
+	selection.complete()
 }
 
 func classifyClientWriteFailure(
