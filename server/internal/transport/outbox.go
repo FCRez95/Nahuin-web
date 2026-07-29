@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sort"
 	"sync"
 	"time"
 )
@@ -37,6 +38,44 @@ type outboundFrame struct {
 	admittedAt  time.Time
 	enqueuedAt  time.Time
 	reservation *frameReservation
+
+	class        deliveryClass
+	key          *deliveryKey
+	revision     uint64
+	lifecycle    bool
+	snapshot     bool
+	routeBarrier uint64
+	admissionSeq uint64
+}
+
+type lifecycleBarrier struct {
+	revision uint64
+	sequence uint64
+}
+
+type routeBarrierState uint8
+
+const (
+	routeBarrierPending routeBarrierState = iota
+	routeBarrierSatisfied
+)
+
+type outboundSelection struct {
+	payload      []byte
+	fragments    [][]byte
+	reservations []*deliveryReservation
+	class        deliveryClass
+	firstPending time.Time
+	once         sync.Once
+}
+
+func (s *outboundSelection) complete() {
+	if s == nil {
+		return
+	}
+	s.once.Do(func() {
+		releaseReservations(s.reservations)
+	})
 }
 
 type outboxState uint8
@@ -57,12 +96,24 @@ type outboxStats struct {
 type outbox struct {
 	mu sync.Mutex
 
-	limits OutboxLimits
-	slots  []outboundFrame
+	limits   OutboxLimits
+	semantic SemanticDeliveryConfig
+	owner    *Client
+	slots    []outboundFrame
 
 	head        int
 	count       int
 	queuedBytes int
+
+	latest            map[deliveryKey]*deliveryCandidate
+	latestOrder       []deliveryKey
+	ephemeral         []deliveryCandidate
+	semanticBytes     int
+	admissionSequence uint64
+	lifecycleBarriers map[deliveryKey][]lifecycleBarrier
+	routeBarriers     map[uint64]routeBarrierState
+	schedulerCycle    []deliveryClass
+	schedulerCursor   int
 
 	state       outboxState
 	terminalErr error
@@ -90,15 +141,70 @@ func validateLimits(limits OutboxLimits) error {
 }
 
 func newOutbox(limits OutboxLimits) (*outbox, error) {
+	return newSemanticOutbox(limits, semanticDefaultsForOutbox(limits))
+}
+
+func newSemanticOutbox(
+	limits OutboxLimits,
+	semantic SemanticDeliveryConfig,
+) (*outbox, error) {
 	if err := validateLimits(limits); err != nil {
 		return nil, err
 	}
+	cycle, err := buildSchedulerCycle(semantic)
+	if err != nil {
+		return nil, err
+	}
 	return &outbox{
-		limits: limits,
-		slots:  make([]outboundFrame, limits.MaxEntries),
-		wake:   make(chan struct{}, 1),
-		now:    time.Now,
+		limits:            limits,
+		semantic:          semantic,
+		slots:             make([]outboundFrame, limits.MaxEntries),
+		latest:            make(map[deliveryKey]*deliveryCandidate),
+		latestOrder:       make([]deliveryKey, 0, limits.MaxEntries),
+		ephemeral:         make([]deliveryCandidate, 0, semantic.EphemeralMaxEntries),
+		lifecycleBarriers: make(map[deliveryKey][]lifecycleBarrier),
+		routeBarriers:     make(map[uint64]routeBarrierState),
+		schedulerCycle:    cycle,
+		wake:              make(chan struct{}, 1),
+		now:               time.Now,
 	}, nil
+}
+
+func buildSchedulerCycle(
+	semantic SemanticDeliveryConfig,
+) ([]deliveryClass, error) {
+	if semantic.OrderedWeight <= 0 ||
+		semantic.StateWeight <= 0 ||
+		semantic.EphemeralWeight <= 0 {
+		return nil, ErrSchedulerWeightInvalid
+	}
+	total := semantic.OrderedWeight + semantic.StateWeight
+	if total < semantic.OrderedWeight {
+		return nil, ErrSchedulerCycleTooLarge
+	}
+	total += semantic.EphemeralWeight
+	if total < semantic.EphemeralWeight ||
+		total > maxSchedulerCycleLength {
+		return nil, ErrSchedulerCycleTooLarge
+	}
+
+	cycle := make([]deliveryClass, 0, total)
+	rounds := semantic.OrderedWeight
+	if semantic.StateWeight > rounds {
+		rounds = semantic.StateWeight
+	}
+	for index := 0; index < rounds; index++ {
+		if index < semantic.OrderedWeight {
+			cycle = append(cycle, deliveryOrdered)
+		}
+		if index < semantic.StateWeight {
+			cycle = append(cycle, deliveryLatestState)
+		}
+	}
+	for index := 0; index < semantic.EphemeralWeight; index++ {
+		cycle = append(cycle, deliveryEphemeral)
+	}
+	return cycle, nil
 }
 
 // signalLocked notifies a waiting consumer that the outbox state may have
@@ -117,10 +223,23 @@ func (o *outbox) clearLocked() {
 		releaseReservedFrame(o.slots[index])
 	}
 	clear(o.slots)
+	for key, candidate := range o.latest {
+		candidate.Reservation.Release()
+		delete(o.latest, key)
+	}
+	for index := range o.ephemeral {
+		o.ephemeral[index].Reservation.Release()
+	}
+	clear(o.latestOrder)
+	clear(o.ephemeral)
+	clear(o.lifecycleBarriers)
+	clear(o.routeBarriers)
 
 	o.head = 0
 	o.count = 0
 	o.queuedBytes = 0
+	o.semanticBytes = 0
+	o.schedulerCursor = 0
 }
 
 // abortLocked makes the outbox terminal, preserves the first failure cause,
@@ -157,6 +276,7 @@ func (o *outbox) TryEnqueue(payload []byte) error {
 		payload:    payload,
 		admittedAt: now,
 		enqueuedAt: now,
+		class:      deliveryOrdered,
 	})
 }
 
@@ -214,7 +334,332 @@ func (o *outbox) tryEnqueueFrameLocked(frame outboundFrame) error {
 	return nil
 }
 
+func (o *outbox) TryAdmit(
+	candidate deliveryCandidate,
+) (admissionResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.tryAdmitLocked(candidate)
+}
+
+func (o *outbox) tryAdmitLocked(
+	candidate deliveryCandidate,
+) (admissionResult, error) {
+	switch o.state {
+	case outboxSealed:
+		candidate.Reservation.Release()
+		return admissionResult{}, ErrOutboxClosed
+	case outboxAborted:
+		candidate.Reservation.Release()
+		if o.terminalErr != nil {
+			return admissionResult{}, o.terminalErr
+		}
+		return admissionResult{}, ErrOutboxAborted
+	}
+
+	now := o.now()
+	if candidate.FirstPendingAt.IsZero() {
+		candidate.FirstPendingAt = now
+	}
+	if now.Sub(candidate.FirstPendingAt) > o.limits.MaxAge &&
+		candidate.Class != deliveryEphemeral {
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrOutboxTooOld)
+	}
+	if candidate.AdmissionSequence == 0 {
+		o.admissionSequence++
+		candidate.AdmissionSequence = o.admissionSequence
+	}
+
+	switch candidate.Class {
+	case deliveryOrdered:
+		return o.admitOrderedLocked(candidate)
+	case deliveryLatestState:
+		return o.admitLatestLocked(candidate)
+	case deliveryEphemeral:
+		return o.admitEphemeralLocked(candidate)
+	default:
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrDeliveryPreparation)
+	}
+}
+
+func (o *outbox) admitOrderedLocked(
+	candidate deliveryCandidate,
+) (admissionResult, error) {
+	if candidate.Projection.Kind != projectionFullFrame {
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrDeliveryPreparation)
+	}
+	if len(candidate.Projection.Payload) > o.limits.MaxFrameBytes {
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrFrameTooLarge)
+	}
+
+	if candidate.Lifecycle && candidate.Key != nil {
+		if current := o.latest[*candidate.Key]; current != nil &&
+			current.Revision <= candidate.Revision {
+			o.removeLatestLocked(*candidate.Key)
+		}
+	}
+
+	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+		return admissionResult{}, o.abortLocked(err)
+	}
+	if o.count >= len(o.slots) {
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrOutboxEntryLimit)
+	}
+
+	wasEmpty := o.totalEntriesLocked() == 0
+	tail := (o.head + o.count) % len(o.slots)
+	frame := outboundFrame{
+		payload:      candidate.Projection.Payload,
+		admittedAt:   candidate.FirstPendingAt,
+		enqueuedAt:   candidate.FirstPendingAt,
+		reservation:  candidate.Reservation,
+		class:        deliveryOrdered,
+		key:          candidate.Key,
+		revision:     uint64(candidate.Revision),
+		lifecycle:    candidate.Lifecycle,
+		snapshot:     candidate.Snapshot,
+		routeBarrier: candidate.RouteBarrier,
+		admissionSeq: candidate.AdmissionSequence,
+	}
+	o.slots[tail] = frame
+	o.count++
+	o.queuedBytes += candidate.Projection.LogicalBytes
+
+	if candidate.Lifecycle && candidate.Key != nil {
+		o.lifecycleBarriers[*candidate.Key] = append(
+			o.lifecycleBarriers[*candidate.Key],
+			lifecycleBarrier{
+				revision: uint64(candidate.Revision),
+				sequence: candidate.AdmissionSequence,
+			},
+		)
+	}
+	if candidate.Snapshot && candidate.RouteBarrier != 0 {
+		o.routeBarriers[candidate.RouteBarrier] = routeBarrierPending
+	}
+	if wasEmpty {
+		o.signalLocked()
+	}
+	return admissionResult{Disposition: admissionInserted}, nil
+}
+
+func (o *outbox) admitLatestLocked(
+	candidate deliveryCandidate,
+) (admissionResult, error) {
+	if candidate.Key == nil {
+		candidate.Reservation.Release()
+		return admissionResult{}, o.abortLocked(ErrDeliveryPreparation)
+	}
+	key := *candidate.Key
+
+	for _, barrier := range o.lifecycleBarriers[key] {
+		if barrier.revision >= uint64(candidate.Revision) &&
+			candidate.Revision != 0 {
+			candidate.Reservation.Release()
+			return admissionResult{Disposition: admissionCovered}, nil
+		}
+	}
+
+	if current := o.latest[key]; current != nil {
+		if candidate.Revision == 0 && current.Revision == 0 {
+			candidate.Reservation.Release()
+			return admissionResult{Disposition: admissionCovered}, nil
+		}
+		switch {
+		case candidate.Revision < current.Revision:
+			candidate.Reservation.Release()
+			return admissionResult{Disposition: admissionCovered}, nil
+		case candidate.Revision == current.Revision:
+			candidate.Reservation.Release()
+			if normalizedProjectionEqual(
+				candidate.Projection.Payload,
+				current.Projection.Payload,
+			) {
+				return admissionResult{Disposition: admissionCovered}, nil
+			}
+			return admissionResult{}, o.abortLocked(
+				ErrConflictingEntityRevision,
+			)
+		}
+
+		oldBytes := current.Projection.LogicalBytes
+		if current.Reservation != nil {
+			if err := current.Reservation.Resize(
+				candidate.Projection.LogicalBytes,
+			); err != nil {
+				candidate.Reservation.Release()
+				return admissionResult{}, o.abortLocked(err)
+			}
+		} else if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+			return admissionResult{}, o.abortLocked(err)
+		}
+		candidate.Reservation.Release()
+		current.Revision = candidate.Revision
+		current.Projection = candidate.Projection
+		o.semanticBytes += candidate.Projection.LogicalBytes - oldBytes
+		return admissionResult{
+			Disposition:     admissionReplaced,
+			SupersededBytes: oldBytes,
+		}, nil
+	}
+
+	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+		return admissionResult{}, o.abortLocked(err)
+	}
+	wasEmpty := o.totalEntriesLocked() == 0
+	candidateCopy := candidate
+	o.latest[key] = &candidateCopy
+	o.latestOrder = append(o.latestOrder, key)
+	o.semanticBytes += candidate.Projection.LogicalBytes
+	if wasEmpty {
+		o.signalLocked()
+	}
+	return admissionResult{Disposition: admissionInserted}, nil
+}
+
+func (o *outbox) admitEphemeralLocked(
+	candidate deliveryCandidate,
+) (admissionResult, error) {
+	expired := o.expireEphemeralLocked(o.now())
+	if candidate.ExpiresAt.IsZero() {
+		candidate.ExpiresAt = candidate.FirstPendingAt.Add(o.semantic.EphemeralTTL)
+	}
+	if !candidate.ExpiresAt.After(o.now()) {
+		candidate.Reservation.Release()
+		return admissionResult{
+			Disposition:       admissionEphemeralDropped,
+			ExpiredCandidates: expired + 1,
+		}, nil
+	}
+	if len(o.ephemeral) >= o.semantic.EphemeralMaxEntries {
+		candidate.Reservation.Release()
+		return admissionResult{
+			Disposition:       admissionEphemeralDropped,
+			ExpiredCandidates: expired,
+		}, nil
+	}
+	if err := o.ensureCandidateReservationLocked(&candidate); err != nil {
+		candidate.Reservation.Release()
+		return admissionResult{
+			Disposition:       admissionEphemeralDropped,
+			ExpiredCandidates: expired,
+		}, nil
+	}
+	wasEmpty := o.totalEntriesLocked() == 0
+	o.ephemeral = append(o.ephemeral, candidate)
+	o.semanticBytes += candidate.Projection.LogicalBytes
+	if wasEmpty {
+		o.signalLocked()
+	}
+	return admissionResult{
+		Disposition:       admissionInserted,
+		ExpiredCandidates: expired,
+	}, nil
+}
+
+func (o *outbox) ensureCandidateReservationLocked(
+	candidate *deliveryCandidate,
+) error {
+	if candidate.Reservation != nil || o.owner == nil {
+		return nil
+	}
+	reservation, err := o.owner.reserveDelivery(
+		candidate.Class,
+		1,
+		candidate.Projection.LogicalBytes,
+		candidate.FirstPendingAt,
+	)
+	if err != nil {
+		return err
+	}
+	candidate.Reservation = reservation
+	return nil
+}
+
+func (o *outbox) totalEntriesLocked() int {
+	return o.count + len(o.latest) + len(o.ephemeral)
+}
+
+func (o *outbox) removeLatestLocked(key deliveryKey) {
+	candidate := o.latest[key]
+	if candidate == nil {
+		return
+	}
+	delete(o.latest, key)
+	o.semanticBytes -= candidate.Projection.LogicalBytes
+	candidate.Reservation.Release()
+	for index, orderedKey := range o.latestOrder {
+		if orderedKey == key {
+			o.latestOrder = append(
+				o.latestOrder[:index],
+				o.latestOrder[index+1:]...,
+			)
+			break
+		}
+	}
+}
+
+func (o *outbox) expireEphemeralLocked(now time.Time) int {
+	if len(o.ephemeral) == 0 {
+		return 0
+	}
+	retained := o.ephemeral[:0]
+	expired := 0
+	for index := range o.ephemeral {
+		candidate := o.ephemeral[index]
+		if !candidate.ExpiresAt.IsZero() &&
+			!candidate.ExpiresAt.After(now) {
+			o.semanticBytes -= candidate.Projection.LogicalBytes
+			candidate.Reservation.Release()
+			expired++
+			continue
+		}
+		retained = append(retained, candidate)
+	}
+	clear(o.ephemeral[len(retained):])
+	o.ephemeral = retained
+	return expired
+}
+
 func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error) {
+	selection, err := o.DequeueSelection(ctx)
+	if err != nil {
+		return outboundFrame{}, err
+	}
+	payload := selection.payload
+	if len(selection.fragments) > 0 {
+		payload, err = assembleMonsterState(
+			selection.fragments,
+			o.semantic.StateBatchMaxEntries,
+			o.limits.MaxFrameBytes,
+		)
+		if err != nil {
+			selection.complete()
+			o.Abort(err)
+			return outboundFrame{}, err
+		}
+	}
+	var reservation *deliveryReservation
+	if len(selection.reservations) == 1 {
+		reservation = selection.reservations[0]
+	}
+	return outboundFrame{
+		payload:     payload,
+		admittedAt:  selection.firstPending,
+		enqueuedAt:  selection.firstPending,
+		reservation: reservation,
+		class:       selection.class,
+	}, nil
+}
+
+func (o *outbox) DequeueSelection(
+	ctx context.Context,
+) (*outboundSelection, error) {
 	for {
 		o.mu.Lock()
 
@@ -225,32 +670,28 @@ func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error) {
 			}
 
 			o.mu.Unlock()
-			return outboundFrame{}, err
+			return nil, err
 		}
 
-		if o.count > 0 {
-			frame := o.slots[o.head]
-
-			if o.now().Sub(frame.enqueuedAt) > o.limits.MaxAge {
-				err := o.abortLocked(ErrOutboxTooOld)
-
-				o.mu.Unlock()
-				return outboundFrame{}, err
-			}
-
-			o.slots[o.head] = outboundFrame{}
-			o.head = (o.head + 1) % len(o.slots)
-			o.count--
-			o.queuedBytes -= len(frame.payload)
-
+		now := o.now()
+		o.expireEphemeralLocked(now)
+		if o.protectedTooOldLocked(now) {
+			err := o.abortLocked(ErrOutboxTooOld)
 			o.mu.Unlock()
-			releaseReservedFrame(frame)
-			return frame, nil
+			return nil, err
+		}
+
+		if selection := o.selectNextLocked(); selection != nil {
+			o.mu.Unlock()
+			for _, reservation := range selection.reservations {
+				reservation.markInFlight()
+			}
+			return selection, nil
 		}
 
 		if o.state == outboxSealed {
 			o.mu.Unlock()
-			return outboundFrame{}, io.EOF
+			return nil, io.EOF
 		}
 
 		wake := o.wake
@@ -258,10 +699,328 @@ func (o *outbox) Dequeue(ctx context.Context) (outboundFrame, error) {
 
 		select {
 		case <-ctx.Done():
-			return outboundFrame{}, ctx.Err()
+			return nil, ctx.Err()
 		case <-wake:
 		}
 	}
+}
+
+func (o *outbox) protectedTooOldLocked(now time.Time) bool {
+	if o.count > 0 && now.Sub(o.slots[o.head].admittedAt) > o.limits.MaxAge {
+		return true
+	}
+	for _, candidate := range o.latest {
+		if now.Sub(candidate.FirstPendingAt) > o.limits.MaxAge {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *outbox) selectNextLocked() *outboundSelection {
+	if o.totalEntriesLocked() == 0 {
+		return nil
+	}
+	for attempts := 0; attempts < len(o.schedulerCycle); attempts++ {
+		class := o.schedulerCycle[o.schedulerCursor]
+		o.schedulerCursor = (o.schedulerCursor + 1) % len(o.schedulerCycle)
+		var selection *outboundSelection
+		switch class {
+		case deliveryOrdered:
+			selection = o.selectOrderedLocked()
+		case deliveryLatestState:
+			selection = o.selectLatestLocked()
+		case deliveryEphemeral:
+			selection = o.selectEphemeralLocked()
+		}
+		if selection != nil {
+			return selection
+		}
+	}
+	return nil
+}
+
+func (o *outbox) selectOrderedLocked() *outboundSelection {
+	if o.count == 0 {
+		return nil
+	}
+	frame := o.slots[o.head]
+	o.slots[o.head] = outboundFrame{}
+	o.head = (o.head + 1) % len(o.slots)
+	o.count--
+	o.queuedBytes -= len(frame.payload)
+
+	if frame.lifecycle && frame.key != nil {
+		barriers := o.lifecycleBarriers[*frame.key]
+		for index, barrier := range barriers {
+			if barrier.sequence == frame.admissionSeq {
+				barriers = append(barriers[:index], barriers[index+1:]...)
+				break
+			}
+		}
+		if len(barriers) == 0 {
+			delete(o.lifecycleBarriers, *frame.key)
+		} else {
+			o.lifecycleBarriers[*frame.key] = barriers
+		}
+	}
+	if frame.snapshot && frame.routeBarrier != 0 {
+		o.routeBarriers[frame.routeBarrier] = routeBarrierSatisfied
+	}
+	return &outboundSelection{
+		payload:      frame.payload,
+		reservations: reservationSlice(frame.reservation),
+		class:        deliveryOrdered,
+		firstPending: frame.admittedAt,
+	}
+}
+
+func (o *outbox) selectLatestLocked() *outboundSelection {
+	var firstKey *deliveryKey
+	var first *deliveryCandidate
+	for index := range o.latestOrder {
+		key := o.latestOrder[index]
+		candidate := o.latest[key]
+		if candidate == nil || !o.candidateEligibleLocked(candidate) {
+			continue
+		}
+		if first == nil ||
+			candidate.FirstPendingAt.Before(first.FirstPendingAt) ||
+			(candidate.FirstPendingAt.Equal(first.FirstPendingAt) &&
+				candidate.AdmissionSequence < first.AdmissionSequence) {
+			keyCopy := key
+			firstKey = &keyCopy
+			first = candidate
+		}
+	}
+	if first == nil || firstKey == nil {
+		return nil
+	}
+	if first.Projection.Kind == projectionMonsterFragment {
+		return o.selectMonsterBatchLocked(*firstKey)
+	}
+
+	delete(o.latest, *firstKey)
+	o.removeLatestOrderKeyLocked(*firstKey)
+	o.semanticBytes -= first.Projection.LogicalBytes
+	return &outboundSelection{
+		payload:      first.Projection.Payload,
+		reservations: reservationSlice(first.Reservation),
+		class:        deliveryLatestState,
+		firstPending: first.FirstPendingAt,
+	}
+}
+
+func (o *outbox) selectMonsterBatchLocked(
+	first deliveryKey,
+) *outboundSelection {
+	initial := o.latest[first]
+	if initial == nil {
+		return nil
+	}
+	type selectedCandidate struct {
+		key       deliveryKey
+		candidate *deliveryCandidate
+	}
+	eligible := make([]selectedCandidate, 0, len(o.latestOrder))
+	for _, key := range o.latestOrder {
+		candidate := o.latest[key]
+		if candidate == nil ||
+			candidate.Projection.Kind != projectionMonsterFragment ||
+			candidate.Class != deliveryLatestState ||
+			key.Scope != first.Scope ||
+			!o.candidateEligibleLocked(candidate) {
+			continue
+		}
+		eligible = append(eligible, selectedCandidate{
+			key:       key,
+			candidate: candidate,
+		})
+	}
+	sort.SliceStable(eligible, func(left, right int) bool {
+		a := eligible[left].candidate
+		b := eligible[right].candidate
+		if a.FirstPendingAt.Equal(b.FirstPendingAt) {
+			return a.AdmissionSequence < b.AdmissionSequence
+		}
+		return a.FirstPendingAt.Before(b.FirstPendingAt)
+	})
+
+	fragments := make([][]byte, 0, o.semantic.StateBatchMaxEntries)
+	reservations := make([]*deliveryReservation, 0, o.semantic.StateBatchMaxEntries)
+	keys := make([]deliveryKey, 0, o.semantic.StateBatchMaxEntries)
+	size := len(monsterStatePrefix) + len(monsterStateSuffix)
+	var firstPending time.Time
+	for _, current := range eligible {
+		if len(fragments) >= o.semantic.StateBatchMaxEntries {
+			break
+		}
+		added := len(current.candidate.Projection.Payload)
+		if len(fragments) > 0 {
+			added++
+		}
+		if size+added > o.limits.MaxFrameBytes {
+			break
+		}
+		size += added
+		fragments = append(
+			fragments,
+			current.candidate.Projection.Payload,
+		)
+		reservations = append(
+			reservations,
+			current.candidate.Reservation,
+		)
+		keys = append(keys, current.key)
+		if firstPending.IsZero() ||
+			current.candidate.FirstPendingAt.Before(firstPending) {
+			firstPending = current.candidate.FirstPendingAt
+		}
+	}
+	if len(fragments) == 0 {
+		return nil
+	}
+	for _, key := range keys {
+		candidate := o.latest[key]
+		delete(o.latest, key)
+		o.removeLatestOrderKeyLocked(key)
+		o.semanticBytes -= candidate.Projection.LogicalBytes
+	}
+	return &outboundSelection{
+		fragments:    fragments,
+		reservations: reservations,
+		class:        deliveryLatestState,
+		firstPending: firstPending,
+	}
+}
+
+func (o *outbox) selectEphemeralLocked() *outboundSelection {
+	for index := range o.ephemeral {
+		candidate := &o.ephemeral[index]
+		if !o.candidateEligibleLocked(candidate) {
+			continue
+		}
+		selected := *candidate
+		copy(o.ephemeral[index:], o.ephemeral[index+1:])
+		o.ephemeral[len(o.ephemeral)-1] = deliveryCandidate{}
+		o.ephemeral = o.ephemeral[:len(o.ephemeral)-1]
+		o.semanticBytes -= selected.Projection.LogicalBytes
+		return &outboundSelection{
+			payload:      selected.Projection.Payload,
+			reservations: reservationSlice(selected.Reservation),
+			class:        deliveryEphemeral,
+			firstPending: selected.FirstPendingAt,
+		}
+	}
+	return nil
+}
+
+func (o *outbox) candidateEligibleLocked(
+	candidate *deliveryCandidate,
+) bool {
+	if candidate.RouteBarrier != 0 &&
+		o.routeBarriers[candidate.RouteBarrier] == routeBarrierPending {
+		return false
+	}
+	if candidate.Key == nil || candidate.Revision == 0 {
+		return true
+	}
+	for _, barrier := range o.lifecycleBarriers[*candidate.Key] {
+		if barrier.revision < uint64(candidate.Revision) {
+			return false
+		}
+	}
+	return true
+}
+
+func (o *outbox) removeLatestOrderKeyLocked(key deliveryKey) {
+	for index, current := range o.latestOrder {
+		if current == key {
+			o.latestOrder = append(
+				o.latestOrder[:index],
+				o.latestOrder[index+1:]...,
+			)
+			return
+		}
+	}
+}
+
+func reservationSlice(
+	reservation *deliveryReservation,
+) []*deliveryReservation {
+	if reservation == nil {
+		return nil
+	}
+	return []*deliveryReservation{reservation}
+}
+
+type purgeResult struct {
+	Entries int
+	Bytes   int
+}
+
+func (o *outbox) PurgeReplaceableOutside(
+	scope deliveryScope,
+) purgeResult {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var result purgeResult
+	for key, candidate := range o.latest {
+		if key.Scope.Private || key.Scope == scope {
+			continue
+		}
+		result.Entries++
+		result.Bytes += candidate.Projection.LogicalBytes
+		o.removeLatestLocked(key)
+	}
+	retained := o.ephemeral[:0]
+	for index := range o.ephemeral {
+		candidate := o.ephemeral[index]
+		if candidate.Key != nil &&
+			!candidate.Key.Scope.Private &&
+			candidate.Key.Scope != scope {
+			result.Entries++
+			result.Bytes += candidate.Projection.LogicalBytes
+			o.semanticBytes -= candidate.Projection.LogicalBytes
+			candidate.Reservation.Release()
+			continue
+		}
+		retained = append(retained, candidate)
+	}
+	clear(o.ephemeral[len(retained):])
+	o.ephemeral = retained
+	return result
+}
+
+type reclaimResult struct {
+	Entries int
+	Bytes   int
+}
+
+func (o *outbox) ReclaimEphemeral(
+	now time.Time,
+	reclaimUnexpired bool,
+) reclaimResult {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var result reclaimResult
+	retained := o.ephemeral[:0]
+	for index := range o.ephemeral {
+		candidate := o.ephemeral[index]
+		expired := !candidate.ExpiresAt.IsZero() &&
+			!candidate.ExpiresAt.After(now)
+		if expired || reclaimUnexpired {
+			result.Entries++
+			result.Bytes += candidate.Projection.LogicalBytes
+			o.semanticBytes -= candidate.Projection.LogicalBytes
+			candidate.Reservation.Release()
+			continue
+		}
+		retained = append(retained, candidate)
+	}
+	clear(o.ephemeral[len(retained):])
+	o.ephemeral = retained
+	return result
 }
 
 func (o *outbox) Seal() {
@@ -292,16 +1051,31 @@ func (o *outbox) Stats() outboxStats {
 
 	stats := outboxStats{
 		state:       o.state,
-		entries:     o.count,
-		queuedBytes: o.queuedBytes,
+		entries:     o.totalEntriesLocked(),
+		queuedBytes: o.queuedBytes + o.semanticBytes,
 	}
 
-	if o.count == 0 {
+	if stats.entries == 0 {
 		return stats
 	}
 
-	oldest := o.slots[o.head]
-	age := o.now().Sub(oldest.admittedAt)
+	oldestAt := time.Time{}
+	if o.count > 0 {
+		oldestAt = o.slots[o.head].admittedAt
+	}
+	for _, candidate := range o.latest {
+		if oldestAt.IsZero() ||
+			candidate.FirstPendingAt.Before(oldestAt) {
+			oldestAt = candidate.FirstPendingAt
+		}
+	}
+	for index := range o.ephemeral {
+		if oldestAt.IsZero() ||
+			o.ephemeral[index].FirstPendingAt.Before(oldestAt) {
+			oldestAt = o.ephemeral[index].FirstPendingAt
+		}
+	}
+	age := o.now().Sub(oldestAt)
 
 	// A test clock or wall-clock correction could move backwards. Queue age
 	// is operational elapsed time and should never be reported as negative.

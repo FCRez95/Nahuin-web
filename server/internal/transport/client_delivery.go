@@ -64,9 +64,13 @@ func (c *Client) AbortDelivery(
 		reason: reason,
 	}
 	outbox := c.outbox
+	cancelWriter := c.writerCancel
 	c.deliveryMu.Unlock()
 
 	outbox.Abort(cause)
+	if cancelWriter != nil {
+		cancelWriter()
+	}
 }
 
 // closeRequestSnapshot returns the writer's current fixed graceful-close

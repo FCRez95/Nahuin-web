@@ -60,6 +60,7 @@ type Client struct {
 	writerDone      chan struct{}
 	writerDoneOnce  sync.Once
 	writerErr       error
+	writerCancel    context.CancelFunc
 	deliveryMetrics *deliveryMetrics
 	pendingBudget   clientPendingBudget
 }
@@ -75,6 +76,7 @@ type Server struct {
 
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics
+	globalDelivery  *globalDeliveryBudget
 
 	clientsMu          sync.RWMutex
 	clients            map[*Client]struct{}
@@ -147,6 +149,7 @@ func NewServerWithDeliveryConfig(
 		ValidatePlayerMovementSpeed:    envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
 		PersistenceSaveAndLeaveTimeout: persistence.DefaultRuntimePersistenceConfig().SaveAndLeaveTimeout,
 		deliveryConfig:                 deliveryConfig,
+		globalDelivery:                 newGlobalDeliveryBudget(deliveryConfig.Semantic),
 		clients:                        map[*Client]struct{}{},
 		playerClients:                  map[string]*Client{},
 		sessionOpen:                    true,
@@ -202,7 +205,10 @@ func (s *Server) registerClientWithSocket(
 	conn *websocket.Conn,
 	socket clientSocketWriter,
 ) *Client {
-	outbox, err := newOutbox(s.deliveryConfig.Outbox)
+	outbox, err := newSemanticOutbox(
+		s.deliveryConfig.Outbox,
+		s.deliveryConfig.Semantic,
+	)
 	if err != nil {
 		panic(
 			"construct client outbox from validated delivery configuration: " +
@@ -210,18 +216,23 @@ func (s *Server) registerClientWithSocket(
 		)
 	}
 
+	ownedWriterCtx, writerCancel := context.WithCancel(writerCtx)
 	client := &Client{
 		Conn:            conn,
 		outbox:          outbox,
 		writerDone:      make(chan struct{}),
+		writerCancel:    writerCancel,
 		deliveryMetrics: &s.deliveryMetrics,
 		pendingBudget: clientPendingBudget{
-			limits: s.deliveryConfig.Outbox,
+			limits:   s.deliveryConfig.Outbox,
+			semantic: s.deliveryConfig.Semantic,
+			global:   s.globalDelivery,
 		},
 	}
+	outbox.owner = client
 
 	go client.runWriter(
-		writerCtx,
+		ownedWriterCtx,
 		socket,
 		s.deliveryConfig.Writer,
 	)

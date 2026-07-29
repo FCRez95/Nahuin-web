@@ -280,11 +280,14 @@ func semanticDefaultsForOutbox(outbox OutboxLimits) SemanticDeliveryConfig {
 		GlobalMaxEntries:      defaultGlobalMaxEntries,
 		GlobalMaxBytes:        defaultGlobalMaxBytes,
 	}
-	if outbox.MaxEntries > 1 &&
-		semantic.OrderedReserveEntries >= outbox.MaxEntries {
+	if outbox.MaxEntries <= 1 {
+		semantic.OrderedReserveEntries = 0
+	} else if semantic.OrderedReserveEntries >= outbox.MaxEntries {
 		semantic.OrderedReserveEntries = outbox.MaxEntries - 1
 	}
-	if outbox.MaxBytes > 1 {
+	if outbox.MaxBytes <= 1 {
+		semantic.OrderedReserveBytes = 0
+	} else {
 		if outbox.MaxFrameBytes > 0 {
 			semantic.OrderedReserveBytes = outbox.MaxFrameBytes
 		}

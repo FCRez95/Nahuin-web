@@ -81,9 +81,37 @@ func runClientWriter(
 	closeRequest func() writerCloseRequest,
 ) error {
 	for {
-		frame, err := outbox.Dequeue(ctx)
+		selection, err := outbox.DequeueSelection(ctx)
 		if err != nil {
 			return finishClientWriter(socket, closeRequest, err)
+		}
+
+		payload := selection.payload
+		if len(selection.fragments) > 0 {
+			payload, err = assembleMonsterState(
+				selection.fragments,
+				outbox.semantic.StateBatchMaxEntries,
+				outbox.limits.MaxFrameBytes,
+			)
+			if err != nil {
+				selection.complete()
+				failure := errors.Join(
+					ErrClientWriteFailed,
+					err,
+				)
+				outbox.Abort(failure)
+				closeErr := socket.CloseNow()
+				if closeErr != nil {
+					return errors.Join(
+						failure,
+						fmt.Errorf(
+							"close client socket immediately: %w",
+							closeErr,
+						),
+					)
+				}
+				return failure
+			}
 		}
 
 		// A new deadline context is created for every individual frame.
@@ -95,13 +123,14 @@ func runClientWriter(
 		writeErr := socket.Write(
 			writeCtx,
 			websocket.MessageText,
-			frame.payload,
+			payload,
 		)
 
 		// Capture the context result before cancel changes it to
 		// context.Canceled.
 		writeContextErr := writeCtx.Err()
 		cancel()
+		selection.complete()
 
 		if writeErr == nil {
 			continue
