@@ -55,6 +55,10 @@ type PlayerZoneTransitionResult struct {
 type SpellCreationStartResult struct {
 	PlayerFound       bool
 	CooldownActive    bool
+	MutationTimeUnix  int64
+	ZoneID            string
+	RealtimeFacts     PlayerRealtimeFacts
+	HasRealtimeFacts  bool
 	CharacterMagic    magic.CharacterMagicState
 	MagicLevel        int
 	ManaSpent         int
@@ -64,11 +68,17 @@ type SpellCreationStartResult struct {
 }
 
 type SpellCreationFailureResult struct {
-	PlayerFound    bool
-	CurrentHP      int
-	CurrentMana    int
-	BacklashDamage int
-	PlayerKilled   bool
+	PlayerFound      bool
+	MutationTimeUnix int64
+	ZoneID           string
+	RealtimeFacts    PlayerRealtimeFacts
+	HasRealtimeFacts bool
+	PublishPublic    bool
+	CurrentHP        int
+	CurrentMana      int
+	BacklashDamage   int
+	AppliedDamage    int
+	PlayerKilled     bool
 }
 
 type SpellCreationSuccessResult struct {
@@ -529,6 +539,7 @@ func (s *State) PreparePlayerSpell(playerID string, preparedSpell magic.Prepared
 func (s *State) BeginPlayerSpellCreation(
 	playerID string,
 	requestedMana int,
+	itemRegistries ...*content.ItemRegistry,
 ) SpellCreationStartResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -572,8 +583,10 @@ func (s *State) BeginPlayerSpellCreation(
 		magicLevel = player.Stats.Skills.Magic.Level
 	}
 
-	return SpellCreationStartResult{
+	result := SpellCreationStartResult{
 		PlayerFound:       true,
+		MutationTimeUnix:  now,
+		ZoneID:            player.ZoneID,
 		CharacterMagic:    characterMagic,
 		MagicLevel:        magicLevel,
 		ManaSpent:         manaSpent,
@@ -581,11 +594,17 @@ func (s *State) BeginPlayerSpellCreation(
 		CurrentMana:       player.CurrentMana,
 		NextSpellCastUnix: player.NextSpellCastUnix,
 	}
+	if manaSpent > 0 && len(itemRegistries) > 0 && itemRegistries[0] != nil {
+		result.RealtimeFacts = PlayerRealtimeFactsAt(*player, itemRegistries[0], now)
+		result.HasRealtimeFacts = true
+	}
+	return result
 }
 
 func (s *State) FailPlayerSpellCreation(
 	playerID string,
 	backlashDamage int,
+	itemRegistries ...*content.ItemRegistry,
 ) SpellCreationFailureResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -599,6 +618,8 @@ func (s *State) FailPlayerSpellCreation(
 		backlashDamage = 0
 	}
 
+	now := time.Now().UnixMilli()
+	wasAlive := player.CurrentHP > 0
 	nextHP := player.CurrentHP - backlashDamage
 	if nextHP < 0 {
 		nextHP = 0
@@ -613,13 +634,22 @@ func (s *State) FailPlayerSpellCreation(
 		s.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
-	return SpellCreationFailureResult{
-		PlayerFound:    true,
-		CurrentHP:      player.CurrentHP,
-		CurrentMana:    player.CurrentMana,
-		BacklashDamage: backlashDamage,
-		PlayerKilled:   player.CurrentHP <= 0,
+	result := SpellCreationFailureResult{
+		PlayerFound:      true,
+		MutationTimeUnix: now,
+		ZoneID:           player.ZoneID,
+		PublishPublic:    wasAlive != (player.CurrentHP > 0),
+		CurrentHP:        player.CurrentHP,
+		CurrentMana:      player.CurrentMana,
+		BacklashDamage:   backlashDamage,
+		AppliedDamage:    previousHP - player.CurrentHP,
+		PlayerKilled:     player.CurrentHP <= 0,
 	}
+	if previousHP != player.CurrentHP && len(itemRegistries) > 0 && itemRegistries[0] != nil {
+		result.RealtimeFacts = PlayerRealtimeFactsAt(*player, itemRegistries[0], now)
+		result.HasRealtimeFacts = true
+	}
+	return result
 }
 
 func (s *State) CompletePlayerSpellCreation(

@@ -483,8 +483,6 @@ func BuildSpellCreatedMessage(
 			},
 			AimType:           string(preparedSpell.AimType),
 			ManaCost:          preparedSpell.ManaCost,
-			CurrentHP:         currentHP,
-			CurrentMana:       currentMana,
 			Range:             preparedSpell.Range,
 			Cooldown:          preparedSpell.CooldownSeconds,
 			DamageMin:         preparedSpell.DamageMin,
@@ -554,10 +552,6 @@ func BuildSpellCreationFailedMessage(
 		Payload: SpellCreationFailedPayload{
 			PlayerID:          playerID,
 			Reason:            reason,
-			CurrentHP:         currentHP,
-			CurrentMana:       currentMana,
-			BacklashDamage:    backlashDamage,
-			PlayerKilled:      playerKilled,
 			NextSpellCastUnix: nextCastUnix,
 		},
 	}
@@ -567,5 +561,20 @@ func BuildSpellResultMessage(payload SpellResultPayload) SpellResultMessage {
 	return SpellResultMessage{
 		Type:    "spell_result",
 		Payload: payload,
+	}
+}
+
+func BuildSpellCastSucceededMessage(
+	playerID string,
+	spellID string,
+	nextSpellCastUnix int64,
+) SpellCastSucceededMessage {
+	return SpellCastSucceededMessage{
+		Type: "spell_cast_succeeded",
+		Payload: SpellCastSucceededPayload{
+			PlayerID:          playerID,
+			SpellID:           spellID,
+			NextSpellCastUnix: nextSpellCastUnix,
+		},
 	}
 }

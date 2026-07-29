@@ -1,5 +1,7 @@
 package protocol
 
+import "nahuin/server/internal/world"
+
 type CreateSpellPayload struct {
 	Path        SpellPathPayload `json:"path"`
 	ManaCharged int              `json:"manaCharged"`
@@ -24,8 +26,6 @@ type SpellCreatedPayload struct {
 	Path              SpellPathPayload             `json:"path"`
 	AimType           string                       `json:"aimType"`
 	ManaCost          int                          `json:"manaCost"`
-	CurrentHP         int                          `json:"currentHp"`
-	CurrentMana       int                          `json:"currentMana"`
 	Range             float64                      `json:"range"`
 	Cooldown          float64                      `json:"cooldown"`
 	DamageMin         int                          `json:"damageMin"`
@@ -62,10 +62,6 @@ type SpellCreatedMessage struct {
 type SpellCreationFailedPayload struct {
 	PlayerID          string `json:"playerId"`
 	Reason            string `json:"reason"`
-	CurrentHP         int    `json:"currentHp"`
-	CurrentMana       int    `json:"currentMana"`
-	BacklashDamage    int    `json:"backlashDamage"`
-	PlayerKilled      bool   `json:"playerKilled"`
 	NextSpellCastUnix int64  `json:"nextSpellCastUnix,omitempty"`
 }
 
@@ -75,21 +71,33 @@ type SpellCreationFailedMessage struct {
 }
 
 type SpellResultPayload struct {
-	PlayerID            string                      `json:"playerId"`
-	SpellID             string                      `json:"spellId"`
-	DisplayName         string                      `json:"displayName"`
-	TargetID            string                      `json:"targetId"`
-	ElementMarkID       string                      `json:"elementMarkId,omitempty"`
-	Damage              int                         `json:"damage"`
-	Healing             int                         `json:"healing,omitempty"`
-	MonsterCurrentHP    int                         `json:"monsterCurrentHp"`
-	MonsterMaxHP        int                         `json:"monsterMaxHp"`
-	PlayerCurrentHP     int                         `json:"playerCurrentHp,omitempty"`
-	PlayerMaxHP         int                         `json:"playerMaxHp,omitempty"`
-	PlayerActiveEffects []PlayerStatusEffectPayload `json:"playerActiveEffects,omitempty"`
-	BuffEffect          *SpellBuffEffectPayload     `json:"buffEffect,omitempty"`
-	Killed              bool                        `json:"killed"`
-	NextSpellCastUnix   int64                       `json:"nextSpellCastUnix,omitempty"`
+	EventKind      string         `json:"eventKind"`
+	SourceID       string         `json:"sourceId,omitempty"`
+	SourceKind     string         `json:"sourceKind,omitempty"`
+	TargetID       string         `json:"targetId"`
+	TargetKind     string         `json:"targetKind"`
+	SourcePosition world.Position `json:"sourcePosition"`
+	TargetPosition world.Position `json:"targetPosition"`
+	SpellID        string         `json:"spellId,omitempty"`
+	DisplayName    string         `json:"displayName,omitempty"`
+	ElementMarkID  string         `json:"elementMarkId,omitempty"`
+	EffectType     string         `json:"effectType,omitempty"`
+	ExpiresAtUnix  int64          `json:"expiresAtUnix,omitempty"`
+	Amount         int            `json:"amount,omitempty"`
+	Killed         bool           `json:"killed,omitempty"`
+
+	// These aliases remain server-only while combat tests migrate to the
+	// discriminated presentation vocabulary.
+	PlayerID            string                      `json:"-"`
+	Damage              int                         `json:"-"`
+	Healing             int                         `json:"-"`
+	MonsterCurrentHP    int                         `json:"-"`
+	MonsterMaxHP        int                         `json:"-"`
+	PlayerCurrentHP     int                         `json:"-"`
+	PlayerMaxHP         int                         `json:"-"`
+	PlayerActiveEffects []PlayerStatusEffectPayload `json:"-"`
+	BuffEffect          *SpellBuffEffectPayload     `json:"-"`
+	NextSpellCastUnix   int64                       `json:"-"`
 }
 
 type SpellResultMessage struct {

@@ -67,9 +67,7 @@ func (s *State) MonsterCopies() []RuntimeMonster {
 	monsters := make([]RuntimeMonster, 0, len(s.Monsters))
 
 	for _, monster := range s.Monsters {
-		monsterCopy := *monster
-		monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
-		monsters = append(monsters, monsterCopy)
+		monsters = append(monsters, DetachRuntimeMonster(monster))
 	}
 
 	return monsters
@@ -86,12 +84,26 @@ func (s *State) MonsterCopiesInZone(zoneID string) []RuntimeMonster {
 			continue
 		}
 
-		monsterCopy := *monster
-		monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
-		monsters = append(monsters, monsterCopy)
+		monsters = append(monsters, DetachRuntimeMonster(monster))
 	}
 
 	return monsters
+}
+
+// DetachRuntimeMonster copies every mutable nested value needed by realtime
+// publication. Callers may safely retain the result after releasing the world
+// lock.
+func DetachRuntimeMonster(monster *RuntimeMonster) RuntimeMonster {
+	if monster == nil {
+		return RuntimeMonster{}
+	}
+	monsterCopy := *monster
+	monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
+	if monster.WanderTarget != nil {
+		wanderTarget := *monster.WanderTarget
+		monsterCopy.WanderTarget = &wanderTarget
+	}
+	return monsterCopy
 }
 
 func (s *State) MonsterZoneIDs() []string {

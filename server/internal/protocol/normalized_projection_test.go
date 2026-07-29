@@ -7,6 +7,7 @@ import (
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
+	"nahuin/server/internal/magic"
 	"nahuin/server/internal/world"
 )
 
@@ -153,6 +154,34 @@ func TestPresentationContractsContainNoAuthorityOrPrivateCorrelation(t *testing.
 			"currentHp", "maxHp", "currentMana", "maxMana", "activeEffects",
 			"requestId", "nextSpellCastUnix", "preparedSpell", "equipment",
 			"inventory", "skills", "stats",
+		})
+	}
+}
+
+func TestSpellPrivateResultsDoNotCarryRealtimeVitalsOrBacklashPresentation(t *testing.T) {
+	created := BuildSpellCreatedMessage(
+		"player",
+		magic.PreparedSpell{
+			SpellID:     "spell",
+			DisplayName: "Spell",
+		},
+		80,
+		40,
+		123,
+	)
+	failed := BuildSpellCreationFailedMessage(
+		"player",
+		"invalid path",
+		70,
+		20,
+		10,
+		true,
+		456,
+	)
+	for _, message := range []any{created, failed} {
+		assertJSONFields(t, message, nil, []string{
+			"currentHp", "currentMana", "backlashDamage", "playerKilled",
+			"maxHp", "maxMana", "activeEffects",
 		})
 	}
 }

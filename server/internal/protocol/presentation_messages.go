@@ -2,40 +2,9 @@ package protocol
 
 import "nahuin/server/internal/world"
 
-type AttackPresentationPayload struct {
-	AttackerID       string         `json:"attackerId"`
-	TargetID         string         `json:"targetId"`
-	AttackerPosition world.Position `json:"attackerPosition"`
-	TargetPosition   world.Position `json:"targetPosition"`
-	Outcome          string         `json:"outcome"`
-	Damage           int            `json:"damage"`
-}
-
-type MonsterAttackPresentationPayload struct {
-	MonsterID       string         `json:"monsterId"`
-	PlayerID        string         `json:"playerId"`
-	MonsterPosition world.Position `json:"monsterPosition"`
-	PlayerPosition  world.Position `json:"playerPosition"`
-	Outcome         string         `json:"outcome"`
-	Damage          int            `json:"damage"`
-}
-
-type SpellPresentationPayload struct {
-	EventKind      string         `json:"eventKind"`
-	SourceID       string         `json:"sourceId,omitempty"`
-	SourceKind     string         `json:"sourceKind,omitempty"`
-	TargetID       string         `json:"targetId"`
-	TargetKind     string         `json:"targetKind"`
-	SourcePosition world.Position `json:"sourcePosition"`
-	TargetPosition world.Position `json:"targetPosition"`
-	SpellID        string         `json:"spellId,omitempty"`
-	DisplayName    string         `json:"displayName,omitempty"`
-	ElementMarkID  string         `json:"elementMarkId,omitempty"`
-	EffectType     string         `json:"effectType,omitempty"`
-	ExpiresAtUnix  int64          `json:"expiresAtUnix,omitempty"`
-	Amount         int            `json:"amount,omitempty"`
-	Killed         bool           `json:"killed,omitempty"`
-}
+type AttackPresentationPayload = AttackResultPayload
+type MonsterAttackPresentationPayload = MonsterAttackResultPayload
+type SpellPresentationPayload = SpellResultPayload
 
 type HealingAppliedPayload struct {
 	SourceKind     string         `json:"sourceKind"`

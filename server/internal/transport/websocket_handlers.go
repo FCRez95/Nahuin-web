@@ -1004,7 +1004,11 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage("", "player not in world", 0, 0, 0, false))
 	}
 
-	creation := s.State.BeginPlayerSpellCreation(playerID, payload.ManaCharged)
+	creation := s.State.BeginPlayerSpellCreation(
+		playerID,
+		payload.ManaCharged,
+		s.Content.Items(),
+	)
 	if !creation.PlayerFound {
 		log.Printf("create_spell failed. player not found: %s", playerID)
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(playerID, "player not found", 0, 0, 0, false))
@@ -1037,8 +1041,13 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	result, err := magic.BuildPreparedSpell(request, creation.CharacterMagic)
 	if err != nil {
-		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
+		failure := s.State.FailPlayerSpellCreation(
+			playerID,
+			creation.ManaSpent,
+			s.Content.Items(),
+		)
 		log.Printf("create_spell failed. player=%s reason=%v", playerID, err)
+		s.publishSpellCreationFailureAlreadyHeld(failure, playerID)
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
 			playerID,
 			err.Error(),
@@ -1052,8 +1061,13 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 
 	success := s.State.CompletePlayerSpellCreation(playerID, result.PreparedSpell)
 	if !success.PlayerFound {
-		failure := s.State.FailPlayerSpellCreation(playerID, creation.ManaSpent)
+		failure := s.State.FailPlayerSpellCreation(
+			playerID,
+			creation.ManaSpent,
+			s.Content.Items(),
+		)
 		log.Printf("create_spell failed. could not store prepared spell. player=%s", playerID)
+		s.publishSpellCreationFailureAlreadyHeld(failure, playerID)
 		return s.EnqueueJSON(client, protocol.BuildSpellCreationFailedMessage(
 			playerID,
 			"could not store prepared spell",
@@ -1076,6 +1090,12 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		result.PreparedSpell.HealingMax,
 	)
 
+	if creation.HasRealtimeFacts {
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.BuildSelfPlayerStateMessage(creation.RealtimeFacts),
+		)
+	}
 	return s.EnqueueJSON(client, protocol.BuildSpellCreatedMessage(
 		playerID,
 		result.PreparedSpell,
@@ -1084,6 +1104,42 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 		success.NextSpellCastUnix,
 	),
 	)
+}
+
+func (s *Server) publishSpellCreationFailureAlreadyHeld(
+	failure world.SpellCreationFailureResult,
+	playerID string,
+) {
+	if !failure.HasRealtimeFacts {
+		return
+	}
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.BuildSelfPlayerStateMessage(failure.RealtimeFacts),
+	)
+	if failure.PublishPublic {
+		s.broadcastJSONToZoneExceptAlreadyHeld(
+			failure.ZoneID,
+			playerID,
+			protocol.BuildPublicPlayerStateMessage(failure.RealtimeFacts.Player),
+		)
+	}
+	if failure.AppliedDamage > 0 {
+		player := failure.RealtimeFacts.Player
+		s.broadcastJSONToZoneAlreadyHeld(
+			failure.ZoneID,
+			protocol.BuildSpellResultMessage(protocol.SpellResultPayload{
+				EventKind:      "backlash",
+				SourceKind:     "spell",
+				TargetID:       playerID,
+				TargetKind:     "player",
+				SourcePosition: player.Position,
+				TargetPosition: player.Position,
+				Amount:         failure.AppliedDamage,
+				Killed:         failure.PlayerKilled,
+			}),
+		)
+	}
 }
 
 func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
@@ -1106,31 +1162,38 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		return
 	}
 
-	zoneID := ""
-	if player, ok := s.State.PlayerCopy(playerID); ok {
-		zoneID = player.ZoneID
+	s.enqueueJSONToPlayerAlreadyHeld(
+		outcome.PlayerID,
+		protocol.BuildSpellCastSucceededMessage(
+			outcome.PlayerID,
+			outcome.SpellID,
+			outcome.NextSpellCastUnix,
+		),
+	)
+	for _, publication := range outcome.Players {
+		s.publishCombatPlayerAlreadyHeld(publication)
 	}
-	if zoneID == "" {
-		s.broadcastJSONAlreadyHeld(protocol.BuildSpellResultMessage(outcome.SpellResult))
-	} else {
-		s.broadcastJSONToZoneAlreadyHeld(zoneID, protocol.BuildSpellResultMessage(outcome.SpellResult))
+	if len(outcome.Monsters) > 0 {
+		s.broadcastJSONToZoneAlreadyHeld(
+			outcome.ZoneID,
+			protocol.BuildMonsterStateMessage(outcome.Monsters),
+		)
 	}
-
-	if outcome.MonsterStateChanged {
-		if zoneID == "" {
-			s.broadcastJSONAlreadyHeld(protocol.BuildMonsterStateMessage(s.State.MonsterCopies()))
-		} else {
-			s.broadcastJSONToZoneAlreadyHeld(zoneID, protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID)))
-		}
-	}
-
-	if outcome.CreatedLootContainer != nil {
-		s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
-			protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
+	for _, presentation := range outcome.Presentations {
+		s.broadcastJSONToZoneAlreadyHeld(
+			outcome.ZoneID,
+			protocol.BuildSpellResultMessage(presentation),
 		)
 	}
 
-	s.sendLevelUpNotificationsAlreadyHeld(outcome.SpellResult.PlayerID,
+	for index := range outcome.Loot {
+		container := outcome.Loot[index]
+		s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID,
+			protocol.BuildLootContainerSpawnedMessage(&container),
+		)
+	}
+
+	s.sendLevelUpNotificationsAlreadyHeld(outcome.PlayerID,
 		outcome.CharacterLeveledUp,
 		outcome.SkillLevelChange,
 	)

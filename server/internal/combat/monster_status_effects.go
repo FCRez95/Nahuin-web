@@ -18,10 +18,21 @@ type MonsterStatusEffectOutcome struct {
 	CreatedLootContainer *world.LootContainer
 }
 
+type MonsterStatusEffectGroup struct {
+	MutationTimeUnix int64
+	ZoneID           string
+	Monster          world.RuntimeMonster
+	Presentations    []protocol.SpellResultPayload
+	Outcomes         []MonsterStatusEffectOutcome
+	Players          []PlayerPublication
+	Loot             []world.LootContainer
+}
+
 type MonsterStatusEffectsResult struct {
 	StateChanged bool
 	Outcomes     []MonsterStatusEffectOutcome
 	SpellResults []protocol.SpellResultPayload
+	Groups       []MonsterStatusEffectGroup
 }
 
 func ProcessMonsterStatusEffects(
@@ -43,6 +54,38 @@ func ProcessMonsterStatusEffects(
 		changed, outcomes, spellResults := processSingleMonsterStatusEffectsLocked(state, monster, now, items)
 		if changed {
 			result.StateChanged = true
+			for index := range outcomes {
+				if outcomes[index].CreatedLootContainer == nil {
+					continue
+				}
+				detachedLoot := world.DetachLootContainer(outcomes[index].CreatedLootContainer)
+				outcomes[index].CreatedLootContainer = &detachedLoot
+			}
+			group := MonsterStatusEffectGroup{
+				MutationTimeUnix: now,
+				ZoneID:           monster.ZoneID,
+				Monster:          world.DetachRuntimeMonster(monster),
+				Presentations:    append([]protocol.SpellResultPayload(nil), spellResults...),
+				Outcomes:         outcomes,
+			}
+			for index := range group.Outcomes {
+				if group.Outcomes[index].CharacterLeveledUp {
+					if player := state.Players[group.Outcomes[index].PlayerID]; player != nil {
+						group.Players = append(group.Players, PlayerPublication{
+							Facts:           world.PlayerRealtimeFactsAt(*player, items, now),
+							PublishToSelf:   true,
+							PublishToPublic: true,
+						})
+					}
+				}
+				if group.Outcomes[index].CreatedLootContainer == nil {
+					continue
+				}
+				detachedLoot := *group.Outcomes[index].CreatedLootContainer
+				group.Loot = append(group.Loot, detachedLoot)
+				group.Outcomes[index].CreatedLootContainer = &group.Loot[len(group.Loot)-1]
+			}
+			result.Groups = append(result.Groups, group)
 		}
 		result.Outcomes = append(result.Outcomes, outcomes...)
 		result.SpellResults = append(result.SpellResults, spellResults...)
@@ -189,7 +232,7 @@ func processSingleMonsterStatusEffectsLocked(
 	}
 
 	outcomes := buildStatusEffectDamageOutcomesLocked(state, monster, damageByPlayer)
-	spellResults := buildStatusEffectSpellResults(monster, damageByPlayer, damageElementByPlayer)
+	spellResults := buildStatusEffectSpellResults(state, monster, damageByPlayer, damageElementByPlayer)
 
 	if monster.CurrentHP <= 0 {
 		changed = true
@@ -282,6 +325,7 @@ func buildStatusEffectDamageOutcomesLocked(
 }
 
 func buildStatusEffectSpellResults(
+	state *world.State,
 	monster *world.RuntimeMonster,
 	damageByPlayer map[string]int,
 	damageElementByPlayer map[string]string,
@@ -293,16 +337,28 @@ func buildStatusEffectSpellResults(
 			continue
 		}
 
+		sourcePosition := world.Position{}
+		if player := state.Players[playerID]; player != nil {
+			sourcePosition = player.Position
+		}
 		results = append(results, protocol.SpellResultPayload{
-			PlayerID:         playerID,
+			EventKind:        "effect_tick",
+			SourceID:         playerID,
+			SourceKind:       "player",
+			TargetID:         monster.MonsterID,
+			TargetKind:       "monster",
+			SourcePosition:   sourcePosition,
+			TargetPosition:   monster.Position,
 			SpellID:          "weak_burn",
 			DisplayName:      "Weak Burn",
-			TargetID:         monster.MonsterID,
 			ElementMarkID:    damageElementByPlayer[playerID],
+			EffectType:       "burn",
+			Amount:           damage,
+			Killed:           monster.CurrentHP <= 0,
+			PlayerID:         playerID,
 			Damage:           damage,
 			MonsterCurrentHP: nonNegativeHP(monster.CurrentHP),
 			MonsterMaxHP:     monster.Stats.MaxHP,
-			Killed:           monster.CurrentHP <= 0,
 		})
 	}
 

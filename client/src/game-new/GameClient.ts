@@ -31,6 +31,7 @@ import type {
   SelfPlayerStateMessage,
   ServerMessage,
   SkillLevelUpMessage,
+  SpellCastSucceededMessage,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
   SpellResultMessage,
@@ -159,9 +160,7 @@ export class GameClient {
       this.playerController = new PlayerController({ scene, input, connection });
       this.targetController = new TargetController({ scene, connection, shell });
       this.battleController = new BattleController({
-        scene,
-        shell,
-        targetController: this.targetController
+        scene
       });
       this.progressionController = new ProgressionController({ scene, shell });
       this.lootController = new LootController({ scene, connection, shell });
@@ -364,8 +363,10 @@ export class GameClient {
       case "spell_creation_failed":
         this.magicController?.applySpellCreationFailed(message as SpellCreationFailedMessage);
         return;
+      case "spell_cast_succeeded":
+        this.magicController?.applySpellCastSucceeded(message as SpellCastSucceededMessage);
+        return;
       case "spell_result":
-        this.magicController?.applySpellResult(message as SpellResultMessage);
         this.battleController?.applySpellResult(message as SpellResultMessage);
         return;
       case "player_position_correction":

@@ -12,6 +12,17 @@ import (
 )
 
 type SpellCastOutcome struct {
+	MutationTimeUnix  int64
+	ZoneID            string
+	PlayerID          string
+	SpellID           string
+	NextSpellCastUnix int64
+	Presentations     []protocol.SpellResultPayload
+	Players           []PlayerPublication
+	Monsters          []world.RuntimeMonster
+	Loot              []world.LootContainer
+
+	// Compatibility fields for existing server-side behavioral tests.
 	SpellResult          protocol.SpellResultPayload
 	CharacterLeveledUp   bool
 	SkillLevelChange     *character.SkillLevelChange
@@ -59,7 +70,7 @@ func ProcessPreparedSpellCast(
 			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
 			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		}
-		outcome := processPreparedBuffSpellCastLocked(player, spell, now)
+		outcome := processPreparedBuffSpellCastLocked(player, spell, now, items)
 		if spell.BuffEffect != nil &&
 			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
 			state.AdvancePlayerPersistenceRevisionLocked(player)
@@ -133,24 +144,73 @@ func ProcessPreparedSpellCast(
 		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
-	return SpellCastOutcome{
-		SpellResult: protocol.SpellResultPayload{
-			PlayerID:          player.PlayerID,
-			SpellID:           spell.SpellID,
-			DisplayName:       spell.DisplayName,
-			TargetID:          monster.MonsterID,
-			ElementMarkID:     preparedSpellElementID(spell),
-			Damage:            damage,
-			MonsterCurrentHP:  monster.CurrentHP,
-			MonsterMaxHP:      monster.Stats.MaxHP,
-			Killed:            monster.State == world.MonsterStateDead,
-			NextSpellCastUnix: nextSpellCastUnix,
-		},
-		CharacterLeveledUp:   characterLeveledUp,
-		SkillLevelChange:     skillLevelChange,
-		CreatedLootContainer: createdLootContainer,
-		MonsterStateChanged:  monsterStateChanged,
-	}, true
+	killed := monster.State == world.MonsterStateDead
+	presentation := protocol.SpellResultPayload{
+		EventKind:         "damage",
+		SourceID:          player.PlayerID,
+		SourceKind:        "player",
+		TargetID:          monster.MonsterID,
+		TargetKind:        "monster",
+		SourcePosition:    player.Position,
+		TargetPosition:    monster.Position,
+		SpellID:           spell.SpellID,
+		DisplayName:       spell.DisplayName,
+		ElementMarkID:     preparedSpellElementID(spell),
+		Amount:            damage,
+		Killed:            killed,
+		PlayerID:          player.PlayerID,
+		Damage:            damage,
+		MonsterCurrentHP:  monster.CurrentHP,
+		MonsterMaxHP:      monster.Stats.MaxHP,
+		NextSpellCastUnix: nextSpellCastUnix,
+	}
+	presentations := []protocol.SpellResultPayload{presentation}
+	if monsterStateChanged && spell.ElementalEffect != nil {
+		presentations = append(presentations, protocol.SpellResultPayload{
+			EventKind:      "effect_applied",
+			SourceID:       player.PlayerID,
+			SourceKind:     "player",
+			TargetID:       monster.MonsterID,
+			TargetKind:     "monster",
+			SourcePosition: player.Position,
+			TargetPosition: monster.Position,
+			SpellID:        spell.SpellID,
+			DisplayName:    spell.DisplayName,
+			ElementMarkID:  preparedSpellElementID(spell),
+			EffectType:     string(spell.ElementalEffect.EffectType),
+			ExpiresAtUnix:  now + durationToMilliseconds(spell.ElementalEffect.DurationSeconds),
+			PlayerID:       player.PlayerID,
+		})
+	}
+
+	outcome := SpellCastOutcome{
+		MutationTimeUnix:    now,
+		ZoneID:              player.ZoneID,
+		PlayerID:            player.PlayerID,
+		SpellID:             spell.SpellID,
+		NextSpellCastUnix:   nextSpellCastUnix,
+		Presentations:       presentations,
+		SpellResult:         presentation,
+		CharacterLeveledUp:  characterLeveledUp,
+		SkillLevelChange:    skillLevelChange,
+		MonsterStateChanged: monsterStateChanged,
+	}
+	if damage > 0 || monsterStateChanged || killed {
+		outcome.Monsters = append(outcome.Monsters, world.DetachRuntimeMonster(monster))
+	}
+	if characterLeveledUp {
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts:           world.PlayerRealtimeFactsAt(*player, items, now),
+			PublishToSelf:   true,
+			PublishToPublic: true,
+		})
+	}
+	if createdLootContainer != nil {
+		detachedLoot := world.DetachLootContainer(createdLootContainer)
+		outcome.Loot = append(outcome.Loot, detachedLoot)
+		outcome.CreatedLootContainer = &detachedLoot
+	}
+	return outcome, true
 }
 
 func processPreparedHealSpellCastLocked(
@@ -180,12 +240,40 @@ func processPreparedHealSpellCastLocked(
 		skillLevelChange = awardMagicSkillXP(player)
 	}
 
-	return SpellCastOutcome{
+	outcome := SpellCastOutcome{
+		MutationTimeUnix:  now,
+		ZoneID:            player.ZoneID,
+		PlayerID:          player.PlayerID,
+		SpellID:           spell.SpellID,
+		NextSpellCastUnix: nextSpellCastUnix,
+		Presentations: []protocol.SpellResultPayload{{
+			EventKind:      "healing",
+			SourceID:       player.PlayerID,
+			SourceKind:     "player",
+			TargetID:       player.PlayerID,
+			TargetKind:     "player",
+			SourcePosition: player.Position,
+			TargetPosition: player.Position,
+			SpellID:        spell.SpellID,
+			DisplayName:    spell.DisplayName,
+			ElementMarkID:  preparedSpellElementID(spell),
+			Amount:         healing,
+			PlayerID:       player.PlayerID,
+			Healing:        healing,
+		}},
 		SpellResult: protocol.SpellResultPayload{
-			PlayerID:          player.PlayerID,
+			EventKind:         "healing",
+			SourceID:          player.PlayerID,
+			SourceKind:        "player",
+			TargetID:          player.PlayerID,
+			TargetKind:        "player",
+			SourcePosition:    player.Position,
+			TargetPosition:    player.Position,
 			SpellID:           spell.SpellID,
 			DisplayName:       spell.DisplayName,
 			ElementMarkID:     preparedSpellElementID(spell),
+			Amount:            healing,
+			PlayerID:          player.PlayerID,
 			Healing:           healing,
 			PlayerCurrentHP:   player.CurrentHP,
 			PlayerMaxHP:       playerMaxHP,
@@ -193,12 +281,20 @@ func processPreparedHealSpellCastLocked(
 		},
 		SkillLevelChange: skillLevelChange,
 	}
+	if healing > 0 {
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts:         world.PlayerRealtimeFactsAt(*player, items, now),
+			PublishToSelf: true,
+		})
+	}
+	return outcome
 }
 
 func processPreparedBuffSpellCastLocked(
 	player *world.RuntimePlayer,
 	spell *magic.PreparedSpell,
 	now int64,
+	items *content.ItemRegistry,
 ) SpellCastOutcome {
 	nextSpellCastUnix := now + int64(spell.CooldownSeconds*1000)
 	appliedBuff := false
@@ -225,18 +321,43 @@ func processPreparedBuffSpellCastLocked(
 		skillLevelChange = awardMagicSkillXP(player)
 	}
 
-	return SpellCastOutcome{
-		SpellResult: protocol.SpellResultPayload{
-			PlayerID:            player.PlayerID,
-			SpellID:             spell.SpellID,
-			DisplayName:         spell.DisplayName,
-			ElementMarkID:       preparedSpellElementID(spell),
-			PlayerActiveEffects: protocol.BuildPlayerStatusEffectSummary(player.ActiveEffects),
-			BuffEffect:          protocol.BuildSpellBuffEffectPayload(spell.BuffEffect),
-			NextSpellCastUnix:   nextSpellCastUnix,
-		},
-		SkillLevelChange: skillLevelChange,
+	presentation := protocol.SpellResultPayload{
+		EventKind:           "buff_applied",
+		SourceID:            player.PlayerID,
+		SourceKind:          "player",
+		TargetID:            player.PlayerID,
+		TargetKind:          "player",
+		SourcePosition:      player.Position,
+		TargetPosition:      player.Position,
+		SpellID:             spell.SpellID,
+		DisplayName:         spell.DisplayName,
+		ElementMarkID:       preparedSpellElementID(spell),
+		EffectType:          "buff",
+		PlayerID:            player.PlayerID,
+		PlayerActiveEffects: protocol.BuildPlayerStatusEffectSummary(player.ActiveEffects),
+		BuffEffect:          protocol.BuildSpellBuffEffectPayload(spell.BuffEffect),
+		NextSpellCastUnix:   nextSpellCastUnix,
 	}
+	if spell.BuffEffect != nil {
+		presentation.ExpiresAtUnix = now + durationToMilliseconds(spell.BuffEffect.DurationSeconds)
+	}
+	outcome := SpellCastOutcome{
+		MutationTimeUnix:  now,
+		ZoneID:            player.ZoneID,
+		PlayerID:          player.PlayerID,
+		SpellID:           spell.SpellID,
+		NextSpellCastUnix: nextSpellCastUnix,
+		SpellResult:       presentation,
+		SkillLevelChange:  skillLevelChange,
+	}
+	if appliedBuff {
+		outcome.Presentations = append(outcome.Presentations, presentation)
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts:         world.PlayerRealtimeFactsAt(*player, items, now),
+			PublishToSelf: true,
+		})
+	}
+	return outcome
 }
 
 func playerMaxHP(player *world.RuntimePlayer, items *content.ItemRegistry) int {

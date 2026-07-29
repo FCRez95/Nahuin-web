@@ -1,9 +1,9 @@
 import type {
   CharacterMagicSummary,
   LocalPlayerState,
+  SpellCastSucceededMessage,
   SpellCreatedMessage,
-  SpellCreationFailedMessage,
-  SpellResultMessage
+  SpellCreationFailedMessage
 } from "../../shared/types";
 import type { CharacterSummaryLoader } from "../character/characterSummaryApi";
 import { distance } from "../map/coordinates";
@@ -109,7 +109,6 @@ export class MagicController {
     this.selectedElementMarkId = undefined;
     this.selectedSpecializationMarkId = undefined;
     this.clearChargeTimer();
-    this.applyPlayerVitals(message.payload.currentHp, message.payload.currentMana);
     this.render();
   }
 
@@ -134,15 +133,13 @@ export class MagicController {
       this.error = cooldownRemainingMs > 0
         ? `Cooldown ${formatCooldown(cooldownRemainingMs)}`
         : message.payload.reason || "Spell creation failed";
-      this.applyPlayerVitals(message.payload.currentHp, message.payload.currentMana);
-      this.showBacklash(message.payload.backlashDamage);
     } else {
       this.error = message.payload.reason || "Spell creation failed";
     }
     this.render();
   }
 
-  applySpellResult(message: SpellResultMessage) {
+  applySpellCastSucceeded(message: SpellCastSucceededMessage) {
     const player = this.options.getPlayer();
     const spell = this.preparedSpell;
     if (!player || !spell || message.payload.playerId !== player.playerId) {
@@ -153,9 +150,7 @@ export class MagicController {
       return;
     }
 
-    if (message.payload.nextSpellCastUnix) {
-      this.nextSpellCastUnix = message.payload.nextSpellCastUnix;
-    }
+    this.nextSpellCastUnix = message.payload.nextSpellCastUnix;
     this.clearPreparedSpell();
     this.clearCreationSelection();
     this.error = undefined;
@@ -503,25 +498,6 @@ export class MagicController {
     return this.options.getPlayer()?.playerId === playerId;
   }
 
-  private applyPlayerVitals(currentHp: number, currentMana: number) {
-    const player = this.options.getPlayer();
-    if (!player) {
-      return;
-    }
-
-    player.currentHp = Math.max(0, currentHp);
-    player.currentMana = Math.max(0, currentMana);
-    this.options.shell.setPlayer(player);
-  }
-
-  private showBacklash(backlashDamage: number) {
-    const player = this.options.scene.playerSnapshot();
-    if (!player || backlashDamage <= 0) {
-      return;
-    }
-
-    this.options.scene.showFloatingText(player.position, String(backlashDamage), 0xfca5a5);
-  }
 }
 
 function formatCooldown(remainingMs: number) {

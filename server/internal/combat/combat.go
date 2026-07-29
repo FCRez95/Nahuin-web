@@ -34,12 +34,16 @@ func (randomRollSource) Float64() float64 {
 }
 
 type PlayerAttackOutcome struct {
+	MutationTimeUnix      int64
+	ZoneID                string
 	AttackResult          protocol.AttackResultPayload
+	Players               []PlayerPublication
+	Monsters              []world.RuntimeMonster
+	Loot                  []world.LootContainer
 	CharacterLeveledUp    bool
 	SkillLevelChange      *character.SkillLevelChange
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
-	CreatedLootContainer  *world.LootContainer
 }
 
 func rollDefensiveResult(targetStats character.FinalBattleStats, rolls RollSource) defensiveRollResult {
@@ -120,19 +124,21 @@ func processPlayerAttackLocked(
 		player.LastAttackUnix = now
 
 		attackResult := protocol.AttackResultPayload{
-			Accepted:         true,
-			PlayerID:         player.PlayerID,
+			AttackerID:       player.PlayerID,
 			TargetID:         monster.MonsterID,
+			AttackerPosition: player.Position,
+			TargetPosition:   monster.Position,
+			Outcome:          combatOutcome(defensiveResult.Dodged, defensiveResult.Blocked, false, 0),
 			Damage:           0,
-			MonsterCurrentHP: monster.CurrentHP,
-			MonsterMaxHP:     monster.Stats.MaxHP,
-			Killed:           false,
+			PlayerID:         player.PlayerID,
 			Dodged:           defensiveResult.Dodged,
 			Blocked:          defensiveResult.Blocked,
 		}
 
 		return PlayerAttackOutcome{
-			AttackResult: attackResult,
+			MutationTimeUnix: now,
+			ZoneID:           player.ZoneID,
+			AttackResult:     attackResult,
 		}, true
 	}
 
@@ -206,26 +212,41 @@ func processPlayerAttackLocked(
 		state.AdvancePlayerPersistenceRevisionLocked(player)
 	}
 
+	killed := monster.State == world.MonsterStateDead
 	attackResult := protocol.AttackResultPayload{
-		Accepted:         true,
-		PlayerID:         player.PlayerID,
+		AttackerID:       player.PlayerID,
 		TargetID:         monster.MonsterID,
+		AttackerPosition: player.Position,
+		TargetPosition:   monster.Position,
+		Outcome:          combatOutcome(false, false, killed, damage),
 		Damage:           damage,
-		MonsterCurrentHP: monster.CurrentHP,
-		MonsterMaxHP:     monster.Stats.MaxHP,
-		Killed:           monster.State == world.MonsterStateDead,
-		Dodged:           false,
-		Blocked:          false,
+		PlayerID:         player.PlayerID,
+		Killed:           killed,
 	}
 
-	return PlayerAttackOutcome{
+	outcome := PlayerAttackOutcome{
+		MutationTimeUnix:      now,
+		ZoneID:                player.ZoneID,
 		AttackResult:          attackResult,
 		SkillLevelChange:      skillLevelChange,
 		QuestApplications:     questApplications,
 		QuestProgressionError: questProgressionError,
 		CharacterLeveledUp:    characterLeveledUp,
-		CreatedLootContainer:  createdLootContainer,
-	}, true
+	}
+	if damage > 0 {
+		outcome.Monsters = append(outcome.Monsters, world.DetachRuntimeMonster(monster))
+	}
+	if characterLeveledUp {
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts:           world.PlayerRealtimeFactsAt(*player, registry.Items(), now),
+			PublishToSelf:   true,
+			PublishToPublic: true,
+		})
+	}
+	if createdLootContainer != nil {
+		outcome.Loot = append(outcome.Loot, world.DetachLootContainer(createdLootContainer))
+	}
+	return outcome, true
 }
 
 func createLootContainerForMonsterLocked(

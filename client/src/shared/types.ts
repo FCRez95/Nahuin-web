@@ -252,16 +252,12 @@ export type PlayerLeftMessage = {
 export type AttackResultMessage = {
   type: "attack_result";
   payload: {
-    accepted: boolean;
-    playerId: string;
+    attackerId: string;
     targetId: string;
+    attackerPosition: Vec2;
+    targetPosition: Vec2;
+    outcome: "hit" | "dodged" | "blocked" | "no_damage" | "killed";
     damage: number;
-    monsterCurrentHp: number;
-    monsterMaxHp: number;
-    killed: boolean;
-    dodged: boolean;
-    blocked: boolean;
-    reason?: string;
   };
 };
 
@@ -270,12 +266,10 @@ export type MonsterAttackResultMessage = {
   payload: {
     monsterId: string;
     playerId: string;
+    monsterPosition: Vec2;
+    playerPosition: Vec2;
+    outcome: "hit" | "dodged" | "blocked" | "no_damage" | "killed";
     damage: number;
-    playerCurrentHp: number;
-    playerMaxHp: number;
-    killed: boolean;
-    dodged: boolean;
-    blocked: boolean;
   };
 };
 
@@ -289,8 +283,6 @@ export type SpellCreatedMessage = {
     path: SpellPath;
     aimType: string;
     manaCost: number;
-    currentHp: number;
-    currentMana: number;
     range: number;
     cooldown: number;
     damageMin: number;
@@ -325,32 +317,36 @@ export type SpellCreationFailedMessage = {
   payload: {
     playerId: string;
     reason: string;
-    currentHp: number;
-    currentMana: number;
-    backlashDamage: number;
-    playerKilled: boolean;
     nextSpellCastUnix?: number;
+  };
+};
+
+export type SpellCastSucceededMessage = {
+  type: "spell_cast_succeeded";
+  payload: {
+    playerId: string;
+    spellId: string;
+    nextSpellCastUnix: number;
   };
 };
 
 export type SpellResultMessage = {
   type: "spell_result";
   payload: {
-    playerId: string;
-    spellId: string;
-    displayName: string;
+    eventKind: "damage" | "healing" | "effect_applied" | "buff_applied" | "effect_tick" | "backlash";
+    sourceId?: string;
+    sourceKind?: string;
     targetId: string;
+    targetKind: "player" | "monster";
+    sourcePosition: Vec2;
+    targetPosition: Vec2;
+    spellId?: string;
+    displayName?: string;
     elementMarkId?: string;
-    damage: number;
-    healing?: number;
-    monsterCurrentHp: number;
-    monsterMaxHp: number;
-    playerCurrentHp?: number;
-    playerMaxHp?: number;
-    playerActiveEffects?: PlayerStatusEffect[];
-    buffEffect?: SpellBuffEffect;
-    killed: boolean;
-    nextSpellCastUnix?: number;
+    effectType?: string;
+    expiresAtUnix?: number;
+    amount?: number;
+    killed?: boolean;
   };
 };
 
@@ -841,6 +837,7 @@ export type ServerMessage =
   | MonsterAttackResultMessage
   | SpellCreatedMessage
   | SpellCreationFailedMessage
+  | SpellCastSucceededMessage
   | SpellResultMessage
   | PlayerCorrectionMessage
   | LootContainerMessage

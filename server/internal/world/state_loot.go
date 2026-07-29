@@ -59,6 +59,15 @@ func copyLootContainer(container *LootContainer) LootContainer {
 	return containerCopy
 }
 
+// DetachLootContainer returns a publication-safe copy of a resident loot
+// container.
+func DetachLootContainer(container *LootContainer) LootContainer {
+	if container == nil {
+		return LootContainer{}
+	}
+	return copyLootContainer(container)
+}
+
 func copyItemDefinition(definition content.ItemDefinition) content.ItemDefinition {
 	definitionCopy := definition
 	if definition.Equipment != nil {

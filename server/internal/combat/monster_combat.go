@@ -11,7 +11,10 @@ import (
 )
 
 type MonsterAttackOutcome struct {
+	MutationTimeUnix      int64
+	ZoneID                string
 	AttackResult          protocol.MonsterAttackResultPayload
+	Players               []PlayerPublication
 	SkillLevelChange      *character.SkillLevelChange
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
@@ -83,14 +86,15 @@ func processSingleMonsterAttack(
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
 			PlayerID:        target.PlayerID,
+			MonsterPosition: monster.Position,
+			PlayerPosition:  target.Position,
+			Outcome:         combatOutcome(true, false, false, 0),
 			Damage:          0,
-			PlayerCurrentHP: target.CurrentHP,
-			PlayerMaxHP:     playerFinalStats.MaxHP,
-			Killed:          false,
-			Dodged:          defensiveResult.Dodged,
-			Blocked:         defensiveResult.Blocked,
+			Dodged:          true,
 		}
 		outcome := withMonsterQuestFact(MonsterAttackOutcome{
+			MutationTimeUnix: now,
+			ZoneID:           monster.ZoneID,
 			AttackResult:     attackResult,
 			SkillLevelChange: skillLevelChange,
 		}, target, registry, questflow.ActionFactSuccessfulDodge)
@@ -108,14 +112,15 @@ func processSingleMonsterAttack(
 		attackResult := protocol.MonsterAttackResultPayload{
 			MonsterID:       monster.MonsterID,
 			PlayerID:        target.PlayerID,
+			MonsterPosition: monster.Position,
+			PlayerPosition:  target.Position,
+			Outcome:         combatOutcome(false, true, false, 0),
 			Damage:          0,
-			PlayerCurrentHP: target.CurrentHP,
-			PlayerMaxHP:     playerFinalStats.MaxHP,
-			Killed:          false,
-			Dodged:          defensiveResult.Dodged,
-			Blocked:         defensiveResult.Blocked,
+			Blocked:         true,
 		}
 		outcome := withMonsterQuestFact(MonsterAttackOutcome{
+			MutationTimeUnix: now,
+			ZoneID:           monster.ZoneID,
 			AttackResult:     attackResult,
 			SkillLevelChange: skillLevelChange,
 		}, target, registry, questflow.ActionFactSuccessfulBlock)
@@ -131,6 +136,7 @@ func processSingleMonsterAttack(
 		len(target.Quests) > 0 {
 		state.EnsurePlayerPersistenceRevisionAvailableLocked(target)
 	}
+	wasAlive := target.CurrentHP > 0
 	target.CurrentHP -= damage
 
 	if target.CurrentHP < 0 {
@@ -138,23 +144,35 @@ func processSingleMonsterAttack(
 	}
 	skillLevelChange = character.AwardShieldXP(&target.Stats.Skills)
 
+	killed := target.CurrentHP <= 0
 	attackResult := protocol.MonsterAttackResultPayload{
 		MonsterID:       monster.MonsterID,
 		PlayerID:        target.PlayerID,
+		MonsterPosition: monster.Position,
+		PlayerPosition:  target.Position,
+		Outcome:         combatOutcome(false, false, killed, damage),
 		Damage:          damage,
-		PlayerCurrentHP: target.CurrentHP,
-		PlayerMaxHP:     playerFinalStats.MaxHP,
-		Killed:          target.CurrentHP <= 0,
-		Dodged:          false,
-		Blocked:         false,
+		Killed:          killed,
 	}
 
 	outcome := withMonsterQuestFact(
-		MonsterAttackOutcome{AttackResult: attackResult, SkillLevelChange: skillLevelChange},
+		MonsterAttackOutcome{
+			MutationTimeUnix: now,
+			ZoneID:           monster.ZoneID,
+			AttackResult:     attackResult,
+			SkillLevelChange: skillLevelChange,
+		},
 		target,
 		registry,
 		questflow.ActionFactIncomingHit,
 	)
+	if damage > 0 {
+		outcome.Players = append(outcome.Players, PlayerPublication{
+			Facts:           world.PlayerRealtimeFactsAt(*target, registry.Items(), now),
+			PublishToSelf:   true,
+			PublishToPublic: wasAlive != (target.CurrentHP > 0),
+		})
+	}
 	if damage > 0 ||
 		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
 		len(outcome.QuestApplications) > 0 {

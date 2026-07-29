@@ -8,6 +8,7 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/combat"
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
 )
 
 const monsterMovementTick = 100 * time.Millisecond
@@ -29,8 +30,34 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			s.routePublicationMu.RLock()
 
 			effectResult := combat.ProcessMonsterStatusEffects(s.State, s.Content.Items())
-			for _, spellResult := range effectResult.SpellResults {
-				s.broadcastJSONToPlayerZoneAlreadyHeld(spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
+			for _, group := range effectResult.Groups {
+				for _, publication := range group.Players {
+					s.publishCombatPlayerAlreadyHeld(publication)
+				}
+				for _, spellResult := range group.Presentations {
+					s.broadcastJSONToZoneAlreadyHeld(
+						group.ZoneID,
+						protocol.BuildSpellResultMessage(spellResult),
+					)
+				}
+				s.broadcastJSONToZoneAlreadyHeld(
+					group.ZoneID,
+					protocol.BuildMonsterStateMessage([]world.RuntimeMonster{group.Monster}),
+				)
+				for index := range group.Loot {
+					container := group.Loot[index]
+					s.broadcastJSONToZoneAlreadyHeld(
+						group.ZoneID,
+						protocol.BuildLootContainerSpawnedMessage(&container),
+					)
+				}
+				for _, outcome := range group.Outcomes {
+					s.sendLevelUpNotificationsAlreadyHeld(
+						outcome.PlayerID,
+						outcome.CharacterLeveledUp,
+						outcome.SkillLevelChange,
+					)
+				}
 			}
 
 			lairResult := s.State.UpdateMonsterLairsWithChanges(now)
@@ -41,24 +68,11 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				)
 			}
 			movementChanged := s.State.UpdateMonsterMovement(deltaSeconds)
-			if effectResult.StateChanged || len(lairResult.Upserts) > 0 || movementChanged {
+			if len(lairResult.Upserts) > 0 || movementChanged {
 				for _, zoneID := range s.State.MonsterZoneIDs() {
 					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
 					s.broadcastJSONToZoneAlreadyHeld(zoneID, message)
 				}
-			}
-
-			for _, outcome := range effectResult.Outcomes {
-				if outcome.CreatedLootContainer != nil {
-					s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
-						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
-					)
-				}
-
-				s.sendLevelUpNotificationsAlreadyHeld(outcome.PlayerID,
-					outcome.CharacterLeveledUp,
-					outcome.SkillLevelChange,
-				)
 			}
 
 			attackOutcomes := combat.ProcessMonsterAttacks(s.State, s.Content)
@@ -66,7 +80,10 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.QuestProgressionError != nil {
 					log.Printf("monster attack quest progression failed: %v", outcome.QuestProgressionError)
 				}
-				s.broadcastJSONToPlayerZoneAlreadyHeld(outcome.AttackResult.PlayerID, protocol.MonsterAttackResultMessage{
+				for _, publication := range outcome.Players {
+					s.publishCombatPlayerAlreadyHeld(publication)
+				}
+				s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID, protocol.MonsterAttackResultMessage{
 					Type:    "monster_attack_result",
 					Payload: outcome.AttackResult,
 				})
@@ -82,14 +99,24 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				if outcome.QuestProgressionError != nil {
 					log.Printf("player attack quest progression failed: %v", outcome.QuestProgressionError)
 				}
-				s.broadcastJSONToPlayerZoneAlreadyHeld(outcome.AttackResult.PlayerID, protocol.AttackResultMessage{
+				for _, publication := range outcome.Players {
+					s.publishCombatPlayerAlreadyHeld(publication)
+				}
+				if len(outcome.Monsters) > 0 {
+					s.broadcastJSONToZoneAlreadyHeld(
+						outcome.ZoneID,
+						protocol.BuildMonsterStateMessage(outcome.Monsters),
+					)
+				}
+				s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID, protocol.AttackResultMessage{
 					Type:    "attack_result",
 					Payload: outcome.AttackResult,
 				})
 
-				if outcome.CreatedLootContainer != nil {
-					s.broadcastJSONToZoneAlreadyHeld(outcome.CreatedLootContainer.ZoneID,
-						protocol.BuildLootContainerSpawnedMessage(outcome.CreatedLootContainer),
+				for index := range outcome.Loot {
+					container := outcome.Loot[index]
+					s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID,
+						protocol.BuildLootContainerSpawnedMessage(&container),
 					)
 				}
 
@@ -103,19 +130,20 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 	}
 }
 
-func (s *Server) broadcastJSONToPlayerZone(playerID string, message any) {
-	s.routePublicationMu.RLock()
-	defer s.routePublicationMu.RUnlock()
-	s.broadcastJSONToPlayerZoneAlreadyHeld(playerID, message)
-}
-
-func (s *Server) broadcastJSONToPlayerZoneAlreadyHeld(playerID string, message any) {
-	if player, ok := s.State.PlayerCopy(playerID); ok {
-		s.broadcastJSONToZoneAlreadyHeld(player.ZoneID, message)
-		return
+func (s *Server) publishCombatPlayerAlreadyHeld(publication combat.PlayerPublication) {
+	if publication.PublishToSelf {
+		s.enqueueJSONToPlayerAlreadyHeld(
+			publication.Facts.Player.PlayerID,
+			protocol.BuildSelfPlayerStateMessage(publication.Facts),
+		)
 	}
-
-	s.broadcastJSONAlreadyHeld(message)
+	if publication.PublishToPublic {
+		s.broadcastJSONToZoneExceptAlreadyHeld(
+			publication.Facts.Player.ZoneID,
+			publication.Facts.Player.PlayerID,
+			protocol.BuildPublicPlayerStateMessage(publication.Facts.Player),
+		)
+	}
 }
 
 func (s *Server) sendLevelUpNotifications(playerID string,
