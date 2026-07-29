@@ -13,9 +13,9 @@ The visible example is a busy zone in which monsters A and B move twice while on
 
 The browser protocol does not change. `monster_state` still contains an array, snapshots and lifecycle payloads keep their current shapes, and Stage 3’s per-kind/per-ID revision ledger remains the final convergence defense. The server changes where it places the final encoding boundary for ordinary monster state: it encodes each complete monster projection once before fan-out, shares those immutable fragments across recipients, coalesces them per connection, and constructs a bounded final array only when that connection’s state lane is selected. Other messages continue to be encoded once as complete immutable frames before fan-out.
 
-The stage also adds a process-wide pending-delivery budget. Its byte count is deliberately logical: one shared encoded projection owed to ten recipients counts ten times because it represents ten independent delivery obligations, even if Go shares the underlying byte slice. When the global budget cannot admit protected work after replaceable state has already coalesced and cosmetic work has been reclaimed, the server selects the registered connection with the oldest pending obligation. It first discards that connection’s ephemeral work and, if pressure remains, terminalizes that disposable connection. It does not reset or reuse an outbox.
+The stage also adds a process-wide logical delivery-obligation budget covering bootstrap, queued, selected, and socket-write-in-progress work. One shared encoded projection owed to ten recipients counts ten times because it represents ten independent obligations, even if Go shares the underlying byte slice. The reservation remains charged until the socket write succeeds, fails, or the connection is terminally aborted. This is not an exact Go heap ceiling: one final aggregate of at most `MaxFrameBytes` may coexist transiently with its already-accounted fragments per in-flight writer, plus bounded metadata. Every such writer owns at least one charged entry, so simultaneous aggregate allocations cannot exceed the configured global entry limit. When the global budget cannot admit protected work after replaceable state has already coalesced and cosmetic work has been reclaimed, the server selects the registered connection with the oldest outstanding obligation, including an in-flight selection. It first discards that connection’s ephemeral work and, if pressure remains, terminalizes that disposable connection and cancels its active write. It does not reset or reuse an outbox.
 
-A contributor can demonstrate the completed behavior with deterministic Go tests and the existing browser suite. The tests block fake socket writers, publish repeated monster movement, prove only the newest per-monster projections reach the wire, prove a lifecycle or snapshot barrier cannot be crossed, prove ordered and latest-state traffic both receive bounded service, prove expired presentation is never written, and prove global pressure removes the oldest pressured connection without delaying healthy writers. `/debug/delivery-metrics` exposes aggregate class counts, replacement savings, expiration, batching, global pressure, logical pending bytes, and terminal reasons without exposing player or connection identifiers.
+A contributor can demonstrate the completed behavior with deterministic Go tests and the existing browser suite. The tests block fake socket writers, publish repeated monster movement, prove only the newest per-monster projections reach the wire, prove a lifecycle or snapshot barrier cannot be crossed in either admission direction, prove ordered and latest-state traffic both receive bounded service, prove expired presentation is never written, and prove global pressure removes the oldest pressured connection without delaying healthy writers. `/debug/delivery-metrics` exposes aggregate class counts, replacement savings, expiration, batching, global pressure, logical outstanding bytes, in-flight obligations, and terminal reasons without exposing player or connection identifiers.
 
 
 ## Progress
@@ -24,10 +24,11 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 - [x] (2026-07-29 14:33Z) Recorded a clean planning baseline at `e4296ac` on branch `quests-npc`: `GOCACHE=/tmp/nahuin-go-cache go test ./...` passes and all 32 client test files and 121 client tests pass.
 - [x] (2026-07-29 14:33Z) Recorded the design decisions from the planning discussion: delivery policy is per dispatch; ordinary `monster_state` is split into per-monster pending keys and rebatched; lair respawn remains `monster_state` but is ordered lifecycle; `character_refresh_required` remains a replaceable private invalidation; lifecycle and snapshot barriers constrain related eligibility rather than imposing global priority; scheduling begins with a 2:2:1 ordered/state/ephemeral service cycle; global bytes count per-recipient obligations; and global pressure targets the connection with the oldest pending obligation.
 - [x] (2026-07-29 14:33Z) Created this implementation-ready Stage 4 ExecPlan without changing application code, tests, protocol payloads, database schema, or documentation.
+- [x] (2026-07-29 15:11Z) Incorporated the independent design review: lifecycle dependencies are revision-based and bind retroactively; refresh invalidation is connection-private and survives route purge; logical reservations include selected/in-flight writes; optimized catalog entries require an exact Go-type/wire-type/intent match; monster fit selection is separate from assembly; scheduler weight sums are bounded; and conflicting equal revisions are invariant failures.
 - [ ] Milestone 1: add the semantic dispatch catalog, immutable projection forms, monster fragmentation, and bounded final monster-state assembler behind additive tests.
 - [ ] Milestone 2: replace the active connection FIFO with the bounded three-lane semantic outbox, local accounting, causal barriers, and fair sole-writer scheduling.
 - [ ] Milestone 3: migrate every producer and Stage 2 bootstrap route to semantic candidates, enable replacement and ephemeral expiry, and prove snapshot/lifecycle boundaries.
-- [ ] Milestone 4: add the global logical pending budget, oldest-pressure relief, aggregate observability, and deterministic load/race coverage.
+- [ ] Milestone 4: add the global logical outstanding-obligation budget, oldest-pressure relief, aggregate observability, and deterministic load/race coverage.
 - [ ] Milestone 5: audit the catalog and wire compatibility, update documentation, run final validation, and record the completed outcome.
 
 
@@ -54,6 +55,9 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 - Observation: route generation, entity revision, persistence revision, and delivery admission order remain different clocks.
   Evidence: route generation identifies one connection’s bootstrap attempt, entity revision orders authoritative mutation groups, persistence revision orders durable player saves, and semantic admission sequence orders pending work. No Stage 4 comparison may substitute one for another.
 
+- Observation: transport admission order can be the reverse of authoritative mutation order.
+  Evidence: Stage 3 explicitly permits a later revision to reach publication before an earlier mutation finishes its own publication path. Therefore a revision-302 state may already be pending when a revision-301 lifecycle item is admitted. Lifecycle dependencies must be derived from revisions in both admission directions, not only from which candidate entered the outbox first.
+
 - Observation: Stage 2.5 has already completed the prerequisite for safe ephemeral delivery.
   Evidence: `attack_result`, `monster_attack_result`, `spell_result`, and `healing_applied` contain render facts and no authoritative health, mana, effect mechanics, inventory, request state, or lifecycle. `character_level_up` and `skill_level_up` are direct cosmetic cues while complete self/public state owns the actual levels. These messages can expire without corrupting the scene.
 
@@ -63,6 +67,15 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 - Observation: shared bytes and pending obligations measure different things.
   Evidence: one broadcast currently marshals once and shares the immutable slice across recipient outboxes, but every recipient retains an independent reservation and can independently become slow. The global safety limit must conservatively count the bytes once per recipient, while write metrics continue to record actual encoded bytes placed on sockets.
 
+- Observation: the current pending reservation is released before socket I/O is complete.
+  Evidence: `server/internal/transport/outbox.go::Dequeue` releases the reservation while `server/internal/transport/writer.go::runClientWriter` still retains the selected payload and may block in `WriteMessage`. Stage 4 must transfer reservation ownership to the detached selection and release it only after write completion, failure, or terminal cancellation.
+
+- Observation: a snapshot does not replace `character_refresh_required` for every consumer.
+  Evidence: `GameClient.applyWorldSnapshot` refreshes the Character Modal when open and calls `MagicController.syncWithPlayer`, but `syncWithPlayer` does not reload the private magic summary when the player ID is unchanged. The invalidation is connection-private/player-scoped and must not be removed by an old-zone purge.
+
+- Observation: concrete protocol structs and wire discriminators are not one-to-one.
+  Evidence: `PlayerStateMessage` carries `player_joined`, while `PublicPlayerStateMessage` carries `player_state`; their exported `Type` fields can also be constructed with an unexpected value. Optimized classification must validate the exact combination of concrete Go type, wire `Type`, intent, identifiers, zones, and revisions.
+
 
 ## Decision Log
 
@@ -71,7 +84,7 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: represent delivery policy as server-created per-dispatch metadata and use a conservative catalog.
-  Rationale: payload role and delivery behavior are independent, and `monster_state` proves that one wire type can be either latest state or lifecycle. Semantic helper functions construct metadata; gameplay callers do not pass arbitrary integer priorities. Every unrecognized type is encoded as ordered, nonreplaceable work.
+  Rationale: payload role and delivery behavior are independent, and `monster_state` proves that one wire type can be either latest state or lifecycle. An optimized catalog entry requires a verified combination of concrete Go type, exact wire `Type`, and explicit intent where necessary. Known optimized structs with an unexpected discriminator or invalid identifier, zone, or revision fail preparation as an invariant; genuinely unknown values are encoded as ordered, nonreplaceable work. Semantic helpers construct metadata, and gameplay callers do not pass arbitrary integer priorities.
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: retain the existing three semantic service classes: ordered, latest state, and ephemeral.
@@ -79,11 +92,11 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: use the initial repeating service cycle `ordered, latest-state, ordered, latest-state, ephemeral`.
-  Rationale: this 2:2:1 weighted round-robin gives ordered and latest-state traffic a bounded opportunity within every five nonempty selections and gives presentation a best-effort opportunity. Empty or barrier-blocked lanes are skipped, so an available class never waits for an idle slot.
+  Rationale: this 2:2:1 weighted round-robin gives ordered and latest-state traffic a bounded opportunity within every five nonempty selections and gives presentation a best-effort opportunity. Empty or barrier-blocked lanes are skipped, so an available class never waits for an idle slot. Configuration validates a checked positive weight sum no greater than 64 before allocating the cycle.
   Date/Author: 2026-07-29 / User and Codex.
 
-- Decision: lifecycle establishes eligibility barriers only for the related entity key; a snapshot establishes a route-generation barrier for all post-cut work in that scope.
-  Rationale: global lifecycle priority would let unrelated churn starve current state. Key-specific barriers preserve causality without blocking B because A respawned. Snapshot is broader because no post-cut delta or cue may cross the complete baseline.
+- Decision: lifecycle establishes revision-based eligibility barriers only for the related entity key; a snapshot establishes a route-generation barrier for all post-cut work in that scope.
+  Rationale: global lifecycle priority would let unrelated churn starve current state. When lifecycle revision `L` is admitted, pending same-key state at revision `S <= L` is covered and purged, while pending state at `S > L` becomes dependent on `L` even if the state was admitted first. When state `S` is admitted, any pending lifecycle `L >= S` covers it; otherwise the state depends on every pending same-key lifecycle with `L < S`. Multiple lifecycle predecessors must all be selected before the state becomes eligible. This bidirectional rule handles reverse publication order without blocking unrelated B because A respawned. Snapshot is broader because no post-cut delta or cue may cross the complete baseline.
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: keep respawn on the existing `monster_state` wire contract and mark the lair-upsert dispatch as ordered lifecycle.
@@ -98,20 +111,24 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Rationale: this preserves immutable shared projections and avoids one socket frame per monster while allowing different connections to retain different latest subsets. Encoding or allocating a large final frame while holding the outbox lock would delay concurrent publishers.
   Date/Author: 2026-07-29 / User and Codex.
 
+- Decision: keep monster selection responsible for fit and keep final assembly pure.
+  Rationale: under the outbox lock, selection computes the exact compatible subset that fits the candidate-count and byte bounds and detaches only that subset; candidate 65 or the first byte-overflowing candidate remains pending. Outside the lock, the assembler only validates and encodes the already-bounded fragments. This gives retention a single owner and avoids a consumed-count protocol between the writer and outbox.
+  Date/Author: 2026-07-29 / Codex.
+
 - Decision: limit one aggregated monster frame by both 64 candidates and the existing configured maximum frame bytes.
   Rationale: “send all pending monsters” could construct a very large frame and delay the next ordered opportunity. Sixty-four is an initial tunable ceiling; the exact encoded wrapper size must also remain at or below `MaxFrameBytes`.
   Date/Author: 2026-07-29 / Codex.
 
 - Decision: preserve a latest key’s original first-pending time and scheduling position when replacing its value.
-  Rationale: a frequently changing monster must not reset its queue age forever or continually move behind quieter entities. Keep a separate latest-arrival sequence for barrier association while first-pending age remains the fairness and slow-client signal.
+  Rationale: a frequently changing monster must not reset its queue age forever or continually move behind quieter entities. Keep admission-sequence identities for deterministic barrier bookkeeping, while authoritative revisions decide which lifecycle items are predecessors and first-pending age remains the fairness and slow-client signal.
   Date/Author: 2026-07-29 / Codex.
 
 - Decision: compare authoritative revisions when a matching latest key is already pending.
-  Rationale: a strictly newer projection replaces the pending projection; an equal or older projection is already covered and is discarded without consuming more budget. If the newer projection needs more bytes, the replacement is committed only after the positive budget delta is secured. Stage 3 remains responsible for rejecting stale state that arrives after a newer candidate has already left the outbox.
+  Rationale: a strictly newer projection replaces the pending projection and a strictly older projection is already covered. An equal revision is covered only when the normalized projection bytes are identical; equal revision with different bytes is `ErrConflictingEntityRevision`, an invariant failure that is logged, counted, and terminalizes the affected delivery stream. If a newer projection needs more bytes, replacement commits only after securing the positive budget delta. Stage 3 remains responsible for rejecting stale state that arrives after a newer candidate has already left the outbox.
   Date/Author: 2026-07-29 / Codex.
 
-- Decision: treat `character_refresh_required` as one nonrevisioned latest-state invalidation key per player and route generation.
-  Rationale: several pending notifications all mean “the complete private summary may be stale.” One notification after all committed mutations is sufficient. Once a notification has been selected, a later mutation may create a new pending notification.
+- Decision: treat `character_refresh_required` as one nonrevisioned connection-private latest-state invalidation key per player, independent of zone and route generation.
+  Rationale: several pending notifications all mean “the complete private summary may be stale,” and a zone snapshot does not reload the same player’s private magic summary. The key is excluded from old-zone purge. A refresh admitted during initial bootstrap depends on that initial snapshot so the browser has a local player before consuming it. Once a notification has been selected, a later mutation may create a new pending notification.
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: move existing state-free world presentation and direct level/skill cues to the ephemeral lane with an initial 750 millisecond TTL.
@@ -126,8 +143,8 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Rationale: dropping these can leave command correlation or current state incomplete. Expire or reclaim ephemeral work first; if protected work still cannot fit, terminalize the disposable connection so a fresh login obtains a complete snapshot.
   Date/Author: 2026-07-29 / User and Codex.
 
-- Decision: count global pending bytes and entries once per recipient obligation.
-  Rationale: shared encoding lowers actual heap use but does not reduce the number of slow-client obligations. Logical accounting is conservative, deterministic, and directly limits fan-out multiplication.
+- Decision: count global logical bytes and entries once per recipient obligation and retain each reservation through socket-write completion or terminal abort.
+  Rationale: shared encoding lowers actual heap use but does not reduce the number of slow-client obligations. A selected payload is still owed while a socket write is blocked, so releasing at dequeue would make the budget and oldest-pressure selection incomplete. Logical accounting is conservative, deterministic, and directly limits fan-out multiplication, but it is explicitly not an exact heap measure: bounded final aggregate allocations and metadata can coexist transiently with the accounted projections.
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: charge one ordinary monster candidate as the encoded size of a complete single-entry `monster_state` frame.
@@ -138,8 +155,8 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
   Rationale: this equals 32 connections at the existing full per-client defaults and provides an explicit process ceiling without pretending the current deployment capacity is known. Both values are configurable, must fit at least one complete per-client allowance, and are validated by deterministic load tests before production tuning.
   Date/Author: 2026-07-29 / Codex.
 
-- Decision: under global pressure, select the registered connection with the oldest first-pending obligation, breaking ties by stable connection registration order.
-  Rationale: the oldest pressure is the best current evidence that a writer is not keeping up. First reclaim its expired and then remaining ephemeral work. If protected pressure still prevents admission, terminate that connection, release all its reservations, and retry the original protected admission.
+- Decision: under global pressure, select the registered connection with the oldest first-pending outstanding obligation, breaking ties by stable connection registration order.
+  Rationale: the oldest pressure is the best current evidence that a writer is not keeping up. The snapshot includes queued, bootstrap, selected, and write-in-progress obligations. First reclaim its expired and then remaining ephemeral work. If protected pressure still prevents admission, terminate that connection, cancel its active write, release every outstanding reservation exactly once, and retry the original protected admission.
   Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: keep replacement, expiration, final assembly, scheduling, and pressure relief server-only.
@@ -149,7 +166,7 @@ A contributor can demonstrate the completed behavior with deterministic Go tests
 
 ## Outcomes & Retrospective
 
-Planning outcome as of 2026-07-29: Stage 4 is implementation-ready. The current full-frame FIFO, bootstrap transfer, route barrier, entity revision, and terminal-session behavior have been reconciled with the new semantic model. The plan preserves encode-once broadcast for complete frames and per-monster projections, makes final monster batching connection-local, gives every current outbound role a conservative class, and specifies local/global accounting and recovery without adding spatial interest or inbound command behavior.
+Planning outcome as of 2026-07-29: Stage 4 is implementation-ready after independent review. The current full-frame FIFO, bootstrap transfer, route barrier, entity revision, writer ownership, and terminal-session behavior have been reconciled with the new semantic model. The plan preserves encode-once broadcast for complete frames and per-monster projections, makes bounded selection and final monster batching connection-local, gives every current outbound role a verified conservative class, handles reverse lifecycle admission, preserves private refresh invalidation across route changes, and specifies local/global obligation accounting through write completion without adding spatial interest or inbound command behavior.
 
 Update this section after every milestone. At completion, record the actual class catalog, final configuration defaults, replacement and aggregation savings observed in tests, global-pressure behavior, final test counts, any compatibility adapters retained, and any tuning deferred to production observation.
 
@@ -162,23 +179,23 @@ The repository has a Go server under `server` and a TypeScript/Pixi browser clie
 
 `server/internal/transport/outbox.go` is currently a fixed-size FIFO ring of `outboundFrame`. An outbound frame contains complete encoded JSON bytes, admission timestamps, and a reservation. `TryEnqueueReserved` rejects or aborts on frame, entry, byte, or age limits. `Dequeue` removes only the FIFO head. `Seal` drains accepted frames before graceful close; `Abort` clears them and preserves the first terminal error.
 
-`server/internal/transport/writer.go::runClientWriter` is the only production socket-data writer. It dequeues one frame, creates a fresh two-second write deadline, writes once, and never retries an uncertain write. A write failure aborts the outbox and closes the socket immediately. This sole-writer property is the basis for semantic scheduling and barrier release.
+`server/internal/transport/writer.go::runClientWriter` is the only production socket-data writer. It dequeues one frame, creates a fresh two-second write deadline, writes once, and never retries an uncertain write. A write failure aborts the outbox and closes the socket immediately. Registration currently starts the writer with `context.Background`, so `AbortDelivery` cannot directly cancel a blocked active write. Stage 4 gives each client an owned cancellable writer/write context. This sole-writer property is the basis for semantic scheduling and barrier release.
 
-`server/internal/transport/pending_budget.go` currently reserves one entry and `len(payload)` bytes before a frame enters either the bootstrap buffer or active outbox. A reservation transfers unchanged from bootstrap to outbox and releases once. It has no global counterpart and knows nothing about classes, fragments, replacement, or TTL.
+`server/internal/transport/pending_budget.go` currently reserves one entry and `len(payload)` bytes before a frame enters either the bootstrap buffer or active outbox. A reservation transfers unchanged from bootstrap to outbox but is currently released by `outbox.Dequeue`, before the writer finishes retaining and writing the payload. It has no global counterpart and knows nothing about classes, fragments, replacement, TTL, or in-flight ownership.
 
 `server/internal/transport/routes.go` owns `inactive`, `bootstrapping`, and `active` route states. During bootstrap, matching post-cut gameplay frames are encoded and appended to `Client.bootstrapFrames` while invisible to the writer. `admitSnapshotDrainBootstrapAndActivate` admits the complete encoded `world_snapshot`, moves every reserved bootstrap frame behind it, and then marks the route active. The browser application gate separately prevents post-snapshot frames from applying before asynchronous snapshot application finishes.
 
 “Delivery class” means how one recipient’s server outbox retains and schedules a dispatch. It does not mean the payload’s gameplay role and it is not a caller-selected numeric priority. The three classes are:
 
 - Ordered: a bounded FIFO of snapshots, lifecycle, corrections, correlated results, control, diagnostics, and unknown messages. Ordered items are never replaced or silently dropped.
-- Latest state: a bounded table with at most one pending value per key. A key includes route generation or private scope, zone where applicable, projection kind, and entity/read-model identifier. Revisions decide replacement for authoritative entities.
+- Latest state: a bounded table with at most one pending value per key. An authoritative entity key includes route generation, zone where applicable, projection kind, and identifier. The private character-summary key is connection/player scoped and intentionally independent of zone and route generation. Revisions decide replacement for authoritative entities.
 - Ephemeral: a bounded FIFO of state-free render cues with an expiration time. Expired or pressure-reclaimed cues are discarded rather than terminalizing the connection.
 
 A “projection” is immutable JSON-ready data for one delivery obligation. Most projections are complete frame bytes. An ordinary monster projection is only the encoded `AuthoritativeMonsterState` object; the final `monster_state` envelope is assembled after scheduling.
 
-A “logical byte” is the conservative budget charge for one recipient’s pending projection. Full frames use their exact encoded length. An ordinary monster candidate uses the length of the complete single-monster frame it could produce. Shared underlying bytes are still charged independently to every recipient.
+A “logical byte” is the conservative budget charge for one recipient’s outstanding projection. Full frames use their exact encoded length. An ordinary monster candidate uses the length of the complete single-monster frame it could produce. Shared underlying bytes are charged independently to every recipient. A reservation remains outstanding while stored, detached for selection, assembled, or blocked in a socket write; it ends only on successful write, failure cleanup, or terminal cancellation. The charge is not an exact heap-size claim.
 
-A “barrier” is an ordered pending item that makes related later candidates temporarily ineligible. A route barrier is the `world_snapshot` for one route generation and blocks every transferred or newly admitted post-cut state/cue in that generation. An entity barrier is a lifecycle item such as `player_joined`, `player_left`, `monster_removed`, loot spawn/removal, or monster respawn and blocks later state for that exact route-scoped entity key. Barriers affect eligibility, not global priority.
+A “barrier” is an ordered pending item that makes related candidates temporarily ineligible. A route barrier is the `world_snapshot` for one route generation and blocks every transferred or newly admitted post-cut state/cue in that generation. An entity barrier is a lifecycle item such as `player_joined`, `player_left`, `monster_removed`, loot spawn/removal, or monster respawn. Revision comparison binds same-key state to every lower-revision pending lifecycle predecessor regardless of admission order, while a lifecycle at the same or newer revision covers that state. Barriers affect eligibility, not global priority.
 
 Stage 3 authoritative revisions are defined in `server/internal/world/state_replication.go`. One logical mutation group receives one positive process-lifetime safe-integer revision, and every changed entity in that group shares it. The browser ledger under `client/src/game-new/replication` compares revisions separately by projection kind and identifier. Revisions may differ inside a future aggregated monster frame, and gaps are valid.
 
@@ -191,7 +208,7 @@ The current state-free presentation types are `AttackResultMessage`, `MonsterAtt
 
 ## Target Delivery Catalog
 
-The catalog must be conservative and tested. It converts one typed message plus an explicit semantic intent into immutable projection templates before recipient fan-out. A template does not yet contain the recipient’s route generation; recipient admission attaches that scope and creates one logical reservation.
+The catalog must be conservative and tested. It converts one typed message plus an explicit semantic intent into immutable projection templates before recipient fan-out. Classification matches a verified combination of concrete Go type, exact wire `Type`, and explicit intent where necessary. A known optimized struct carrying the wrong discriminator or malformed identifier, zone, or revision fails preparation rather than inheriting an optimized class. A genuinely unknown value falls back to ordered. A template does not yet contain the recipient’s route generation; recipient admission attaches the required scope and creates one logical reservation.
 
 `world_snapshot` is ordered and establishes the current bootstrap route barrier. Entry failure, transition failure, save success/failure, persistence conflict, position correction, welcome, pong, echo, terminal results, and any unknown or diagnostic envelope are ordered without a replaceable key.
 
@@ -201,18 +218,18 @@ Quest accepted/failed/completed/failed, NPC interaction and action results, merc
 
 `self_player_state` is latest state keyed by route generation, zone, `"self-player"`, and player ID. `player_state` is keyed by route generation, zone, `"public-player"`, and player ID. `loot_container_updated` is keyed by route generation, zone, `"loot"`, and container ID. Ordinary `monster_state` is decomposed into one candidate per `(route generation, zone, "monster", monster ID)`. These entries require positive authoritative revisions.
 
-The typed `character_refresh_required` message is latest invalidation keyed by route generation or direct private scope, `"character-summary"`, and player ID. It has no authoritative revision. If the key is already pending, keep one obligation and preserve its first-pending time. A signal admitted after the prior signal has been selected creates a new obligation.
+The typed `character_refresh_required` message is latest invalidation keyed by the connection-private scope, `"character-summary"`, and player ID. It is independent of route generation and zone, has no authoritative revision, and is excluded from old-scope purge. During initial bootstrap it depends on the initial snapshot; after a player already exists it keeps its private scope across zone transitions. If the key is already pending, keep one obligation and preserve its first-pending time. A signal admitted after the prior signal has been selected creates a new obligation.
 
 `attack_result`, `monster_attack_result`, `spell_result`, `healing_applied`, `character_level_up`, and `skill_level_up` are ephemeral. Their default TTL is 750 milliseconds from original admission, including time spent in bootstrap. Any new message defaults to ordered until a catalog test proves it contains no authority or correlation and explicitly assigns another class.
 
 
 ## Scope Boundaries
 
-This plan includes semantic dispatch metadata; a conservative message catalog; immutable full-frame and monster-fragment projection forms; typed character-summary invalidation; per-recipient route-scoped keys; authoritative revision checks for pending replacement; a bounded ordered FIFO; a bounded latest-state table; a bounded TTL ephemeral FIFO; ordered capacity reservation; deterministic weighted round-robin; bounded monster aggregation; key-specific lifecycle barriers; route-generation snapshot barriers; old-scope replaceable/ephemeral purge; semantic bootstrap staging; exact transferable reservations; combined per-client accounting; global logical entry/byte accounting; oldest-pressure relief; aggregate metrics; deterministic unit, integration, load, and race tests; client wire-compatibility tests; and documentation.
+This plan includes semantic dispatch metadata; strict Go-type/wire-type/intent catalog discrimination; immutable full-frame and monster-fragment projection forms; typed connection-private character-summary invalidation; per-recipient route-scoped entity keys; authoritative revision checks and conflict detection for pending replacement; a bounded ordered FIFO; a bounded latest-state table; a bounded TTL ephemeral FIFO; ordered capacity reservation; deterministic bounded weighted round-robin; bounded monster selection and pure aggregation; revision-based key-specific lifecycle barriers; route-generation snapshot barriers; old-scope replaceable/ephemeral purge excluding private refresh; semantic bootstrap staging; exact transferable reservations through socket-write completion; cancellable active writes; combined per-client accounting; global logical entry/byte obligation accounting; oldest-pressure relief; aggregate metrics; deterministic unit, integration, load, and race tests; client wire-compatibility tests; and documentation.
 
 This plan does not change the JSON shape or browser meaning of `world_snapshot`, player state/lifecycle, `monster_state`, `monster_removed`, loot state/lifecycle, presentation, private result, refresh, or correction messages. It does not add `monster_respawn`. It does not remove Stage 3’s browser revision ledger or make queue admission mean browser delivery.
 
-This plan does not silently discard authoritative latest state merely because another state exists for a different key. Only a strictly newer candidate for the same key replaces a pending candidate. It does not drop ordered work, lifecycle, snapshots, correlated results, corrections, or private invalidation to preserve a connection. Unsafe pressure remains terminal.
+This plan does not silently discard authoritative latest state merely because another state exists for a different key. Only a strictly newer candidate for the same key replaces a pending candidate; an identical equal-revision projection is covered, and a different equal-revision projection is an invariant failure. It does not drop ordered work, lifecycle, snapshots, correlated results, corrections, or private invalidation to preserve a connection. Unsafe pressure remains terminal.
 
 This plan does not add Stage 5 quadrant lookup, radius filtering, visible-entity sets, visibility entry/exit, hysteresis, or any recipient change. Keys use the complete current zone and route generation. A future Stage 5 visibility cycle may extend scope without redesigning the class model.
 
@@ -227,11 +244,11 @@ This plan does not modify Gate P, persistence revisions, database schemas, autos
 
 Create focused transport files such as `server/internal/transport/delivery_candidate.go`, `delivery_catalog.go`, and `monster_state_encoding.go`. Keep the existing live FIFO path during this milestone.
 
-Define private service classes, route/entity keys, lifecycle and snapshot barrier metadata, full-frame versus monster-fragment projection forms, first-pending and latest-arrival metadata, TTL, revision, and logical byte charge. Do not export integer priorities to gameplay callers.
+Define private service classes, route/entity keys, lifecycle and snapshot barrier metadata, full-frame versus monster-fragment projection forms, first-pending age, stable admission-sequence identity, TTL, revision, and logical byte charge. Do not export integer priorities to gameplay callers.
 
 Add a typed payload-free `protocol.CharacterRefreshRequiredMessage` and a total builder in `server/internal/protocol`. Migrate no live call sites until catalog tests exist.
 
-Implement a catalog entry point equivalent to `prepareDelivery(message any, intent deliveryIntent) (preparedDelivery, error)`. The default intent uses concrete message types. The only current semantic override is ordinary monster state versus ordered monster lifecycle. Unknown values marshal once as ordered full frames.
+Implement a catalog entry point equivalent to `prepareDelivery(message any, intent deliveryIntent) (preparedDelivery, error)`. Match the concrete message type and exact wire `Type`; use explicit intent in addition for ordinary monster state versus ordered monster lifecycle. Validate nonempty IDs and zones and positive revisions for every optimized state and lifecycle shape at this boundary. A known optimized concrete type carrying an unexpected discriminator or invalid semantic fields returns a preparation invariant error and publishes nothing. Only genuinely unrecognized values marshal once as ordered full frames.
 
 For ordinary monster state, validate a nonempty batch, nonempty identifiers and zones, positive revisions, no duplicate `(zone, monsterId)` entries, and consistent dispatch route. Encode each `AuthoritativeMonsterState` once as immutable `json.RawMessage`. Compute its logical charge as the exact encoded size of a complete single-entry `monster_state` frame. Do not decode complete frame bytes.
 
@@ -241,9 +258,9 @@ Implement the final assembler over detached raw fragments. It emits exactly:
 
 Use `encoding/json` with `[]json.RawMessage` or an equally safe fixed-envelope builder. Reject an empty selection, malformed raw fragment, candidate count beyond the configured batch limit, or exact final bytes beyond `MaxFrameBytes`. Assembly occurs without an outbox lock.
 
-Add catalog tests covering every current production message family and the unknown fallback. Prove ordinary monster state becomes one projection per monster; two monsters from one movement group may share a revision; projections from different groups may have different revisions; lifecycle intent produces one ordered complete frame; and no state, lifecycle, correlation, request ID, authoritative revision, health total, inventory, or private summary enters an ephemeral catalog entry.
+Add catalog tests covering every current production message family and the unknown fallback. Include the distinct `PlayerStateMessage`/`player_joined` and `PublicPlayerStateMessage`/`player_state` combinations. Prove ordinary monster state becomes one projection per monster; two monsters from one movement group may share a revision; projections from different groups may have different revisions; lifecycle intent produces one ordered complete frame; and no state, lifecycle, correlation, request ID, authoritative revision, health total, inventory, or private summary enters an ephemeral catalog entry. For every optimized shape, prove a mismatched `Type`, empty ID/zone, or invalid revision fails preparation rather than receiving the optimized class or falling back to ordered.
 
-Add encoding tests proving a split then reassembled message is wire-equivalent to the existing builder, empty `activeEffects` remains `[]`, projection bytes are immutable and shareable, a 64-entry aggregate succeeds when under the byte cap, candidate 65 remains pending for another frame, and a byte-limited aggregate stops before overflow without losing the unselected candidate.
+Add pure assembler tests proving a split then reassembled message is wire-equivalent to the existing builder, empty `activeEffects` remains `[]`, projection bytes are immutable and shareable, and a preselected 64-entry aggregate succeeds when under the byte cap. The assembler rejects empty, malformed, over-count, or over-byte input. Tests that candidate 65 and a byte-overflowing candidate remain pending belong to Milestone 2’s outbox-selection seam, not to the assembler.
 
 At the end of this milestone, the repository has a tested semantic description and encoding seam, while every production dispatch still follows the current FIFO.
 
@@ -260,31 +277,31 @@ Replace the FIFO internals in `server/internal/transport/outbox.go` or add `sema
 
 Store ordered candidates in a bounded FIFO. Store latest state in a map from `deliveryKey` to one entry plus a deterministic ready-key order. Store ephemeral candidates in a bounded FIFO with expiration. Use fixed-capacity or explicitly bounded structures; do not let replacement history, stale heap nodes, barrier maps, or scheduling indexes grow without the same per-client ceiling.
 
-On first latest-key admission, append the key to the ready order and set `firstPendingAt`. On a strictly newer authoritative replacement, swap the immutable projection and revision in place, adjust logical bytes by the delta, retain first-pending age and ready position, and record the new arrival sequence for causal barrier association. Ignore equal/older pending revisions as covered. For the nonrevisioned refresh key, keep one pending token.
+On first latest-key admission, append the key to the ready order and set `firstPendingAt`. On a strictly newer authoritative replacement, swap the immutable projection and revision in place, adjust logical bytes by the delta, and retain first-pending age and ready position. A strictly older candidate is covered. An equal-revision candidate is covered only when its normalized projection bytes are identical; differing bytes return `ErrConflictingEntityRevision` (or equivalent), record an invariant failure, and terminalize the affected delivery stream. For the nonrevisioned refresh key, keep one pending token.
 
-On lifecycle admission, append the complete frame to ordered FIFO, purge any pending same-key authoritative state whose revision is not newer than the lifecycle revision, and make later same-key state ineligible until that lifecycle item is selected. If several lifecycle items for one key are pending, later state waits for the newest preceding lifecycle. Do not reorder or replace lifecycle.
+Bind lifecycle barriers by entity key and authoritative revision, never by admission order alone. When lifecycle revision `L` is admitted, append its complete frame to the ordered FIFO, purge pending same-key state at revision `S <= L`, and add `L` as a dependency of every pending same-key state at `S > L`, including state admitted before the lifecycle. When state revision `S` is admitted, treat it as covered if any pending same-key lifecycle has revision `L >= S`; otherwise make it depend on every pending same-key lifecycle with `L < S`. A state candidate is eligible only after all of those lifecycle predecessors have been selected. Multiple lifecycle items retain FIFO order and are never replaced or reordered.
 
 On snapshot admission, create a route-generation barrier. Every post-cut bootstrap candidate and every active candidate for that generation depends on it. When the ordered snapshot is selected, the sole writer cannot select another item until the snapshot write succeeds; therefore the outbox may release that barrier in the selection transaction. If assembly or write fails, abort clears everything and no later frame is sent. Apply the same rule to an entity lifecycle barrier.
 
 Remember whether the route-generation barrier is pending or already satisfied until bootstrap transfer and activation finish. The writer is allowed to select and write the snapshot before the exclusive publication gate finishes moving the bootstrap store. A candidate transferred after that successful write must recognize the barrier as already satisfied rather than remain blocked forever. Remove this short-lived barrier record after transfer and activation have completed and no candidate can still arrive carrying that bootstrap dependency.
 
-Build the repeating scheduler cycle from the configured weights by interleaving one ordered slot and one latest-state slot per round until each of those weights is consumed, then appending the configured ephemeral slots. The default weights therefore produce:
+Validate scheduler weights before constructing a cycle: each weight is positive, checked addition cannot overflow, and the total cycle length is at most 64. Build the repeating cycle by interleaving one ordered slot and one latest-state slot per round until each of those weights is consumed, then appending the configured ephemeral slots. The default weights therefore produce:
 
     ordered, latest-state, ordered, latest-state, ephemeral
 
-Keep one cursor across dequeues and wrap it at the generated cycle length. For each dequeue, expire ephemeral work, check protected maximum age, and advance until an eligible nonempty lane is found. Skip empty or barrier-blocked lanes without sleeping. Ordered pops its FIFO head. Latest state chooses the oldest first-pending eligible key; if it is an ordinary monster projection, add further compatible eligible monster keys in deterministic ready order until the 64-entry or exact frame-byte bound. Ephemeral pops the oldest unexpired eligible item.
+Keep one cursor across dequeues and wrap it at the generated cycle length. For each dequeue, expire ephemeral work, check protected maximum age, and advance until an eligible nonempty lane is found. Skip empty or barrier-blocked lanes without sleeping. Ordered pops its FIFO head. Latest state chooses the oldest first-pending eligible key. A `selectMonsterBatchLocked` seam (or equivalent) then computes exact fixed-envelope, fragment, comma, and closing-delimiter bytes, detaches only the compatible eligible keys that fit the configured 64-entry and `MaxFrameBytes` bounds, and leaves candidate 65 or the first byte-overflowing candidate pending. Ephemeral pops the oldest unexpired eligible item.
 
 Compatibility for one monster aggregate requires ordinary latest-state class, the same active route generation and zone scope, the same wire projection kind, and no unsatisfied route or entity barrier. Different authoritative revisions are allowed. Never merge ordered lifecycle `monster_state` with replaceable monster fragments.
 
-Extend `clientPendingBudget` and its reservation into class-aware logical accounting shared by the active outbox and future bootstrap store. A reservation contains one per-recipient entry charge, logical bytes, class, first-pending time, and release-once identity. It can resize transactionally during replacement and transfer between stores without release/re-reserve. Keep current exact aggregate entries/bytes and add per-class counts.
+Extend `clientPendingBudget` and its reservation into class-aware logical accounting shared by the active outbox, future bootstrap store, and the client-owned detached/in-flight selection. A reservation contains one per-recipient entry charge, logical bytes, class, first-pending time, and release-once identity. It can resize transactionally during replacement and transfer between stores or into writer ownership without release/re-reserve. Keep exact aggregate entries/bytes and add per-class and in-flight counts. Dequeue must not release the reservation.
 
 Enforce the existing total defaults of 256 entries, 2 MiB, 1 MiB per final frame, and two seconds protected maximum age. Reserve 16 entries and one final-frame maximum worth of bytes for ordered work. Nonordered admission may use only the remainder. Limit ephemeral retention to 64 entries and 256 KiB and 750 milliseconds. Before protected admission fails, remove expired ephemeral work and then oldest remaining ephemeral work from that connection. If ordered, lifecycle, latest authority, or refresh invalidation still cannot fit, abort that connection. Ephemeral admission that cannot fit is dropped and recorded without abort.
 
-Preserve first-pending age through replacement and bootstrap transfer. Ephemeral expiry never triggers the protected maximum-age terminal condition. Ordered and latest-state age do. Sealed outboxes reject new admission, continue fair draining of every accepted protected item, expire presentation normally, and return `io.EOF` only when all lanes are empty. Aborted outboxes release every reservation and never reopen.
+Preserve first-pending age through replacement, bootstrap transfer, selection, assembly, and socket I/O. Ephemeral expiry never triggers the protected maximum-age terminal condition. Ordered and latest-state age do. Sealed outboxes reject new admission, continue fair draining of every accepted protected item, expire presentation normally, and return `io.EOF` only when all lanes and the client’s in-flight selection are empty. Aborting clears stored candidates, cancels any active write, and cancels each outstanding delivery obligation exactly once; the writer’s eventual cleanup observes the released reservation and is a no-op. An aborted outbox never reopens.
 
-Temporarily map the existing `TryEnqueue` compatibility helper to one ordered full-frame candidate so Stage 1 tests can migrate incrementally. Production classification switches in Milestone 3. Update the writer so dequeue returns either complete bytes or a bounded detached monster selection; assemble the latter before creating the socket write context. Assembly failure terminalizes exactly like an internal delivery failure and is never retried.
+Temporarily map the existing `TryEnqueue` compatibility helper to one ordered full-frame candidate so Stage 1 tests can migrate incrementally. Production classification switches in Milestone 3. Update the writer so dequeue returns either complete bytes or an already-bounded detached monster selection and transfers its reservations into a client-owned in-flight record. Assemble fragments outside the outbox lock, then create the socket write context. Release the selection’s reservations after successful write; assembly or write failure terminalizes and releases them exactly once and is never retried. Give `Client` an owned writer cancellation path so `AbortDelivery` can interrupt the active socket write instead of relying on the registration-time `context.Background`.
 
-Add deterministic fake-clock tests for replacement, byte growth/shrink, equal/stale state, first-pending age, ordered reserve, ephemeral TTL and pressure drop, per-key fairness, barrier eligibility, two consecutive lifecycle barriers, snapshot barrier, batch bounds, seal, abort, wake-up, concurrent producers, and reservation release exactly once. Add scheduler tests with continuously nonempty lanes and assert the selected sequence follows 2:2:1; then empty or block each lane and prove other eligible work advances immediately.
+Add deterministic fake-clock tests for replacement, byte growth/shrink, identical equal revision, conflicting equal revision, stale state, first-pending age, ordered reserve, ephemeral TTL and pressure drop, per-key fairness, barrier eligibility in both admission directions, multiple lifecycle predecessors, snapshot barrier, selection bounds, seal, abort, wake-up, concurrent producers, and reservation release exactly once. Position the scheduler cursor on a state slot, admit state A302, then lifecycle A301, and prove A302 becomes blocked retroactively while unrelated B remains eligible. Prove candidate 65 and the first byte-overflowing monster candidate remain pending after selection. Add scheduler tests with continuously nonempty lanes and assert the selected sequence follows 2:2:1; then empty or block each lane and prove other eligible work advances immediately. Validate zero, negative, overflow-producing, and total-over-64 weight configurations without allocating an enormous cycle.
 
 At the end of this milestone, every active connection has a bounded semantic outbox and fair sole writer. Production frames may still enter through the ordered compatibility adapter until Milestone 3, so behavior remains safe and green.
 
@@ -300,19 +317,19 @@ Run:
 
 ### Milestone 3: Migrate producers and bootstrap while preserving the snapshot cut
 
-Change `Server.EnqueueJSON`, gameplay broadcast helpers, direct-player helpers, and `publishGameplayJSONAlreadyHeld` to prepare semantic dispatches before fan-out. Full-frame messages marshal once. Ordinary monster entries marshal once each. Recipient admission attaches the current route generation, validated zone/private scope, key, barrier dependency, and per-recipient reservation. Shared projections remain immutable.
+Change `Server.EnqueueJSON`, gameplay broadcast helpers, direct-player helpers, and `publishGameplayJSONAlreadyHeld` to prepare semantic dispatches before fan-out. Full-frame messages marshal once. Ordinary monster entries marshal once each. Recipient admission attaches the current route generation for entity-scoped work or the connection-private/player scope for refresh, plus the validated key, revision-derived barrier dependencies, and per-recipient reservation. Shared projections remain immutable.
 
 Provide semantic publication helpers rather than arbitrary priority parameters. Use distinct helpers equivalent to `broadcastLatestMonsterStateAlreadyHeld` and `broadcastMonsterLifecycleAlreadyHeld`. Update normal status, movement, combat, and spell monster publications to the former. Update only lair respawn upserts in `gameloop.go` to the latter. `monster_removed` remains cataloged lifecycle.
 
-Migrate every generic `protocol.Message{Type: "character_refresh_required"}` producer to the typed builder and direct-player semantic path. Prove several pending signals for one player and route generation reserve one entry, while a signal admitted after the previous one is selected creates another refresh.
+Migrate every generic `protocol.Message{Type: "character_refresh_required"}` producer to the typed builder and direct-player semantic path. Prove several pending signals for one connection/player reserve one entry independently of route generation, while a signal admitted after the previous one is selected creates another refresh. A refresh admitted during initial bootstrap depends on the initial snapshot so the browser has a local player before it can apply the invalidation.
 
 Classify `self_player_state`, `player_state`, `loot_container_updated`, and ordinary monster entries as latest. Classify player, monster, and loot lifecycle as ordered barriers. Classify the state-free presentation types and direct level/skill cues as ephemeral. Keep every correlated result, correction, baseline, terminal/control result, welcome/pong/echo, and unknown value ordered.
 
-Replace `Client.bootstrapFrames` with a bounded semantic bootstrap store using the same candidate and transferable reservation types. It remains writer-invisible. It performs latest-key replacement and ephemeral expiration while retaining ordered FIFO. It records original first-pending age and latest causal arrival. Do not create a second writer or let bootstrap use a separate budget.
+Replace `Client.bootstrapFrames` with a bounded semantic bootstrap store using the same candidate and transferable reservation types. It remains writer-invisible. It performs latest-key replacement and ephemeral expiration while retaining ordered FIFO. It records original first-pending age, stable admission identities, and revision-derived lifecycle dependencies. Do not create a second writer or let bootstrap use a separate budget.
 
-During `admitSnapshotDrainBootstrapAndActivate`, preserve Stage 2’s exclusive publication gate. Before snapshot admission, purge active-outbox latest and ephemeral candidates whose route generation/zone belongs to the old scope; release their reservations and record purge metrics. Do not purge old ordered work. Admit the complete snapshot as ordered and establish the new route barrier. Transfer the semantic bootstrap store behind that barrier without release/re-reserve, preserving ordered FIFO, latest values, lifecycle dependencies, first-pending age, and TTL. Only then activate the route.
+During `admitSnapshotDrainBootstrapAndActivate`, preserve Stage 2’s exclusive publication gate. Before snapshot admission, purge active-outbox entity latest and ephemeral candidates whose route generation/zone belongs to the old scope; release their reservations and record purge metrics. Explicitly exclude the connection-private character-summary invalidation from old-scope purge, and do not purge old ordered work. Admit the complete snapshot as ordered and establish the new route barrier. Transfer the semantic bootstrap store behind that barrier without release/re-reserve, preserving ordered FIFO, latest values, revision-derived lifecycle dependencies, first-pending age, and TTL. Only then activate the route.
 
-New-generation state and presentation arriving after route activation still depend on the snapshot barrier until the sole writer selects and successfully writes the snapshot. If the writer already completed the snapshot while bootstrap transfer was in progress, transferred and newly active candidates observe the satisfied barrier and proceed normally. Old ordered work accepted before the transition remains before the snapshot in ordered FIFO. An old in-flight write is already owned by the sole writer and completes before it can select the snapshot. Old-scope latest or presentation can never be selected after the new baseline because it was purged.
+New-generation state and presentation arriving after route activation still depend on the snapshot barrier until the sole writer selects and successfully writes the snapshot. If the writer already completed the snapshot while bootstrap transfer was in progress, transferred and newly active candidates observe the satisfied barrier and proceed normally. Old ordered work accepted before the transition remains before the snapshot in ordered FIFO. An old in-flight write is already owned by the sole writer and completes before it can select the snapshot. Old-scope entity latest or presentation can never be selected after the new baseline because it was purged; connection-private refresh is intentionally outside that route-scoped rule.
 
 Update invalidation, unregistration, terminalization, route-generation exhaustion, bootstrap failure, outbox failure, and shutdown to clear both semantic stores and release each reservation once. Do not reset an aborted outbox or reuse a route generation. Preserve Stage 2’s fresh-session terminal modal.
 
@@ -320,9 +337,11 @@ Add integration tests with blocked fake writers:
 
 - Publish A and B movement revision 101, then movement revision 102 before release. Assert pending entries are A102/B102, one aggregated frame is written, and A101/B101 are absent.
 - Publish A at one revision and B at another from different logical groups. Assert one aggregate may contain both and the client validator accepts each independently.
-- Admit A respawn as ordered lifecycle, then A movement and B movement while the scheduler cursor is on a state slot. Assert B may write, A movement cannot; then respawn writes; then A movement writes.
+- Admit A respawn 301 as ordered lifecycle, then A movement 302 and B movement 401 while the scheduler cursor is on a state slot. Assert B may write, A movement cannot; then respawn writes; then A movement writes.
+- Exercise reverse admission with the cursor already on a state slot: admit A movement 302 first, then causally earlier A respawn 301. Assert A302 gains the dependency retroactively, B remains eligible, respawn writes before A302, and no scheduler choice lets A302 cross the barrier.
+- Admit two pending lifecycle revisions for A and a newer A state. Assert the state waits for every lower-revision lifecycle predecessor. Admit state at or below a pending lifecycle revision and assert it is covered rather than retained.
 - Admit monster removal and an older pending upsert. Assert the old upsert is purged. Admit a newer same-ID respawn and later movement. Assert lifecycle order is preserved.
-- Begin a zone transition with old-scope latest and ephemeral pending. Assert they are purged, old ordered work remains before the snapshot, no new-scope delta crosses the snapshot, and route activation still rejects stale generations.
+- Begin a zone transition with old-scope entity latest, ephemeral, and a pending connection-private character refresh. Assert old entity/cue work is purged, the refresh survives, old ordered work remains before the snapshot, no new-scope delta crosses the snapshot, and route activation still rejects stale generations. Also prove an initial-bootstrap refresh waits for the initial snapshot and still reaches both existing client consumers.
 - Fill bootstrap with repeated state for one key. Assert it reserves one latest entry, retains original age, transfers once, and writes only the newest revision.
 - Publish repeated character refresh, presentation, and correlated result messages. Assert refresh coalesces, presentation expires under the fake clock, and every correlated result remains ordered.
 - Use a slow writer and a healthy writer in the same zone. Assert semantic preparation and admission never wait for the slow socket and the healthy writer continues.
@@ -343,9 +362,9 @@ Run:
     npm run build
 
 
-### Milestone 4: Bound process-wide pressure and expose semantic evidence
+### Milestone 4: Bound process-wide logical obligations and expose semantic evidence
 
-Add global pending limits to `DeliveryConfig` and `Server`: 8,192 logical entries and 64 MiB by default. Extend `DeliveryConfigFromEnv` with explicit variables documented in `docs/development.md`:
+Add global outstanding-delivery limits to `DeliveryConfig` and `Server`: 8,192 logical entries and 64 MiB by default. These limits cover bootstrap, queued, detached, assembling, and socket-write-in-progress obligations. Extend `DeliveryConfigFromEnv` with explicit variables documented in `docs/development.md`:
 
     NAHUIN_WS_ORDERED_RESERVE_ENTRIES
     NAHUIN_WS_ORDERED_RESERVE_BYTES
@@ -359,30 +378,31 @@ Add global pending limits to `DeliveryConfig` and `Server`: 8,192 logical entrie
     NAHUIN_WS_GLOBAL_MAX_ENTRIES
     NAHUIN_WS_GLOBAL_MAX_BYTES
 
-Keep the existing variables and meanings. If ordered reserve bytes are not explicitly set, derive them from the final configured `MaxFrameBytes`. Validate positive values, reserve smaller than total, nonordered capacity large enough for the configured ephemeral ceiling, ephemeral TTL no greater than protected maximum age, all scheduler weights positive, state batch limit no greater than total entries, and global limits at least one complete per-client allowance.
+Keep the existing variables and meanings. If ordered reserve bytes are not explicitly set, derive them from the final configured `MaxFrameBytes`. Validate positive values, reserve smaller than total, nonordered capacity large enough for the configured ephemeral ceiling, ephemeral TTL no greater than protected maximum age, state batch limit no greater than total entries, and global limits at least one complete per-client allowance. Validate scheduler weights with checked addition: every weight is positive and the sum is at most 64.
 
-Implement one global logical counter used by every per-client reservation. Reserving or positively resizing a candidate increments global and client totals atomically; release or shrinking decrements both exactly once. Moving a reservation between bootstrap and active stores changes neither. A broadcast of one shared 100-byte full-frame projection to ten clients adds ten entries and 1,000 logical bytes.
+Implement one global logical counter used by every per-client reservation. Reserving or positively resizing a candidate increments global and client totals atomically; release or shrinking decrements both exactly once. Moving a reservation between bootstrap, active storage, detached selection, assembly, and socket-write ownership changes neither. A broadcast of one shared 100-byte full-frame projection to ten clients adds ten entries and 1,000 logical bytes until those ten writes individually succeed, fail, or are canceled. Final aggregate bytes need no second logical charge because the conservative single-entry charges cover them, but document the delivery-layer transient bound as the logical byte ceiling plus at most one extra `MaxFrameBytes` final allocation per concurrent in-flight aggregate and bounded candidate/reservation metadata. The number of concurrent aggregates is itself no greater than `GlobalMaxEntries`, because each owns at least one charged entry; registered connections with no obligation allocate no aggregate. Do not describe 64 MiB as an exact process-memory ceiling.
 
 Never hold the global budget lock while locking an outbox, bootstrap store, client delivery lifecycle, or server client map. The global counter may report that admission needs pressure relief, but it must not terminalize a client itself. Unwind local locks first.
 
-Give each registered client a monotonic delivery registration number used only for deterministic pressure tie-breaking. A client pending-budget snapshot reports total and per-class counts/bytes plus its oldest protected or ephemeral first-pending time across bootstrap and active stores without exposing identifiers.
+Give each registered client a monotonic delivery registration number used only for deterministic pressure tie-breaking. A client obligation snapshot reports total and per-class counts/bytes plus its oldest protected or ephemeral first-pending time across bootstrap, active stores, detached selection, and socket-write-in-progress work without exposing identifiers.
 
-For an ephemeral admission that cannot reserve globally, drop the incoming cue and record the outcome. For protected ordered/latest admission, snapshot registered clients, choose the one with the oldest pending obligation, and break equal timestamps by registration number. Ask that client to expire and then reclaim all ephemeral work. Retry the original reservation. If pressure remains, terminalize the chosen connection with the existing policy-violation slow-client path, invalidate its route, release all of its pending reservations, and retry. Bound retries by fresh registered-client snapshots and stop if the requesting connection itself became terminal or the single candidate cannot fit configured local/global limits.
+For an ephemeral admission that cannot reserve globally, drop the incoming cue and record the outcome. For protected ordered/latest admission, snapshot registered clients, choose the one with the oldest outstanding obligation, and break equal timestamps by registration number. Ask that client to expire and then reclaim all stored ephemeral work. Retry the original reservation. If pressure remains, terminalize the chosen connection with the existing policy-violation slow-client path, invalidate its route, cancel its active write through the client-owned context, and cancel/release all stored and in-flight obligations exactly once before retrying. Bound retries by fresh registered-client snapshots and stop if the requesting connection itself became terminal or the single candidate cannot fit configured local/global limits.
 
-Do not choose the largest byte consumer, newest connection, player identity, or random map order. Do not evict a connection with no pending obligation. A race in which the selected victim drains before action causes a fresh snapshot and selection, not a negative counter.
+Do not choose the largest byte consumer, newest connection, player identity, or random map order. Do not evict a connection with no outstanding obligation, but a connection whose only obligation is a blocked write remains eligible. A race in which the selected victim drains before action causes a fresh snapshot and selection, not a negative counter.
 
-Extend `delivery_metrics.go` and `/debug/delivery-metrics` while retaining actual socket write counters. Report aggregate current and peak logical entries/bytes globally and by class; accepted candidates by class; replacements and logical bytes superseded; stale/equal latest candidates ignored; monster aggregate frames, entries, and envelope bytes saved; ephemeral expired, locally reclaimed, globally reclaimed, and incoming dropped; old-scope purge; scheduler selections by class; current maximum oldest protected age; global pressure events; connections terminalized for global pressure; and existing close/write failure reasons. Expose no player ID, entity ID, delivery key, route generation, connection ID, payload, or close reason string.
+Extend `delivery_metrics.go` and `/debug/delivery-metrics` while retaining actual socket write counters. Report aggregate current and peak logical entries/bytes globally and by class, including in-flight obligations; accepted candidates by class; replacements and logical bytes superseded; stale candidates and identical equal-revision duplicates covered; conflicting equal-revision invariants; monster aggregate frames, entries, and envelope bytes saved; ephemeral expired, locally reclaimed, globally reclaimed, and incoming dropped; old-scope purge; scheduler selections by class; current maximum oldest protected age; global pressure events; active-write cancellations; connections terminalized for global pressure; and existing close/write failure reasons. Expose no player ID, entity ID, delivery key, route generation, connection ID, payload, or close reason string.
 
 Add deterministic load tests that:
 
 - Apply at least 10,000 updates over a bounded set of monster keys while the writer is blocked and assert pending entries never exceed the key count, logical bytes match current candidates exactly, first-pending age does not reset, and release writes only the final revisions.
 - Keep ordered and latest lanes continuously populated for many scheduler selections and assert neither starves; include ephemeral work and assert the configured cycle.
 - Create enough fake clients to exceed the global limit with shared broadcast projections and assert accounting multiplies per recipient.
-- Give one client an older pending obligation than all others, trigger global pressure, and assert its ephemeral work is reclaimed before terminalization and, if still necessary, that exact client is aborted while healthy clients remain writable.
-- Race global admission, replacement resize, dequeue release, bootstrap transfer, abort, unregistration, and shutdown under `go test -race`, asserting no negative counters, double releases, blocked producer on socket I/O, leaked writer, or reused aborted outbox.
+- Block a socket write after selection and assert its reservation remains in local/global totals and makes that connection eligible for oldest-pressure selection even when its stored lanes are empty.
+- Give one client an older outstanding obligation than all others, trigger global pressure, and assert its ephemeral work is reclaimed before terminalization and, if still necessary, that exact client’s active write is canceled and its reservation released while healthy clients remain writable.
+- Race global admission, replacement resize, selection transfer, assembly, write completion, write failure, bootstrap transfer, abort, unregistration, and shutdown under `go test -race`, asserting no negative counters, double releases, blocked producer on socket I/O, leaked writer, or reused aborted outbox.
 - Fill ordered work until local or global protected capacity is genuinely unsafe and assert terminal close rather than overwrite, ring rotation, arbitrary lifecycle eviction, or success.
 
-At the end of this milestone, one client and the process as a whole have hard logical ceilings, global pressure has deterministic oldest-connection recovery, and aggregate metrics prove what the semantic outbox is doing.
+At the end of this milestone, one client and the process as a whole have hard logical delivery-obligation ceilings through socket completion or cancellation, global pressure has deterministic oldest-connection recovery, active writes are cancellable, and aggregate metrics prove what the semantic outbox is doing. The documented transient assembly allowance makes clear that this is not an exact Go heap ceiling.
 
 Run:
 
@@ -395,9 +415,9 @@ Run:
 
 ### Milestone 5: Audit, document, and demonstrate Stage 4
 
-Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Document per-dispatch policy, conservative unknown ordering, the three lanes, revision-checked latest keys, typed refresh invalidation, ordinary monster fragmentation and final batching, lifecycle/snapshot barriers, fair service, local reserve, TTL, logical per-recipient accounting, bootstrap transfer, old-scope purge, global oldest-pressure recovery, terminal behavior, configuration, and metrics.
+Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Document strict type/wire/intent catalog matching and conservative unknown ordering; the three lanes; equal-revision conflict handling; connection-private refresh invalidation; ordinary monster fragmentation, bounded selection, and pure final batching; revision-based lifecycle barriers in both admission directions; snapshot barriers; bounded fair service; local reserve; TTL; logical per-recipient accounting through write completion; the bounded transient assembly allowance; writer cancellation; bootstrap transfer; private-refresh-safe old-scope purge; global oldest-pressure recovery; terminal behavior; configuration; and metrics.
 
-Document current limitations. There is no server replay log or delivery acknowledgement. Dequeue/write success still does not mean browser application. Stage 3 remains the convergence defense for stale state that arrives after a newer candidate already left the outbox. The catalog uses complete-zone scope because Stage 5 interest management is not implemented. Inbound commands remain serial and unbounded by this stage. Numeric defaults require production observation.
+Document current limitations. There is no server replay log or delivery acknowledgement. Socket-write success still does not mean browser application. The logical budget bounds recipient obligations, not exact Go heap; each concurrent in-flight aggregate can transiently add up to `MaxFrameBytes`, plus bounded metadata, and the number of such aggregates cannot exceed the global entry limit. Stage 3 remains the convergence defense for stale state that arrives after a newer candidate has already completed its write. The catalog uses complete-zone scope because Stage 5 interest management is not implemented. Inbound commands remain serial and unbounded by this stage. Numeric defaults require production observation.
 
 Run source audits:
 
@@ -406,6 +426,8 @@ Run source audits:
     rg -n 'character_refresh_required' server/internal client/src
     rg -n 'TryEnqueue|bootstrapFrames|bootstrap.*Candidate|deliveryClass|deliveryKey' \
       server/internal/transport
+    rg -n 'Dequeue|outboundSelection|inFlight|writerCancel|Release\\(' \
+      server/internal/transport
     rg -n 'ReplicationVersion|EntityRevision|routeGeneration|persistenceRevision|admittedAt' \
       server/internal
     rg -n 'attack_result|monster_attack_result|spell_result|healing_applied|character_level_up|skill_level_up' \
@@ -413,13 +435,13 @@ Run source audits:
     rg -n 'BroadcastJSON|BroadcastJSONToZone|EnqueueJSON|enqueueJSONToPlayerAlreadyHeld|broadcastJSONToZoneAlreadyHeld' \
       server/internal/transport
 
-Interpret the audits. Ordinary monster projections must be encoded before fan-out and final arrays after selection. Lifecycle monster dispatch must use the explicit helper. Every production refresh producer must use the typed message. Unknown dispatches must default ordered. No state-bearing type may enter ephemeral. Every latest authoritative type must have a route-scoped key and revision. Every lifecycle must establish the related key barrier. No publication path may write a socket or wait for a writer. Route generation, entity revision, persistence revision, and admission sequence must remain separate.
+Interpret the audits. Ordinary monster projections must be encoded before fan-out and final arrays after bounded selection. Lifecycle monster dispatch must use the explicit helper. Every production refresh producer must use the typed connection-private message and be excluded from route purge. Unknown dispatches must default ordered; known optimized structs with wrong discriminators must fail. No state-bearing type may enter ephemeral. Every latest authoritative type must have a route-scoped key and revision. Every lifecycle must establish revision-derived dependencies in either admission direction. Reservation release must occur after write completion/failure or terminal cancellation, not dequeue. No publication path may write a socket or wait for a writer. Route generation, entity revision, persistence revision, and admission sequence must remain separate.
 
 Run `gofmt` on changed Go files, `go vet`, focused tests, the full Go suite normally and under the race detector, all client tests, and the production build. Record exact counts and existing unrelated warnings in this plan.
 
 The deterministic blocked-writer tests are the authoritative behavioral demonstration because real network timing cannot reliably force replacement. A manual development session may supplement them: enter a populated zone, inspect `/debug/delivery-metrics`, let monsters move, and confirm writes continue and the scene converges. Do not claim a manual observation proves pressure or barrier ordering.
 
-Stage 4 is complete only when every dispatch has an explicit catalog result; unknown traffic is ordered; ordinary monster states coalesce independently and reaggregate without wire change; ordered work cannot disappear or starve; state cannot cross lifecycle/snapshot barriers; ephemeral contains no authority; bootstrap and active stores share exact local/global reservations; old-scope replaceable work is purged; global pressure is bounded and deterministic; terminal pressure destroys rather than reuses the connection; and no Stage 5 or Stage 6 behavior has been introduced.
+Stage 4 is complete only when every dispatch has an explicit verified catalog result; unknown traffic is ordered and malformed optimized traffic fails; ordinary monster states coalesce independently and reaggregate without wire change; ordered work cannot disappear or starve; state cannot cross lifecycle/snapshot barriers regardless of admission order; ephemeral contains no authority; private refresh survives route purge; bootstrap, active, selected, and in-flight work share exact local/global logical reservations; old-scope entity replaceable work is purged; global pressure is bounded and deterministic; terminal pressure cancels and destroys rather than reuses the connection; and no Stage 5 or Stage 6 behavior has been introduced.
 
 
 ## Concrete Steps
@@ -496,35 +518,35 @@ If local listener tests are denied by a managed sandbox, rerun the exact transpo
 
 Acceptance is behavioral. Adding a map beside the FIFO without routing production state through it, assigning a numeric priority, rebuilding complete frames before replacement, or dropping protected work does not satisfy Stage 4.
 
-For dispatch classification, every production outbound message obtains a semantic class before per-recipient admission. Ordinary and lifecycle uses of `monster_state` are distinguishable by explicit call-site intent. Unknown messages are ordered. Catalog tests fail when a known production type changes class or a new optimized type lacks key/revision/TTL evidence.
+For dispatch classification, every production outbound message obtains a semantic class before per-recipient admission. Classification verifies concrete Go type plus exact wire `Type`, with explicit call-site intent for ordinary versus lifecycle `monster_state`. Unknown messages are ordered. A known optimized struct with the wrong discriminator or invalid ID, zone, revision, or intent fails preparation and publishes nothing. Catalog tests fail when a known production type changes class or a new optimized type lacks key/revision/TTL evidence.
 
 For ordinary monster encoding, each complete monster projection is encoded once before recipient fan-out. Per-connection latest tables retain one candidate per route-scoped monster key. Two updates before selection leave only the newer revision. Selection assembles up to 64 compatible entries and never exceeds `MaxFrameBytes`. The browser receives the unchanged array shape and accepts mixed revisions independently.
 
-For replacement, one matching pending authoritative key accepts only a strictly newer revision. Equal/older candidates add no reservation and consume no bandwidth. A successful replacement adjusts logical bytes exactly and preserves first-pending age and service position. A failed larger replacement leaves the old candidate intact until terminal cleanup; it never drops both or reports success.
+For replacement, one matching pending authoritative key accepts only a strictly newer revision. A strictly older candidate or byte-identical equal-revision candidate is covered and consumes no bandwidth. Equal revision with different normalized projection bytes is an invariant failure, is observable, and terminalizes the affected delivery stream. A successful replacement adjusts logical bytes exactly and preserves first-pending age and service position. A failed larger replacement leaves the old candidate intact until terminal cleanup; it never drops both or reports success.
 
-For invalidation, pending `character_refresh_required` signals for one player/route become one obligation. The selected signal still causes the current Character Modal and Magic controller behavior. A later post-selection mutation can enqueue another signal. No producer uses an untyped raw refresh envelope.
+For invalidation, pending `character_refresh_required` signals for one connection/player become one obligation independent of route generation and zone. Old-scope purge cannot remove it. During initial bootstrap it cannot cross the initial snapshot. The selected signal still causes the current Character Modal and Magic controller behavior, including the same-player private magic-summary reload that snapshot application does not replace. A later post-selection mutation can enqueue another signal. No producer uses an untyped raw refresh envelope.
 
 For ordered delivery, FIFO order within the ordered lane is exact. Snapshots, lifecycle, correction, correlated results, control, terminal results, and unknown traffic are never replaced, expired, or silently reclaimed. If they cannot fit after ephemeral recovery, the connection is terminal.
 
-For barriers, a post-cut candidate cannot be selected before its route snapshot. A same-key state candidate admitted after lifecycle cannot be selected before that lifecycle. Unrelated state remains eligible. A failed snapshot/lifecycle write aborts the connection before any blocked state can be selected. A tombstone purges an older pending same-key upsert; a newer same-ID lifecycle and state remain ordered by their barriers and revisions.
+For barriers, a post-cut candidate cannot be selected before its route snapshot. Same-key state newer than a pending lifecycle cannot be selected before every lower-revision lifecycle predecessor, whether the state or lifecycle was admitted first. Lifecycle admission purges state at or below its revision; state admission is covered by lifecycle at or above its revision. Unrelated state remains eligible. A failed snapshot/lifecycle write aborts the connection before any blocked state can be selected. Tests must include A302 admitted before A301 with the scheduler on a state slot and multiple pending lifecycle revisions.
 
-For fair scheduling, continuously available ordered and latest-state work each receives service within the configured cycle. Ephemeral receives its configured opportunity while unexpired but has no delivery guarantee after TTL or pressure. Empty or blocked lanes do not create idle writer iterations.
+For fair scheduling, continuously available ordered and latest-state work each receives service within the configured cycle. Ephemeral receives its configured opportunity while unexpired but has no delivery guarantee after TTL or pressure. Empty or blocked lanes do not create idle writer iterations. Weight addition is overflow-safe and a configuration whose total exceeds 64 is rejected before cycle allocation.
 
-For local bounds, active and bootstrap pending work share exactly one entry/byte/age budget. Ordered reserve is unavailable to nonordered candidates. Ephemeral cannot exceed its sublimits. Replacement, purge, expiry, transfer, dequeue, seal, abort, unregistration, and shutdown release each reservation once and never produce negative totals.
+For local bounds, active, bootstrap, selected, assembling, and socket-write-in-progress work share exactly one entry/byte/age obligation budget. Ordered reserve is unavailable to nonordered candidates. Ephemeral cannot exceed its sublimits. Replacement, purge, expiry, transfer, selection, assembly, write completion/failure, seal, abort, unregistration, and shutdown release each reservation once and never produce negative totals. Dequeue/selection alone does not release.
 
-For global bounds, logical counts never exceed configured totals after an admission returns. Shared projections multiply by recipient. Ephemeral global failure drops the cue. Protected global failure reclaims ephemeral from the oldest pressured connection, then terminalizes that connection if needed, releases its obligations, and retries. Healthy clients remain independent and no server map iteration decides the victim.
+For global bounds, logical counts never exceed configured totals after an admission returns and include in-flight writes until completion or cancellation. Shared projections multiply by recipient. Ephemeral global failure drops the cue. Protected global failure reclaims ephemeral from the oldest pressured connection, then terminalizes and cancels that connection’s active write if needed, releases its obligations, and retries. A client with only an in-flight obligation remains eligible for oldest-pressure selection. Healthy clients remain independent and no server map iteration decides the victim. The contract is explicitly a logical delivery-obligation ceiling, with at most one transient `MaxFrameBytes` final aggregate per in-flight writer plus bounded metadata outside that logical count; concurrent aggregate writers cannot exceed `GlobalMaxEntries`.
 
 For age, latest replacement does not reset first-pending age. Ordered and latest protected work exceeding `MaxAge` terminalizes the connection. Ephemeral expires without causing a terminal close. Bootstrap time counts from original admission.
 
-For snapshot transition, old-scope latest and ephemeral work is purged before the new snapshot barrier activates. Old ordered work remains ordered before the snapshot. New bootstrapped and active work cannot cross the snapshot. Stale route generations cannot transfer or activate.
+For snapshot transition, old-scope entity latest and ephemeral work is purged before the new snapshot barrier activates, while connection-private character refresh is excluded. Old ordered work remains ordered before the snapshot. New bootstrapped and active work cannot cross the snapshot. Stale route generations cannot transfer or activate.
 
-For socket behavior, producers never wait for a slow socket. Exactly one writer owns every data write. Each final frame gets a fresh write deadline. Failed writes and internal final-assembly failures are never retried. Abort clears all lanes and requires a new game session.
+For socket behavior, producers never wait for a slow socket. Exactly one writer owns every data write. Each final frame gets a fresh write deadline. `AbortDelivery` cancels the client-owned active write context. Failed writes and internal final-assembly failures are never retried. Abort clears all lanes and the in-flight obligation and requires a new game session.
 
-For metrics, aggregate class and pressure fields match deterministic test values and contain no player, entity, route, or connection identifiers. Actual write bytes remain distinct from conservative logical pending bytes.
+For metrics, aggregate class and pressure fields match deterministic test values and contain no player, entity, route, or connection identifiers. Actual write bytes remain distinct from conservative logical outstanding-obligation bytes.
 
 For scope, no spatial interest, visible set, command queue, command dedupe, automatic retry, database migration, persistence revision reuse, client protocol addition, in-place resync, or automatic reconnect is present.
 
-The stage is not accepted if final monster frames are decoded and reparsed from complete queued frames; if one frame is emitted per moving monster without bounded reaggregation; if lifecycle is inferred solely from `message.type` or monster state text; if lifecycle always globally outranks unrelated state; if a hot key can reset its age forever; if presentation contains authoritative fields; if global bytes count shared allocation only once; if pressure resets a ring or reuses a connection; if a snapshot is considered applied at enqueue; or if Stage 3’s ledger is removed.
+The stage is not accepted if final monster frames are decoded and reparsed from complete queued frames; if one frame is emitted per moving monster without bounded reaggregation; if the assembler rather than selection decides which candidates are consumed; if lifecycle is inferred solely from `message.type`, Go type, monster state text, or admission order; if lifecycle always globally outranks unrelated state; if reverse-admitted state can cross lifecycle; if a hot key can reset its age forever; if conflicting equal revisions are silently accepted; if route purge can discard private refresh; if presentation contains authoritative fields; if global bytes count shared allocation only once or omit an in-flight write; if abort cannot cancel a blocked active write; if pressure resets a ring or reuses a connection; if a snapshot is considered applied at enqueue; or if Stage 3’s ledger is removed.
 
 
 ## Idempotence and Recovery
@@ -533,9 +555,9 @@ This plan adds no database migration and performs no destructive external operat
 
 Projection preparation is pure after protocol values exist. If preparation fails before recipient admission, publish nothing from that dispatch and record/log the invariant. Do not partially fan out a monster batch. Existing authoritative projection builders should make such failure impossible in production.
 
-Admission and replacement must be transactional. Secure a positive reservation delta before swapping the pending projection. If reservation fails, retain the previous candidate until normal terminal cleanup. Negative deltas release only after the new value is installed. Transfer between bootstrap and outbox preserves the same reservation identity.
+Admission and replacement must be transactional. Secure a positive reservation delta before swapping the pending projection. If reservation fails, retain the previous candidate until normal terminal cleanup. Negative deltas release only after the new value is installed. Transfer between bootstrap, outbox, detached selection, assembly, and active write preserves the same reservation identity. Successful write, assembly/write failure, and terminal abort compete through the same release-once path.
 
-If global pressure changes while selecting a victim, take a new aggregate snapshot and retry. Never hold global accounting locks while aborting another client. If the requesting connection becomes terminal, stop retrying and return its terminal error. A candidate larger than a local/global maximum fails without sacrificing unrelated clients.
+If global pressure changes while selecting a victim, take a new aggregate snapshot and retry. Never hold global accounting locks while aborting another client or canceling its active write. If the requesting connection becomes terminal, stop retrying and return its terminal error. A candidate larger than a local/global maximum fails without sacrificing unrelated clients.
 
 If a milestone exposes an unrelated current bug, record it in `Surprises & Discoveries`. Fix it only when it blocks a stated Stage 4 invariant or the user explicitly expands scope. Preserve unrelated working-tree changes and reconcile overlaps rather than resetting them.
 
@@ -587,13 +609,13 @@ The current delivery chain is:
 The target delivery chain is:
 
     detached complete projection or lifecycle
-      -> per-dispatch semantic catalog
+      -> strict per-dispatch type/wire/intent catalog
       -> immutable full frame or per-monster encoded projection
       -> per-recipient route scope and logical reservation
       -> ordered FIFO, latest-key table, or TTL ephemeral FIFO
-      -> fair eligible selection with snapshot/lifecycle barriers
+      -> fair bounded selection with revision-derived snapshot/lifecycle barriers
       -> bounded final monster aggregation when needed
-      -> sole writer
+      -> sole writer retaining reservation through socket completion or cancellation
       -> unchanged browser application gate and revision ledger
 
 Example replacement:
@@ -609,16 +631,23 @@ Example replacement:
 
 Example lifecycle eligibility:
 
-    ordered FIFO:  A respawn revision 301
-    latest table:  A movement revision 302 (blocked)
-                   B movement revision 401 (eligible)
+    first admitted:
+      latest table:  A movement revision 302
+                     B movement revision 401
+
+    then admitted:
+      ordered FIFO:  A respawn revision 301
+
+    retroactive dependency binding:
+      latest table:  A movement revision 302 (depends on A301)
+                     B movement revision 401 (eligible)
 
     possible fair writes:
       monster_state [B401]
       monster_state [A respawn 301]
       monster_state [A302]
 
-The second sequence is valid because B is unrelated. A302 cannot cross A301.
+The sequence is valid because B is unrelated. Even though A302 entered first, its greater revision makes A301 a lifecycle predecessor, so A302 cannot cross A301.
 
 
 ## Interfaces and Dependencies
@@ -657,7 +686,7 @@ In `server/internal/transport`, define private contracts equivalent to:
         ID    string
     }
 
-Exact names may follow repository style. Keys must distinguish route generation, zone/private scope, projection kind, and identifier. Do not stringify keys in hot paths or metrics.
+Exact names may follow repository style. Authoritative entity keys must distinguish route generation, zone where applicable, projection kind, and identifier. The character-summary key uses `Private: true`, player ID, and zero route/zone fields so it remains connection-private across transitions. Do not stringify keys in hot paths or metrics.
 
 Provide immutable prepared forms equivalent to:
 
@@ -686,7 +715,7 @@ Provide immutable prepared forms equivalent to:
         Snapshot    bool
     }
 
-`Payload` is immutable after preparation. Full-frame delivery has exactly one projection. Ordinary monster latest delivery has one fragment projection per monster. Lifecycle monster delivery has one complete full-frame projection.
+`Payload` is immutable after preparation. Full-frame delivery has exactly one projection. Ordinary monster latest delivery has one fragment projection per monster. Lifecycle monster delivery has one complete full-frame projection. Preparation validates the concrete message type, exact `Type` discriminator, explicit intent when required, and every optimized projection’s ID, zone, and revision before producing these forms.
 
 Provide semantic preparation and assembly seams equivalent to:
 
@@ -698,10 +727,11 @@ Provide semantic preparation and assembly seams equivalent to:
 
     func assembleMonsterState(
         fragments [][]byte,
+        maxEntries int,
         maxFrameBytes int,
     ) ([]byte, error)
 
-The catalog owns classes; callers use named semantic intents/helpers, not numeric weights or raw classes.
+The catalog owns classes; callers use named semantic intents/helpers, not numeric weights or raw classes. `assembleMonsterState` is pure and receives only the subset already bounded and detached by outbox selection. It does not report consumption or mutate pending state.
 
 The outbox admission model is equivalent to:
 
@@ -711,11 +741,10 @@ The outbox admission model is equivalent to:
         Revision          world.EntityRevision
         Projection        preparedProjection
         FirstPendingAt    time.Time
-        LatestAdmittedAt  time.Time
         AdmissionSequence uint64
         ExpiresAt         time.Time
         RouteBarrier      uint64
-        LifecycleBarrier  uint64
+        LifecycleBarriers []uint64
         Reservation       *deliveryReservation
     }
 
@@ -742,6 +771,10 @@ The outbox admission model is equivalent to:
         ctx context.Context,
     ) (outboundSelection, error)
 
+    func (o *outbox) selectMonsterBatchLocked(
+        first deliveryKey,
+    ) outboundSelection
+
     func (o *outbox) PurgeReplaceableOutside(
         scope deliveryScope,
     ) purgeResult
@@ -751,9 +784,17 @@ The outbox admission model is equivalent to:
         reclaimUnexpired bool,
     ) reclaimResult
 
-`outboundSelection` contains either one complete frame or a detached bounded list of monster fragments. It carries enough class/batch metadata for metrics but no mutable outbox references. The writer assembles fragments outside the lock.
+`LifecycleBarriers` represents all unsatisfied lower-revision same-key lifecycle predecessor sequences; exact storage may use a compact set or per-key index but must remain within the per-client entry ceiling. `outboundSelection` contains either one complete frame or a detached, already-bounded list of monster fragments. It owns the selected reservations, carries enough class/batch metadata for metrics, and has no mutable outbox references. The writer assembles fragments outside the lock and completes or cancels the selection exactly once.
 
-Reservations are per recipient and release once:
+Provide a recognizable invariant error equivalent to:
+
+    var ErrConflictingEntityRevision = errors.New(
+        "equal entity revision has different projection",
+    )
+
+A conflicting equal revision is not an admission disposition. It fails the affected delivery stream and is separately observable.
+
+Reservations are per recipient and release once, but not on dequeue:
 
     type deliveryReservation struct {
         Client        *Client
@@ -774,7 +815,7 @@ Reservations are per recipient and release once:
     func (r *deliveryReservation) Resize(logicalBytes int) error
     func (r *deliveryReservation) Release()
 
-Exact mutability may differ, but insertion, resize, transfer, and release must keep client and global totals exact under races. A reservation does not release when moving from bootstrap to active outbox.
+Exact mutability may differ, but insertion, resize, transfer, selection, write completion, cancellation, and release must keep client and global totals exact under races. A reservation does not release when moving from bootstrap to active outbox or from the outbox into an in-flight selection. `Client` owns the current selection and a cancellable active-write context so terminal abort can cancel/release the obligation even while socket I/O is blocked; writer cleanup then becomes a release-once no-op.
 
 Extend configuration with a semantic section equivalent to:
 
@@ -792,7 +833,7 @@ Extend configuration with a semantic section equivalent to:
         GlobalMaxBytes        int
     }
 
-Default values are 16 entries, `MaxFrameBytes`, 64 entries, 256 KiB, 750 milliseconds, 64 candidates, 2, 2, 1, 8,192 entries, and 64 MiB respectively. `DeliveryConfig` retains current outbox and writer limits.
+Default values are 16 entries, `MaxFrameBytes`, 64 entries, 256 KiB, 750 milliseconds, 64 candidates, 2, 2, 1, 8,192 entries, and 64 MiB respectively. `DeliveryConfig` retains current outbox and writer limits. Scheduler construction uses checked addition and rejects a total weight above the hard maximum cycle length of 64.
 
 Add a typed protocol message equivalent to:
 
@@ -808,6 +849,7 @@ The final implementation must keep these existing public behaviors and ownership
 
 - `Server.EnqueueJSON`, `BroadcastJSON`, `EnqueueJSONToPlayer`, and zone broadcast helpers remain nonblocking with respect to socket I/O.
 - `runClientWriter` remains the sole socket data writer and never retries.
+- `Client` owns writer cancellation and logical reservation ownership until each write succeeds, fails, or is terminally canceled.
 - `world_snapshot` remains complete and enters the application gate before later frames.
 - `EntityRevisionLedger` remains the browser authority for per-kind/per-ID stale rejection.
 - `AbortDelivery`, route invalidation, and terminal page recovery destroy the disposable session.
@@ -818,3 +860,5 @@ The final implementation must keep these existing public behaviors and ownership
 2026-07-29: Created the initial Stage 4 ExecPlan after reconciling the repository roadmap, completed delivery stages, current implementation, and the user’s design decisions. The plan deliberately changes ordinary monster encoding granularity, retains the wire protocol, defines causal eligibility rather than global lifecycle priority, and adds exact local/global logical pressure handling because those were the central ambiguities resolved during planning.
 
 2026-07-29: Clarified the snapshot-barrier transfer race and configurable scheduler construction during final review. The sole writer may complete the snapshot before bootstrap candidates finish transferring, so the connection must retain a short-lived satisfied-barrier record through transfer and activation; otherwise correct post-cut candidates could remain blocked forever. The default 2:2:1 weights now have a deterministic cycle-construction rule rather than an implied hard-coded sequence.
+
+2026-07-29: Incorporated six findings from an independent plan review. Lifecycle dependencies now bind by key and revision in both admission directions, including multiple predecessors. Character refresh is connection-private and excluded from route purge because snapshots do not replace the same-player magic-summary reload. Logical reservations now cover detached and socket-write-in-progress obligations, with client-owned cancellation and an explicit distinction from exact heap memory. Optimized catalog entries require concrete-type, wire-type, and intent agreement plus semantic field validation. Monster subset selection now owns retention while the assembler remains pure. Scheduler weight sums are overflow-checked and capped at 64, and conflicting equal revisions are terminal invariants rather than silently covered.
