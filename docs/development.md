@@ -36,7 +36,9 @@ Notes:
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 - Persistence defaults are a 30-second autosave interval, four concurrent saves, a five-second attempt timeout, four total attempts, a 25-second save-and-leave deadline, and 4096 tracked players. Override them with the `NAHUIN_PERSISTENCE_*` variables defined in `server/internal/persistence/runtime_config.go`.
-- WebSocket delivery defaults to 256 pending frames, 2 MiB pending bytes, a 1 MiB maximum frame, a two-second maximum age, and a two-second write timeout. Override these with `NAHUIN_WS_OUTBOX_MAX_ENTRIES`, `NAHUIN_WS_OUTBOX_MAX_BYTES`, `NAHUIN_WS_MAX_FRAME_BYTES`, `NAHUIN_WS_OUTBOX_MAX_AGE`, and `NAHUIN_WS_WRITE_TIMEOUT`. The entry/byte ceiling is one aggregate per connection across both the writer outbox and snapshot-bootstrap buffer.
+- WebSocket delivery defaults to 256 logical obligations and 2 MiB per connection, a 1 MiB maximum frame, a two-second protected maximum age, and a two-second write timeout. The semantic defaults are 16 ordered-reserve entries, ordered-reserve bytes equal to the final maximum frame size, 64 ephemeral entries/256 KiB, a 750 ms presentation TTL, at most 64 monster candidates per aggregate, scheduler weights 2:2:1, and process-wide limits of 8,192 logical entries/64 MiB.
+- Existing delivery overrides are `NAHUIN_WS_OUTBOX_MAX_ENTRIES`, `NAHUIN_WS_OUTBOX_MAX_BYTES`, `NAHUIN_WS_MAX_FRAME_BYTES`, `NAHUIN_WS_OUTBOX_MAX_AGE`, and `NAHUIN_WS_WRITE_TIMEOUT`. Semantic overrides are `NAHUIN_WS_ORDERED_RESERVE_ENTRIES`, `NAHUIN_WS_ORDERED_RESERVE_BYTES`, `NAHUIN_WS_EPHEMERAL_MAX_ENTRIES`, `NAHUIN_WS_EPHEMERAL_MAX_BYTES`, `NAHUIN_WS_EPHEMERAL_TTL`, `NAHUIN_WS_STATE_BATCH_MAX_ENTRIES`, `NAHUIN_WS_ORDERED_WEIGHT`, `NAHUIN_WS_STATE_WEIGHT`, `NAHUIN_WS_EPHEMERAL_WEIGHT`, `NAHUIN_WS_GLOBAL_MAX_ENTRIES`, and `NAHUIN_WS_GLOBAL_MAX_BYTES`.
+- Startup rejects inconsistent values: reserve must be smaller than the client total, ephemeral limits must fit nonordered capacity, TTL cannot exceed protected maximum age, monster batch count cannot exceed total entries, scheduler weights must be positive with a checked sum no greater than 64, and global limits must cover at least one complete client allowance. If ordered-reserve bytes are unset, they follow the final configured maximum frame size.
 
 ### Client
 
@@ -166,7 +168,11 @@ Runtime lairs are independent of character persistence. Server restart reconstru
 
 ExecPlan 14 completed authoritative entity revisions. The server assigns one process-lifetime safe-integer revision under the world lock to each normalized mutation group and projects it through self/public-player, monster, loot, snapshot, and explicit-removal authority. The browser keeps per-kind/per-ID revision maps, retains tombstones, accepts a newer same-ID respawn, and replaces all maps after a complete validated snapshot applies. Missing, zero, negative, fractional, or unsafe revisions fail the application gate and destroy the disposable client before the terminal modal.
 
-Route generation and Gate P persistence revisions remain separate from entity revision. Position correction remains an ordered position-only repair outside the ledger, and presentation/private controllers still cannot mutate normalized authority. The outbox is still FIFO and non-coalescing: one logical action may publish revisioned state, presentation, and private-result frames sequentially. Later stages still own semantic scheduling and zone purge, resumable sessions, replay, session epochs, inbound admission, command idempotency, distributed character ownership, and durable recovery tooling for a losing persistence branch.
+Route generation and Gate P persistence revisions remain separate from entity revision. Position correction remains an ordered position-only repair outside the ledger, and presentation/private controllers still cannot mutate normalized authority.
+
+ExecPlan 15 completed the connection-local semantic outbox. Strict type/wire/intent preparation classifies protected FIFO work, keyed latest state, private character refresh, and TTL presentation. Ordinary monster entries coalesce independently and reaggregate into the unchanged wire array; revision-based lifecycle and route-generation snapshot barriers prevent causal crossings. Active and writer-invisible bootstrap stores share one client budget, and old-route purge excludes private refresh and ordered work. Reservations remain charged while detached or blocked in socket I/O and also count toward the global logical ceiling. Global pressure reclaims presentation from the oldest obligated connection before terminally canceling it. Later stages still own interest management, resumable sessions, replay, session epochs, inbound admission, command idempotency, distributed character ownership, and durable recovery tooling for a losing persistence branch.
+
+The 64 MiB default is a logical per-recipient obligation ceiling, not an exact heap promise. Each concurrent in-flight monster aggregate may temporarily add at most one `NAHUIN_WS_MAX_FRAME_BYTES` allocation plus bounded candidate/reservation metadata; the number of such aggregates cannot exceed the global entry limit. Socket-write success also is not browser application acknowledgement, and the server keeps no replay log.
 
 ## Useful Endpoints
 
@@ -175,6 +181,8 @@ Server:
 - `GET /healthz` - returns `{"status":"ok"}`.
 - `GET /dev/player` - creates/adds a development player in memory and returns its summary.
 - `GET /dev/player/character-summary?playerId=...` - returns the in-memory runtime character summary only when `Authorization: Bearer <current Supabase access token>` owns `playerId`. Authorization happens before the live-player lookup, so unauthorized responses do not reveal whether a player is online.
+- `GET /debug/delivery-metrics` - returns fixed-cardinality aggregate socket, logical obligation, class, replacement, batching, expiry/reclaim, scheduling, and global-pressure counters. It contains no player, connection, entity, key, route, payload, or close-reason value.
+- `GET /debug/persistence-metrics` - returns fixed-cardinality persistence-coordinator counters.
 - `GET /ws` - WebSocket endpoint.
 
 ## Verification

@@ -129,7 +129,7 @@ Connection flow:
 2. Server sends `welcome`.
 3. Client sends `enter_world`.
 4. Server authorizes, binds, loads, and reserves persistence ownership, then takes an exact detached zone cut. Global NPC and lair populations were initialized once during process startup; entry does not create or reset monsters.
-5. The connection becomes bootstrapping. The server admits the complete `world_snapshot` first, drains every matching post-cut frame behind it in FIFO order, and only then marks that exact route generation active.
+5. The connection becomes bootstrapping. Matching post-cut work enters a writer-invisible semantic store where latest state can coalesce and presentation can expire. The server admits the complete `world_snapshot`, transfers every retained candidate behind its route barrier without changing reservation ownership or age, and only then marks that exact route generation active.
 6. Client applies the snapshot as a baseline and the bounded application gate applies later messages in order.
 7. Any entry failure is terminal for that socket: the server admits `enter_world_failed`, requests a writer-owned close, and stops the reader. A manual retry starts again at step 1 with fresh browser and server objects.
 
@@ -198,7 +198,7 @@ Equip, unequip, and use share `perform_item_action`, with one request ID and an 
 
 ## Realtime State Synchronization
 
-Payload role and delivery class are separate concepts. The current transport still admits every frame through the same bounded FIFO; a future scheduler may make baselines or repairs ordered barriers, state replaceable, and presentation ephemeral without changing what any payload means.
+Payload role and delivery class are separate concepts. Before recipient fan-out, a strict catalog verifies the concrete Go type, exact wire discriminator, semantic intent where one wire type has multiple meanings, and required entity fields. A recognized optimized message with mismatched facts fails; a genuinely unknown message conservatively remains ordered.
 
 State sync is snapshot-plus-projections:
 
@@ -215,15 +215,29 @@ State sync is snapshot-plus-projections:
 - Zone-scoped broadcasts reduce noise by sending most world events only to clients in the affected zone.
 - RookGuard stage one is intentionally not an online-player zone, so players there do not see each other or collide with each other.
 
-An exact initial or transition baseline is created under a short exclusive publication gate. Mutations that already publish gameplay frames use the shared side for their mutation and publication. State committed before the cut is represented in the detached snapshot; matching frames actually published after the cut are retained in a writer-invisible bootstrap FIFO. The snapshot is admitted to the normal outbox first, already-reserved bootstrap frames transfer behind it without resetting age or accounting, and activation occurs only after that generation is empty.
+Each connection has three bounded service lanes:
 
-Mutation methods return detached logical publication groups with their exact zone, private recipient, changed self/public/monster/loot projections, removals, presentation, and world-assigned version. Transport never reconstructs post-mutation authority from a later world lookup. One accepted action shares one revision across every changed normalized entity and tombstone but may still publish several sequential FIFO frames; the group is not atomic on the wire, coalesced, prioritized, or dropped by semantic class.
+- Ordered work is a FIFO for snapshots, lifecycle, corrections, correlated results, control, diagnostics, and unknown messages. It is never replaced, expired, or silently reclaimed.
+- Latest state stores one complete projection per route-scoped self/public-player/monster/loot key. A strictly newer revision replaces pending state while preserving its first-pending age and reservation identity. Stale state and byte-identical equal revisions are covered; a different equal-revision projection is a terminal invariant failure. The private `character_refresh_required` key is player-scoped rather than route-scoped and coalesces without an entity revision.
+- Ephemeral work contains only state-free attack, monster-attack, spell, healing, character-level, and skill-level presentation. Its default TTL is 750 ms, it expires normally, and it is reclaimed before protected work is rejected.
+
+The one socket writer serves these lanes with a checked configurable weighted cycle. The default `ordered, latest, ordered, latest, ephemeral` cycle gives ordered and latest work two opportunities each and presentation one opportunity without imposing global lifecycle priority. Empty or barrier-blocked lanes are skipped. Within the latest lane, ordinary `monster_state` is encoded and retained per monster, selection chooses an exact bounded subset, and the writer purely wraps those immutable fragments into the unchanged array envelope. Lair respawn deliberately uses the same wire type with an explicit ordered-lifecycle intent.
+
+Lifecycle establishes a key-specific causal barrier by authoritative revision in both admission directions. Newer same-key state waits for every lower-revision lifecycle predecessor even when the state arrived first; state at or below a pending lifecycle revision is covered. Unrelated entity state remains eligible. A snapshot establishes a route-generation barrier for every post-cut state or cue, and the sole writer cannot select later work until the snapshot selection has completed successfully.
+
+An exact initial or transition baseline is created under a short exclusive publication gate. Mutations that publish gameplay work use the shared side for mutation and publication. State committed before the cut is represented in the detached snapshot; matching work published after the cut enters a writer-invisible semantic bootstrap outbox. That store uses the same lanes, replacement, TTL, client budget, stable admission identities, and first-pending ages as the active outbox. Activation purges old-scope latest state and presentation but explicitly retains connection-private refresh and old ordered work, admits the snapshot, transfers bootstrap candidates behind its barrier without release/re-reserve, and then activates the route. A short-lived satisfied-barrier record handles a writer that completes the snapshot before transfer finalization.
+
+Mutation methods return detached logical publication groups with their exact zone, private recipient, changed self/public/monster/loot projections, removals, presentation, and world-assigned version. Transport never reconstructs post-mutation authority from a later world lookup. One accepted action shares one revision across every changed normalized entity and tombstone, but its role-specific messages are still not an atomic browser transaction. Pending same-key state may coalesce before bandwidth; correlated and lifecycle order is preserved.
 
 The world clock starts at one, never wraps, and is independent from persistence and routing counters. `EntityVersion.ChangedAtUnix` makes the projection of one entity revision stable across later encode time; active-effect expiration is an explicit newer mutation. Monster movement produces one detached group per changed zone/tick, with only changed monsters sharing that group revision. Lair deletion or respawn produces one ordered group per slot, so a stable-ID respawn is newer than its removal. One accepted zone transition shares a revision across the old-scope tombstone, destination player, owner snapshot, and destination public join. Persistence restoration assigns and returns an exact newer live player rather than republishing its pre-removal version.
 
-Runtime validators reject inconsistent loaded player or snapshot facts before publication, and browser validators throw before applying malformed normalized authority. That failure terminalizes the application gate; the page destroys the old client and offers only return to character selection. The bootstrap FIFO and writer outbox still share one per-connection ceiling for entries and bytes, including direct lifecycle traffic. Each immutable frame reserves once, retains its original admission timestamp when transferred, and releases exactly once on dequeue, abort, failed admission, or route invalidation.
+Runtime validators reject inconsistent loaded player or snapshot facts before publication, and browser validators throw before applying malformed normalized authority. That failure terminalizes the application gate; the page destroys the old client and offers only return to character selection.
 
-Entity revisions reset on process restart, when every old session also terminates. There is no event replay log, deterministic rollback, delta compression, binary protocol, or server reconciliation history yet. Those are productionization topics, not current implementation.
+Active, bootstrap, detached, assembling, and socket-write-in-progress obligations share one per-client logical budget and one process-wide logical budget. Defaults are 256 entries/2 MiB per client and 8,192 entries/64 MiB globally, with ordered reserve and ephemeral sublimits. Shared immutable bytes are charged once per recipient because each slow connection is an independent obligation. Selection and transfer do not release a reservation; successful write, write or assembly failure, route invalidation, unregistration abort, or terminal cancellation releases it exactly once. `Client` owns the detached selection and active write cancel function so global pressure can retire even a connection whose only remaining obligation is blocked socket I/O.
+
+Global protected admission failure is handled only after all outbox locks unwind. The server snapshots registered client obligations, selects the oldest first-pending obligation with monotonic registration order as the tie-break, expires and reclaims all stored ephemeral work from that connection, and retries. If pressure remains, a fresh snapshot verifies the victim still owes work, then terminally cancels that disposable connection and retries. Incoming ephemeral work drops instead of evicting protected work. The global byte count is a conservative logical ceiling, not an exact Go heap ceiling: each concurrent in-flight aggregate may temporarily add at most one `MaxFrameBytes` allocation plus bounded metadata, and concurrent aggregates are themselves bounded by the global entry limit.
+
+Entity revisions reset on process restart, when every old session also terminates. There is no delivery acknowledgement, event replay log, deterministic rollback, delta compression, binary protocol, or server reconciliation history. Socket-write success does not prove browser application; the Stage 3 revision ledger remains the convergence defense for stale state already written before a newer update was pending.
 
 ## Data Model
 
@@ -338,8 +352,8 @@ Scaling risks:
 - One process cannot horizontally scale shared zones without partitioning, sticky routing, or shared state infrastructure.
 - A single state lock will become a bottleneck as player and monster counts grow.
 - Zone-wide complete changed-entity projections and visible presentation will need interest management as populations grow.
-- Per-connection outbox/bootstrap pressure is bounded and slow clients are terminally disconnected, but there is no semantic coalescing, process-wide delivery budget, or load shedding policy.
-- There is no load shedding or per-client rate limiting.
+- Per-connection and process-wide logical delivery obligations are bounded, same-key state coalesces, presentation expires, and oldest pressured connections are terminally shed. The defaults still need production load observation.
+- Recipient selection remains whole-zone rather than spatially interest-managed, and there is no inbound command rate limiting.
 - In-memory world state is lost on process crash.
 
 ## Security Model
@@ -366,7 +380,7 @@ Known security gaps:
 
 ## Observability
 
-Current observability is mostly plain logs, `/healthz`, transport delivery counters in process, and the fixed-cardinality `/debug/persistence-metrics` endpoint. There are no production dashboards, traces, or frontend error reports.
+Current observability is mostly plain logs, `/healthz`, and fixed-cardinality debug endpoints. `/debug/persistence-metrics` reports persistence coordination. `/debug/delivery-metrics` reports actual socket writes plus aggregate current/peak logical obligations and in-flight work by class; admission, replacement, coverage/conflict, aggregation savings, expiry/reclaim/purge, scheduler, pressure, and active-write cancellation counters. It exposes no player, connection, entity, route, key, payload, or close-reason values. There are no production dashboards, traces, or frontend error reports.
 
 Useful future signals:
 

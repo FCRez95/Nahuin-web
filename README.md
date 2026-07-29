@@ -57,9 +57,10 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 
 - Supabase-backed account login, character creation, character deletion, and first-login tracking.
 - Disposable WebSocket game sessions with one entry attempt per connection and one active session per character.
-- Loot-complete zone snapshots, exact snapshot-before-event routing, and bounded per-connection delivery.
+- Loot-complete zone snapshots, exact snapshot-before-event routing, and bounded semantic per-connection delivery.
 - Normalized realtime projections: private self state, minimal public player state, complete authoritative monster and loot state, explicit removals, and state-free presentation events.
 - World-assigned safe-integer entity revisions, revisioned tombstones, complete snapshot rebaselines, and per-kind/per-ID browser convergence for self, public players, monsters, and loot.
+- Ordered, latest-state, and short-lived presentation lanes with per-entity coalescing, bounded fair scheduling, semantic bootstrap transfer, and process-wide logical obligation limits through socket-write completion.
 - Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
 - Tile-map loading on both client and server.
@@ -76,6 +77,8 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 Realtime payload meaning is independent from delivery scheduling. `world_snapshot` establishes a complete revision baseline; `self_player_state`, `player_state`, `monster_state`, loot state, and explicit revisioned removals own replicated state; combat, spell, effect, death, and healing messages are render-only presentation; correlated results and character refreshes stay private; and `player_position_correction` is a narrow ordered repair. Visible presentation is sent to the exact online zone, while private request IDs, prepared-spell details, cooldowns, character summaries, and quest journals are never broadcast.
 
 The server assigns one positive JSON-safe revision under the world lock to every logical normalized mutation group and shares it across the changed projections and tombstones in that group. The browser remembers the newest revision separately for self players, public players, monsters, and loot, rejects older or equal authority, retains removal revisions, accepts a newer same-ID respawn, and replaces all four maps after a complete validated snapshot applies. Invalid revisions terminate the disposable session. The local player position remains prediction-owned after the baseline: ordinary self-state refreshes omit position, and rejected movement uses the revision-free correction path.
+
+Outbound dispatches pass through a strict type/wire/intent catalog. Snapshots, lifecycle, repairs, correlated results, and unknown messages remain ordered; complete state replaces only an older pending value for the same route-scoped entity; the private `character_refresh_required` invalidation coalesces independently of zone; and state-free presentation expires after a short TTL. Ordinary monster entries are retained independently and reassembled into the unchanged `monster_state` array. Per-client and process-wide logical entry/byte reservations remain charged through assembly and socket I/O. Under global pressure the server reclaims presentation from the oldest obligated connection before terminally canceling that disposable connection. Aggregate, identifier-free evidence is available at `/debug/delivery-metrics`.
 
 ## What Is Planned Or Incomplete
 
@@ -165,6 +168,6 @@ The repository has Vitest browser-unit tests but no end-to-end browser automatio
 
 ## Known Limitations
 
-This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds each connection’s queued/bootstrap delivery, accepts WebSocket origins broadly, and uses simple logging rather than production observability. Entity revisions reset on process restart together with every disposable session, and the server keeps no replay log. Realtime gameplay delivery is still FIFO and non-coalescing; semantic delivery scheduling, interest management, replay, and resumable sessions remain later roadmap stages.
+This repository is a prototype. It does not claim production usage, real-user validation, uptime, capacity, or business metrics. The server keeps live world state in memory, checkpoints dirty character state through a bounded revisioned persistence coordinator, bounds semantic delivery per connection and process, accepts WebSocket origins broadly, and exposes debug counters rather than production observability. Entity revisions reset on process restart together with every disposable session, and the server keeps no replay log. Socket-write success is not a browser acknowledgement; there is no automatic replay or resume, spatial interest management, inbound rate admission, or measured production capacity. The logical delivery byte ceiling bounds per-recipient obligations, not exact Go heap: each concurrent monster aggregate may transiently allocate up to one maximum frame plus bounded metadata.
 
 Those limitations are visible by design. The goal of this repo is to show the engineering shape of a realtime multiplayer system and the judgement required to move it toward production honestly.

@@ -16,7 +16,7 @@ Implemented:
 - Loot-complete replace-all zone snapshots with snapshot-first bootstrapping and route-aware broadcasts.
 - Normalized realtime ownership with private self state, minimal public player state, complete monster/loot upserts, explicit removals, state-free zone presentation, and private correlated results.
 - Process-lifetime safe-integer entity revisions with per-kind/per-ID browser convergence, revisioned tombstones, complete snapshot-map replacement, and newer same-ID respawn.
-- Bounded per-connection outbox/bootstrap delivery with a sole writer, slow-client termination, and cleanup-timeout abort.
+- Bounded three-lane per-connection and process-wide logical delivery, semantic bootstrap transfer, same-key state coalescing, TTL presentation, fair sole-writer scheduling, oldest-pressure terminalization, and cleanup-timeout abort.
 - Disposable one-shot game sessions with blocking terminal presentation, manual fresh entry, and typed Gate P refusal while a disconnect snapshot is pending.
 - Supabase Auth, character CRUD, migrations, RLS policies, and runtime character save RPC.
 - Tests for many core Go systems.
@@ -28,7 +28,7 @@ Not production-ready:
 - No crash-safe autosave.
 - No reconnect/resume flow.
 - No structured observability.
-- No load testing or capacity targets.
+- No production-representative load testing or capacity targets.
 - No horizontal scaling design.
 - No production security hardening pass.
 
@@ -55,15 +55,16 @@ Not production-ready:
 - Permanent snapshot conflicts retain only an in-process terminal reservation; restart loses the retained losing branch because branch recovery tooling does not yet exist.
 - Persistence fencing assumes one authoritative game-server process and is not a distributed ownership lease.
 - There is no heartbeat/timeout policy beyond WebSocket lifecycle behavior.
-- Slow clients and failed writes terminate through bounded per-connection FIFO pressure and write deadlines, but there is no semantic coalescing, process-wide delivery budget, or load-shedding policy.
+- Slow clients and failed writes terminate through bounded semantic per-connection pressure, write deadlines, and a process-wide logical budget. Global exhaustion reclaims presentation and then terminally sheds the oldest obligated disposable connection; the default thresholds still lack production tuning.
 - Complete changed-entity projections and visible presentation still fan out to the full zone and can become expensive as zone complexity grows.
-- One logical mutation may publish several sequential revisioned-state, presentation, and private-result frames. Normalized authority converges by revision, but the group is not coalesced, prioritized, or atomic on the wire.
+- One logical mutation may publish several role-specific revisioned-state, presentation, and private-result messages. Pending same-key state can coalesce and classes are fairly scheduled, but the mutation is not atomic on the wire or acknowledged by the browser.
 - Entity revisions reset with the process and disposable sessions. There is no replay log, tombstone journal, or resumable-session protocol.
+- Logical delivery bytes bound per-recipient obligations, not exact heap. Each concurrent in-flight monster aggregate can temporarily allocate one maximum frame plus bounded metadata.
 
 Production work:
 
 - Define reconnect semantics and session recovery windows.
-- Add semantic scheduling independently from payload role: ordered barriers and private results, keyed replaceable state/hints, and ephemeral presentation.
+- Measure and tune semantic lane weights, TTL, client/global ceilings, and oldest-pressure behavior with representative traffic.
 - Add session epochs, replay/resnapshot rules, and command idempotency before automatic session reuse.
 - Add durable inspection/export/merge policy for terminal conflicting branches.
 - Add distributed character ownership before running multiple authoritative game-server processes.
@@ -113,7 +114,7 @@ Current state:
 - Basic logs.
 - `/healthz`.
 - Fixed-cardinality `/debug/persistence-metrics`.
-- In-process transport delivery counters used by tests.
+- Fixed-cardinality `/debug/delivery-metrics` with actual socket counters; current/peak global, per-class, and in-flight logical obligations; semantic replacement/coverage/conflict and aggregation savings; expiry/reclaim/purge; scheduler; and global-pressure evidence.
 - No production metrics exporter, traces, dashboards, or frontend error reporting.
 
 Needed signals:
@@ -160,7 +161,7 @@ Risks:
 - The global state lock can become a bottleneck.
 - Monster movement and combat loops scale with active players and monsters.
 - Changed-monster groups still fan out to the full zone and scale poorly with zone population.
-- FIFO outboxes bound one connection, but volatile duplicate state is not coalesced and total process delivery memory is not globally budgeted.
+- Semantic outboxes and a process logical budget bound recipient obligations, but the defaults are uncalibrated and the byte limit is not an exact heap ceiling.
 - Multiple server instances would need sticky routing or zone ownership.
 - Cross-instance player visibility and zone transfer are not designed.
 - A mass disconnect can build persistence backlog and dirty age even though active database writes remain capped.
@@ -172,7 +173,7 @@ Production options:
 - Add sticky routing for WebSocket sessions.
 - Use a broker only for cross-zone/global events, not per-frame gameplay.
 - Replace full-state broadcasts with deltas and interest management.
-- Add semantic latest-state/coalescing lanes, explicit zone purge, and a process-wide memory policy before raising per-connection bounds.
+- Add spatial interest management before raising zone population or per-connection bounds; retain semantic coalescing and explicit old-route purge within each resulting scope.
 - Add binary or compressed protocol only after measuring message pressure.
 - Load test before choosing infrastructure.
 
@@ -182,12 +183,12 @@ Production options:
 2. Add a documented demo path or seed flow so reviewers can run the game without private Supabase setup.
 3. Add browser smoke tests for auth, character creation, world entry, movement correction, combat, loot, and save-and-leave.
 4. Add durable inspection, export, and resolution for terminal persistence branches.
-5. Add semantic latest-state/private/presentation delivery lanes, coalescing, and a process-wide memory policy.
+5. Run representative delivery/gameplay load tests and tune the implemented semantic lane weights, TTL, logical ceilings, and oldest-pressure policy.
 6. Harden WebSocket origin checks and inbound message validation.
-7. Add structured logging and baseline metrics.
+7. Export the existing fixed-cardinality debug evidence into structured production metrics and logging.
 8. Containerize the server and document deployment.
-9. Run a small local load test to measure tick duration, message rate, and correction behavior.
-10. Introduce zone ownership or partitioning only after the single-process ceiling is measured.
+9. Measure tick duration, message rate, correction behavior, transient aggregate allocation, and global-pressure frequency.
+10. Introduce interest management, zone ownership, or partitioning only after the single-process ceiling is measured.
 11. Expand the magic/content systems with tests and tooling rather than hand-editing every behavior.
 
 ## Production Readiness Definition

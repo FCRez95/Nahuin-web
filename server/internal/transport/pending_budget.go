@@ -37,30 +37,6 @@ type deliveryReservation struct {
 	released       bool
 }
 
-type frameReservation = deliveryReservation
-type reservedFrame = outboundFrame
-
-func (c *Client) reserveFreshFrame(
-	payload []byte,
-	admittedAt time.Time,
-) (reservedFrame, error) {
-	reservation, err := c.reserveDelivery(
-		deliveryOrdered,
-		1,
-		len(payload),
-		admittedAt,
-	)
-	if err != nil {
-		return reservedFrame{}, err
-	}
-	return reservedFrame{
-		payload:     payload,
-		admittedAt:  admittedAt,
-		enqueuedAt:  admittedAt,
-		reservation: reservation,
-	}, nil
-}
-
 func (c *Client) reserveDelivery(
 	class deliveryClass,
 	entries int,
@@ -271,12 +247,6 @@ func (r *deliveryReservation) Release() {
 			)
 		}
 		budget.global.release(r.class, r.entries, r.logicalBytes)
-	}
-}
-
-func releaseReservedFrame(frame reservedFrame) {
-	if frame.reservation != nil {
-		frame.reservation.Release()
 	}
 }
 

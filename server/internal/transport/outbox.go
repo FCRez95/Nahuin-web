@@ -39,7 +39,7 @@ type outboundFrame struct {
 	payload     []byte
 	admittedAt  time.Time
 	enqueuedAt  time.Time
-	reservation *frameReservation
+	reservation *deliveryReservation
 	projection  preparedProjection
 
 	class        deliveryClass
@@ -225,7 +225,7 @@ func (o *outbox) signalLocked() {
 // The caller must hold o.mu.
 func (o *outbox) clearLocked() {
 	for index := range o.slots {
-		releaseReservedFrame(o.slots[index])
+		o.slots[index].reservation.Release()
 	}
 	clear(o.slots)
 	for key, candidate := range o.latest {
@@ -284,12 +284,6 @@ func (o *outbox) TryEnqueue(payload []byte) error {
 		enqueuedAt: now,
 		class:      deliveryOrdered,
 	})
-}
-
-func (o *outbox) TryEnqueueReserved(frame reservedFrame) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.tryEnqueueFrameLocked(frame)
 }
 
 func (o *outbox) tryEnqueueFrameLocked(frame outboundFrame) error {

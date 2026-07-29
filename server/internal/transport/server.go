@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -321,48 +320,6 @@ func (s *Server) EnqueueJSON(client *Client, message any) error {
 	if err != nil {
 		s.terminalizeDeliveryAdmission(client, err)
 	}
-	return err
-}
-
-func (s *Server) enqueueEncoded(client *Client, payload []byte) error {
-	s.deliveryMetrics.recordEnqueueAttempt()
-
-	if client == nil {
-		err := ErrClientDeliveryNotInitialized
-		s.deliveryMetrics.recordEnqueueResult(err)
-		return err
-	}
-
-	client.deliveryMu.Lock()
-	outbox := client.outbox
-	client.deliveryMu.Unlock()
-	if outbox == nil {
-		err := ErrClientDeliveryNotInitialized
-		s.deliveryMetrics.recordEnqueueResult(err)
-		return err
-	}
-
-	frame, err := client.reserveFreshFrame(payload, time.Now())
-	if err != nil {
-		terminalErr := errors.Join(ErrOutboxAborted, err)
-		client.AbortDelivery(
-			terminalErr,
-			websocket.StatusPolicyViolation,
-			clientTooSlowCloseReason,
-		)
-		s.stopClientReader(client)
-		s.invalidateClientRoute(client)
-		s.deliveryMetrics.recordEnqueueResult(terminalErr)
-		return terminalErr
-	}
-
-	err = outbox.TryEnqueueReserved(frame)
-	if err != nil {
-		releaseReservedFrame(frame)
-		s.stopClientReader(client)
-		s.invalidateClientRoute(client)
-	}
-	s.deliveryMetrics.recordEnqueueResult(err)
 	return err
 }
 
