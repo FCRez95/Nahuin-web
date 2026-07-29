@@ -105,4 +105,22 @@ describe("GameScene authoritative application seams", () => {
     expect(() => scene.applyPublicPlayerState({ ...other, zoneId: "other" })).toThrow();
     expect(() => scene.removeAuthoritativeMonster("monster", "other")).toThrow();
   });
+
+  it("applies only the explicit local position correction", () => {
+    const scene = new GameScene();
+    scene.establishAuthoritativeBaseline(self, [], []);
+    scene.applyPlayerCorrection({
+      type: "player_position_correction",
+      payload: {
+        playerId: "self",
+        x: 9,
+        y: 8,
+        reason: "movement_too_fast"
+      }
+    });
+    expect(scene.authoritativePlayerState()).toEqual({
+      ...self,
+      position: { x: 9, y: 8 }
+    });
+  });
 });

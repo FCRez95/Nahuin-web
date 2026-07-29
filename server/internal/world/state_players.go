@@ -37,6 +37,8 @@ type PlayerPositionUpdateResult struct {
 	Accepted              bool
 	CorrectedPosition     Position
 	Reason                string
+	Player                RuntimePlayer
+	RealtimeFacts         PlayerRealtimeFacts
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
 	SkillLevelChange      *character.SkillLevelChange
@@ -316,6 +318,8 @@ func (s *State) UpdatePlayerPosition(
 
 	result.Accepted = true
 	result.CorrectedPosition = position
+	result.Player = copyRuntimePlayer(player)
+	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, now)
 	result.QuestApplications = applications
 	result.QuestProgressionError = progressionError
 	result.SkillLevelChange = skillLevelChange

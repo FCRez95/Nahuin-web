@@ -47,15 +47,25 @@ func TestQuestJournalUsesStaticOrderAndStaysPrivate(t *testing.T) {
 	if quest.Requirements[0].RequirementID != "speak_with_crys" || quest.Requirements[0].CurrentCount != 0 || quest.Requirements[1].CurrentCount != 1 {
 		t.Fatalf("unexpected requirement join: %+v", quest.Requirements)
 	}
-	player := &world.RuntimePlayer{PlayerID: "player-1", Quests: []character.QuestProgress{progress}}
-	snapshot, err := BuildWorldSnapshot(registry, "rookguard_zone2", nil, nil, nil, player, []world.RuntimePlayer{{PlayerID: "other", Quests: []character.QuestProgress{progress}}})
+	player := world.RuntimePlayer{
+		PlayerID: "player-1",
+		ZoneID:   world.ZoneRookGuard2,
+		Stats:    character.NewBasePlayerStats(),
+		Quests:   []character.QuestProgress{progress},
+	}
+	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
+	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &facts, []world.RuntimePlayer{{
+		PlayerID: "other",
+		ZoneID:   world.ZoneRookGuard2,
+		Quests:   []character.QuestProgress{progress},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snapshot.Payload.Quests.ActiveQuests) != 1 {
 		t.Fatal("self journal missing")
 	}
-	encoded, _ := json.Marshal(PlayerToSnapshot(registry.Items(), *player))
+	encoded, _ := json.Marshal(SelfPlayerToSnapshot(facts))
 	if string(encoded) == "" || json.Valid(encoded) == false {
 		t.Fatal("invalid player snapshot")
 	}
@@ -87,7 +97,8 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	registry := testContentRegistry(t)
 	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 6}, BodyRadius: 0.35}
 	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 31}, BodyRadius: 0.35}
-	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, nil, nil)
+	owner := testSnapshotOwner(registry, world.ZoneRookGuard2)
+	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, owner, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +113,7 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 30, Y: 31}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
 		t.Fatalf("unexpected Crys snapshot: %+v", crysSnapshot)
 	}
-	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, nil, nil)
+	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, testSnapshotOwner(registry, world.ZoneRookGuard1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,12 +136,67 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 		t.Fatalf("empty loot containers must serialize as []: %s", encoded)
 	}
 
-	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, nil, nil); err == nil {
+	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, owner, nil); err == nil {
 		t.Fatal("a collision-active NPC without content must fail snapshot projection")
 	}
-	otherZone, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, []world.RuntimeNPC{crystal}, nil, nil, nil)
-	if err != nil || len(otherZone.Payload.NPCs) != 0 {
-		t.Fatalf("snapshot builder must filter NPCs from another zone: %+v err=%v", otherZone.Payload.NPCs, err)
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard1,
+		nil,
+		[]world.RuntimeNPC{crystal},
+		nil,
+		testSnapshotOwner(registry, world.ZoneRookGuard1),
+		nil,
+	); err == nil {
+		t.Fatal("snapshot builder accepted an NPC from another zone")
+	}
+}
+
+func TestWorldSnapshotRequiresOwnerAndRejectsCrossZoneProjections(t *testing.T) {
+	registry := testContentRegistry(t)
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted a missing owner")
+	}
+
+	owner := testSnapshotOwner(registry, world.ZoneRookGuard2)
+	otherZonePlayer := world.RuntimePlayer{
+		PlayerID: "other",
+		ZoneID:   world.ZoneRookGuard1,
+	}
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		nil,
+		nil,
+		owner,
+		[]world.RuntimePlayer{otherZonePlayer},
+	); err == nil {
+		t.Fatal("snapshot accepted a public player from another zone")
+	}
+
+	otherZoneMonster := world.RuntimeMonster{
+		MonsterID: "monster",
+		ZoneID:    world.ZoneRookGuard1,
+	}
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		[]world.RuntimeMonster{otherZoneMonster},
+		nil,
+		nil,
+		owner,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted a monster from another zone")
 	}
 }
 
@@ -157,7 +223,7 @@ func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
 		nil,
 		nil,
 		loot,
-		nil,
+		testSnapshotOwner(registry, world.ZoneRookGuard2),
 		nil,
 	)
 	if err != nil {
@@ -184,7 +250,7 @@ func TestWorldSnapshotIncludesDetachedZoneLoot(t *testing.T) {
 		nil,
 		nil,
 		otherZone,
-		nil,
+		testSnapshotOwner(registry, world.ZoneRookGuard2),
 		nil,
 	); err == nil {
 		t.Fatal("snapshot accepted loot from another zone")
@@ -272,15 +338,16 @@ func TestCoinsRemainPrivateFromSharedPlayerMessages(t *testing.T) {
 	}
 	other := player
 	other.PlayerID = "other"
-	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &player, []world.RuntimePlayer{other})
+	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
+	worldSnapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, nil, nil, &facts, []world.RuntimePlayer{other})
 	if err != nil {
 		t.Fatal(err)
 	}
 	messages := []any{
-		PlayerToSnapshot(registry.Items(), player),
+		SelfPlayerToSnapshot(facts),
 		worldSnapshot,
-		BuildPlayerJoinedMessage(registry.Items(), &player),
-		BuildPlayerMovedMessage(registry.Items(), player),
+		BuildPlayerJoinedMessage(&player),
+		BuildPlayerStateMessage(player),
 	}
 	for _, message := range messages {
 		encoded, err := json.Marshal(message)
@@ -356,4 +423,21 @@ func testContentRegistry(t *testing.T) *content.Registry {
 		t.Fatal(err)
 	}
 	return registry
+}
+
+func testSnapshotOwner(
+	registry *content.Registry,
+	zoneID string,
+) *world.PlayerRealtimeFacts {
+	player := world.RuntimePlayer{
+		PlayerID:       "snapshot-owner",
+		Name:           "Owner",
+		ZoneID:         zoneID,
+		CharacterLevel: character.Progress{Level: 1},
+		Stats:          character.NewBasePlayerStats(),
+		CurrentHP:      100,
+		CurrentMana:    100,
+	}
+	facts := world.PlayerRealtimeFactsAt(player, registry.Items(), 1)
+	return &facts
 }

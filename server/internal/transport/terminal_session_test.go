@@ -273,8 +273,7 @@ func TestPersistencePendingReentryUsesFreshDisposableSessions(t *testing.T) {
 			identityC.routeGeneration,
 		)
 	}
-	if snapshotC.Payload.Player == nil ||
-		snapshotC.Payload.Player.Position != mutatedPosition ||
+	if snapshotC.Payload.Player.Position != mutatedPosition ||
 		len(snapshotC.Payload.LootContainers) != 1 ||
 		snapshotC.Payload.LootContainers[0].ContainerID != loot.ContainerID {
 		t.Fatalf("connection C snapshot was incomplete: %+v", snapshotC.Payload)

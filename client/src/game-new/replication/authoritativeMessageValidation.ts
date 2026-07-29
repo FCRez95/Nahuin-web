@@ -1,7 +1,9 @@
 import type {
   AuthoritativeMonsterState,
   LootContainerPayload,
+  NPCSnapshot,
   PublicPlayerState,
+  QuestJournalSummary,
   SelfPlayerEffect,
   SelfPlayerSnapshot,
   SelfPlayerState,
@@ -18,13 +20,18 @@ export type NormalizedWorldSnapshotPayload = {
   player: SelfPlayerSnapshot;
   players: PublicPlayerState[];
   monsters: AuthoritativeMonsterState[];
-  npcs: unknown[];
+  npcs: NPCSnapshot[];
   lootContainers: LootContainerPayload[];
-  quests: unknown;
+  quests: QuestJournalSummary;
 };
 
 export type MonsterRemoval = {
   monsterId: string;
+  zoneId: string;
+};
+
+export type PlayerRemoval = {
+  playerId: string;
   zoneId: string;
 };
 
@@ -128,6 +135,21 @@ export function validateMonsterRemoval(
   return {
     monsterId: identifier(value.monsterId, "monster removal monsterId"),
     zoneId: exactZone(value.zoneId, context.zoneId, "monster removal")
+  };
+}
+
+export function validatePlayerRemoval(
+  payload: unknown,
+  context: ActiveWorldContext
+): PlayerRemoval {
+  const value = record(payload, "player removal");
+  const playerId = identifier(value.playerId, "player removal playerId");
+  if (playerId === context.playerId) {
+    fail("player removal cannot remove the local player");
+  }
+  return {
+    playerId,
+    zoneId: exactZone(value.zoneId, context.zoneId, "player removal")
   };
 }
 
@@ -300,7 +322,7 @@ function validateMonsterState(
   };
 }
 
-function validateNPCs(payload: unknown, expectedZoneId: string) {
+function validateNPCs(payload: unknown, expectedZoneId: string): NPCSnapshot[] {
   const npcs = array(payload, "world snapshot NPCs");
   const ids: string[] = [];
   for (const entry of npcs) {
@@ -314,10 +336,10 @@ function validateNPCs(payload: unknown, expectedZoneId: string) {
     identifier(npc.visualId, "NPC visualId");
   }
   assertUnique(ids, "world snapshot NPC");
-  return npcs;
+  return npcs as NPCSnapshot[];
 }
 
-function validateQuestJournal(payload: unknown) {
+function validateQuestJournal(payload: unknown): asserts payload is QuestJournalSummary {
   const journal = record(payload, "quest journal");
   array(journal.activeQuests, "active quests");
   array(journal.questHistory, "quest history");

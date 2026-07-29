@@ -1,14 +1,20 @@
 import { Container, Graphics, Text } from "pixi.js";
 import { INTERPOLATION_DURATION, PLAYER_RADIUS, TILE_SIZE } from "../constants";
-import type { GameplayMap, PlayerSnapshot, Vec2 } from "../../shared/types";
+import type {
+  GameplayMap,
+  LocalPlayerState,
+  PublicPlayerState,
+  Vec2
+} from "../../shared/types";
 import { setDisplayPosition } from "../map/coordinates";
 
 export type PlayerViewRole = "local" | "remote";
+export type PlayerRenderState = LocalPlayerState | PublicPlayerState;
 
 export type PlayerView = {
   container: Container;
   label: Text;
-  snapshot: PlayerSnapshot;
+  snapshot: PlayerRenderState;
   startPosition: Vec2;
   targetPosition: Vec2;
   interpolationTimer: number;
@@ -18,7 +24,7 @@ export type PlayerView = {
 export function createPlayerView(
   entityLayer: Container,
   map: GameplayMap,
-  player: PlayerSnapshot,
+  player: PlayerRenderState,
   role: PlayerViewRole
 ): PlayerView {
   const container = new Container();
@@ -28,7 +34,7 @@ export function createPlayerView(
     .stroke({ color: role === "local" ? 0x042f2e : 0x172554, width: 3 });
 
   const label = createLabel(
-    `${player.name} L${player.characterLevel.level}`,
+    `${player.name} L${player.level}`,
     role === "local" ? "#e0f2fe" : "#dbeafe"
   );
   label.visible = role !== "local";
@@ -52,16 +58,26 @@ export function createPlayerView(
 export function updatePlayerViewForSnapshot(
   view: PlayerView,
   map: GameplayMap,
-  snapshot: PlayerSnapshot
+  snapshot: PlayerRenderState
 ) {
   view.snapshot = snapshot;
   if (view.label.visible) {
-    view.label.text = `${snapshot.name} L${snapshot.characterLevel.level}`;
+    view.label.text = `${snapshot.name} L${snapshot.level}`;
   }
   view.startPosition = currentPlayerWorldPosition(map, view);
   view.targetPosition = { ...snapshot.position };
   view.interpolationTimer = 0;
   view.isInterpolating = distance(view.startPosition, view.targetPosition) > 0.001;
+}
+
+export function updatePlayerViewMetadata(
+  view: PlayerView,
+  snapshot: PlayerRenderState
+) {
+  view.snapshot = snapshot;
+  if (view.label.visible) {
+    view.label.text = `${snapshot.name} L${snapshot.level}`;
+  }
 }
 
 export function updatePlayerInterpolation(
@@ -96,8 +112,9 @@ export function setPlayerViewPosition(view: PlayerView, map: GameplayMap, positi
 }
 
 export function setPlayerViewVitals(view: PlayerView, currentHp: number, maxHp: number) {
-  view.snapshot.currentHp = currentHp;
-  view.snapshot.stats.maxHp = maxHp;
+  if ("alive" in view.snapshot) {
+    view.snapshot.alive = currentHp > 0 && maxHp > 0;
+  }
 }
 
 export function removePlayerView(view: PlayerView) {

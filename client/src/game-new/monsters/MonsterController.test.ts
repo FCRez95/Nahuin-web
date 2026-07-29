@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Container } from "pixi.js";
-import type { GameplayMap, MonsterSnapshot } from "../../shared/types";
+import type {
+  AuthoritativeMonsterState,
+  GameplayMap
+} from "../../shared/types";
 import { MonsterController } from "./MonsterController";
 import type { MonsterView } from "./monsterViews";
 
@@ -20,16 +23,16 @@ vi.mock("./monsterViews", () => ({
   updateMonsterViewForSnapshot: monsterViewMocks.update
 }));
 
-describe("MonsterController.applySnapshots", () => {
+describe("MonsterController.applyUpserts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     monsterViewMocks.create.mockImplementation(
-      (_layer: Container, _map: GameplayMap, snapshot: MonsterSnapshot) =>
+      (_layer: Container, _map: GameplayMap, snapshot: AuthoritativeMonsterState) =>
         monsterView(snapshot)
     );
   });
 
-  it("removes server views omitted from the complete roster and preserves local views", () => {
+  it("does not infer deletion from omission", () => {
     const omitted = monsterView(monsterSnapshot("omitted"));
     const local = monsterView(monsterSnapshot("local"));
     const monsters = new Map<string, MonsterView>([
@@ -38,11 +41,10 @@ describe("MonsterController.applySnapshots", () => {
     ]);
     const controller = monsterController(monsters);
 
-    controller.applySnapshots([], new Set(["local"]));
+    controller.applyUpserts([]);
 
-    expect([...monsters.keys()]).toEqual(["local"]);
-    expect(monsterViewMocks.remove).toHaveBeenCalledTimes(1);
-    expect(monsterViewMocks.remove).toHaveBeenCalledWith(omitted);
+    expect([...monsters.keys()]).toEqual(["omitted", "local"]);
+    expect(monsterViewMocks.remove).not.toHaveBeenCalled();
   });
 
   it("creates incoming live views and updates existing live views", () => {
@@ -52,7 +54,7 @@ describe("MonsterController.applySnapshots", () => {
     const updated = monsterSnapshot("existing", { x: 2, y: 3 });
     const created = monsterSnapshot("created", { x: 4, y: 5 });
 
-    controller.applySnapshots([updated, created]);
+    controller.applyUpserts([updated, created]);
 
     expect(monsterViewMocks.update).toHaveBeenCalledWith(existing, gameplayMap, updated);
     expect(monsterViewMocks.create).toHaveBeenCalledWith(entityLayer, gameplayMap, created);
@@ -64,7 +66,7 @@ describe("MonsterController.applySnapshots", () => {
     const monsters = new Map<string, MonsterView>([["dead", dead]]);
     const controller = monsterController(monsters);
 
-    controller.applySnapshots([
+    controller.applyUpserts([
       {
         ...monsterSnapshot("dead"),
         currentHp: 0,
@@ -96,10 +98,14 @@ function monsterController(monsters: Map<string, MonsterView>) {
   });
 }
 
-function monsterSnapshot(monsterId: string, position = { x: 1, y: 1 }): MonsterSnapshot {
+function monsterSnapshot(
+  monsterId: string,
+  position = { x: 1, y: 1 }
+): AuthoritativeMonsterState {
   return {
     monsterId,
     monsterType: "slime",
+    zoneId: "test",
     position,
     currentHp: 10,
     maxHp: 10,
@@ -108,6 +114,6 @@ function monsterSnapshot(monsterId: string, position = { x: 1, y: 1 }): MonsterS
   };
 }
 
-function monsterView(snapshot: MonsterSnapshot) {
+function monsterView(snapshot: AuthoritativeMonsterState) {
   return { snapshot } as MonsterView;
 }

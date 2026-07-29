@@ -5,6 +5,7 @@ import {
   validateMonsterRemoval,
   validateMonsterStates,
   validatePlayerCorrection,
+  validatePlayerRemoval,
   validatePublicPlayerState,
   validateSelfPlayerState,
   validateWorldSnapshot
@@ -93,6 +94,10 @@ describe("authoritative message validation", () => {
       { playerId: "self", x: 1, y: 2, reason: "blocked" },
       context
     )).toEqual({ playerId: "self", x: 1, y: 2, reason: "blocked" });
+    expect(validatePlayerRemoval(
+      { playerId: "other", zoneId: "zone" },
+      context
+    )).toEqual({ playerId: "other", zoneId: "zone" });
   });
 
   it("validates a complete baseline before returning it", () => {

@@ -138,7 +138,7 @@ export class BattleController {
     if (localPlayer?.playerId === payload.playerId) {
       const updatedPlayer = this.options.scene.updatePlayerVitals(
         payload.playerCurrentHp ?? localPlayer.currentHp,
-        payload.playerMaxHp ?? localPlayer.stats.maxHp
+        payload.playerMaxHp ?? localPlayer.maxHp
       );
       if (!updatedPlayer) {
         return;

@@ -1,5 +1,5 @@
 import type { Container } from "pixi.js";
-import type { GameplayMap, MonsterSnapshot } from "../../shared/types";
+import type { AuthoritativeMonsterState, GameplayMap } from "../../shared/types";
 import {
   createMonsterView,
   isDeadMonster,
@@ -22,23 +22,7 @@ export class MonsterController {
     this.options.monsters = monsters;
   }
 
-  applySnapshots(
-    snapshots: MonsterSnapshot[],
-    preservedMonsterIds: ReadonlySet<string> = new Set()
-  ) {
-    const liveIncomingIds = new Set(
-      snapshots
-        .filter((snapshot) => !isDeadMonster(snapshot))
-        .map((snapshot) => snapshot.monsterId)
-    );
-    for (const [monsterId, monster] of this.options.monsters) {
-      if (liveIncomingIds.has(monsterId) || preservedMonsterIds.has(monsterId)) {
-        continue;
-      }
-      removeMonsterView(monster);
-      this.options.monsters.delete(monsterId);
-    }
-
+  applyUpserts(snapshots: AuthoritativeMonsterState[]) {
     for (const snapshot of snapshots) {
       const monster = this.options.monsters.get(snapshot.monsterId);
 
@@ -60,6 +44,16 @@ export class MonsterController {
 
       updateMonsterViewForSnapshot(monster, this.options.map, snapshot);
     }
+  }
+
+  remove(monsterId: string) {
+    const monster = this.options.monsters.get(monsterId);
+    if (!monster) {
+      return false;
+    }
+    removeMonsterView(monster);
+    this.options.monsters.delete(monsterId);
+    return true;
   }
 
   tick(deltaSeconds: number) {

@@ -1,14 +1,18 @@
 package world
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 type ZoneSnapshotCopies struct {
-	ZoneID         string
-	Player         *RuntimePlayer
-	Players        []RuntimePlayer
-	Monsters       []RuntimeMonster
-	NPCs           []RuntimeNPC
-	LootContainers []LootContainer
+	ZoneID          string
+	ProjectedAtUnix int64
+	Player          *RuntimePlayer
+	Players         []RuntimePlayer
+	Monsters        []RuntimeMonster
+	NPCs            []RuntimeNPC
+	LootContainers  []LootContainer
 }
 
 func (s *State) SnapshotCopiesInZone(
@@ -20,11 +24,12 @@ func (s *State) SnapshotCopiesInZone(
 	defer s.mu.RUnlock()
 
 	snapshot := ZoneSnapshotCopies{
-		ZoneID:         zoneID,
-		Players:        make([]RuntimePlayer, 0),
-		Monsters:       make([]RuntimeMonster, 0),
-		NPCs:           copyNPCsSorted(s.NPCs, zoneID),
-		LootContainers: make([]LootContainer, 0),
+		ZoneID:          zoneID,
+		ProjectedAtUnix: time.Now().UnixMilli(),
+		Players:         make([]RuntimePlayer, 0),
+		Monsters:        make([]RuntimeMonster, 0),
+		NPCs:            copyNPCsSorted(s.NPCs, zoneID),
+		LootContainers:  make([]LootContainer, 0),
 	}
 
 	for _, player := range s.Players {

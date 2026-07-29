@@ -1,10 +1,11 @@
 import type {
   InformationDialogue,
   LootContainerPayload,
-  MonsterSnapshot,
+  LocalMonsterRenderState,
+  AuthoritativeMonsterState,
   MonsterStatusEffect,
   PlayerStatusEffect,
-  PlayerSnapshot,
+  LocalPlayerState,
   SpellCreatedMessage
 } from "../../shared/types";
 import {
@@ -46,13 +47,13 @@ export class GameShell {
   private manaValueEl?: HTMLElement;
   private playerEffectsEl?: HTMLElement;
   private playerEffectRefreshTimer?: number;
-  private playerSnapshot?: PlayerSnapshot;
+  private playerSnapshot?: LocalPlayerState;
   private selectedTargetEl?: HTMLElement;
   private targetHpFillEl?: HTMLElement;
   private targetHpValueEl?: HTMLElement;
   private targetEffectsEl?: HTMLElement;
   private targetEffectRefreshTimer?: number;
-  private selectedTargetSnapshot?: MonsterSnapshot;
+  private selectedTargetSnapshot?: AuthoritativeMonsterState | LocalMonsterRenderState;
   private lootModal?: LootModal;
   private characterModal?: CharacterModal;
   private magicPanel?: MagicPanel;
@@ -179,7 +180,7 @@ export class GameShell {
     this.renderStatus();
   }
 
-  setPlayer(player: PlayerSnapshot | undefined) {
+  setPlayer(player: LocalPlayerState | undefined) {
     if (!this.playerVitalsEl) {
       return;
     }
@@ -194,14 +195,16 @@ export class GameShell {
     this.playerSnapshot = player;
     this.playerVitalsEl.hidden = false;
     if (this.playerNameEl) {
-      this.playerNameEl.textContent = `${player.name} - Lvl ${player.characterLevel.level}`;
+      this.playerNameEl.textContent = `${player.name} - Lvl ${player.level}`;
     }
-    this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.stats.maxHp);
-    this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.stats.maxMana);
+    this.updateResource(this.hpFillEl, this.hpValueEl, player.currentHp, player.maxHp);
+    this.updateResource(this.manaFillEl, this.manaValueEl, player.currentMana, player.maxMana);
     this.renderPlayerEffects(player);
   }
 
-  setSelectedTarget(monster: MonsterSnapshot | undefined) {
+  setSelectedTarget(
+    monster: AuthoritativeMonsterState | LocalMonsterRenderState | undefined
+  ) {
     if (!this.selectedTargetEl) {
       return;
     }
@@ -316,7 +319,7 @@ export class GameShell {
     this.options.root.className = "";
   }
 
-  private renderPlayerEffects(player: PlayerSnapshot) {
+  private renderPlayerEffects(player: LocalPlayerState) {
     if (!this.playerEffectsEl) {
       return;
     }
@@ -363,7 +366,9 @@ export class GameShell {
     this.playerEffectRefreshTimer = undefined;
   }
 
-  private renderTargetEffects(monster: MonsterSnapshot) {
+  private renderTargetEffects(
+    monster: AuthoritativeMonsterState | LocalMonsterRenderState
+  ) {
     if (!this.targetEffectsEl) {
       return;
     }

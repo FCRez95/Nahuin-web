@@ -1,5 +1,5 @@
 import { MONSTER_RADIUS, PLAYER_RADIUS } from "../constants";
-import type { GameplayMap, PlayerSnapshot, Vec2 } from "../../shared/types";
+import type { GameplayMap, LocalPlayerState, Vec2 } from "../../shared/types";
 import {
   distance,
   isWalkablePosition,
@@ -10,7 +10,7 @@ import type { MonsterView } from "../monsters/monsterViews";
 import type { NPCView } from "../npcs/NPCSceneController";
 
 export type PlayerMovementContext = {
-  player: PlayerSnapshot;
+  player: LocalPlayerState;
   input: Vec2;
   deltaSeconds: number;
   map: GameplayMap;
@@ -52,7 +52,7 @@ export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undef
   }
 
   for (const otherPlayer of players.values()) {
-    if (otherPlayer.snapshot.currentHp <= 0) {
+    if ("alive" in otherPlayer.snapshot && !otherPlayer.snapshot.alive) {
       continue;
     }
 
@@ -87,19 +87,13 @@ export function nextPlayerPosition(context: PlayerMovementContext): Vec2 | undef
   return position;
 }
 
-export function finalMovementSpeed(player: PlayerSnapshot) {
-  const levelBonus = Math.max(player.characterLevel.level - 1, 0);
-  const levelMovementBonus = Math.min(levelBonus * 0.02, 1.5);
-  const levelAdjustedMovementSpeed = player.stats.baseMovementSpeed + levelMovementBonus;
-  const runningLevel = player.stats.skills?.running?.level ?? 0;
-  const runningSpeedBonus = Math.min(runningLevel * 0.02, 1.5);
+export function finalMovementSpeed(player: LocalPlayerState) {
   const buffMovementSpeedPercent = activePlayerBuffMovementSpeedPercent(player);
-  return levelAdjustedMovementSpeed *
-    (1 + runningSpeedBonus) *
+  return player.movementSpeedBasis *
     (1 + buffMovementSpeedPercent / 100);
 }
 
-function activePlayerBuffMovementSpeedPercent(player: PlayerSnapshot) {
+function activePlayerBuffMovementSpeedPercent(player: LocalPlayerState) {
   const now = Date.now();
   return (player.activeEffects ?? []).reduce((total, effect) => {
     if (effect.effectType !== "buff") {

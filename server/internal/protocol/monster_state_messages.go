@@ -19,15 +19,6 @@ type AuthoritativeMonsterState struct {
 	ActiveEffects []VisibleMonsterEffect `json:"activeEffects"`
 }
 
-type AuthoritativeMonsterStatePayload struct {
-	Monsters []AuthoritativeMonsterState `json:"monsters"`
-}
-
-type AuthoritativeMonsterStateMessage struct {
-	Type    string                           `json:"type"`
-	Payload AuthoritativeMonsterStatePayload `json:"payload"`
-}
-
 type MonsterRemovedPayload struct {
 	MonsterID string `json:"monsterId"`
 	ZoneID    string `json:"zoneId"`
@@ -62,14 +53,14 @@ func MonsterToAuthoritativeState(monster world.RuntimeMonster) AuthoritativeMons
 
 func BuildAuthoritativeMonsterStateMessage(
 	monsters []world.RuntimeMonster,
-) AuthoritativeMonsterStateMessage {
+) MonsterStateMessage {
 	states := make([]AuthoritativeMonsterState, 0, len(monsters))
 	for _, monster := range monsters {
 		states = append(states, MonsterToAuthoritativeState(monster))
 	}
-	return AuthoritativeMonsterStateMessage{
+	return MonsterStateMessage{
 		Type: "monster_state",
-		Payload: AuthoritativeMonsterStatePayload{
+		Payload: MonsterStatePayload{
 			Monsters: states,
 		},
 	}

@@ -202,9 +202,9 @@ export type WorldSnapshotMessage = {
   type: "world_snapshot";
   payload: {
     zoneId: string;
-    player?: PlayerSnapshot;
-    players: PlayerSnapshot[];
-    monsters: MonsterSnapshot[];
+    player: SelfPlayerSnapshot;
+    players: PublicPlayerState[];
+    monsters: AuthoritativeMonsterState[];
     npcs: NPCSnapshot[];
     lootContainers: LootContainerPayload[];
     quests: QuestJournalSummary;
@@ -214,18 +214,31 @@ export type WorldSnapshotMessage = {
 export type MonsterStateMessage = {
   type: "monster_state";
   payload: {
-    monsters: MonsterSnapshot[];
+    monsters: AuthoritativeMonsterState[];
   };
+};
+
+export type MonsterRemovedMessage = {
+  type: "monster_removed";
+  payload: {
+    monsterId: string;
+    zoneId: string;
+  };
+};
+
+export type SelfPlayerStateMessage = {
+  type: "self_player_state";
+  payload: SelfPlayerState;
 };
 
 export type PlayerJoinedMessage = {
   type: "player_joined";
-  payload: PlayerSnapshot;
+  payload: PublicPlayerState;
 };
 
-export type PlayerMovedMessage = {
-  type: "player_moved";
-  payload: PlayerSnapshot;
+export type PublicPlayerStateMessage = {
+  type: "player_state";
+  payload: PublicPlayerState;
 };
 
 export type PlayerLeftMessage = {
@@ -747,7 +760,6 @@ export type NPCActionFailedMessage = {
 export type LootContainerPayload = {
   containerId: string;
   zoneId: string;
-  sourceMonsterId: string;
   position: Vec2;
   items: LootItem[];
 };
@@ -763,6 +775,7 @@ export type LootContainerRemovedMessage = {
   type: "loot_container_removed";
   payload: {
     containerId: string;
+    zoneId: string;
   };
 };
 
@@ -819,8 +832,10 @@ export type RookGuardStageTransitionFailedMessage = {
 export type ServerMessage =
   | WorldSnapshotMessage
   | MonsterStateMessage
+  | MonsterRemovedMessage
+  | SelfPlayerStateMessage
   | PlayerJoinedMessage
-  | PlayerMovedMessage
+  | PublicPlayerStateMessage
   | PlayerLeftMessage
   | AttackResultMessage
   | MonsterAttackResultMessage

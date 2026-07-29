@@ -352,11 +352,29 @@ func overlapsLivingMonster(zoneID string, position Position, monsters map[string
 	return false
 }
 
+type MonsterLairRemoval struct {
+	MonsterID string
+	ZoneID    string
+}
+
+type MonsterLairUpdateResult struct {
+	Changed  bool
+	Upserts  []RuntimeMonster
+	Removals []MonsterLairRemoval
+}
+
 func (s *State) UpdateMonsterLairs(now time.Time) bool {
+	return s.UpdateMonsterLairsWithChanges(now).Changed
+}
+
+func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	changed := false
+	result := MonsterLairUpdateResult{
+		Upserts:  []RuntimeMonster{},
+		Removals: []MonsterLairRemoval{},
+	}
 	for _, lairID := range sortedMonsterLairIDs(s.MonsterLairs) {
 		lair := s.MonsterLairs[lairID]
 		if lair == nil {
@@ -373,18 +391,26 @@ func (s *State) UpdateMonsterLairs(now time.Time) bool {
 				}
 				if exists && monster != nil {
 					delete(s.Monsters, slot.MonsterID)
+					result.Removals = append(result.Removals, MonsterLairRemoval{
+						MonsterID: slot.MonsterID,
+						ZoneID:    lair.ZoneID,
+					})
 					for _, player := range s.Players {
 						if player != nil && player.SelectedTargetID == slot.MonsterID {
 							player.SelectedTargetID = ""
 						}
 					}
 					slot.RespawnAtUnixMilli = now.Add(slot.RespawnDelay).UnixMilli()
-					changed = true
+					result.Changed = true
 					continue
 				}
 				if exists {
 					delete(s.Monsters, slot.MonsterID)
-					changed = true
+					result.Removals = append(result.Removals, MonsterLairRemoval{
+						MonsterID: slot.MonsterID,
+						ZoneID:    lair.ZoneID,
+					})
+					result.Changed = true
 				}
 				if slot.RespawnAtUnixMilli == 0 {
 					slot.RespawnAtUnixMilli = now.Add(slot.RespawnDelay).UnixMilli()
@@ -403,12 +429,18 @@ func (s *State) UpdateMonsterLairs(now time.Time) bool {
 				respawned.RespawnSlotID = slot.SlotID
 				respawned.NextWanderUnix = now.UnixMilli() + wanderIntervalMs
 				s.Monsters[slot.MonsterID] = respawned
+				respawnedCopy := *respawned
+				respawnedCopy.ActiveEffects = append(
+					[]MonsterStatusEffect(nil),
+					respawned.ActiveEffects...,
+				)
+				result.Upserts = append(result.Upserts, respawnedCopy)
 				slot.RespawnAtUnixMilli = 0
-				changed = true
+				result.Changed = true
 			}
 		}
 	}
-	return changed
+	return result
 }
 
 func (s *State) MonsterLairCopies() []RuntimeMonsterLair {

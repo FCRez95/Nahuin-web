@@ -24,12 +24,13 @@ export function renderInitialSnapshot(
     monsters: new Map()
   };
 
-  if (snapshot.player) {
-    views.player = createPlayerView(entityLayer, map, snapshot.player, "local");
-  }
+  views.player = createPlayerView(entityLayer, map, {
+    ...snapshot.player,
+    position: { ...snapshot.player.position }
+  }, "local");
 
   for (const player of snapshot.players) {
-    if (snapshot.player && player.playerId === snapshot.player.playerId) {
+    if (player.playerId === snapshot.player.playerId) {
       continue;
     }
 

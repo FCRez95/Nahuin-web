@@ -12,6 +12,7 @@ import type {
   MerchantTradeFailedMessage,
   MerchantTradeSucceededMessage,
   MonsterAttackResultMessage,
+  MonsterRemovedMessage,
   MonsterStateMessage,
   NPCActionFailedMessage,
   NPCActionSucceededMessage,
@@ -21,12 +22,13 @@ import type {
   PlayerItemEffectAppliedMessage,
   PlayerJoinedMessage,
   PlayerLeftMessage,
-  PlayerMovedMessage,
+  PublicPlayerStateMessage,
   QuestAcceptedMessage,
   QuestAcceptFailedMessage,
   QuestCompletedMessage,
   QuestCompleteFailedMessage,
   SaveAndLeaveWorldFailedMessage,
+  SelfPlayerStateMessage,
   ServerMessage,
   SkillLevelUpMessage,
   SpellCreatedMessage,
@@ -39,7 +41,6 @@ import type { CharacterSummaryLoader } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
-import { validateLootSnapshot } from "./loot/lootSnapshot";
 import { MagicController } from "./magic/MagicController";
 import { MerchantController } from "./merchants/MerchantController";
 import {
@@ -57,10 +58,20 @@ import { NPCController } from "./npcs/NPCController";
 import { NPCActionController } from "./npcs/NPCActionController";
 import { PlayerController } from "./player/PlayerController";
 import { ProgressionController } from "./progression/ProgressionController";
-import { mergePlayerProgression } from "./progression/playerProgression";
-import { mergeLearnedSkill, mergeSkillLevel } from "./progression/skillProgression";
 import { QuestController } from "./quests/QuestController";
 import { GameScene } from "./scene/GameScene";
+import {
+  validateLootRemoval,
+  validateLootState,
+  validateMonsterRemoval,
+  validateMonsterStates,
+  validatePlayerCorrection,
+  validatePlayerRemoval,
+  validatePublicPlayerState,
+  validateSelfPlayerState,
+  validateWorldSnapshot,
+  type ActiveWorldContext
+} from "./replication/authoritativeMessageValidation";
 import { TargetController } from "./targeting/TargetController";
 import { RookGuardStageOneController } from "./tutorials/RookGuardStageOneController";
 import {
@@ -322,18 +333,24 @@ export class GameClient {
       case "player_item_effect_applied":
         this.applyPlayerItemEffect(message as PlayerItemEffectAppliedMessage);
         return;
+      case "self_player_state":
+        this.applySelfPlayerState(message as SelfPlayerStateMessage);
+        return;
       case "monster_state":
-        this.scene?.applyMonsterState(message as MonsterStateMessage);
+        this.applyMonsterState(message as MonsterStateMessage);
+        return;
+      case "monster_removed":
+        this.applyMonsterRemoved(message as MonsterRemovedMessage);
         this.targetController?.syncWithScene();
         return;
       case "player_joined":
-        this.scene?.applyPlayerJoined(message as PlayerJoinedMessage);
+        this.applyPublicPlayerState((message as PlayerJoinedMessage).payload);
         return;
-      case "player_moved":
-        this.scene?.applyPlayerMoved(message as PlayerMovedMessage);
+      case "player_state":
+        this.applyPublicPlayerState((message as PublicPlayerStateMessage).payload);
         return;
       case "player_left":
-        this.scene?.applyPlayerLeft(message as PlayerLeftMessage);
+        this.applyPlayerLeft(message as PlayerLeftMessage);
         return;
       case "attack_result":
         this.battleController?.applyAttackResult(message as AttackResultMessage);
@@ -352,14 +369,14 @@ export class GameClient {
         this.battleController?.applySpellResult(message as SpellResultMessage);
         return;
       case "player_position_correction":
-        this.playerController?.applyCorrection(message as PlayerCorrectionMessage);
+        this.applyPlayerCorrection(message as PlayerCorrectionMessage);
         return;
       case "loot_container_spawned":
       case "loot_container_updated":
-        this.lootController?.applyContainer(message as LootContainerMessage);
+        this.applyLootContainer(message as LootContainerMessage);
         return;
       case "loot_container_removed":
-        this.lootController?.removeContainer(message as LootContainerRemovedMessage);
+        this.applyLootRemoval(message as LootContainerRemovedMessage);
         return;
       case "character_level_up":
         this.applyCharacterLevelUp(message as CharacterLevelUpMessage);
@@ -487,6 +504,64 @@ export class GameClient {
     this.characterController?.applyItemActionSucceeded(message);
   }
 
+  private activeWorldContext(): ActiveWorldContext {
+    const player = this.scene?.authoritativePlayerState();
+    if (!player) {
+      throw new Error("Authoritative message arrived before the world baseline");
+    }
+    return { playerId: player.playerId, zoneId: player.zoneId };
+  }
+
+  private applySelfPlayerState(message: SelfPlayerStateMessage) {
+    const state = validateSelfPlayerState(message.payload, this.activeWorldContext());
+    const player = this.scene?.applySelfPlayerState(state);
+    this.shell?.setPlayer(player);
+    this.magicController?.syncWithPlayer();
+  }
+
+  private applyPublicPlayerState(payload: unknown) {
+    const state = validatePublicPlayerState(payload, this.activeWorldContext());
+    this.scene?.applyPublicPlayerState(state);
+  }
+
+  private applyPlayerLeft(message: PlayerLeftMessage) {
+    const removal = validatePlayerRemoval(message.payload, this.activeWorldContext());
+    this.scene?.applyPlayerLeft({ type: "player_left", payload: removal });
+  }
+
+  private applyMonsterState(message: MonsterStateMessage) {
+    const states = validateMonsterStates(message.payload, this.activeWorldContext());
+    this.scene?.applyMonsterUpserts(states);
+    this.targetController?.syncWithScene();
+  }
+
+  private applyMonsterRemoved(message: MonsterRemovedMessage) {
+    const removal = validateMonsterRemoval(message.payload, this.activeWorldContext());
+    this.scene?.removeAuthoritativeMonster(removal.monsterId, removal.zoneId);
+    this.targetController?.handleMonsterRemoved(removal.monsterId);
+  }
+
+  private applyPlayerCorrection(message: PlayerCorrectionMessage) {
+    const correction = validatePlayerCorrection(
+      message.payload,
+      this.activeWorldContext()
+    );
+    this.playerController?.applyCorrection({
+      type: "player_position_correction",
+      payload: correction
+    });
+  }
+
+  private applyLootContainer(message: LootContainerMessage) {
+    const payload = validateLootState(message.payload, this.activeWorldContext());
+    this.lootController?.applyContainer({ ...message, payload });
+  }
+
+  private applyLootRemoval(message: LootContainerRemovedMessage) {
+    const payload = validateLootRemoval(message.payload, this.activeWorldContext());
+    this.lootController?.removeContainer({ ...message, payload });
+  }
+
   private applyPlayerItemEffect(message: PlayerItemEffectAppliedMessage) {
     const updatedPlayer = this.scene?.updateRemotePlayerVitals(
       message.payload.playerId,
@@ -543,62 +618,49 @@ export class GameClient {
   private applyProgression(incoming: QuestCompletedMessage["payload"]["progression"]) {
     const current = this.scene?.playerSnapshot();
     if (!current) return;
-    const result = mergePlayerProgression(current, incoming);
-    if (!result.applied) return;
-    const updatedPlayer = this.scene?.applyPlayerSnapshot(result.player);
+    const leveledUp = incoming.characterLevel.level > current.level;
+    const updatedPlayer = this.scene?.applySelfPlayerState({
+      ...current,
+      level: incoming.characterLevel.level,
+      maxHp: incoming.maxHp,
+      maxMana: incoming.maxMana
+    });
     if (!updatedPlayer) return;
     this.shell?.setPlayer(updatedPlayer);
     this.magicController?.syncWithPlayer();
-    if (result.leveledUp) {
+    if (leveledUp) {
       this.progressionController?.applyCharacterLevelUp();
     }
   }
 
-  private applyLearnedSkill(learned: QuestCompletedMessage["payload"]["learnedSkill"]) {
-    const current = this.scene?.playerSnapshot();
-    if (!current) return;
-    this.applySkillSnapshot(mergeLearnedSkill(current, learned));
+  private applyLearnedSkill(_learned: QuestCompletedMessage["payload"]["learnedSkill"]) {
   }
 
-  private applySkillLevelUp(message: SkillLevelUpMessage) {
-    const current = this.scene?.playerSnapshot();
-    if (!current) return;
-    this.applySkillSnapshot(
-      mergeSkillLevel(current, message.payload.skillId, message.payload.level)
-    );
-  }
-
-  private applySkillSnapshot(player: ReturnType<typeof mergeSkillLevel>) {
-    const current = this.scene?.playerSnapshot();
-    if (!current || player === current) return;
-    const updatedPlayer = this.scene?.applyPlayerSnapshot(player);
-    if (!updatedPlayer) return;
-    this.shell?.setPlayer(updatedPlayer);
-    this.magicController?.syncWithPlayer();
+  private applySkillLevelUp(_message: SkillLevelUpMessage) {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
-    validateLootSnapshot(message.payload.lootContainers);
-    await this.scene?.applyWorldSnapshot(message.payload);
+    const snapshot = validateWorldSnapshot(message.payload);
+    await this.scene?.applyWorldSnapshot(snapshot);
     if (this.destroyed) {
       return;
     }
 
-    this.lootController?.applySnapshot(message.payload.lootContainers);
+    this.lootController?.applySnapshot(snapshot.lootContainers);
     this.shell?.setPlayer(this.scene?.playerSnapshot());
     this.magicController?.syncWithPlayer();
     this.targetController?.syncWithScene();
     this.playerController?.resetLastSentPosition();
     this.characterController?.refreshIfOpen();
 
-    const playerName = message.payload.player?.name ?? "character";
+    const playerName = snapshot.player.name;
     const stageOneApplication =
       this.rookGuardStageOneController?.applyWorldSnapshot(
-        message.payload.zoneId,
+        snapshot.zoneId,
         playerName
       ) ?? Promise.resolve(false);
-    const hasFirstQuest = hasRookGuardFirstQuest(message.payload.quests);
-    this.rookGuardStageTwoController?.applyWorldSnapshot(message.payload.zoneId, hasFirstQuest);
+    const hasFirstQuest = hasRookGuardFirstQuest(snapshot.quests);
+    this.rookGuardStageTwoController?.applyWorldSnapshot(snapshot.zoneId, hasFirstQuest);
     void this.finishWorldSnapshotPresentation(message, playerName, stageOneApplication);
   }
 

@@ -1,4 +1,7 @@
-import type { MonsterSnapshot } from "../../shared/types";
+import type {
+  AuthoritativeMonsterState,
+  LocalMonsterRenderState
+} from "../../shared/types";
 import type { SceneTap } from "../input/GameInput";
 import type { GameConnection } from "../network/GameConnection";
 import type { GameScene } from "../scene/GameScene";
@@ -63,7 +66,9 @@ export class TargetController {
     this.clearLocalSelection();
   }
 
-  private selectMonster(monster: MonsterSnapshot) {
+  private selectMonster(
+    monster: AuthoritativeMonsterState | LocalMonsterRenderState
+  ) {
     const player = this.options.scene.playerSnapshot();
     if (!player) {
       return;

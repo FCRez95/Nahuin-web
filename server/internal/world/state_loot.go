@@ -149,6 +149,7 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 		return LootPickupResult{
 			PickedUp:           true,
 			RemovedContainerID: containerID,
+			ZoneID:             container.ZoneID,
 		}
 	}
 
@@ -158,6 +159,7 @@ func (s *State) PickupLoot(playerID string, containerID string, itemInstanceID s
 	return LootPickupResult{
 		PickedUp:         true,
 		UpdatedContainer: &containerCopy,
+		ZoneID:           container.ZoneID,
 	}
 }
 

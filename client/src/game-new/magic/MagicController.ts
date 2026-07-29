@@ -1,6 +1,6 @@
 import type {
   CharacterMagicSummary,
-  PlayerSnapshot,
+  LocalPlayerState,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
   SpellResultMessage
@@ -19,7 +19,7 @@ export type MagicControllerOptions = {
   shell: GameShell;
   connection: GameConnection;
   scene: GameScene;
-  getPlayer: () => PlayerSnapshot | undefined;
+  getPlayer: () => LocalPlayerState | undefined;
   getSelectedTargetId: () => string | undefined;
   loadCharacterSummary: CharacterSummaryLoader;
 };

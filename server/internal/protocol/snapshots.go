@@ -67,24 +67,63 @@ func BuildWorldSnapshot(
 	monsters []world.RuntimeMonster,
 	npcs []world.RuntimeNPC,
 	lootContainers []world.LootContainer,
-	player *world.RuntimePlayer,
+	player *world.PlayerRealtimeFacts,
 	players []world.RuntimePlayer,
 ) (WorldSnapshotMessage, error) {
-	snapshots := make([]MonsterSnapshot, 0, len(monsters))
-
-	for _, monster := range monsters {
-		snapshots = append(snapshots, MonsterToSnapshot(monster))
+	if player == nil || player.Player.PlayerID == "" {
+		return WorldSnapshotMessage{}, fmt.Errorf("world snapshot requires its owner")
+	}
+	if player.Player.ZoneID != zoneID {
+		return WorldSnapshotMessage{}, fmt.Errorf(
+			"snapshot owner %q belongs to zone %q, not snapshot zone %q",
+			player.Player.PlayerID,
+			player.Player.ZoneID,
+			zoneID,
+		)
 	}
 
-	playerSnapshots := make([]PlayerSnapshot, 0, len(players))
+	snapshots := make([]AuthoritativeMonsterState, 0, len(monsters))
+
+	for _, monster := range monsters {
+		if monster.ZoneID != zoneID {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"monster %q belongs to zone %q, not snapshot zone %q",
+				monster.MonsterID,
+				monster.ZoneID,
+				zoneID,
+			)
+		}
+		snapshots = append(snapshots, MonsterToAuthoritativeState(monster))
+	}
+
+	playerSnapshots := make([]PublicPlayerState, 0, len(players))
 	for _, otherPlayer := range players {
-		playerSnapshots = append(playerSnapshots, PlayerToSnapshot(registry.Items(), otherPlayer))
+		if otherPlayer.ZoneID != zoneID {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"public player %q belongs to zone %q, not snapshot zone %q",
+				otherPlayer.PlayerID,
+				otherPlayer.ZoneID,
+				zoneID,
+			)
+		}
+		if otherPlayer.PlayerID == player.Player.PlayerID {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"snapshot owner %q cannot also be public",
+				otherPlayer.PlayerID,
+			)
+		}
+		playerSnapshots = append(playerSnapshots, PlayerToPublicState(otherPlayer))
 	}
 
 	npcSnapshots := make([]NPCSnapshot, 0, len(npcs))
 	for _, npc := range npcs {
 		if npc.ZoneID != zoneID {
-			continue
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"NPC %q belongs to zone %q, not snapshot zone %q",
+				npc.NPCID,
+				npc.ZoneID,
+				zoneID,
+			)
 		}
 		snapshot, err := NPCToSnapshot(registry, npc)
 		if err != nil {
@@ -93,13 +132,7 @@ func BuildWorldSnapshot(
 		npcSnapshots = append(npcSnapshots, snapshot)
 	}
 
-	var playerSnapshot *PlayerSnapshot
-	if player != nil {
-		snapshot := PlayerToSnapshot(registry.Items(), *player)
-		playerSnapshot = &snapshot
-	}
-
-	lootSnapshots := make([]world.LootContainer, 0, len(lootContainers))
+	lootSnapshots := make([]LootContainerSnapshot, 0, len(lootContainers))
 	for index := range lootContainers {
 		if lootContainers[index].ZoneID != zoneID {
 			return WorldSnapshotMessage{}, fmt.Errorf(
@@ -109,23 +142,20 @@ func BuildWorldSnapshot(
 				zoneID,
 			)
 		}
-		lootSnapshots = append(lootSnapshots, copyLootContainer(lootContainers[index]))
+		lootSnapshots = append(lootSnapshots, LootToSnapshot(lootContainers[index]))
 	}
 
 	return WorldSnapshotMessage{
 		Type: "world_snapshot",
 		Payload: WorldSnapshotPayload{
 			ZoneID:         zoneID,
-			Player:         playerSnapshot,
+			Player:         SelfPlayerToSnapshot(*player),
 			Players:        playerSnapshots,
 			Monsters:       snapshots,
 			NPCs:           npcSnapshots,
 			LootContainers: lootSnapshots,
 			Quests: BuildQuestJournalSummary(registry, func() []character.QuestProgress {
-				if player != nil {
-					return player.Quests
-				}
-				return nil
+				return player.Player.Quests
 			}()),
 		},
 	}, nil
@@ -197,21 +227,10 @@ func BuildRookGuardStageTransitionFailedMessage(reason string) RookGuardStageTra
 }
 
 func BuildMonsterStateMessage(monsters []world.RuntimeMonster) MonsterStateMessage {
-	snapshots := make([]MonsterSnapshot, 0, len(monsters))
-
-	for _, monster := range monsters {
-		snapshots = append(snapshots, MonsterToSnapshot(monster))
-	}
-
-	return MonsterStateMessage{
-		Type: "monster_state",
-		Payload: MonsterStatePayload{
-			Monsters: snapshots,
-		},
-	}
+	return BuildAuthoritativeMonsterStateMessage(monsters)
 }
 
-func BuildPlayerJoinedMessage(items *content.ItemRegistry, player *world.RuntimePlayer) PlayerStateMessage {
+func BuildPlayerJoinedMessage(player *world.RuntimePlayer) PlayerStateMessage {
 	if player == nil {
 		return PlayerStateMessage{
 			Type: "player_joined",
@@ -220,14 +239,14 @@ func BuildPlayerJoinedMessage(items *content.ItemRegistry, player *world.Runtime
 
 	return PlayerStateMessage{
 		Type:    "player_joined",
-		Payload: PlayerToSnapshot(items, *player),
+		Payload: PlayerToPublicState(*player),
 	}
 }
 
-func BuildPlayerMovedMessage(items *content.ItemRegistry, player world.RuntimePlayer) PlayerStateMessage {
+func BuildPlayerStateMessage(player world.RuntimePlayer) PlayerStateMessage {
 	return PlayerStateMessage{
-		Type:    "player_moved",
-		Payload: PlayerToSnapshot(items, player),
+		Type:    "player_state",
+		Payload: PlayerToPublicState(player),
 	}
 }
 
@@ -287,7 +306,7 @@ func BuildLootContainerSpawnedMessage(container *world.LootContainer) LootContai
 
 	return LootContainerSpawnedMessage{
 		Type:    "loot_container_spawned",
-		Payload: *container,
+		Payload: LootToSnapshot(*container),
 	}
 }
 
@@ -300,15 +319,16 @@ func BuildLootContainerUpdatedMessage(container *world.LootContainer) LootContai
 
 	return LootContainerUpdatedMessage{
 		Type:    "loot_container_updated",
-		Payload: *container,
+		Payload: LootToSnapshot(*container),
 	}
 }
 
-func BuildLootContainerRemovedMessage(containerID string) LootContainerRemovedMessage {
+func BuildLootContainerRemovedMessage(containerID string, zoneID string) LootContainerRemovedMessage {
 	return LootContainerRemovedMessage{
 		Type: "loot_container_removed",
 		Payload: LootContainerRemovedPayload{
 			ContainerID: containerID,
+			ZoneID:      zoneID,
 		},
 	}
 }

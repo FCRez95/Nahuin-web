@@ -1,7 +1,14 @@
 import { Container, Graphics, Text } from "pixi.js";
 import { INTERPOLATION_DURATION, MONSTER_RADIUS, TILE_SIZE } from "../constants";
-import type { GameplayMap, MonsterSnapshot, Vec2 } from "../../shared/types";
+import type {
+  AuthoritativeMonsterState,
+  GameplayMap,
+  LocalMonsterRenderState,
+  Vec2
+} from "../../shared/types";
 import { setDisplayPosition } from "../map/coordinates";
+
+export type MonsterRenderState = AuthoritativeMonsterState | LocalMonsterRenderState;
 
 export type MonsterView = {
   container: Container;
@@ -9,7 +16,7 @@ export type MonsterView = {
   label: Text;
   hpFill: Graphics;
   statusLayer: Container;
-  snapshot: MonsterSnapshot;
+  snapshot: MonsterRenderState;
   startPosition: Vec2;
   targetPosition: Vec2;
   interpolationTimer: number;
@@ -19,7 +26,7 @@ export type MonsterView = {
 export function createMonsterView(
   entityLayer: Container,
   map: GameplayMap,
-  snapshot: MonsterSnapshot
+  snapshot: MonsterRenderState
 ) {
   if (isDeadMonster(snapshot)) {
     return undefined;
@@ -70,7 +77,7 @@ export function createMonsterView(
 export function updateMonsterViewForSnapshot(
   view: MonsterView,
   map: GameplayMap,
-  snapshot: MonsterSnapshot
+  snapshot: MonsterRenderState
 ) {
   view.snapshot = snapshot;
   view.label.text = displayMonsterName(snapshot.monsterType);
@@ -146,7 +153,7 @@ export function removeMonsterView(view: MonsterView) {
   view.container.destroy({ children: true });
 }
 
-export function isDeadMonster(snapshot: MonsterSnapshot) {
+export function isDeadMonster(snapshot: MonsterRenderState) {
   return snapshot.currentHp <= 0 || snapshot.state === "dead";
 }
 
@@ -170,7 +177,7 @@ function monsterColor(monsterType: string) {
   }
 }
 
-function uniqueActiveEffectTypes(effects: MonsterSnapshot["activeEffects"]) {
+function uniqueActiveEffectTypes(effects: MonsterRenderState["activeEffects"]) {
   const effectTypes: string[] = [];
   for (const effect of effects) {
     if (effectTypes.includes(effect.effectType)) {

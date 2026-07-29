@@ -1,10 +1,8 @@
 package protocol
 
-import "nahuin/server/internal/world"
-
 type LootContainerSpawnedMessage struct {
-	Type    string              `json:"type"`
-	Payload world.LootContainer `json:"payload"`
+	Type    string                `json:"type"`
+	Payload LootContainerSnapshot `json:"payload"`
 }
 
 type PickupLootPayload struct {
@@ -15,12 +13,13 @@ type PickupLootPayload struct {
 }
 
 type LootContainerUpdatedMessage struct {
-	Type    string              `json:"type"`
-	Payload world.LootContainer `json:"payload"`
+	Type    string                `json:"type"`
+	Payload LootContainerSnapshot `json:"payload"`
 }
 
 type LootContainerRemovedPayload struct {
 	ContainerID string `json:"containerId"`
+	ZoneID      string `json:"zoneId"`
 }
 
 type LootContainerRemovedMessage struct {

@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, type Ticker } from "pixi.js";
 import type {
   AuthoritativeMonsterState,
   GameplayMap,
+  LocalMonsterRenderState,
   LocalPlayerState,
   LootContainerPayload,
   PlayerCorrectionMessage,
@@ -9,9 +10,7 @@ import type {
   SelfPlayerSnapshot,
   SelfPlayerState,
   PlayerSnapshot,
-  PlayerJoinedMessage,
   PlayerLeftMessage,
-  PlayerMovedMessage,
   Vec2,
   MonsterStateMessage,
   WorldSnapshotMessage
@@ -29,6 +28,7 @@ import {
   setPlayerViewPosition,
   setPlayerViewVitals,
   updatePlayerInterpolation,
+  updatePlayerViewMetadata,
   updatePlayerViewForSnapshot,
   type PlayerView
 } from "../entities/playerViews";
@@ -59,7 +59,7 @@ const ROOKGUARD_STAGE_ONE_CRYSTAL_CELL: Vec2 = { x: 9, y: 5 };
 const ROOKGUARD_CRYSTAL_VISUAL_SCALE = 3;
 
 export type SceneMovementState = {
-  player: PlayerSnapshot;
+  player: LocalPlayerState;
   map: GameplayMap;
   walkabilityIndex: WalkabilityIndex;
   monsters: Map<string, MonsterView>;
@@ -77,8 +77,7 @@ export class GameScene {
   private lootController?: LootSceneController;
   private monsterController?: MonsterController;
   private npcController?: NPCSceneController;
-  private player?: PlayerSnapshot;
-  private authoritativePlayer?: LocalPlayerState;
+  private player?: LocalPlayerState;
   private publicPlayerStates = new Map<string, PublicPlayerState>();
   private authoritativeMonsterStates = new Map<string, AuthoritativeMonsterState>();
   private playerView?: PlayerView;
@@ -115,7 +114,6 @@ export class GameScene {
     this.camera = undefined;
     this.monsterController = undefined;
     this.player = undefined;
-    this.authoritativePlayer = undefined;
     this.publicPlayerStates.clear();
     this.authoritativeMonsterStates.clear();
     this.playerView = undefined;
@@ -132,7 +130,11 @@ export class GameScene {
     }
 
     const views = renderInitialSnapshot(this.pixi.entityLayer, this.map, snapshot);
-    this.player = snapshot.player;
+    this.establishAuthoritativeBaseline(
+      snapshot.player,
+      snapshot.players,
+      snapshot.monsters
+    );
     this.playerView = views.player;
     this.remotePlayers = views.players;
     this.monsters = views.monsters;
@@ -147,9 +149,26 @@ export class GameScene {
       return undefined;
     }
 
-    this.player = snapshot;
+    this.player = {
+      playerId: snapshot.playerId,
+      name: snapshot.name,
+      zoneId: snapshot.zoneId,
+      position: { ...snapshot.position },
+      level: snapshot.characterLevel.level,
+      currentHp: snapshot.currentHp,
+      maxHp: snapshot.stats.maxHp,
+      currentMana: snapshot.currentMana,
+      maxMana: snapshot.stats.maxMana,
+      movementSpeedBasis: snapshot.stats.baseMovementSpeed,
+      activeEffects: (snapshot.activeEffects ?? []).map((effect) => ({
+        effectType: effect.effectType,
+        elementMarkId: effect.elementMarkId,
+        expiresAtUnix: effect.expiresAtUnix,
+        movementSpeedPercent: effect.movementSpeedPercent
+      }))
+    };
     if (this.playerView) {
-      updatePlayerViewForSnapshot(this.playerView, this.map, snapshot);
+      updatePlayerViewForSnapshot(this.playerView, this.map, this.player);
     }
     this.updateCamera();
     return this.player;
@@ -182,7 +201,7 @@ export class GameScene {
       monsterStates.set(state.monsterId, state);
     }
 
-    this.authoritativePlayer = {
+    this.player = {
       ...player,
       position: { ...player.position },
       activeEffects: player.activeEffects.map((effect) => ({ ...effect }))
@@ -192,7 +211,7 @@ export class GameScene {
   }
 
   applySelfPlayerState(state: SelfPlayerState) {
-    const current = this.authoritativePlayer;
+    const current = this.player;
     if (
       !current ||
       state.playerId !== current.playerId ||
@@ -200,16 +219,19 @@ export class GameScene {
     ) {
       throw new Error("Self player state does not match the active scene");
     }
-    this.authoritativePlayer = {
+    this.player = {
       ...state,
       position: { ...current.position },
       activeEffects: state.activeEffects.map((effect) => ({ ...effect }))
     };
-    return this.authoritativePlayer;
+    if (this.playerView) {
+      updatePlayerViewMetadata(this.playerView, this.player);
+    }
+    return this.player;
   }
 
   applyPublicPlayerState(state: PublicPlayerState) {
-    const current = this.authoritativePlayer;
+    const current = this.player;
     if (
       !current ||
       state.playerId === current.playerId ||
@@ -221,11 +243,13 @@ export class GameScene {
       ...state,
       position: { ...state.position }
     });
-    return this.publicPlayerStates.get(state.playerId)!;
+    const applied = this.publicPlayerStates.get(state.playerId)!;
+    this.applyRemotePlayerState(applied);
+    return applied;
   }
 
   applyMonsterUpserts(states: AuthoritativeMonsterState[]) {
-    const current = this.authoritativePlayer;
+    const current = this.player;
     if (!current) {
       throw new Error("Monster state arrived before an authoritative baseline");
     }
@@ -236,6 +260,7 @@ export class GameScene {
       }
       seen.add(state.monsterId);
     }
+    this.monsterController?.applyUpserts(states);
     for (const state of states) {
       this.authoritativeMonsterStates.set(state.monsterId, {
         ...state,
@@ -246,15 +271,16 @@ export class GameScene {
   }
 
   removeAuthoritativeMonster(monsterId: string, zoneId: string) {
-    const current = this.authoritativePlayer;
+    const current = this.player;
     if (!current || zoneId !== current.zoneId) {
       throw new Error("Monster removal does not match the active scene");
     }
+    this.monsterController?.remove(monsterId);
     return this.authoritativeMonsterStates.delete(monsterId);
   }
 
   authoritativePlayerState() {
-    return this.authoritativePlayer;
+    return this.player;
   }
 
   publicPlayerState(playerId: string) {
@@ -266,29 +292,24 @@ export class GameScene {
   }
 
   applyMonsterState(message: MonsterStateMessage) {
-    this.monsterController?.applySnapshots(message.payload.monsters, this.localMonsterIds);
+    this.applyMonsterUpserts(message.payload.monsters);
   }
 
-  applyPlayerJoined(message: PlayerJoinedMessage) {
-    this.applyRemotePlayerSnapshot(message.payload);
-  }
-
-  applyPlayerMoved(message: PlayerMovedMessage) {
-    this.applyRemotePlayerSnapshot(message.payload);
+  applyPlayerJoined(state: PublicPlayerState) {
+    this.applyPublicPlayerState(state);
   }
 
   applyPlayerLeft(message: PlayerLeftMessage) {
     const view = this.remotePlayers.get(message.payload.playerId);
-    if (!view) {
-      return;
+    if (view) {
+      removePlayerView(view);
+      this.remotePlayers.delete(message.payload.playerId);
     }
-
-    removePlayerView(view);
-    this.remotePlayers.delete(message.payload.playerId);
+    this.publicPlayerStates.delete(message.payload.playerId);
   }
 
   applyPlayerCorrection(message: PlayerCorrectionMessage) {
-    if (!this.player || !this.playerView || !this.map) {
+    if (!this.player) {
       return;
     }
 
@@ -296,10 +317,15 @@ export class GameScene {
       return;
     }
 
-    this.movePlayerTo({
+    const position = {
       x: message.payload.x,
       y: message.payload.y
-    });
+    };
+    this.player.position = position;
+    if (this.playerView && this.map) {
+      setPlayerViewPosition(this.playerView, this.map, position);
+      this.updateCamera();
+    }
   }
 
   movePlayerTo(position: Vec2) {
@@ -429,7 +455,7 @@ export class GameScene {
     return this.monsters.get(monsterId);
   }
 
-  spawnLocalMonster(snapshot: MonsterStateMessage["payload"]["monsters"][number]) {
+  spawnLocalMonster(snapshot: LocalMonsterRenderState) {
     if (!this.pixi || !this.map) {
       return false;
     }
@@ -516,23 +542,17 @@ export class GameScene {
     }
 
     this.player.currentHp = currentHp;
-    this.player.stats.maxHp = maxHp;
+    this.player.maxHp = maxHp;
     return this.player;
   }
 
-  updatePlayerActiveEffects(playerId: string, activeEffects: PlayerSnapshot["activeEffects"]) {
+  updatePlayerActiveEffects(playerId: string, activeEffects: LocalPlayerState["activeEffects"]) {
     if (this.player?.playerId === playerId) {
       this.player.activeEffects = activeEffects;
       return this.player;
     }
 
-    const remotePlayer = this.remotePlayers.get(playerId);
-    if (!remotePlayer) {
-      return undefined;
-    }
-
-    remotePlayer.snapshot.activeEffects = activeEffects;
-    return remotePlayer.snapshot;
+    return undefined;
   }
 
   updateRemotePlayerVitals(playerId: string, currentHp: number, maxHp: number) {
@@ -542,7 +562,12 @@ export class GameScene {
     }
 
     setPlayerViewVitals(view, currentHp, maxHp);
-    return view.snapshot;
+    const state = this.publicPlayerStates.get(playerId);
+    if (!state) {
+      return undefined;
+    }
+    state.alive = currentHp > 0;
+    return state;
   }
 
   showFloatingText(position: Vec2, text: string, color: number) {
@@ -570,7 +595,7 @@ export class GameScene {
     this.floatingTexts?.tick(deltaSeconds);
   }
 
-  private applyRemotePlayerSnapshot(snapshot: PlayerSnapshot | undefined) {
+  private applyRemotePlayerState(snapshot: PublicPlayerState | undefined) {
     if (!snapshot || !this.pixi || !this.map) {
       return;
     }

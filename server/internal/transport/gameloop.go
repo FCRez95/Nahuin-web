@@ -33,9 +33,15 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 				s.broadcastJSONToPlayerZoneAlreadyHeld(spellResult.PlayerID, protocol.BuildSpellResultMessage(spellResult))
 			}
 
-			lairChanged := s.State.UpdateMonsterLairs(now)
+			lairResult := s.State.UpdateMonsterLairsWithChanges(now)
+			for _, removal := range lairResult.Removals {
+				s.broadcastJSONToZoneAlreadyHeld(
+					removal.ZoneID,
+					protocol.BuildMonsterRemovedMessage(removal.MonsterID, removal.ZoneID),
+				)
+			}
 			movementChanged := s.State.UpdateMonsterMovement(deltaSeconds)
-			if effectResult.StateChanged || lairChanged || movementChanged {
+			if effectResult.StateChanged || len(lairResult.Upserts) > 0 || movementChanged {
 				for _, zoneID := range s.State.MonsterZoneIDs() {
 					message := protocol.BuildMonsterStateMessage(s.State.MonsterCopiesInZone(zoneID))
 					s.broadcastJSONToZoneAlreadyHeld(zoneID, message)

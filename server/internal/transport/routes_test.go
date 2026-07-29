@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"nahuin/server/internal/protocol"
-	"nahuin/server/internal/world"
 )
 
 func TestClientRouteBootstrapAdmitsSnapshotBeforeBufferedFrames(t *testing.T) {
@@ -377,11 +376,21 @@ func emptyWorldSnapshot(zoneID string) protocol.WorldSnapshotMessage {
 	return protocol.WorldSnapshotMessage{
 		Type: "world_snapshot",
 		Payload: protocol.WorldSnapshotPayload{
-			ZoneID:         zoneID,
-			Players:        []protocol.PlayerSnapshot{},
-			Monsters:       []protocol.MonsterSnapshot{},
+			ZoneID: zoneID,
+			Player: protocol.SelfPlayerSnapshot{
+				PlayerID:           "player",
+				Name:               "Player",
+				ZoneID:             zoneID,
+				Level:              1,
+				MaxHP:              1,
+				MaxMana:            1,
+				MovementSpeedBasis: 1,
+				ActiveEffects:      []protocol.SelfPlayerEffect{},
+			},
+			Players:        []protocol.PublicPlayerState{},
+			Monsters:       []protocol.AuthoritativeMonsterState{},
 			NPCs:           []protocol.NPCSnapshot{},
-			LootContainers: []world.LootContainer{},
+			LootContainers: []protocol.LootContainerSnapshot{},
 			Quests: protocol.QuestJournalSummary{
 				ActiveQuests: []protocol.QuestSummary{},
 				QuestHistory: []protocol.QuestSummary{},

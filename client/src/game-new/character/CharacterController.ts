@@ -5,7 +5,6 @@ import type {
   ItemActionFailedMessage,
   ItemActionSucceededMessage,
   MagicMarkSummary,
-  PlayerSnapshot
 } from "../../shared/types";
 import {
   aimsForPath,
@@ -29,7 +28,7 @@ export type CharacterControllerOptions = {
     GameConnection,
     "sendPerformItemAction" | "sendSpendMagicSpecializationPoint"
   >;
-  getPlayer: () => PlayerSnapshot | undefined;
+  getPlayer: () => { playerId: string } | undefined;
   loadCharacterSummary: CharacterSummaryLoader;
   clock?: CharacterItemActionClock;
 };

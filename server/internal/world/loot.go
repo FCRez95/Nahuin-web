@@ -25,6 +25,7 @@ type LootPickupResult struct {
 	PickedUp           bool
 	UpdatedContainer   *LootContainer
 	RemovedContainerID string
+	ZoneID             string
 }
 
 type LootTableEntry = content.LootTableEntry

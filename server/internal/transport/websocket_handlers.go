@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -515,7 +516,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	if world.IsOnlinePlayerZone(player.ZoneID) {
 		s.BroadcastJSONToZoneExcept(player.ZoneID,
 			player.PlayerID,
-			protocol.BuildPlayerJoinedMessage(s.Content.Items(), copies.Player),
+			protocol.BuildPlayerJoinedMessage(copies.Player),
 		)
 	}
 	return nil
@@ -532,13 +533,21 @@ func (s *Server) visiblePlayerCopiesInZone(zoneID string, excludedPlayerID strin
 func (s *Server) buildWorldSnapshotFromCopies(
 	copies world.ZoneSnapshotCopies,
 ) (protocol.WorldSnapshotMessage, error) {
+	if copies.Player == nil {
+		return protocol.WorldSnapshotMessage{}, fmt.Errorf("world snapshot owner is missing")
+	}
+	facts := world.PlayerRealtimeFactsAt(
+		*copies.Player,
+		s.Content.Items(),
+		copies.ProjectedAtUnix,
+	)
 	return protocol.BuildWorldSnapshot(
 		s.Content,
 		copies.ZoneID,
 		copies.Monsters,
 		copies.NPCs,
 		copies.LootContainers,
-		copies.Player,
+		&facts,
 		copies.Players,
 	)
 }
@@ -618,7 +627,7 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 	if world.IsOnlinePlayerZone(result.Player.ZoneID) {
 		s.BroadcastJSONToZoneExcept(result.Player.ZoneID,
 			result.Player.PlayerID,
-			protocol.BuildPlayerJoinedMessage(s.Content.Items(), &result.Player),
+			protocol.BuildPlayerJoinedMessage(&result.Player),
 		)
 	}
 
@@ -707,7 +716,6 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 				persistenceSnapshot.Player.ZoneID,
 				playerID,
 				protocol.BuildPlayerJoinedMessage(
-					s.Content.Items(),
 					&persistenceSnapshot.Player,
 				),
 			)
@@ -801,11 +809,16 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 			log.Printf("movement quest progression failed: %v", result.QuestProgressionError)
 		}
 		s.sendLevelUpNotificationsAlreadyHeld(playerID, false, result.SkillLevelChange)
-		player, ok := s.State.PlayerCopy(playerID)
-		if ok && world.IsOnlinePlayerZone(player.ZoneID) {
-			s.broadcastJSONToZoneExceptAlreadyHeld(player.ZoneID,
-				player.PlayerID,
-				protocol.BuildPlayerMovedMessage(s.Content.Items(), player),
+		if result.SkillLevelChange != nil {
+			s.enqueueJSONToPlayerAlreadyHeld(
+				playerID,
+				protocol.BuildSelfPlayerStateMessage(result.RealtimeFacts),
+			)
+		}
+		if world.IsOnlinePlayerZone(result.Player.ZoneID) {
+			s.broadcastJSONToZoneExceptAlreadyHeld(result.Player.ZoneID,
+				result.Player.PlayerID,
+				protocol.BuildPlayerStateMessage(result.Player),
 			)
 		}
 		return
@@ -913,11 +926,17 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	)
 
 	if result.UpdatedContainer != nil {
-		s.broadcastJSONAlreadyHeld(protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer))
+		s.broadcastJSONToZoneAlreadyHeld(
+			result.ZoneID,
+			protocol.BuildLootContainerUpdatedMessage(result.UpdatedContainer),
+		)
 	}
 
 	if result.RemovedContainerID != "" {
-		s.broadcastJSONAlreadyHeld(protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID))
+		s.broadcastJSONToZoneAlreadyHeld(
+			result.ZoneID,
+			protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID, result.ZoneID),
+		)
 	}
 }
 

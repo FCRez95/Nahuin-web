@@ -19,7 +19,6 @@ function loot(containerId: string): LootContainerPayload {
   return {
     containerId,
     zoneId: "zone_1",
-    sourceMonsterId: "monster",
     position: { x: 1, y: 1 },
     items: []
   };

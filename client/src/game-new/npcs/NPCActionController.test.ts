@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   NPCActionFailedMessage,
   NPCActionSucceededMessage,
-  PlayerSnapshot
+  LocalPlayerState,
+  PublicPlayerState
 } from "../../shared/types";
 import {
   NPC_ACTION_TIMEOUT_MS,
@@ -37,28 +38,30 @@ function fakeClock() {
   };
 }
 
-function player(playerId: string, currentHp = 25): PlayerSnapshot {
+function player(playerId: string, currentHp = 25): LocalPlayerState {
   return {
     playerId,
     name: playerId,
     zoneId: "rookguard_zone2",
     position: { x: 10, y: 10 },
     currentHp,
+    level: 1,
+    maxHp: 100,
     currentMana: 20,
-    characterLevel: { level: 1, currentExperience: 0, experienceToNext: 100 },
-    stats: {
-      maxHp: 100,
-      maxMana: 20,
-      baseAttackPower: 1,
-      baseAttackInterval: 1,
-      baseAttackRange: 1,
-      baseMovementSpeed: 1,
-      baseDodgeChance: 0,
-      baseBlockChance: 0,
-      baseDefense: 0,
-      hpRegen: 0,
-      manaRegen: 0
-    }
+    maxMana: 20,
+    movementSpeedBasis: 1,
+    activeEffects: []
+  };
+}
+
+function remotePlayer(playerId: string): PublicPlayerState {
+  return {
+    playerId,
+    name: playerId,
+    zoneId: "rookguard_zone2",
+    position: { x: 10, y: 10 },
+    level: 1,
+    alive: true
   };
 }
 
@@ -94,18 +97,17 @@ function failure(requestId: string): NPCActionFailedMessage {
 function harness(sendResult = true) {
   const clock = fakeClock();
   let local = player("local");
-  const remotes = new Map([["remote", player("remote")]]);
+  const remotes = new Map([["remote", remotePlayer("remote")]]);
   const sendPerformNPCAction = vi.fn(() => sendResult);
   const updatePlayerVitals = vi.fn((currentHp: number, maxHp: number) => {
     local.currentHp = currentHp;
-    local.stats.maxHp = maxHp;
+    local.maxHp = maxHp;
     return local;
   });
   const updateRemotePlayerVitals = vi.fn((playerId: string, currentHp: number, maxHp: number) => {
     const remote = remotes.get(playerId);
     if (!remote) return undefined;
-    remote.currentHp = currentHp;
-    remote.stats.maxHp = maxHp;
+    remote.alive = currentHp > 0 && maxHp > 0;
     return remote;
   });
   const showFloatingText = vi.fn();
