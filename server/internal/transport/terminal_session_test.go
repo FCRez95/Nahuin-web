@@ -456,13 +456,6 @@ func TestTerminalEntryFailureAfterAuthoritativeAddStopsPipelinedMutation(
 		t.Fatalf("post-add close status = %v (error %v), want StatusInternalError", status, err)
 	}
 
-	var left protocol.PlayerLeftMessage
-	if err := wsjson.Read(ctx, observerConn, &left); err != nil {
-		t.Fatal(err)
-	}
-	if left.Type != "player_left" || left.Payload.PlayerID != subject.PlayerID {
-		t.Fatalf("observer received %+v, want subject player_left", left)
-	}
 	if _, found := server.State.PlayerCopy(subject.PlayerID); found {
 		t.Fatal("post-add terminal failure left the subject mutable")
 	}

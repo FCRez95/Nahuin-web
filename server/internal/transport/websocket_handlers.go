@@ -296,14 +296,21 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			)
 		}
 		s.State.SetPlayerPositionBaseline(playerID, time.Now())
-		copies := s.State.SnapshotCopiesInZone(
-			player.ZoneID,
-			playerID,
-			world.IsOnlinePlayerZone(player.ZoneID),
-		)
+		copies, copiesErr := s.interestSnapshotCopies(player)
 		generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
+		if copiesErr == nil && routeOK {
+			copiesErr = s.registerBootstrapInterest(
+				client,
+				generation,
+				copies,
+			)
+		}
 		s.routePublicationMu.Unlock()
-		if !routeOK || copies.Player == nil {
+		if copiesErr != nil || !routeOK || copies.Player == nil {
+			if copiesErr != nil {
+				log.Printf("enter_world interest snapshot failed: %v", copiesErr)
+			}
+			s.invalidateClientRoute(client)
 			return s.rejectEnterWorld(
 				client,
 				protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
@@ -527,14 +534,21 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			entryUnavailableReason,
 		)
 	}
-	copies := s.State.SnapshotCopiesInZone(
-		player.ZoneID,
-		player.PlayerID,
-		world.IsOnlinePlayerZone(player.ZoneID),
-	)
+	copies, copiesErr := s.interestSnapshotCopies(*player)
 	generation, routeOK := s.beginClientRouteBootstrap(client, player.ZoneID)
+	if copiesErr == nil && routeOK {
+		copiesErr = s.registerBootstrapInterest(
+			client,
+			generation,
+			copies,
+		)
+	}
 	s.routePublicationMu.Unlock()
-	if !routeOK || copies.Player == nil {
+	if copiesErr != nil || !routeOK || copies.Player == nil {
+		if copiesErr != nil {
+			log.Printf("enter_world interest snapshot failed: %v", copiesErr)
+		}
+		s.invalidateClientRoute(client)
 		return s.rejectEnterWorld(
 			client,
 			protocol.BuildEnterWorldFailedMessage("character could not enter the world"),
@@ -646,14 +660,17 @@ func (s *Server) handleAdvanceRookGuardStage(ctx context.Context, client *Client
 		)
 	}
 
-	copies := s.State.SnapshotCopiesInZone(
-		result.Player.ZoneID,
-		result.Player.PlayerID,
-		world.IsOnlinePlayerZone(result.Player.ZoneID),
-	)
+	copies, copiesErr := s.interestSnapshotCopies(result.Player)
 	generation, routeOK := s.beginClientRouteBootstrap(client, result.Player.ZoneID)
+	if copiesErr == nil && routeOK {
+		copiesErr = s.registerBootstrapInterest(
+			client,
+			generation,
+			copies,
+		)
+	}
 	s.routePublicationMu.Unlock()
-	if !routeOK || copies.Player == nil {
+	if copiesErr != nil || !routeOK || copies.Player == nil {
 		s.terminalizeClientRoute(client, ErrClientRouteUnavailable)
 		return ErrClientRouteUnavailable
 	}
@@ -870,6 +887,7 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 			)
 		}
 		if world.IsOnlinePlayerZone(result.Player.ZoneID) {
+			s.reconcileViewerAlreadyHeld(client, result.Player)
 			s.broadcastJSONToZoneExceptAlreadyHeld(result.Player.ZoneID,
 				result.Player.PlayerID,
 				protocol.BuildPublicPlayerStateMessage(result.Player),
@@ -910,6 +928,24 @@ func (s *Server) handleSelectTarget(client *Client, payloadBytes json.RawMessage
 		return
 	}
 
+	s.routePublicationMu.Lock()
+	defer s.routePublicationMu.Unlock()
+	player, exists := s.State.PlayerCopy(playerID)
+	if !exists {
+		log.Printf("failed to select target for missing player: %s", playerID)
+		return
+	}
+	if world.IsOnlinePlayerZone(player.ZoneID) &&
+		s.clientUsesInterest(client) &&
+		!s.visibleToClient(client, deliveryMonster, payload.TargetID) {
+		s.deliveryMetrics.nonvisibleActionsRejected.Add(1)
+		log.Printf(
+			"failed to select nonvisible target. player=%s target=%s",
+			playerID,
+			payload.TargetID,
+		)
+		return
+	}
 	if !s.State.SetPlayerTarget(playerID, payload.TargetID) {
 		log.Printf("failed to select target. player=%s target=%s", playerID, payload.TargetID)
 		return
@@ -930,7 +966,6 @@ func (s *Server) handleClearTarget(client *Client, payloadBytes json.RawMessage)
 		log.Printf("clear_target before enter_world")
 		return
 	}
-
 	if !s.State.ClearPlayerTarget(playerID) {
 		log.Printf("failed to clear target. player=%s", playerID)
 		return
@@ -950,6 +985,18 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 	playerID := client.PlayerID
 	if playerID == "" {
 		log.Printf("pickup_loot before enter_world")
+		return
+	}
+	if player, exists := s.State.PlayerCopy(playerID); exists &&
+		world.IsOnlinePlayerZone(player.ZoneID) &&
+		s.clientUsesInterest(client) &&
+		!s.visibleToClient(client, deliveryLoot, payload.ContainerID) {
+		s.deliveryMetrics.nonvisibleActionsRejected.Add(1)
+		log.Printf(
+			"pickup_loot ignored for nonvisible container. player=%s container=%s",
+			playerID,
+			payload.ContainerID,
+		)
 		return
 	}
 

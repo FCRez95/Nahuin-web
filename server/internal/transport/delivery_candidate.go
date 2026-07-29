@@ -72,6 +72,8 @@ type deliveryIntent uint8
 const (
 	deliveryIntentDefault deliveryIntent = iota
 	deliveryIntentMonsterLifecycle
+	deliveryIntentVisibilityEntry
+	deliveryIntentVisibilityExit
 )
 
 type deliveryCandidate struct {

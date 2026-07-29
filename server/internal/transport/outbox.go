@@ -363,6 +363,24 @@ func (o *outbox) TryAdmitBatch(
 	return results, nil
 }
 
+func (o *outbox) TryAdmitVisibilityTransition(
+	candidate deliveryCandidate,
+	purgeKey *deliveryKey,
+) (admissionResult, purgeResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var purged purgeResult
+	if purgeKey != nil {
+		if pending := o.latest[*purgeKey]; pending != nil {
+			purged.Entries = 1
+			purged.Bytes = pending.Projection.LogicalBytes
+			o.removeLatestLocked(*purgeKey)
+		}
+	}
+	result, err := o.tryAdmitLocked(candidate)
+	return result, purged, err
+}
+
 func (o *outbox) tryAdmitLocked(
 	candidate deliveryCandidate,
 ) (admissionResult, error) {

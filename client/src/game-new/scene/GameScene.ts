@@ -267,12 +267,16 @@ export class GameScene {
   }
 
   applyPlayerLeft(message: PlayerLeftMessage) {
-    const view = this.remotePlayers.get(message.payload.playerId);
+    this.removePublicPlayer(message.payload.playerId);
+  }
+
+  removePublicPlayer(playerId: string) {
+    const view = this.remotePlayers.get(playerId);
     if (view) {
       removePlayerView(view);
-      this.remotePlayers.delete(message.payload.playerId);
+      this.remotePlayers.delete(playerId);
     }
-    this.publicPlayerStates.delete(message.payload.playerId);
+    return this.publicPlayerStates.delete(playerId);
   }
 
   applyPlayerCorrection(message: PlayerCorrectionMessage) {

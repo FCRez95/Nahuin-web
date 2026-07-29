@@ -5,6 +5,7 @@ export type EntityKind =
   | "public-player"
   | "monster"
   | "loot";
+export type ForgettableEntityKind = Exclude<EntityKind, "self-player">;
 
 export type SnapshotRevisionBaseline = {
   selfPlayer: Map<string, number>;
@@ -92,6 +93,10 @@ export class EntityRevisionLedger {
     this.publicPlayers.clear();
     this.monsters.clear();
     this.loot.clear();
+  }
+
+  forget(kind: ForgettableEntityKind, id: string) {
+    return this.map(kind).delete(validId(id, `${kind} identifier`));
   }
 
   revision(kind: EntityKind, id: string) {

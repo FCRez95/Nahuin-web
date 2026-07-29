@@ -4,8 +4,17 @@ const GAME_VIEWPORT_CONTENT =
   "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
 
 export type MobileGameModeController = {
-  toGameViewportPoint: (clientX: number, clientY: number) => Vec2;
+  toGamePointerCoordinates: (
+    clientX: number,
+    clientY: number
+  ) => GamePointerCoordinates;
   destroy: () => void;
+};
+
+export type GamePointerCoordinates = {
+  shellPoint: Vec2;
+  stagePoint: Vec2;
+  insideStage: boolean;
 };
 
 export type MobileGameModeOptions = {
@@ -18,8 +27,13 @@ type LockableScreenOrientation = ScreenOrientation & {
 
 export function activateMobileGameMode(
   root: HTMLElement,
-  options: MobileGameModeOptions = {}
+  stageOrOptions: HTMLElement | MobileGameModeOptions = root,
+  explicitOptions: MobileGameModeOptions = {}
 ): MobileGameModeController {
+  const stage =
+    stageOrOptions instanceof HTMLElement ? stageOrOptions : root;
+  const options =
+    stageOrOptions instanceof HTMLElement ? explicitOptions : stageOrOptions;
   const viewport = document.querySelector<HTMLMetaElement>("meta[name='viewport']");
   const previousViewportContent = viewport?.getAttribute("content");
   const documentElement = document.documentElement;
@@ -142,22 +156,14 @@ export function activateMobileGameMode(
   }
 
   return {
-    toGameViewportPoint: (clientX: number, clientY: number) => {
-      if (root.classList.contains("is-mobile-landscape-fallback")) {
-        const viewportWidth = window.innerWidth;
-        const viewportHeight = window.innerHeight;
-        return {
-          x: clamp(clientY, 0, viewportHeight),
-          y: clamp(viewportWidth - clientX, 0, viewportWidth)
-        };
-      }
-
-      const bounds = root.getBoundingClientRect();
-      return {
-        x: clamp(clientX - bounds.left, 0, root.clientWidth || window.innerWidth),
-        y: clamp(clientY - bounds.top, 0, root.clientHeight || window.innerHeight)
-      };
-    },
+    toGamePointerCoordinates: (clientX: number, clientY: number) =>
+      toGamePointerCoordinates(
+        clientX,
+        clientY,
+        root,
+        stage,
+        root.classList.contains("is-mobile-landscape-fallback")
+      ),
     destroy: () => {
       destroyed = true;
       window.removeEventListener("resize", scheduleOrientationUpdate);
@@ -202,14 +208,45 @@ export function activateMobileGameMode(
   };
 }
 
+export function toGamePointerCoordinates(
+  clientX: number,
+  clientY: number,
+  shell: HTMLElement,
+  stage: HTMLElement,
+  portraitFallback: boolean
+): GamePointerCoordinates {
+  let shellPoint: Vec2;
+  if (portraitFallback) {
+    shellPoint = {
+      x: clientY,
+      y: window.innerWidth - clientX
+    };
+  } else {
+    const bounds = shell.getBoundingClientRect();
+    shellPoint = {
+      x: clientX - bounds.left,
+      y: clientY - bounds.top
+    };
+  }
+  const stagePoint = {
+    x: shellPoint.x - stage.offsetLeft,
+    y: shellPoint.y - stage.offsetTop
+  };
+  return {
+    shellPoint,
+    stagePoint,
+    insideStage:
+      stagePoint.x >= 0 &&
+      stagePoint.y >= 0 &&
+      stagePoint.x <= stage.clientWidth &&
+      stagePoint.y <= stage.clientHeight
+  };
+}
+
 function isTouchDevice() {
   return navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
 }
 
 function isGameUiTarget(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest("[data-game-ui]"));
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(value, max));
 }

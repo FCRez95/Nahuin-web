@@ -12,6 +12,7 @@ import (
 
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/persistence"
+	"nahuin/server/internal/spatial"
 	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
@@ -82,17 +83,26 @@ type Server struct {
 
 	nextDeliveryRegistration atomic.Uint64
 
-	clientsMu          sync.RWMutex
-	clients            map[*Client]struct{}
-	playerClients      map[string]*Client
-	routePublicationMu sync.RWMutex
-	shuttingDown       atomic.Bool
-	sessionMu          sync.Mutex
-	sessionOpen        bool
-	sessionWG          sync.WaitGroup
-	mutationMu         sync.Mutex
-	mutationOpen       bool
-	mutationWG         sync.WaitGroup
+	clientsMu           sync.RWMutex
+	clients             map[*Client]struct{}
+	playerClients       map[string]*Client
+	routePublicationMu  sync.RWMutex
+	interestMu          sync.Mutex
+	interestConfig      InterestConfig
+	viewerGrids         map[string]*spatial.Grid[viewerKey]
+	viewers             map[viewerKey]*viewerRecord
+	memberships         map[viewerKey]map[visibleEntityKey]visibleMembership
+	holders             map[visibleEntityKey]map[viewerKey]struct{}
+	visibilityCycles    map[routeEntityKey]visibilityCycle
+	audienceWatermarks  map[visibleEntityKey]audienceRevisionWatermark
+	visibilitySequences map[routeEntityKey]*visibilitySequence
+	shuttingDown        atomic.Bool
+	sessionMu           sync.Mutex
+	sessionOpen         bool
+	sessionWG           sync.WaitGroup
+	mutationMu          sync.Mutex
+	mutationOpen        bool
+	mutationWG          sync.WaitGroup
 }
 
 // NewServer preserves the existing convenient constructor used throughout
@@ -147,7 +157,7 @@ func NewServerWithDeliveryConfig(
 		}
 	}
 
-	return &Server{
+	server := &Server{
 		State:                          state,
 		Content:                        registry,
 		ValidatePlayerMovementSpeed:    envBool("NAHUIN_VALIDATE_PLAYER_SPEED", true),
@@ -158,7 +168,11 @@ func NewServerWithDeliveryConfig(
 		playerClients:                  map[string]*Client{},
 		sessionOpen:                    true,
 		mutationOpen:                   true,
-	}, nil
+	}
+	if err := server.initializeInterest(defaultInterestConfig()); err != nil {
+		return nil, fmt.Errorf("initialize interest: %w", err)
+	}
+	return server, nil
 }
 
 func resolveServerRegistry(
@@ -267,6 +281,7 @@ func (s *Server) UnregisterClient(client *Client) (string, bool) {
 
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
+	s.unregisterAllInterestRoutes(client)
 	releaseBootstrapOutbox(bootstrapOutbox)
 
 	// Recipient visibility is removed before sealing, so no later producer can
@@ -371,6 +386,7 @@ func (s *Server) ReleaseClientPlayerID(client *Client) {
 	bootstrapOutbox := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
+	s.unregisterAllInterestRoutes(client)
 	releaseBootstrapOutbox(bootstrapOutbox)
 }
 

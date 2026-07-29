@@ -66,6 +66,10 @@ export class TargetController {
     this.clearLocalSelection();
   }
 
+  handleMonsterVisibilityExit(monsterId: string) {
+    this.handleMonsterRemoved(monsterId);
+  }
+
   private selectMonster(
     monster: AuthoritativeMonsterState | LocalMonsterRenderState
   ) {

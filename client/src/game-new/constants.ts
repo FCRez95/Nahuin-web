@@ -1,4 +1,8 @@
 export const TILE_SIZE = 44;
+export const MAX_GAME_VIEWPORT_WIDTH = 956;
+export const MAX_GAME_VIEWPORT_HEIGHT = 440;
+export const CAMERA_PLAYER_X_RATIO = 0.5;
+export const CAMERA_PLAYER_Y_RATIO = 0.58;
 export const PLAYER_RADIUS = 0.35;
 export const MONSTER_RADIUS = 0.35;
 export const POSITION_SEND_INTERVAL_MS = 150;

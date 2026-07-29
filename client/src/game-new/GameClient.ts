@@ -4,6 +4,7 @@ import type {
   CharacterLevelUpMessage,
   CharacterRefreshRequiredMessage,
   EnterWorldFailedMessage,
+  EntityVisibilityExitMessage,
   HealingAppliedMessage,
   ItemActionFailedMessage,
   ItemActionSucceededMessage,
@@ -64,6 +65,7 @@ import { GameScene } from "./scene/GameScene";
 import {
   validateLootRemoval,
   validateLootState,
+  validateEntityVisibilityExit,
   validateMonsterRemoval,
   validateMonsterStates,
   validatePlayerCorrection,
@@ -139,10 +141,12 @@ export class GameClient {
     });
     this.shell = shell;
     shell.mount();
-    this.mobileGameMode = activateMobileGameMode(this.options.root);
+    const stage = shell.stageElement();
+    this.mobileGameMode = activateMobileGameMode(this.options.root, stage);
 
-    const input = new GameInput(this.options.root, {
-      toGameViewportPoint: this.mobileGameMode.toGameViewportPoint,
+    const input = new GameInput(this.options.root, stage, {
+      toGamePointerCoordinates:
+        this.mobileGameMode.toGamePointerCoordinates,
       onSceneTap: (tap) => this.handleSceneTap(tap)
     });
     this.input = input;
@@ -357,6 +361,11 @@ export class GameClient {
       case "player_left":
         this.applyPlayerLeft(message as PlayerLeftMessage);
         return;
+      case "entity_visibility_exit":
+        this.applyEntityVisibilityExit(
+          message as EntityVisibilityExitMessage
+        );
+        return;
       case "attack_result":
         this.battleController?.applyAttackResult(message as AttackResultMessage);
         return;
@@ -544,6 +553,28 @@ export class GameClient {
       return;
     }
     this.scene?.applyPlayerLeft({ type: "player_left", payload: removal });
+  }
+
+  private applyEntityVisibilityExit(message: EntityVisibilityExitMessage) {
+    const exit = validateEntityVisibilityExit(
+      message.payload,
+      this.activeWorldContext()
+    );
+    switch (exit.entityKind) {
+      case "player":
+        this.entityRevisions.forget("public-player", exit.entityId);
+        this.scene?.removePublicPlayer(exit.entityId);
+        return;
+      case "monster":
+        this.entityRevisions.forget("monster", exit.entityId);
+        this.scene?.removeAuthoritativeMonster(exit.entityId, exit.zoneId);
+        this.targetController?.handleMonsterVisibilityExit(exit.entityId);
+        return;
+      case "loot":
+        this.entityRevisions.forget("loot", exit.entityId);
+        this.lootController?.removeContainerById(exit.entityId);
+        return;
+    }
   }
 
   private applyMonsterState(message: MonsterStateMessage) {

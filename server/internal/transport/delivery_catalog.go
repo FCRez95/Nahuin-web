@@ -23,7 +23,9 @@ func prepareDelivery(
 	config DeliveryConfig,
 ) (preparedDelivery, error) {
 	if intent != deliveryIntentDefault &&
-		intent != deliveryIntentMonsterLifecycle {
+		intent != deliveryIntentMonsterLifecycle &&
+		intent != deliveryIntentVisibilityEntry &&
+		intent != deliveryIntentVisibilityExit {
 		return preparedDelivery{}, preparationError("unknown delivery intent")
 	}
 
@@ -102,6 +104,36 @@ func prepareDelivery(
 			typed.Payload.ZoneID,
 			typed.Payload.Revision,
 			true,
+			false,
+			0,
+		)
+
+	case protocol.EntityVisibilityExitMessage:
+		if intent != deliveryIntentVisibilityExit {
+			return preparedDelivery{}, preparationError(
+				"visibility exit requires visibility-exit intent",
+			)
+		}
+		if typed.Type != "entity_visibility_exit" ||
+			!typed.Payload.EntityKind.Valid() ||
+			strings.TrimSpace(typed.Payload.EntityID) == "" ||
+			strings.TrimSpace(typed.Payload.ZoneID) == "" {
+			return preparedDelivery{}, preparationError(
+				"invalid entity visibility exit",
+			)
+		}
+		entityKind := deliveryEntityKind(typed.Payload.EntityKind)
+		if entityKind == "player" {
+			entityKind = deliveryPublicPlayer
+		}
+		return prepareFullFrame(
+			typed,
+			deliveryOrdered,
+			entityKind,
+			typed.Payload.EntityID,
+			typed.Payload.ZoneID,
+			0,
+			false,
 			false,
 			0,
 		)
@@ -358,7 +390,8 @@ func prepareMonsterDelivery(
 		seen[key] = struct{}{}
 	}
 
-	if intent == deliveryIntentMonsterLifecycle {
+	if intent == deliveryIntentMonsterLifecycle ||
+		intent == deliveryIntentVisibilityEntry {
 		if len(message.Payload.Monsters) != 1 {
 			return preparedDelivery{}, preparationError(
 				"monster lifecycle delivery must contain one monster",

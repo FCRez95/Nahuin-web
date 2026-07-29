@@ -36,6 +36,17 @@ describe("EntityRevisionLedger", () => {
     expect(ledger.revision("loot", "same")).toBe(3);
   });
 
+  it("forgets only one visibility projection and accepts same-revision reentry", () => {
+    const ledger = new EntityRevisionLedger();
+    ledger.acceptUpsert("public-player", "same", 8);
+    ledger.acceptUpsert("monster", "same", 8);
+
+    expect(ledger.forget("monster", "same")).toBe(true);
+    expect(ledger.revision("public-player", "same")).toBe(8);
+    expect(ledger.revision("monster", "same")).toBeUndefined();
+    expect(ledger.acceptUpsert("monster", "same", 8)).toBe(true);
+  });
+
   it.each([undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
     "rejects invalid revision %s",
     (revision) => {

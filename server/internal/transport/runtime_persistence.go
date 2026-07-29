@@ -43,6 +43,7 @@ func (s *Server) HandleOnlinePersistenceConflict(
 	bootstrapOutbox := invalidateClientRouteLocked(client)
 	clearClientPersistenceBinding(client)
 	s.clientsMu.Unlock()
+	s.unregisterAllInterestRoutes(client)
 	releaseBootstrapOutbox(bootstrapOutbox)
 	s.broadcastJSONToZoneAlreadyHeld(
 		event.ZoneID,

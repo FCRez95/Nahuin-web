@@ -1,4 +1,5 @@
 import type { Vec2 } from "../../shared/types";
+import type { GamePointerCoordinates } from "../mobile/MobileGameMode";
 
 const DRAG_THRESHOLD_PX = 12;
 const MOVEMENT_ZONE_WIDTH_RATIO = 0.5;
@@ -12,13 +13,16 @@ export type SceneTap = {
 
 export type GameInputOptions = {
   onSceneTap?: (tap: SceneTap) => void;
-  toGameViewportPoint?: (clientX: number, clientY: number) => Vec2;
+  toGamePointerCoordinates?: (
+    clientX: number,
+    clientY: number
+  ) => GamePointerCoordinates;
 };
 
 type PointerGesture = {
   pointerType: string;
-  startX: number;
-  startY: number;
+  startStage: Vec2;
+  startShell: Vec2;
   didDrag: boolean;
   movementCandidate: boolean;
 };
@@ -33,13 +37,14 @@ export class GameInput {
 
   constructor(
     private readonly root: HTMLElement,
+    private readonly stage: HTMLElement,
     private readonly options: GameInputOptions = {}
   ) {
     this.joystickEl = root.querySelector<HTMLDivElement>("[data-touch-joystick]") ?? undefined;
     this.joystickKnobEl = root.querySelector<HTMLDivElement>("[data-touch-joystick-knob]") ?? undefined;
     this.hideJoystick();
 
-    root.addEventListener("pointerdown", this.handlePointerDown);
+    stage.addEventListener("pointerdown", this.handlePointerDown);
     window.addEventListener("pointermove", this.handlePointerMove, { passive: false });
     window.addEventListener("pointerup", this.handlePointerUp);
     window.addEventListener("pointercancel", this.handlePointerCancel);
@@ -50,7 +55,7 @@ export class GameInput {
   destroy() {
     this.hideJoystick();
     this.gestures.clear();
-    this.root.removeEventListener("pointerdown", this.handlePointerDown);
+    this.stage.removeEventListener("pointerdown", this.handlePointerDown);
     window.removeEventListener("pointermove", this.handlePointerMove);
     window.removeEventListener("pointerup", this.handlePointerUp);
     window.removeEventListener("pointercancel", this.handlePointerCancel);
@@ -104,23 +109,26 @@ export class GameInput {
       return;
     }
 
-    const start = this.toGameViewportPoint(event.clientX, event.clientY);
+    const start = this.toGamePointerCoordinates(event.clientX, event.clientY);
+    if (!start.insideStage) {
+      return;
+    }
     const movementCandidate =
       event.pointerType === "touch" &&
       this.movementPointerId === undefined &&
-      this.isInMovementZone(start.x, start.y);
+      this.isInMovementZone(start.stagePoint.x, start.stagePoint.y);
 
     this.gestures.set(event.pointerId, {
       pointerType: event.pointerType,
-      startX: start.x,
-      startY: start.y,
+      startStage: start.stagePoint,
+      startShell: start.shellPoint,
       didDrag: false,
       movementCandidate
     });
 
     if (movementCandidate) {
       try {
-        this.root.setPointerCapture(event.pointerId);
+        this.stage.setPointerCapture(event.pointerId);
       } catch {
         // Pointer capture can fail if the pointer is already gone.
       }
@@ -133,8 +141,11 @@ export class GameInput {
       return;
     }
 
-    const point = this.toGameViewportPoint(event.clientX, event.clientY);
-    const distance = Math.hypot(point.x - gesture.startX, point.y - gesture.startY);
+    const point = this.toGamePointerCoordinates(event.clientX, event.clientY);
+    const distance = Math.hypot(
+      point.stagePoint.x - gesture.startStage.x,
+      point.stagePoint.y - gesture.startStage.y
+    );
     if (distance > DRAG_THRESHOLD_PX) {
       gesture.didDrag = true;
     }
@@ -145,11 +156,11 @@ export class GameInput {
 
     if (this.movementPointerId === undefined && gesture.didDrag) {
       this.movementPointerId = event.pointerId;
-      this.showJoystick(gesture.startX, gesture.startY);
+      this.showJoystick(gesture.startShell.x, gesture.startShell.y);
     }
 
     if (this.movementPointerId === event.pointerId) {
-      this.updateJoystickVector(gesture, point);
+      this.updateJoystickVector(gesture, point.stagePoint);
       event.preventDefault();
     }
   };
@@ -163,10 +174,14 @@ export class GameInput {
     if (this.movementPointerId === event.pointerId) {
       this.resetMovementPointer(event.pointerId);
     } else if (!gesture.didDrag) {
-      const point = this.toGameViewportPoint(event.clientX, event.clientY);
+      const point = this.toGamePointerCoordinates(event.clientX, event.clientY);
+      if (!point.insideStage) {
+        this.gestures.delete(event.pointerId);
+        return;
+      }
       this.options.onSceneTap?.({
-        x: point.x,
-        y: point.y,
+        x: point.stagePoint.x,
+        y: point.stagePoint.y,
         pointerType: gesture.pointerType
       });
     }
@@ -190,8 +205,8 @@ export class GameInput {
   };
 
   private isInMovementZone(x: number, y: number) {
-    const width = this.root.clientWidth || window.innerWidth;
-    const height = this.root.clientHeight || window.innerHeight;
+    const width = this.stage.clientWidth || window.innerWidth;
+    const height = this.stage.clientHeight || window.innerHeight;
     return (
       x <= width * MOVEMENT_ZONE_WIDTH_RATIO &&
       y >= height * (1 - MOVEMENT_ZONE_HEIGHT_RATIO)
@@ -225,8 +240,8 @@ export class GameInput {
     }
 
     const maxDistance = this.joystickEl.offsetWidth * 0.32;
-    const rawX = point.x - gesture.startX;
-    const rawY = point.y - gesture.startY;
+    const rawX = point.x - gesture.startStage.x;
+    const rawY = point.y - gesture.startStage.y;
     const distance = Math.hypot(rawX, rawY);
     const ratio = distance > maxDistance ? maxDistance / distance : 1;
     const offsetX = rawX * ratio;
@@ -241,17 +256,20 @@ export class GameInput {
   private resetMovementPointer(pointerId: number) {
     this.hideJoystick();
     try {
-      this.root.releasePointerCapture(pointerId);
+      this.stage.releasePointerCapture(pointerId);
     } catch {
       // The browser may release capture automatically before pointerup.
     }
   }
 
-  private toGameViewportPoint(clientX: number, clientY: number) {
-    return this.options.toGameViewportPoint?.(clientX, clientY) ?? {
-      x: clientX,
-      y: clientY
-    };
+  private toGamePointerCoordinates(clientX: number, clientY: number) {
+    return (
+      this.options.toGamePointerCoordinates?.(clientX, clientY) ?? {
+        shellPoint: { x: clientX, y: clientY },
+        stagePoint: { x: clientX, y: clientY },
+        insideStage: true
+      }
+    );
   }
 }
 

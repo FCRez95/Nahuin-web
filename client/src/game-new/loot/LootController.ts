@@ -45,8 +45,12 @@ export class LootController {
   }
 
   removeContainer(message: LootContainerRemovedMessage) {
-    this.options.scene.removeLootContainer(message.payload.containerId);
-    if (this.selectedLootId === message.payload.containerId) {
+    this.removeContainerById(message.payload.containerId);
+  }
+
+  removeContainerById(containerId: string) {
+    this.options.scene.removeLootContainer(containerId);
+    if (this.selectedLootId === containerId) {
       this.closeLoot();
     }
   }

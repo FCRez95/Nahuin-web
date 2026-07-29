@@ -50,6 +50,46 @@ export type PlayerCorrection = {
   reason: string;
 };
 
+export type EntityVisibilityExit = {
+  entityKind: "player" | "monster" | "loot";
+  entityId: string;
+  zoneId: string;
+};
+
+export function validateEntityVisibilityExit(
+  payload: unknown,
+  context: ActiveWorldContext
+): EntityVisibilityExit {
+  const value = record(payload, "entity visibility exit");
+  const entityKind = text(
+    value.entityKind,
+    "entity visibility exit entityKind"
+  );
+  if (
+    entityKind !== "player" &&
+    entityKind !== "monster" &&
+    entityKind !== "loot"
+  ) {
+    fail("entity visibility exit has unsupported entityKind");
+  }
+  const entityId = identifier(
+    value.entityId,
+    "entity visibility exit entityId"
+  );
+  if (entityKind === "player" && entityId === context.playerId) {
+    fail("entity visibility exit cannot remove the local player");
+  }
+  return {
+    entityKind,
+    entityId,
+    zoneId: exactZone(
+      value.zoneId,
+      context.zoneId,
+      "entity visibility exit"
+    )
+  };
+}
+
 export function validateWorldSnapshot(payload: unknown): NormalizedWorldSnapshotPayload {
   const value = record(payload, "world snapshot");
   const zoneId = identifier(value.zoneId, "world snapshot zoneId");

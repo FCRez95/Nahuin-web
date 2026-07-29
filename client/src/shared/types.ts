@@ -192,6 +192,15 @@ export type PlayerLeftMessage = {
   };
 };
 
+export type EntityVisibilityExitMessage = {
+  type: "entity_visibility_exit";
+  payload: {
+    entityKind: "player" | "monster" | "loot";
+    entityId: string;
+    zoneId: string;
+  };
+};
+
 export type AttackResultMessage = {
   type: "attack_result";
   payload: {
@@ -770,6 +779,7 @@ export type RookGuardStageTransitionFailedMessage = {
 
 export type ServerMessage =
   | WorldSnapshotMessage
+  | EntityVisibilityExitMessage
   | MonsterStateMessage
   | MonsterRemovedMessage
   | SelfPlayerStateMessage

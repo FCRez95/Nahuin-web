@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/world"
 
 	"github.com/coder/websocket"
 )
@@ -108,6 +109,10 @@ func (s *Server) suspendClientRoute(
 	}
 	client.routeState = clientRouteInactive
 	client.routeZoneID = ""
+	s.unregisterInterestRoute(viewerKey{
+		Client:          client,
+		RouteGeneration: route.suspensionGeneration - 1,
+	})
 	return route, true
 }
 
@@ -263,6 +268,7 @@ func (s *Server) invalidateClientRoute(client *Client) {
 	s.clientsMu.Lock()
 	bootstrapOutbox := invalidateClientRouteLocked(client)
 	s.clientsMu.Unlock()
+	s.unregisterAllInterestRoutes(client)
 	releaseBootstrapOutbox(bootstrapOutbox)
 }
 
@@ -323,6 +329,22 @@ func (s *Server) broadcastJSONToZoneExceptAlreadyHeld(
 	excludedPlayerID string,
 	message any,
 ) {
+	if world.IsOnlinePlayerZone(zoneID) &&
+		s.interestCoverageComplete(zoneID) {
+		if anchors, ok := presentationAnchors(message); ok {
+			s.publishAnchoredPresentationAlreadyHeld(
+				zoneID,
+				message,
+				anchors,
+			)
+			return
+		}
+	}
+	if world.IsOnlinePlayerZone(zoneID) &&
+		s.interestCoverageComplete(zoneID) &&
+		s.publishDynamicInterestMessageAlreadyHeld(zoneID, message) {
+		return
+	}
 	s.publishGameplayJSONAlreadyHeld(
 		message,
 		deliveryIntentDefault,
@@ -332,6 +354,82 @@ func (s *Server) broadcastJSONToZoneExceptAlreadyHeld(
 				(excludedPlayerID == "" || client.PlayerID != excludedPlayerID)
 		},
 	)
+}
+
+func (s *Server) publishDynamicInterestMessageAlreadyHeld(
+	zoneID string,
+	message any,
+) bool {
+	switch typed := message.(type) {
+	case protocol.PublicPlayerStateMessage:
+		s.reconcileCurrentEntityAlreadyHeld(
+			zoneID,
+			world.SpatialEntityPlayer,
+			typed.Payload.PlayerID,
+		)
+	case protocol.PlayerStateMessage:
+		s.reconcileCurrentEntityAlreadyHeld(
+			zoneID,
+			world.SpatialEntityPlayer,
+			typed.Payload.PlayerID,
+		)
+	case protocol.PlayerLeftMessage:
+		s.reconcileEntityRemovalAlreadyHeld(
+			visibleEntityKey{
+				ZoneID: zoneID,
+				Kind:   deliveryPublicPlayer,
+				ID:     typed.Payload.PlayerID,
+			},
+			typed.Payload.Revision,
+			typed,
+		)
+	case protocol.MonsterRemovedMessage:
+		s.reconcileEntityRemovalAlreadyHeld(
+			visibleEntityKey{
+				ZoneID: zoneID,
+				Kind:   deliveryMonster,
+				ID:     typed.Payload.MonsterID,
+			},
+			typed.Payload.Revision,
+			typed,
+		)
+	case protocol.LootContainerSpawnedMessage:
+		s.reconcileCurrentEntityAlreadyHeld(
+			zoneID,
+			world.SpatialEntityLoot,
+			typed.Payload.ContainerID,
+		)
+	case protocol.LootContainerUpdatedMessage:
+		s.reconcileCurrentEntityAlreadyHeld(
+			zoneID,
+			world.SpatialEntityLoot,
+			typed.Payload.ContainerID,
+		)
+	case protocol.LootContainerRemovedMessage:
+		s.reconcileEntityRemovalAlreadyHeld(
+			visibleEntityKey{
+				ZoneID: zoneID,
+				Kind:   deliveryLoot,
+				ID:     typed.Payload.ContainerID,
+			},
+			typed.Payload.Revision,
+			typed,
+		)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *Server) reconcileCurrentEntityAlreadyHeld(
+	zoneID string,
+	kind world.SpatialEntityKind,
+	entityID string,
+) {
+	entity, ok := s.State.CurrentSpatialEntity(zoneID, kind, entityID)
+	if ok {
+		s.reconcileEntityUpsertAlreadyHeld(entity)
+	}
 }
 
 func (s *Server) enqueueJSONToPlayerAlreadyHeld(playerID string, message any) {
@@ -550,26 +648,40 @@ func (s *Server) broadcastLatestMonsterStateAlreadyHeld(
 	zoneID string,
 	message protocol.MonsterStateMessage,
 ) {
-	s.publishGameplayJSONAlreadyHeld(
-		message,
-		deliveryIntentDefault,
-		"latest monster state",
-		func(client *Client) bool {
+	if world.IsOnlinePlayerZone(zoneID) &&
+		s.interestCoverageComplete(zoneID) {
+		for _, monster := range message.Payload.Monsters {
+			s.reconcileCurrentEntityAlreadyHeld(
+				zoneID,
+				world.SpatialEntityMonster,
+				monster.MonsterID,
+			)
+		}
+		return
+	}
+	s.publishGameplayJSONAlreadyHeld(message, deliveryIntentDefault,
+		"latest monster state", func(client *Client) bool {
 			return client.routeZoneID == zoneID
-		},
-	)
+		})
 }
 
 func (s *Server) broadcastMonsterLifecycleAlreadyHeld(
 	zoneID string,
 	message protocol.MonsterStateMessage,
 ) {
-	s.publishGameplayJSONAlreadyHeld(
-		message,
-		deliveryIntentMonsterLifecycle,
-		"monster lifecycle",
-		func(client *Client) bool {
+	if world.IsOnlinePlayerZone(zoneID) &&
+		s.interestCoverageComplete(zoneID) {
+		for _, monster := range message.Payload.Monsters {
+			s.reconcileCurrentEntityAlreadyHeld(
+				zoneID,
+				world.SpatialEntityMonster,
+				monster.MonsterID,
+			)
+		}
+		return
+	}
+	s.publishGameplayJSONAlreadyHeld(message, deliveryIntentMonsterLifecycle,
+		"monster lifecycle", func(client *Client) bool {
 			return client.routeZoneID == zoneID
-		},
-	)
+		})
 }
