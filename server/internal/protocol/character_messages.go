@@ -25,6 +25,19 @@ type CharacterSummaryResponse struct {
 	Quests           QuestJournalSummary        `json:"quests"`
 }
 
+// CharacterRefreshRequiredMessage is a payload-free private invalidation. It
+// tells the browser that its character summary consumers should reload the
+// current server-owned summary.
+type CharacterRefreshRequiredMessage struct {
+	Type string `json:"type"`
+}
+
+func BuildCharacterRefreshRequiredMessage() CharacterRefreshRequiredMessage {
+	return CharacterRefreshRequiredMessage{
+		Type: "character_refresh_required",
+	}
+}
+
 type InventoryItemSummary struct {
 	InstanceID string                 `json:"instanceId"`
 	Quantity   int                    `json:"quantity"`

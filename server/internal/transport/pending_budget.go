@@ -19,6 +19,8 @@ type frameReservation struct {
 	once    sync.Once
 }
 
+type deliveryReservation = frameReservation
+
 type reservedFrame = outboundFrame
 
 func (c *Client) reserveFreshFrame(

@@ -115,6 +115,7 @@ func NewServerWithDeliveryConfig(
 	deliveryConfig DeliveryConfig,
 	registries ...*content.Registry,
 ) (*Server, error) {
+	deliveryConfig = normalizeDeliveryConfig(deliveryConfig)
 	if err := validateDeliveryConfig(deliveryConfig); err != nil {
 		return nil, fmt.Errorf(
 			"invalid delivery configuration: %w",

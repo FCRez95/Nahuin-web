@@ -45,6 +45,7 @@ func TestNewServerWithDeliveryConfigStoresExplicitConfigurationAndDependencies(t
 			WriteTimeout: 750 * time.Millisecond,
 		},
 	}
+	config = normalizeDeliveryConfig(config)
 
 	server, err := NewServerWithDeliveryConfig(state, config, registry)
 	if err != nil {

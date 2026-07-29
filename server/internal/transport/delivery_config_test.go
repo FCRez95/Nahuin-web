@@ -20,6 +20,19 @@ func TestDefaultDeliveryConfig(t *testing.T) {
 		Writer: WriterConfig{
 			WriteTimeout: 2 * time.Second,
 		},
+		Semantic: SemanticDeliveryConfig{
+			OrderedReserveEntries: 16,
+			OrderedReserveBytes:   1 * 1024 * 1024,
+			EphemeralMaxEntries:   64,
+			EphemeralMaxBytes:     256 * 1024,
+			EphemeralTTL:          750 * time.Millisecond,
+			StateBatchMaxEntries:  64,
+			OrderedWeight:         2,
+			StateWeight:           2,
+			EphemeralWeight:       1,
+			GlobalMaxEntries:      8192,
+			GlobalMaxBytes:        64 * 1024 * 1024,
+		},
 	}
 
 	if got != want {
@@ -66,6 +79,7 @@ func TestDeliveryConfigFromEnvAppliesEveryOverride(t *testing.T) {
 			WriteTimeout: 3 * time.Second,
 		},
 	}
+	want.Semantic = semanticDefaultsForOutbox(want.Outbox)
 	if got != want {
 		t.Fatalf("DeliveryConfigFromEnv() = %#v, want %#v", got, want)
 	}
@@ -298,6 +312,17 @@ func clearDeliveryConfigEnvironment(t *testing.T) {
 		envMaxFrameBytes,
 		envOutboxMaxAge,
 		envWriteTimeout,
+		envOrderedReserveEntries,
+		envOrderedReserveBytes,
+		envEphemeralMaxEntries,
+		envEphemeralMaxBytes,
+		envEphemeralTTL,
+		envStateBatchMaxEntries,
+		envOrderedWeight,
+		envStateWeight,
+		envEphemeralWeight,
+		envGlobalMaxEntries,
+		envGlobalMaxBytes,
 	}
 
 	for _, currentName := range names {
