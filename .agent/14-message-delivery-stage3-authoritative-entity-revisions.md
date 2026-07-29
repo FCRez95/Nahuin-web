@@ -2,7 +2,7 @@
 
 This ExecPlan is a living document. Keep the sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` current while implementing the work.
 
-Maintain this document in accordance with `.agent/PLANS.MD`. This plan implements only Stage 3, “Authoritative entity revisions,” from the repository-root `nahuin-message-delivery-roadmap.html`. It builds on the completed transport isolation in `.agent/11-message-delivery-stage1-transport-isolation.md`, the completed runtime persistence checkpoint in `.agent/12-message-delivery-persistence-gate.md`, and the completed terminal-session and snapshot-bootstrap work in `.agent/13-message-delivery-stage2-terminal-session-restart.md`. The relevant contracts are repeated here so a contributor can execute this plan from the current working tree without remembering prior conversations.
+Maintain this document in accordance with `.agent/PLANS.MD`. This plan implements only Stage 3, “Authoritative entity revisions,” from the repository-root `nahuin-message-delivery-roadmap.html`. It builds on the completed transport isolation in `.agent/11-message-delivery-stage1-transport-isolation.md`, the completed runtime persistence checkpoint in `.agent/12-message-delivery-persistence-gate.md`, the completed terminal-session and snapshot-bootstrap work in `.agent/13-message-delivery-stage2-terminal-session-restart.md`, and the completed realtime protocol normalization in `.agent/13.5-message-delivery-protocol-normalization.md`. ExecPlan 13.5 established complete self/public-player, monster, and loot projections; state-free presentation; private results; explicit removals; and the intended logical publication-group boundaries. Its implementation left two periodic boundaries incomplete—monster movement and lair slot lifecycle—which this plan finishes before assigning revisions. The relevant contracts are repeated here so a contributor can execute this plan from the current working tree without remembering prior conversations.
 
 
 ## Purpose / Big Picture
@@ -13,6 +13,8 @@ The visible example is two players attacking one monster. If attack A commits mo
 
 Fresh login still creates a completely new browser and server session. The first `world_snapshot` seeds empty client revision maps. A zone-transition snapshot is different: it is applied by the existing live `GameClient`, so it replaces the old-zone player, monster, and loot revision maps with the complete new baseline. Invalid, missing, fractional, nonpositive, or JavaScript-unsafe revisions make the current authoritative stream untrustworthy. They follow Stage 2’s existing terminal application-failure path: destroy the old game runtime, show the blocking terminal modal, and require a return to character selection and a fresh login.
 
+One accepted zone transition is one mutation even though it publishes to two scopes. Its old-zone `player_left`, destination player version, owner snapshot, and new-zone `player_joined` share one revision. Likewise, a movement tick creates one group per changed zone and one lair slot transition creates one removal or respawn group. These exact boundaries let the browser compare common causes without treating an outer game-loop tick as one mutation.
+
 A contributor can demonstrate the completed behavior with deterministic Go and Vitest tests. The tests force a later world mutation group to be delivered first, deliver old upserts after newer state, deliver old upserts after tombstones, deliver delayed tombstones after legitimate same-ID reappearance, and apply a transition snapshot over populated revision maps. Every case must converge to the newest state. A controlled transport test must also prove that revisions originate under the world lock with the exact detached publication facts rather than from enqueue order. Position correction remains a narrow ordered repair outside these comparisons.
 
 
@@ -22,8 +24,9 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 - [x] (2026-07-28 22:44Z) Recorded a clean planning baseline at `3ea7a92` on branch `quests-npc`: focused world, combat, protocol, persistence, and transport tests pass; all 27 client test files and 87 client tests pass.
 - [x] (2026-07-28 22:44Z) Resolved the design discussion: use one world-owned process-lifetime safe-integer clock; allocate one revision per logical atomic mutation and share it among the replicated entities changed by that mutation; compare per entity kind and identifier; retain revisioned absence after tombstones; accept a higher-revision same-ID reappearance; reset relevant maps on complete snapshots; distinguish future visibility exit from authoritative removal; and terminate the disposable session on invalid revision.
 - [x] (2026-07-28 22:44Z) Created this implementation-ready Stage 3 ExecPlan without changing application code, tests, protocol payloads, database schema, or documentation.
-- [x] (2026-07-29 04:15Z) Revised this plan against completed ExecPlan 13.5: attach revisions only to normalized self/public-player, monster, loot, snapshot, and removal authority; use existing detached logical publication groups; keep presentation and private results revision-free; and keep position correction outside the entity ledger.
-- [ ] Milestone 1: add the world-owned entity clock, version runtime entities, and complete the authoritative mutation audit.
+- [x] (2026-07-29 04:15Z) Revised this plan against completed ExecPlan 13.5: attach revisions only to normalized self/public-player, monster, loot, snapshot, and removal authority; preserve its detached action groups and intended periodic group boundaries; keep presentation and private results revision-free; and keep position correction outside the entity ledger.
+- [x] (2026-07-29 08:18Z) Re-audited the completed 13.5 implementation and revised this plan: identified missing detached monster-movement and per-slot lair groups; preserved exact restored-player detachment and total protocol builders; selected one shared transition revision for old-zone departure and new-zone arrival; removed obsolete restoration and loot observations; refreshed the baseline and source audits; and added a full Go compilation gate to Milestone 1.
+- [ ] Milestone 1: finish the missing movement/lair publication boundaries, add the world-owned entity clock, version runtime entities, and complete the authoritative mutation audit.
 - [ ] Milestone 2: carry complete revisioned projections and typed removals through every current server dispatch.
 - [ ] Milestone 3: add the `GameClient` revision ledger, snapshot replacement, and revision-aware entity lifecycle application.
 - [ ] Milestone 4: prove normalized presentation/private/control traffic remains independent while every authoritative state and lifecycle route passes through the revision ledger.
@@ -59,11 +62,17 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 - Observation: normalized player projection already derives detached realtime facts at the mutation boundary.
   Evidence: `PlayerRealtimeFactsAt` captures maximum HP, maximum mana, equipment-adjusted pre-transient movement basis, and active effects at one explicit time. Stage 3 attaches the revision and stable projection timestamp to that existing detached fact rather than rebuilding it in protocol encoding.
 
-- Observation: Gate P restoration currently republishes the pre-removal player copy.
-  Evidence: `ResolveLeave(..., LeaveFallbackRestore)` reattaches inside the coordinator, while transport later builds `player_joined` from `persistenceSnapshot.Player`. Stage 3 restoration must allocate a new live entity revision and transport must fetch the exact restored copy rather than publish the old pre-tombstone version.
+- Observation: two periodic publication-group guarantees described by ExecPlan 13.5 are not implemented.
+  Evidence: `server/internal/world/monster_movement.go::UpdateMonsterMovement` returns only a boolean, after which `server/internal/transport/gameloop.go` rereads every monster in every zone. `UpdateMonsterLairsWithChanges` returns one aggregate set of upserts and removals rather than one group per slot transition, and transport uses the aggregate only to trigger later zone rereads. Because other producers may hold `routePublicationMu.RLock()` concurrently, those rereads are neither exact detached outcomes nor valid future revision boundaries.
 
-- Observation: loot removal currently loses its zone and is broadcast globally.
-  Evidence: `world.LootPickupResult` returns only `RemovedContainerID`, and `handlePickupLoot` calls `broadcastJSONAlreadyHeld` for updates and removals. A revisioned removal needs the removed container’s zone and must use the existing zone-wide route helper. This is not Stage 5 distance filtering; it is preservation of the entity’s existing authoritative zone scope.
+- Observation: persistence fallback already exposes `LeaveResolution.RestoredPlayer`, but it is copied from the pre-restoration snapshot.
+  Evidence: `Coordinator.ResolveLeave` calls the error-only `RestorePlayerFromPersistence` and then assigns `restoredSnapshot.Player` to the resolution. This is equivalent today, but once restoration assigns a new replication version, only a detached value returned by the restoration call can represent the exact newly installed player.
+
+- Observation: normalized protocol projection builders are total mappings.
+  Evidence: `SelfPlayerToSnapshot`, `SelfPlayerToState`, `PlayerToPublicState`, `MonsterToAuthoritativeState`, and `LootToSnapshot` return values without content lookup or errors. Revision validity must be guaranteed by the world-owned committed publication group rather than reintroducing a fallible post-commit protocol step.
+
+- Observation: one accepted zone transition changes one canonical player but produces authority in two route scopes.
+  Evidence: `MovePlayerToZone` atomically changes zone and position under one world lock, while transport sends `player_left` to the old zone, a snapshot to the mover, and `player_joined` to the new zone. These are projections of one mutation and need one shared revision, not two separately allocated lifecycle revisions.
 
 - Observation: the browser already has the correct terminal recovery mechanism for invalid revisions.
   Evidence: an exception or rejected promise from `GameClient.handleServerMessage` terminalizes `ServerMessageApplicationGate`, `GameConnection` reports `application_failed`, and `GameClientPageSession` destroys the old client before mounting the return-only terminal modal. Stage 3 should use this path, not add in-place resynchronization or automatic reconnect.
@@ -84,8 +93,16 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
   Date/Author: 2026-07-28 / User and Codex.
 
 - Decision: allocate once per normalized logical publication group and assign that revision to every replicated projection changed by that group.
-  Rationale: ExecPlan 13.5 already defines the future revision boundary in detached mutation results. One attack may change self/public player, monster, and newly created loot authority as one committed group. Sharing the revision expresses that common cause and remains unambiguous because clients compare only within one projection kind and identifier. Independent attacks processed under one outer lock still receive independent revisions.
+  Rationale: ExecPlan 13.5 defines the future revision boundaries. One attack may change self/public player, monster, and newly created loot authority as one committed group. Sharing the revision expresses that common cause and remains unambiguous because clients compare only within one projection kind and identifier. Independent attacks processed under one outer lock still receive independent revisions.
   Date/Author: 2026-07-28 / User and Codex.
+
+- Decision: finish the two missing 13.5 periodic group boundaries before versioning their mutations.
+  Rationale: monster movement must return one detached group per changed zone per simulation tick, with all changed monsters in that zone sharing one future revision. Lair processing must return one detached group per slot transition. A later resident zone recopy or one aggregate lair result cannot identify the exact state and revision caused by each mutation. This corrective work belongs at the start of Milestone 1 because it is required by Stage 3 and does not change the normalized wire ownership established by 13.5.
+  Date/Author: 2026-07-29 / Codex.
+
+- Decision: treat one accepted zone transition as one logical publication group with one shared revision.
+  Rationale: `MovePlayerToZone` atomically changes one canonical player once. The old-zone `player_left` tombstone, the destination player version, the mover’s self snapshot, and the new-zone `player_joined` all describe that same mutation and carry revision R. Other entities in the destination snapshot retain their own versions. One allocation also permits exhaustion to fail before any transition field changes; two independent commit helpers could not provide that atomic guarantee.
+  Date/Author: 2026-07-29 / User and Codex.
 
 - Decision: advance replication revision only when a normalized replicated projection or entity lifecycle changes.
   Rationale: private inventory, coins, quest journal, skills, equipment, selected target, prepared spell, cooldown, request correlation, and persistence metadata are not realtime player projection fields. Their existing direct summaries and Gate P durability remain separate. If a mutation changes self facts, public render/collision facts, monster or loot authority, or lifecycle, the matching normalized projection receives the group revision.
@@ -94,6 +111,14 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 - Decision: capture a stable entity-version timestamp with the revision and reuse normalized realtime facts.
   Rationale: `PlayerRealtimeFactsAt` already computes resource maxima, movement basis, and active effects at one explicit time. Store that time with the entity version and build revisioned self state from the detached facts rather than encoding against wall-clock time. A periodic authoritative expiration pass removes expired effects, assigns a newer revision, and publishes a new complete self projection.
   Date/Author: 2026-07-28 / Codex.
+
+- Decision: restoration returns the exact newly versioned detached player through the existing `LeaveResolution.RestoredPlayer`.
+  Rationale: once `RestorePlayerFromPersistence` assigns a new live version, the pre-removal persistence copy and any later `PlayerCopy` are both wrong publication sources: the former lacks the new version and the latter may observe a later mutation. Returning the newly installed copy from the locked restoration operation preserves the exact-detachment guarantee.
+  Date/Author: 2026-07-29 / Codex.
+
+- Decision: authoritative protocol projection builders remain total after world validation.
+  Rationale: revision capacity, version validity, required identifiers, and group membership are preflighted and committed under the world lock. Mapping that verified detached group into protocol shapes cannot fail or perform resident lookup. Baseline assembly may reject an invalid complete cut before route admission, but an already committed shared publication never becomes an ordinary action failure or a per-recipient builder failure. An impossible post-commit shared-authority invariant is process-fatal so every disposable session restarts rather than leaving an unknown subset stale.
+  Date/Author: 2026-07-29 / Codex.
 
 - Decision: keep persistence revisions, persistence lifecycle generations, route generations, and delivery timestamps separate.
   Rationale: they describe durable save order, ownership callbacks, bootstrap attempts, and volatile queue age respectively. Reusing any of them would make unrelated scheduler behavior appear to be authoritative world order.
@@ -150,7 +175,7 @@ A contributor can demonstrate the completed behavior with deterministic Go and V
 
 ## Outcomes & Retrospective
 
-Implementation has not begun. The expected outcome is a world-owned safe-integer clock, stable revisioned normalized self/public-player, monster, and loot projections, explicit removal records, one browser revision ledger, complete snapshot replacement of that ledger, and deterministic convergence under out-of-mutation-order delivery. Presentation, private results, and position correction remain outside entity revisions. Update this section after every milestone with measured behavior, deviations, remaining gaps, and exact validation evidence.
+Implementation has not begun. The completed 13.5 baseline provides normalized authority and exact detached action groups, but its movement and lair implementations do not yet satisfy their documented periodic group boundaries. This plan now closes those two gaps before versioning them. The expected outcome is a world-owned safe-integer clock, stable revisioned normalized self/public-player, monster, and loot projections, explicit removal records, one shared transition revision, exact newly versioned restoration results, total protocol projection builders, one browser revision ledger, complete snapshot replacement of that ledger, and deterministic convergence under out-of-mutation-order delivery. Presentation, private results, and position correction remain outside entity revisions. Update this section after every milestone with measured behavior, deviations, remaining gaps, and exact validation evidence.
 
 
 ## Context and Orientation
@@ -167,7 +192,7 @@ Stage 2’s `world.ZoneSnapshotCopies` in `state_snapshot.go` captures the owner
 
 The server’s publication boundary is `Server.routePublicationMu`. WebSocket mutation handlers generally acquire its shared side before entering world mutation and retain it through gameplay publication. The game loop does the same for one tick. Initial entry and transition snapshot cuts acquire its exclusive side. Keep this ordering. Entity revision allocation happens under the nested world lock. JSON encoding, route selection, bootstrap append, and outbox admission remain outside the world lock. No socket wait occurs under either lock.
 
-World and combat mutation paths are distributed, but ExecPlan 13.5 mutation results already return detached logical publication groups. Player position, zone, items, NPC healing, quests, magic, and loot live under `server/internal/world`. Player and monster combat, spell combat, and monster status effects live under `server/internal/combat` and explicitly acquire `State.Lock`. Monster movement and lair lifecycle live under `server/internal/world`. Stage 3 attaches one revision at each existing group boundary and audits every normalized projection field:
+World and combat mutation paths are distributed. ExecPlan 13.5 implemented detached logical publication groups for player and monster attacks, spell combat, monster status processing, and direct player actions. Player position, zone, items, NPC healing, quests, magic, and loot live under `server/internal/world`. Player and monster combat, spell combat, and monster status effects live under `server/internal/combat` and explicitly acquire `State.Lock`. Monster movement and lair lifecycle live under `server/internal/world`, but their current results are not yet revision-ready: movement returns only a boolean and lairs return one aggregate result. Milestone 1 first finishes those two boundaries, then Stage 3 attaches one revision to every existing or newly completed group and audits every normalized projection field.
 
 For self players, this includes entry/restoration, zone, HP, mana, level, movement basis, and active effects. For public players, it includes lifecycle, zone, position, level, name, and alive state. For monsters, it includes creation, deletion, respawn, position, HP, state, and active effects. For loot, it includes creation, item removal/update, and deletion. A no-op or rejected action does not allocate. Several projections changed by one accepted action share one revision.
 
@@ -175,9 +200,13 @@ Some durable player mutations change only private fields: coins, inventory, equi
 
 Player buffs still need stable projection time. Store authoritative `ChangedAtUnix` in the runtime entity version and pass it to `PlayerRealtimeFactsAt`; do not let protocol encoding choose wall-clock time, prune state, or advance revisions. Add or extend periodic effect expiration as an explicit mutation that allocates a newer revision and returns complete detached self/public facts as required.
 
-Stage 2 persistence removal is in `state_persistence.go::RemovePlayerForPersistence`. Extend its returned in-process snapshot with the removal tombstone needed by transport, but keep that metadata out of the database payload and canonical persistence digest. `RestorePlayerFromPersistence` must allocate a new live player version. When the coordinator restores inside `ResolveLeave`, transport must read the restored `PlayerCopy` before building `player_joined`; it must not reuse the old pre-removal copy.
+Stage 2 persistence removal is in `state_persistence.go::RemovePlayerForPersistence`. Extend its returned in-process snapshot with the removal tombstone needed by transport, but keep that metadata out of the database payload and canonical persistence digest. Change `RestorePlayerFromPersistence` to allocate a new live player version and return the exact newly installed detached `RuntimePlayer`. When the coordinator restores inside `ResolveLeave`, it propagates that returned value through the existing `LeaveResolution.RestoredPlayer`. Transport builds `player_joined` directly from the resolution and never calls `PlayerCopy` or reuses the old pre-removal copy.
 
-Monster lairs are in `monster_lairs.go`. Change `UpdateMonsterLairs` from a bare boolean to a detached result that includes explicit removed-monster tombstones and indicates upsert changes. Deleting a dead slot allocates a removal revision. Recreating the same slot identifier later allocates a newer live version. Monster movement assigns a new version to each monster whose canonical state changed. A status-effect or attack resolution assigns one revision to the changed monster, affected public player projection, and created loot container as one action.
+Monster lairs are in `monster_lairs.go`. `UpdateMonsterLairsWithChanges` currently returns aggregate `Upserts` and `Removals`; replace that aggregate publication contract with an ordered slice containing one detached group per transitioned slot. Deleting a dead or invalid slot entry allocates one removal revision and returns its tombstone group. Recreating the same slot identifier later allocates a newer live version and returns its detached upsert group. Monster movement returns one detached group per changed zone per simulation tick, assigns one shared version to every changed monster in that zone, and captures those copies before releasing the world lock. Transport publishes these exact groups and no longer uses movement/lair change flags to recopy every zone.
+
+A zone transition is one combined group. Under the same `MovePlayerToZone` lock, preflight one revision, change the canonical player, assign revision R to that player, and create an old-zone player tombstone with R. The mover’s destination snapshot and new-zone `player_joined` project that same player version. Destination snapshot entities unrelated to the transition retain their existing revisions.
+
+Protocol projection functions remain total over these verified detached values. World mutation code preflights revision capacity and constructs a valid versioned group under the lock. Snapshot-copy validation rejects an unversioned baseline before route admission. Protocol mapping may deep-copy but does not return a version-validation error, read resident state, allocate, or choose a new timestamp.
 
 Loot pickup is in `state_loot.go` and its handler is in `websocket_handlers.go`. A surviving container receives a newer complete version. An emptied container returns a tombstone containing its identifier, zone, and removal revision. The handler uses `broadcastJSONToZoneAlreadyHeld` for both update and removal. It does not add distance filtering.
 
@@ -192,7 +221,7 @@ Snapshots require up-front validation. Before awaiting map loading or changing a
 
 ## Scope Boundaries
 
-This plan includes a process-lifetime world entity clock; safe-integer validation and exhaustion behavior; stable entity-version timestamps; revision fields on normalized self/public-player, monster, and loot projections; revisioned public-player, monster, and loot removals; same-ID monster reappearance; one `GameClient` ledger; snapshot seed/replacement; ordinary upsert/removal admission; player-effect expiration as an explicit mutation; reuse of exact mutation/publication groups; adversarial tests; and documentation.
+This plan includes completion of detached monster-movement groups per changed zone and lair groups per transitioned slot; a process-lifetime world entity clock; safe-integer validation and exhaustion behavior; stable entity-version timestamps; revision fields on normalized self/public-player, monster, and loot projections; revisioned public-player, monster, and loot removals; one shared zone-transition revision; exact restored-player detachment; same-ID monster reappearance; total protocol projection builders; one `GameClient` ledger; snapshot seed/replacement; ordinary upsert/removal admission; player-effect expiration as an explicit mutation; reuse of exact mutation/publication groups; adversarial tests; and documentation.
 
 This plan does not use Gate P’s persistence revision, lineage, digest, lifecycle ticket, or database columns for replication. It does not persist entity revisions, add a database migration, add a multi-process lease, or keep a durable tombstone journal. Restarting the server terminates old connections and starts a new process lifetime.
 
@@ -207,7 +236,11 @@ This plan does not revision static NPC projections, presentation events/cues, po
 
 ## Plan of Work
 
-### Milestone 1: Add the world clock and version every authoritative mutation
+### Milestone 1: Complete publication boundaries, add the world clock, and version every authoritative mutation
+
+Begin by correcting the two unfinished 13.5 periodic boundaries before adding revision fields. Change `server/internal/world/monster_movement.go::UpdateMonsterMovement` to process zones and monster identifiers deterministically and return one detached publication group per changed zone per simulation tick. Each group contains its exact zone, mutation time, and deep copies of only the monsters whose position or lifecycle state changed. Capture the group under the world lock. Different zones are independent groups and receive revisions in sorted zone order. Change `server/internal/world/monster_lairs.go::UpdateMonsterLairsWithChanges` to return one ordered group per slot transition rather than one aggregate upsert/removal result. Preserve the existing deterministic lair/location/slot traversal. Each group represents exactly one deletion, invalid-entry removal, or respawn and contains its route zone plus either a detached removal fact or one complete detached monster.
+
+Update `server/internal/transport/gameloop.go` to consume those groups directly. Remove the boolean/aggregate condition that calls `MonsterZoneIDs` and `MonsterCopiesInZone`. A movement group publishes only its changed monsters to its exact zone. A lair removal group publishes one explicit removal, and a respawn group publishes its exact complete upsert. Add tests with changes in multiple zones and multiple lair slots. Prove movement returns one group per changed zone, multiple changed monsters in one zone remain in one group, every lair slot transition remains separate and ordered, a respawn can move in a later group during the same outer tick, and a later concurrent mutation cannot alter a group’s detached copies.
 
 Create `server/internal/world/state_replication.go`. Define `EntityRevision` as a `uint64`-backed type, `MaxEntityRevision` as `(1 << 53) - 1`, `ErrEntityRevisionExhausted`, an `EntityVersion` containing `Revision` and `ChangedAtUnix`, and an `EntityMutationSet` containing player, monster, and loot pointers. Add the last allocated revision to `State`; zero means no revision allocated.
 
@@ -215,24 +248,38 @@ Provide locked helpers equivalent to:
 
     func (s *State) EnsureEntityRevisionAvailableLocked()
 
+    type EntityRemovalIntent struct {
+        EntityID string
+        ZoneID   string
+    }
+
+    type EntityPublicationMutation struct {
+        Entities EntityMutationSet
+        Removals []EntityRemovalIntent
+    }
+
+    type EntityPublicationCommit struct {
+        Version    EntityVersion
+        Tombstones []EntityTombstone
+    }
+
+    func (s *State) CommitEntityPublicationGroupLocked(
+        at time.Time,
+        mutation EntityPublicationMutation,
+    ) EntityPublicationCommit
+
     func (s *State) CommitEntityMutationLocked(
         at time.Time,
         mutation EntityMutationSet,
     ) EntityVersion
 
-    func (s *State) CommitEntityRemovalLocked(
-        at time.Time,
-        entityID string,
-        zoneID string,
-    ) EntityTombstone
-
-`CommitEntityMutationLocked` allocates once, records a positive millisecond timestamp, deduplicates repeated pointers, and assigns the same version to every nonnil target. It rejects an empty mutation set. `CommitEntityRemovalLocked` allocates once and returns a detached identifier/zone/revision record. Both require the caller to hold the world write lock. Callers that mutate resident values directly must call `EnsureEntityRevisionAvailableLocked` before changing canonical fields so exhaustion occurs before partial mutation. The commit helper checks again defensively. Never wrap.
+`CommitEntityPublicationGroupLocked` allocates once, records a positive millisecond timestamp, deduplicates repeated pointers and removal intents, assigns the same version to every nonnil target, and creates every tombstone with that revision. It rejects a group with neither entities nor removals. `CommitEntityMutationLocked` may remain as a convenience wrapper for entity-only groups; a removal-only convenience wrapper is also permitted. All helpers require the caller to hold the world write lock. Callers must call `EnsureEntityRevisionAvailableLocked` before changing any canonical field in that group so exhaustion occurs before partial mutation. The commit helper checks again defensively. Never wrap. `MovePlayerToZone` uses the combined helper so its canonical player and old-zone tombstone share one allocation.
 
 Add `ReplicationVersion EntityVersion` with `json:"-"` to `RuntimePlayer`, `RuntimeMonster`, and `LootContainer`. Preserve it in deep-copy helpers. Do not add it to persistence JSON or database hashing. Add focused tests proving the first revision is one, revisions increase globally across kinds, one action assigns one shared revision to several entities, duplicate pointers do not allocate twice, no-op callers do not allocate, copies retain versions, and exhaustion panics or otherwise fails closed before canonical state changes.
 
-Assign an initial live version when a player is added for authenticated or development entry, when monster lairs install initial monsters, and when any existing setup path adds loot. `AddOrUpdatePlayer` must allocate for a successful canonical add or replacement. `RestorePlayerFromPersistence` must allocate a new version rather than restoring the pre-removal live version. A snapshot builder must never repair an unversioned resident entity.
+Assign an initial live version when a player is added for authenticated or development entry, when monster lairs install initial monsters, and when any existing setup path adds loot. `AddOrUpdatePlayer` must allocate for a successful canonical add or replacement. Change `RestorePlayerFromPersistence` from an error-only operation to return the exact detached newly installed `RuntimePlayer`; assign its new version under the same lock rather than restoring the pre-removal version. Update `RuntimePersistenceWorld`, the coordinator, fakes, and every restore call site. `ResolveLeave` places the returned value in `LeaveResolution.RestoredPlayer`. A snapshot builder must never repair an unversioned resident entity.
 
-Audit and version normalized player authority: entry/restoration/removal, accepted movement and zone transition, HP and mana changes, level changes, alive-state changes, movement-basis changes, and active-effect application/refresh/expiration. Private-only equipment, inventory, skill, quest, magic, correlation, prepared-spell, and cooldown mutations do not receive a realtime revision unless they also change a normalized self/public projection. Reuse the detached exact post-mutation player and computed facts already carried by publication groups; do not recopy the resident player after releasing the mutation call.
+Audit and version normalized player authority: entry/restoration/removal, accepted movement and zone transition, HP and mana changes, level changes, alive-state changes, movement-basis changes, and active-effect application/refresh/expiration. Private-only equipment, inventory, skill, quest, magic, correlation, prepared-spell, and cooldown mutations do not receive a realtime revision unless they also change a normalized self/public projection. Reuse the detached exact post-mutation player and computed facts already carried by publication groups; do not recopy the resident player after releasing the mutation call. For zone transition, assert that old-zone tombstone, newly versioned canonical player, self snapshot owner, and new-zone public join all use one revision, while unrelated destination snapshot entities keep their prior revisions.
 
 Audit and version canonical monster changes: initial creation, movement/state transition, direct and spell damage, death state, active-effect application/tick/expiration, push, lair deletion, and same-ID respawn. One player attack or spell action shares its revision across the monster, any changed public player projection, and any created loot. Each independently processed attack gets its own revision even when `ProcessPlayerAutoAttacks` holds one outer lock.
 
@@ -240,17 +287,18 @@ Audit and version loot creation, update, and removal. Stage candidate mutations 
 
 Add explicit player-effect expiration processing. It filters expired stored player effects under the world lock, assigns one new revision to each independently changed player, and returns detached realtime facts for self publication plus public state only if a public field changed. Use `ReplicationVersion.ChangedAtUnix` when computing facts so the same player/revision produces the same projection at any later encode time. Test an effect before and after expiration, repeated projection of one revision at different wall times, and a newer expiration revision.
 
-At the end of this milestone, every resident player, monster, and loot entity has a valid version; every canonical mutation receives its revision under the world lock; removals return detached revisioned facts; and no wire payload has changed yet.
+At the end of this milestone, movement and lair publication are exact and revision-ready; every resident player, monster, and loot entity has a valid version; every canonical mutation receives its revision under the world lock; combined transition and removal groups return detached revisioned facts; restoration returns its exact newly installed player; and no wire payload has changed yet.
 
 Run from `server`:
 
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/combat
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/combat
+    GOCACHE=/tmp/nahuin-go-cache go test ./...
 
 
 ### Milestone 2: Project revisions and removals through the current server protocol
 
-Add `revision` to `protocol.SelfPlayerSnapshot`, `protocol.SelfPlayerState`, `protocol.PublicPlayerState`, `protocol.AuthoritativeMonsterState`, and the existing protocol-owned `LootContainerSnapshot`. Projection builders reject zero, unsafe, or otherwise invalid versions and always deep-copy reference-bearing data. Self projection uses detached `PlayerRealtimeFacts` computed at the stored entity-version timestamp.
+Add `revision` to `protocol.SelfPlayerSnapshot`, `protocol.SelfPlayerState`, `protocol.PublicPlayerState`, `protocol.AuthoritativeMonsterState`, and the existing protocol-owned `LootContainerSnapshot`. Keep `SelfPlayerToSnapshot`, `SelfPlayerToState`, `PlayerToPublicState`, `MonsterToAuthoritativeState`, and `LootToSnapshot` total over world-verified detached values. They copy the existing revision and deep-copy reference-bearing data; they never allocate, read resident state, choose wall-clock time, or return a post-commit validation error. Self projection uses detached `PlayerRealtimeFacts` computed at the stored entity-version timestamp. Snapshot-cut construction validates required versions before route admission.
 
 Add typed removal payloads:
 
@@ -274,9 +322,9 @@ Add typed removal payloads:
 
 Keep `monster_state` upsert-only and keep `monster_removed` as its separate explicit lifecycle message; add revision to each complete monster candidate and removal payload. A complete `world_snapshot` remains replace-all. `self_player_state` carries position-free owner authority and `player_state`/`player_joined` carry the same complete public projection shape.
 
-Extend `PlayerPersistenceSnapshot` with in-process removal metadata excluded from persistence encoding and digest. Every transport departure builder receives the exact tombstone from removal or the exact zone-transition player revision. Extend online-conflict events as necessary so the sink publishes the removal’s revision rather than allocating in transport. Restore paths fetch and publish the newly versioned resident player.
+Extend `PlayerPersistenceSnapshot` with in-process removal metadata excluded from persistence encoding and digest. Every transport departure builder receives the exact tombstone from removal or the exact zone-transition group. Extend online-conflict events as necessary so the sink publishes the removal’s revision rather than allocating in transport. Restore paths publish the exact `LeaveResolution.RestoredPlayer` returned by locked restoration and perform no resident lookup.
 
-Extend the existing structured `UpdateMonsterLairs` publication groups with revisions for their explicit removals and complete respawn upserts. Respawned monsters appear with a revision newer than their deletion. Keep stable slot IDs.
+Attach revisions to the movement and lair publication groups completed in Milestone 1. Every changed monster in one movement-zone group shares its group revision; different changed zones receive different revisions. Every lair slot group has its own revision. Respawned monsters appear with a revision newer than their deletion. Keep stable slot IDs.
 
 Change loot pickup results to retain the removed container’s zone and revision. Build updates and removals from detached results and route both with `broadcastJSONToZoneAlreadyHeld`. Do not introduce radius filtering.
 
@@ -284,7 +332,7 @@ Do not change attack, spell, healing, death, effect, level/skill cue, request-re
 
 Keep `player_position_correction` position-only and revision-free. Rejected movement already returns the exact authoritative position from the same world-lock observation; the repair cannot advance or roll back normalized self state.
 
-Add protocol and transport tests proving every snapshot and state candidate has a valid revision; empty collections encode as `[]`; projection is immutable; removal builders reject invalid tombstones; monster omission alone does not represent deletion; loot removal retains zone scope; restored player join is newer than its tombstone; and a same-ID monster respawn is newer than its deletion. Add a controlled concurrency test where mutation 101 pauses after its detached result, mutation 102 completes, and both are enqueued in reverse order while retaining their original revisions.
+Add protocol and transport tests proving every snapshot and state candidate has a valid revision; empty collections encode as `[]`; total projection is immutable; world group construction never produces an invalid tombstone; monster omission alone does not represent deletion; loot removal retains zone scope; restored player join is newer than its tombstone and comes directly from `LeaveResolution.RestoredPlayer`; one zone transition uses the same revision for old-zone removal, owner snapshot, and new-zone join; and a same-ID monster respawn is newer than its deletion. Add a controlled concurrency test where mutation 101 pauses after its detached result, mutation 102 completes, and both are enqueued in reverse order while retaining their original revisions. Client-side malformed-revision terminal behavior is added and proved in Milestone 3.
 
 At the end of this milestone, normalized server authority contains enough information for a browser to converge, while presentation, private results, and correction remain unchanged and revision-free.
 
@@ -366,19 +414,26 @@ Run:
 
 ### Milestone 5: Audit, document, and demonstrate Stage 3
 
-Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Document the process-lifetime safe-integer entity clock; one logical publication-group revision shared across its changed normalized projections; stable projection timestamps; per-kind/per-ID browser maps; complete snapshot replacement; explicit tombstones; same-ID respawn; revision-free position correction; invalid-revision terminal recovery; and separation from persistence, route, delivery, presentation, and private-result concerns.
+Update `README.md`, `docs/architecture.md`, `docs/decisions.md`, `docs/development.md`, and `docs/productionization-plan.md`. Document the process-lifetime safe-integer entity clock; one logical publication-group revision shared across its changed normalized projections; movement grouping per changed zone/tick; lair grouping per slot transition; one shared zone-transition departure/arrival revision; exact newly versioned restoration; total protocol projection; stable projection timestamps; per-kind/per-ID browser maps; complete snapshot replacement; explicit tombstones; same-ID respawn; revision-free position correction; invalid-revision terminal recovery; and separation from persistence, route, delivery, presentation, and private-result concerns.
 
 Document current limitations. Revisions reset with a process restart because every old session terminates. The server keeps no replay log. Current delivery remains FIFO and non-coalescing, so one logical group may still reach the wire as several sequential role-specific frames. There is no interest management. Future Stage 4 maps already-normalized roles to semantic lanes; future Stage 5 clears a visibility cycle rather than fabricating an authoritative tombstone.
 
 Run source audits:
 
-    rg -n 'ReplicationVersion|CommitEntityMutationLocked|CommitEntityRemovalLocked' server/internal/world server/internal/combat
-    rg -n 'PlayerToSnapshot|MonsterToSnapshot|LootContainerSnapshot' server/internal
-    rg -n 'updateMonsterHealth|updatePlayerVitals|updateRemotePlayerVitals|updatePlayerActiveEffects' client/src/game-new
+    rg -n 'ReplicationVersion|CommitEntityPublicationGroupLocked|CommitEntityMutationLocked|CommitEntityRemovalLocked' \
+      server/internal/world server/internal/combat
+    rg -n 'SelfPlayerToSnapshot|SelfPlayerToState|PlayerToPublicState|MonsterToAuthoritativeState|LootToSnapshot' \
+      server/internal
+    rg -n 'applyWorldSnapshot|applySelfPlayerState|applyPublicPlayerState|applyPlayerLeft|applyMonsterState|applyMonsterRemoved|applyLootContainer|applyLootRemoval' \
+      client/src/game-new/GameClient.ts client/src/game-new/scene client/src/game-new/loot
+    rg -n 'MonsterZoneIDs|MonsterCopiesInZone|UpdateMonsterMovement|UpdateMonsterLairsWithChanges' \
+      server/internal/world server/internal/transport
+    rg -n 'RestorePlayerFromPersistence|RestoredPlayer|PlayerCopy\\(' \
+      server/internal/world server/internal/persistence server/internal/transport
     rg -n 'revision' server/internal/protocol client/src/shared/types.ts client/src/game-new/replication
     rg -n 'persistenceRevision|routeGeneration|admittedAt' server/internal
 
-Interpret the audits, do not merely record matches. Every canonical mutation must commit a version under the world lock. Every protocol entity candidate must project an existing version. No controller may bypass the `GameClient` ledger. Persistence and route numbers must not be assigned to protocol `revision`. No ordinary monster omission may delete. Every actual removal must obtain its revision from world state.
+Interpret the audits, do not merely record matches. Every canonical mutation must commit a version under the world lock. Every protocol entity candidate must project an existing verified version through the normalized total builders. No controller may bypass the current `GameClient` authority seams and ledger. Movement and lair transport must not recopy zone residents after their mutation results. Restoration publication must use `LeaveResolution.RestoredPlayer`, not `PlayerCopy`. Persistence and route numbers must not be assigned to protocol `revision`. No ordinary monster omission may delete. Every actual removal must obtain its revision from world state.
 
 Run `gofmt` on changed Go files, `go vet`, focused normal/race tests, the full Go suite normally and under the race detector, all client tests, and the production build. Record exact counts and existing unrelated warnings.
 
@@ -412,6 +467,7 @@ Milestone 1 validation:
     cd server
     GOCACHE=/tmp/nahuin-go-cache go test ./internal/world ./internal/combat
     GOCACHE=/tmp/nahuin-go-cache go test -race ./internal/world ./internal/combat
+    GOCACHE=/tmp/nahuin-go-cache go test ./...
 
 Milestone 2 validation:
 
@@ -446,7 +502,13 @@ Acceptance is behavioral. Adding revision fields without assigning them under th
 
 For the allocator, revisions are positive safe integers, globally monotonic during one process, and allocated only for accepted normalized authority groups or removals. One logical attack may assign one revision to its changed self/public-player, monster, and loot projections. A later independent attack receives a greater revision. No-op and rejected operations do not allocate. Exhaustion cannot wrap or partially commit.
 
-For projection identity, one entity at one revision produces the same authoritative projection for the same audience regardless of later encoding time. Player buff expiration is an explicit newer mutation. Snapshot and message builders reject unversioned entities rather than inventing revisions.
+For projection identity, one entity at one revision produces the same authoritative projection for the same audience regardless of later encoding time. Player buff expiration is an explicit newer mutation. World group and snapshot-cut construction reject or fail closed on unversioned entities before publication; protocol projection builders are total over verified detached values and never invent or allocate revisions.
+
+For periodic groups, one movement pass returns at most one detached group per changed zone. Every changed monster in that zone has the same group revision and unchanged monsters are absent from the batch. Different changed zones have different revisions. Every lair slot deletion, invalid-entry removal, or respawn is one ordered group with its own revision. Transport publishes those copies and tombstones directly without a later zone recopy.
+
+For zone transition, old-zone `player_left`, the destination canonical player, the mover’s self snapshot, and new-zone `player_joined` share exactly one revision. Other destination snapshot entities retain their own existing revisions. Revision exhaustion fails before zone or position changes, so no departure-only or arrival-only canonical transition is possible.
+
+For restoration, `RestorePlayerFromPersistence` returns the exact newly versioned detached player installed under its lock. `ResolveLeave` propagates that value, and transport publishes it without a resident lookup. The restored join is newer than the preceding removal tombstone.
 
 For snapshots, initial entry seeds an empty ledger. Zone transition and same-zone rebaseline replace all self-player, public-player, monster, and loot revision maps only after the complete baseline validates and applies. Old-zone tombstones do not survive. NPC behavior remains unchanged. No pre-snapshot or old-scope frame applies behind the new baseline because Stage 2’s gate remains intact.
 
@@ -464,7 +526,7 @@ For concurrency, world mutation, revision assignment, detached copy capture, pub
 
 For scope, no database migration, semantic outbox lane, queue replacement, ephemeral TTL, global memory budget, quadrant lookup, radius filter, visible set, command queue, command ID, or retry is present.
 
-The stage is not accepted if a persistence revision or route generation appears as an entity revision; if a builder allocates; if presentation/private/correction traffic is revisioned or mutates normalized authority; if same-ID respawn requires a new identifier; if a tombstone is represented only as monster `state: dead`; if an invalid revision is silently ignored; if snapshot reset compares against old-zone maps; or if Stage 4 is described as complete.
+The stage is not accepted if movement or lair publication rereads resident zone state after mutation; if multiple lair slot transitions are collapsed into one revision; if a transition allocates separate departure and arrival revisions; if restoration publication uses a pre-removal snapshot or later `PlayerCopy`; if a persistence revision or route generation appears as an entity revision; if a protocol projection builder allocates or introduces a fallible post-commit mapping; if presentation/private/correction traffic is revisioned or mutates normalized authority; if same-ID respawn requires a new identifier; if a tombstone is represented only as monster `state: dead`; if an invalid client revision is silently ignored; if snapshot reset compares against old-zone maps; or if Stage 4 is described as complete.
 
 
 ## Idempotence and Recovery
@@ -473,7 +535,7 @@ This plan adds no database migration and performs no destructive external operat
 
 Entity revision allocation is intentionally not reversible. A failed operation must validate before allocation where possible; if an internal path reserves a revision and then safely rejects before changing state, a gap is acceptable, but no entity may carry a partially committed version. Never decrement or reuse a revision. Never restore a pre-removal live version after a tombstone; restoration receives a newer version.
 
-If a protocol build fails after an authoritative mutation, preserve Stage 2’s terminal policy for the affected session. Do not allocate a replacement revision in the builder, retry an uncertain WebSocket write, or mutate the world to match an already failed projection.
+Authoritative protocol projection is total after the world has committed and detached a verified group, so there is no ordinary post-commit builder recovery path. Preflight revision capacity and group invariants before canonical changes. If an impossible shared-authority invariant nevertheless occurs after commit, fail the process so every disposable session restarts; do not report ordinary action failure, terminalize only the initiating session, allocate a replacement revision in protocol, retry an uncertain WebSocket write, or mutate the world to match a failed projection.
 
 If client validation or application fails, let the existing terminal page lifecycle destroy the ledger, scene, controllers, socket, and pending work. Do not clear maps and continue on the same connection. A new login receives a new `GameClient` and complete snapshot.
 
@@ -485,7 +547,7 @@ If a milestone exposes an unrelated current bug, record it in `Surprises & Disco
 Planning baseline:
 
     Branch: quests-npc
-    HEAD: 3ea7a92 feat: complete message delivery stage 2
+    HEAD: 76c1650 feat: complete realtime protocol normalization
     Worktree before this plan: clean
 
 Focused server baseline:
@@ -500,14 +562,16 @@ Focused server baseline:
     ok  nahuin/server/internal/persistence
     ok  nahuin/server/internal/transport
 
+The completed 13.5 record also reports passing `go vet ./...`, full `go test ./...`, and full `go test -race ./...` at this commit.
+
 Client baseline:
 
     $ cd client
     $ npm test -- --run
-    Test Files  27 passed (27)
-    Tests       87 passed (87)
+    Test Files  30 passed (30)
+    Tests       104 passed (104)
 
-The npm command emits the existing warning that project config `store-dir` will stop working in a future npm major version. It is unrelated to Stage 3.
+The production build emits the existing Vite large-chunk warning. It is unrelated to Stage 3.
 
 The completed delivery chain this plan preserves is:
 
@@ -555,26 +619,70 @@ In `server/internal/world/state_replication.go`, provide contracts equivalent to
         Revision EntityRevision
     }
 
+    type EntityRemovalIntent struct {
+        EntityID string
+        ZoneID   string
+    }
+
+    type EntityPublicationMutation struct {
+        Entities EntityMutationSet
+        Removals []EntityRemovalIntent
+    }
+
+    type EntityPublicationCommit struct {
+        Version    EntityVersion
+        Tombstones []EntityTombstone
+    }
+
     func (s *State) EnsureEntityRevisionAvailableLocked()
+
+    func (s *State) CommitEntityPublicationGroupLocked(
+        at time.Time,
+        mutation EntityPublicationMutation,
+    ) EntityPublicationCommit
 
     func (s *State) CommitEntityMutationLocked(
         at time.Time,
         mutation EntityMutationSet,
     ) EntityVersion
 
-    func (s *State) CommitEntityRemovalLocked(
-        at time.Time,
-        entityID string,
-        zoneID string,
-    ) EntityTombstone
-
-Exact names may follow repository style, but the safe-integer bound, world-lock ownership, one-allocation shared assignment, stable timestamp, no-wrap behavior, and detached tombstone are required.
+Exact names may follow repository style, but the safe-integer bound, world-lock ownership, one allocation shared by entity changes and removals, stable timestamp, no-wrap behavior, and detached tombstones are required. Entity-only and removal-only helpers may wrap the combined group commit, but zone transition must use one combined commit rather than invoking two allocators.
 
 `RuntimePlayer`, `RuntimeMonster`, and `LootContainer` each retain:
 
     ReplicationVersion EntityVersion `json:"-"`
 
 Do not include it in persistence payload hashing. Deep copies retain it.
+
+In `server/internal/world/monster_movement.go` and `server/internal/world/monster_lairs.go`, expose detached periodic results equivalent to:
+
+    type MonsterMovementPublicationGroup struct {
+        Version          EntityVersion
+        MutationTimeUnix int64
+        ZoneID           string
+        Monsters         []RuntimeMonster
+    }
+
+    type MonsterLairPublicationGroup struct {
+        Version  EntityVersion
+        ZoneID   string
+        Upserts  []RuntimeMonster
+        Removals []EntityTombstone
+    }
+
+    type MonsterLairUpdateResult struct {
+        Groups []MonsterLairPublicationGroup
+    }
+
+One movement group contains every and only changed monster in one zone for one tick. One lair group represents exactly one slot transition and contains either one upsert or one removal. Slices are detached and non-nil. Transport never reconstructs these groups from `MonsterZoneIDs` or `MonsterCopiesInZone`.
+
+Change the persistence-world contract to return exact restoration:
+
+    RestorePlayerFromPersistence(
+        snapshot PlayerPersistenceSnapshot,
+    ) (RuntimePlayer, error)
+
+The returned player is the detached copy made after the new version is assigned and the player is installed. `Coordinator.ResolveLeave` stores it in `LeaveResolution.RestoredPlayer`; transport never performs a subsequent lookup.
 
 In `server/internal/protocol`, normalized complete projections contain:
 
@@ -594,27 +702,36 @@ In `server/internal/protocol`, normalized complete projections contain:
     }
 
     type LootContainerSnapshot struct {
-        Revision        world.EntityRevision     `json:"revision"`
-        ContainerID     string                   `json:"containerId"`
-        ZoneID          string                   `json:"zoneId"`
-        Position        world.Position           `json:"position"`
-        Items           []world.LootItemInstance `json:"items"`
+        Revision    world.EntityRevision `json:"revision"`
+        ContainerID string               `json:"containerId"`
+        ZoneID      string               `json:"zoneId"`
+        Position    world.Position       `json:"position"`
+        Items       []LootItemSnapshot   `json:"items"`
     }
 
 `SelfPlayerSnapshot` carries the same revisioned owner facts plus baseline position. Use typed public-player, monster, and loot removal payloads with exact identifiers, zone, and revision. `MonsterStatePayload.Monsters` remains a non-nil upsert slice; `monster_removed` remains the separate lifecycle message.
 
-Mutation result types already return detached exact publication groups. Extend those groups with one revision/version and keep resident pointers out. A combat group that changed authority retains its existing facts:
+The existing normalized projection functions remain total:
+
+    func SelfPlayerToSnapshot(facts world.PlayerRealtimeFacts) SelfPlayerSnapshot
+    func SelfPlayerToState(facts world.PlayerRealtimeFacts) SelfPlayerState
+    func PlayerToPublicState(player world.RuntimePlayer) PublicPlayerState
+    func MonsterToAuthoritativeState(monster world.RuntimeMonster) AuthoritativeMonsterState
+    func LootToSnapshot(container world.LootContainer) LootContainerSnapshot
+
+World-owned facts and runtime copies already contain verified versions. These functions copy those versions and cannot return an error. Snapshot assembly may reject an invalid complete cut before admitting the baseline; it does not repair or allocate.
+
+Mutation result types return detached exact publication groups. Extend those groups with one revision/version and keep resident pointers out. A combat group that changed authority retains its existing facts:
 
     type PlayerAttackPublicationGroup struct {
-        Version       world.EntityVersion
-        Presentation  protocol.AttackResultPayload
-        PrivatePlayer *world.PlayerRealtimeFacts
-        PublicPlayer  *world.RuntimePlayer
-        Monster       *world.RuntimeMonster
-        Loot          *world.LootContainer
+        Version      world.EntityVersion
+        Presentation protocol.AttackResultPayload
+        Players      []PlayerPublication
+        Monsters     []world.RuntimeMonster
+        Loot         []world.LootContainer
     }
 
-Exact names follow the current outcome types. Apply the equivalent version attachment to monster attacks, spell casts, status-effect ticks, spell creation, NPC healing, item actions, quest completion, movement, lair lifecycle, and loot pickup without changing their established recipient or role boundaries.
+Exact names follow the current outcome types. Apply the equivalent version attachment to monster attacks, spell casts, status-effect ticks, spell creation, NPC healing, item actions, quest completion, movement, lair lifecycle, and loot pickup without changing their established recipient or role boundaries. A zone-transition result additionally carries the old-zone tombstone created by the same version as its detached destination player.
 
 In `client/src/game-new/replication/EntityRevisionLedger.ts`, expose a narrow pure API equivalent to:
 
@@ -636,3 +753,5 @@ Validation is runtime validation, not only TypeScript typing. `prepareSnapshot` 
 Revision note (2026-07-28 22:44Z): Created the initial self-contained Stage 3 ExecPlan after reviewing the revised roadmap, completed ExecPlans 11 through 13, the current server and browser implementation, and the user’s design decisions. The initial plan selected the world-owned safe-integer revision model, logical mutation boundaries, stable projection time, explicit typed tombstones, same-ID respawn, snapshot map replacement, invalid-revision terminal recovery, comprehensive adversarial tests, and strict exclusions for Stages 4 through 6. Its protocol-specific design is superseded by the revision note below.
 
 Revision note (2026-07-29 04:15Z): Revised the plan after ExecPlan 13.5 normalized realtime ownership. Revisions now attach only to complete self/public-player, monster, loot, snapshot, and removal authority at the existing logical publication-group boundary. Presentation and private results remain revision-free, and position correction remains a narrow ordered repair outside the ledger. Removed the obsolete mixed-message projection adapters and equal-revision correction exception from the planned design.
+
+Revision note (2026-07-29 08:18Z): Revised the plan after auditing the completed ExecPlan 13.5 implementation and an independent review. The revision makes missing detached movement-per-zone and lair-per-slot boundaries the first part of Milestone 1; preserves exact restoration by returning the newly versioned detached player through `LeaveResolution`; keeps normalized protocol projection builders total; defines one shared revision for old-zone departure, destination player state, owner snapshot, and new-zone arrival; replaces obsolete restoration and global-loot observations; refreshes the baseline, audits, and client counts at `76c1650`; and adds the full Go compilation gate required after world/combat contract changes. No application implementation was made.
