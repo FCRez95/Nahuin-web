@@ -55,7 +55,10 @@ func TestPerformItemActionUsesCanonicalPotionAmountAndCapsHealing(t *testing.T) 
 			}
 			if result.Action != ItemActionUse || result.ItemID != "weak_health_potion" ||
 				result.HealthRestored != test.wantRestored ||
-				result.Player.CurrentHP != test.currentHP+test.wantRestored {
+				result.Player.CurrentHP != test.currentHP+test.wantRestored ||
+				!result.PublishSelf || result.PublishPublic ||
+				result.RealtimeFacts.Player.CurrentHP != result.Player.CurrentHP ||
+				result.MutationTimeUnix != now.UnixMilli() {
 				t.Fatalf("unexpected use result: %+v", result)
 			}
 			live, _ := state.PlayerCopy(player.PlayerID)

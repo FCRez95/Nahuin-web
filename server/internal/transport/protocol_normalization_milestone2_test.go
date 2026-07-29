@@ -133,18 +133,30 @@ func TestLootRemovalStaysInExactContainerZone(t *testing.T) {
 	})
 	server.handlePickupLoot(context.Background(), pickerClient, payload)
 
-	for _, client := range []*Client{pickerClient, observerClient} {
-		got := queuedPayloads(t, client)
-		if len(got) != 1 {
-			t.Fatalf("same-zone loot messages = %d, want 1", len(got))
-		}
+	pickerMessages := queuedPayloads(t, pickerClient)
+	observerMessages := queuedPayloads(t, observerClient)
+	if len(pickerMessages) != 2 || len(observerMessages) != 1 {
+		t.Fatalf(
+			"loot delivery picker=%d observer=%d, want picker removal+refresh and observer removal",
+			len(pickerMessages),
+			len(observerMessages),
+		)
+	}
+	for _, encoded := range [][]byte{pickerMessages[0], observerMessages[0]} {
 		var message protocol.LootContainerRemovedMessage
-		if err := json.Unmarshal(got[0], &message); err != nil {
+		if err := json.Unmarshal(encoded, &message); err != nil {
 			t.Fatal(err)
 		}
 		if message.Payload.ContainerID != "loot" || message.Payload.ZoneID != "zone_1" {
 			t.Fatalf("loot removal = %+v", message)
 		}
+	}
+	var refresh protocol.Message
+	if err := json.Unmarshal(pickerMessages[1], &refresh); err != nil {
+		t.Fatal(err)
+	}
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("picker private refresh = %+v", refresh)
 	}
 	if got := queuedPayloads(t, outClient); len(got) != 0 {
 		t.Fatalf("out-of-zone route received loot removal: %s", got)

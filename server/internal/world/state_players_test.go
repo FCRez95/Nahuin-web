@@ -296,7 +296,8 @@ func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
 
 	first := state.UpdatePlayerPosition("player", Position{X: 74}, PlayerPositionValidationOptions{}, registry)
 	afterFirst, _ := state.PlayerCopy("player")
-	if !first.Accepted || first.QuestProgressionError != nil || first.SkillLevelChange != nil ||
+	if !first.Accepted || !first.PrivateRefresh ||
+		first.QuestProgressionError != nil || first.SkillLevelChange != nil ||
 		len(first.QuestApplications) != 1 ||
 		afterFirst.RunningDistanceRemainder != 99 ||
 		afterFirst.Stats.Skills.Running.CurrentExperience != 0 ||
@@ -311,7 +312,7 @@ func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
 
 	second := state.UpdatePlayerPosition("player", Position{X: 75}, PlayerPositionValidationOptions{}, registry)
 	afterSecond, _ := state.PlayerCopy("player")
-	if !second.Accepted || second.SkillLevelChange != nil ||
+	if !second.Accepted || !second.PrivateRefresh || second.SkillLevelChange != nil ||
 		afterSecond.RunningDistanceRemainder != 0 ||
 		afterSecond.Stats.Skills.Running.CurrentExperience != 5 ||
 		afterSecond.Quests[0].Requirements[0].CurrentCount != 75 {
@@ -326,7 +327,8 @@ func TestMovementDoesNotBankUnlearnedRunningAndReportsFinalLevel(t *testing.T) {
 	state.AddOrUpdatePlayer(player)
 	result := state.UpdatePlayerPosition("player", Position{X: 250}, PlayerPositionValidationOptions{}, nil)
 	unlearned, _ := state.PlayerCopy("player")
-	if !result.Accepted || unlearned.RunningDistanceRemainder != 0 ||
+	if !result.Accepted || result.PrivateRefresh ||
+		unlearned.RunningDistanceRemainder != 0 ||
 		unlearned.Stats.Skills.Running != nil {
 		t.Fatalf("unlearned Running banked movement: %+v", unlearned)
 	}
@@ -339,7 +341,8 @@ func TestMovementDoesNotBankUnlearnedRunningAndReportsFinalLevel(t *testing.T) {
 	state.AddOrUpdatePlayer(&unlearned)
 	result = state.UpdatePlayerPosition("player", Position{X: 9901}, PlayerPositionValidationOptions{}, nil)
 	learned, _ := state.PlayerCopy("player")
-	if result.SkillLevelChange == nil ||
+	if !result.PrivateRefresh ||
+		result.SkillLevelChange == nil ||
 		result.SkillLevelChange.SkillID != content.SkillIDRunning ||
 		result.SkillLevelChange.Level != learned.Stats.Skills.Running.Level ||
 		result.SkillLevelChange.Level != 3 ||

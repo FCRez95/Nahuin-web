@@ -79,6 +79,28 @@ func (s *Server) handlePerformNPCAction(
 		log.Printf("NPC action payload invariant failed: %v", err)
 		return fail("action_unavailable")
 	}
-	s.broadcastJSONToZoneAlreadyHeld(result.ZoneID, message)
-	return nil
+	if result.Healing != nil && result.Healing.Amount > 0 {
+		s.publishPlayerRealtimeAlreadyHeld(
+			result.RealtimeFacts,
+			result.PublishSelf,
+			result.PublishPublic,
+		)
+		s.broadcastJSONToZoneAlreadyHeld(
+			result.ZoneID,
+			protocol.HealingAppliedMessage{
+				Type: "healing_applied",
+				Payload: protocol.HealingAppliedPayload{
+					SourceKind:     "npc",
+					SourceID:       result.NPCID,
+					PlayerID:       result.PlayerID,
+					PlayerPosition: result.RealtimeFacts.Player.Position,
+					Amount:         result.Healing.Amount,
+				},
+			},
+		)
+		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+			Type: "character_refresh_required",
+		})
+	}
+	return s.EnqueueJSON(client, message)
 }

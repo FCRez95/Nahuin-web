@@ -9,6 +9,8 @@ import (
 
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
+
+	"github.com/coder/websocket"
 )
 
 func (s *Server) handlePerformItemAction(
@@ -55,15 +57,37 @@ func (s *Server) handlePerformItemAction(
 		return s.writeItemActionFailure(ctx, client, payload.RequestID, payload.Action, reason)
 	}
 
+	s.publishPlayerRealtimeAlreadyHeld(
+		result.RealtimeFacts,
+		result.PublishSelf,
+		result.PublishPublic,
+	)
+	if result.Action == world.ItemActionUse && result.HealthRestored > 0 {
+		s.broadcastJSONToZoneAlreadyHeld(
+			result.Player.ZoneID,
+			protocol.HealingAppliedMessage{
+				Type: "healing_applied",
+				Payload: protocol.HealingAppliedPayload{
+					SourceKind:     "item",
+					SourceID:       result.ItemID,
+					PlayerID:       result.Player.PlayerID,
+					PlayerPosition: result.Player.Position,
+					Amount:         result.HealthRestored,
+				},
+			},
+		)
+	}
+	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+		Type: "character_refresh_required",
+	})
+
 	summary, err := protocol.BuildCharacterSummaryResponse(s.Content, &result.Player)
 	if err != nil {
-		log.Printf("item action summary invariant failed: %v", err)
-		return s.writeItemActionFailure(
-			ctx,
+		log.Printf("item_action_committed_projection_invariant: %v", err)
+		return s.stopClientAfterDrain(
 			client,
-			payload.RequestID,
-			payload.Action,
-			"action_unavailable",
+			websocket.StatusInternalError,
+			"item action projection invariant",
 		)
 	}
 	success, err := protocol.BuildItemActionSucceededMessage(protocol.ItemActionSucceededPayload{
@@ -72,43 +96,17 @@ func (s *Server) handlePerformItemAction(
 		ItemID:         result.ItemID,
 		EquipmentSlot:  result.EquipmentSlot,
 		HealthRestored: result.HealthRestored,
-		Player:         protocol.PlayerToSnapshot(s.Content.Items(), result.Player),
 		Summary:        summary,
 	})
 	if err != nil {
-		log.Printf("item action success invariant failed: %v", err)
-		return s.writeItemActionFailure(
-			ctx,
+		log.Printf("item_action_committed_result_invariant: %v", err)
+		return s.stopClientAfterDrain(
 			client,
-			payload.RequestID,
-			payload.Action,
-			"action_unavailable",
+			websocket.StatusInternalError,
+			"item action result invariant",
 		)
 	}
-	if err := s.EnqueueJSON(client, success); err != nil {
-		return err
-	}
-
-	if result.Action == world.ItemActionUse {
-		effect, err := protocol.BuildPlayerItemEffectAppliedMessage(
-			protocol.PlayerItemEffectAppliedPayload{
-				PlayerID:       result.Player.PlayerID,
-				ItemID:         result.ItemID,
-				HealthRestored: result.HealthRestored,
-				CurrentHP:      result.Player.CurrentHP,
-				MaxHP:          summary.MaxHP,
-			},
-		)
-		if err != nil {
-			log.Printf("public item effect invariant failed: %v", err)
-			return nil
-		}
-		s.broadcastJSONToZoneExceptAlreadyHeld(result.Player.ZoneID,
-			result.Player.PlayerID,
-			effect,
-		)
-	}
-	return nil
+	return s.EnqueueJSON(client, success)
 }
 
 func (s *Server) writeItemActionFailure(

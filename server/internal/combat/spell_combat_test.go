@@ -52,6 +52,9 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	if outcome.SpellResult.Damage != 1 {
 		t.Fatalf("expected deterministic spell damage 1, got %d", outcome.SpellResult.Damage)
 	}
+	if !outcome.PrivateRefresh {
+		t.Fatal("magic XP did not invalidate the private character summary")
+	}
 	if outcome.SkillLevelChange == nil ||
 		outcome.SkillLevelChange.SkillID != content.SkillIDMagic ||
 		outcome.SkillLevelChange.Level != 2 {
@@ -538,7 +541,8 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	if !result.StateChanged {
 		t.Fatal("expected monster state to change")
 	}
-	if len(result.Outcomes) != 1 || result.Outcomes[0].SkillLevelChange == nil ||
+	if len(result.Outcomes) != 1 || !result.Outcomes[0].PrivateRefresh ||
+		result.Outcomes[0].SkillLevelChange == nil ||
 		result.Outcomes[0].SkillLevelChange.SkillID != content.SkillIDMagic ||
 		result.Outcomes[0].SkillLevelChange.Level != 2 {
 		t.Fatalf("expected identified Magic level change, got %+v", result.Outcomes)

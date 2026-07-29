@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"nahuin/server/internal/combat"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -78,11 +77,7 @@ func TestCombatPlayerProjectionUsesSelfAndObserverAudiences(t *testing.T) {
 	outClient := activeM3RouteClient(t, server, outOfZone.PlayerID, outOfZone.ZoneID)
 
 	facts := world.PlayerRealtimeFactsAt(*actor, server.Content.Items(), time.Now().UnixMilli())
-	server.publishCombatPlayerAlreadyHeld(combat.PlayerPublication{
-		Facts:           facts,
-		PublishToSelf:   true,
-		PublishToPublic: true,
-	})
+	server.publishPlayerRealtimeAlreadyHeld(facts, true, true)
 
 	assertOnlyMessageType(t, actorClient, "self_player_state")
 	assertOnlyMessageType(t, observerClient, "player_state")
@@ -119,7 +114,12 @@ func TestPreparedHealCastSplitsPrivateCompletionStateAndZonePresentation(t *test
 
 	if got := messageTypes(t, actorClient); !equalStrings(
 		got,
-		[]string{"spell_cast_succeeded", "self_player_state", "spell_result"},
+		[]string{
+			"spell_cast_succeeded",
+			"self_player_state",
+			"character_refresh_required",
+			"spell_result",
+		},
 	) {
 		t.Fatalf("caster messages = %v", got)
 	}
@@ -156,7 +156,7 @@ func TestBacklashPublishesStateAndPresentationWithoutPrivateFailureFields(t *tes
 
 	actorMessages := queuedPayloads(t, actorClient)
 	observerMessages := queuedPayloads(t, observerClient)
-	if len(actorMessages) != 2 || len(observerMessages) != 2 {
+	if len(actorMessages) != 3 || len(observerMessages) != 2 {
 		t.Fatalf("backlash delivery actor=%d observer=%d", len(actorMessages), len(observerMessages))
 	}
 	for _, encoded := range append(actorMessages, observerMessages...) {

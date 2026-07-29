@@ -57,12 +57,21 @@ func TestQuestOneMutatesOnlyRuntimeStateAndCompletesIdempotently(t *testing.T) {
 	}
 
 	completedAt := acceptedAt.Add(time.Hour)
-	completed, err := state.CompletePlayerQuest("player", definition, completedAt)
+	completed, err := state.CompletePlayerQuest(
+		"player",
+		definition,
+		completedAt,
+		registry.Items(),
+	)
 	if err != nil || !completed.NewlyCompleted || completed.RewardExperience != 25 || completed.NewlyLearned || completed.LearnedSkill != nil {
 		t.Fatalf("unexpected completion: %+v err=%v", completed, err)
 	}
 	if completed.Player.CharacterLevel.CurrentExperience != 25 || completed.Progress.CompletedAtUnix != completedAt.UnixMilli() {
 		t.Fatalf("completion did not apply canonical reward: %+v", completed)
+	}
+	if !completed.HasRealtimeFacts || completed.MutationTimeUnix != completedAt.UnixMilli() ||
+		completed.PublishSelf || completed.PublishPublic {
+		t.Fatalf("completion publication facts = %+v", completed)
 	}
 	replayedCompletion, err := state.CompletePlayerQuest("player", definition, completedAt.Add(time.Hour))
 	if err != nil || replayedCompletion.NewlyCompleted || replayedCompletion.RewardExperience != 0 || replayedCompletion.Progress.CompletedAtUnix != completedAt.UnixMilli() {

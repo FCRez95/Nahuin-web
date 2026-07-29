@@ -40,6 +40,7 @@ type PlayerAttackOutcome struct {
 	Players               []PlayerPublication
 	Monsters              []world.RuntimeMonster
 	Loot                  []world.LootContainer
+	PrivateRefresh        bool
 	CharacterLeveledUp    bool
 	SkillLevelChange      *character.SkillLevelChange
 	QuestApplications     []questflow.EventApplication
@@ -231,6 +232,7 @@ func processPlayerAttackLocked(
 		SkillLevelChange:      skillLevelChange,
 		QuestApplications:     questApplications,
 		QuestProgressionError: questProgressionError,
+		PrivateRefresh:        playerDurableChanged,
 		CharacterLeveledUp:    characterLeveledUp,
 	}
 	if damage > 0 {

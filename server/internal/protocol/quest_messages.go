@@ -98,12 +98,11 @@ type CompleteQuestPayload struct {
 }
 
 type QuestCompletedPayload struct {
-	RequestID        string                    `json:"requestId"`
-	Quest            QuestSummary              `json:"quest"`
-	RewardExperience int                       `json:"rewardExperience"`
-	NewlyCompleted   bool                      `json:"newlyCompleted"`
-	LearnedSkill     *LearnedSkillSummary      `json:"learnedSkill,omitempty"`
-	Progression      PlayerProgressionSnapshot `json:"progression"`
+	RequestID        string               `json:"requestId"`
+	Quest            QuestSummary         `json:"quest"`
+	RewardExperience int                  `json:"rewardExperience"`
+	NewlyCompleted   bool                 `json:"newlyCompleted"`
+	LearnedSkill     *LearnedSkillSummary `json:"learnedSkill,omitempty"`
 }
 
 type LearnedSkillSummary struct {
@@ -153,13 +152,12 @@ func BuildQuestCompletedMessage(
 	rewardExperience int,
 	newlyCompleted bool,
 	learnedSkill *LearnedSkillSummary,
-	progression PlayerProgressionSnapshot,
 ) QuestCompletedMessage {
 	return QuestCompletedMessage{
 		Type: "quest_completed",
 		Payload: QuestCompletedPayload{
 			RequestID: requestID, Quest: quest, RewardExperience: rewardExperience,
-			NewlyCompleted: newlyCompleted, LearnedSkill: learnedSkill, Progression: progression,
+			NewlyCompleted: newlyCompleted, LearnedSkill: learnedSkill,
 		},
 	}
 }

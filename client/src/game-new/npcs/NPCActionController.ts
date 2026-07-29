@@ -5,7 +5,6 @@ import type {
 } from "../../shared/types";
 import type { GameConnection } from "../network/GameConnection";
 import type { GameScene } from "../scene/GameScene";
-import type { GameShell } from "../ui/GameShell";
 
 type NPCActionClock = {
   setTimeout(callback: () => void, delayMs: number): unknown;
@@ -24,11 +23,7 @@ type PendingNPCAction = {
 
 export type NPCActionControllerOptions = {
   connection: Pick<GameConnection, "sendPerformNPCAction">;
-  scene: Pick<
-    GameScene,
-    "playerSnapshot" | "updatePlayerVitals" | "updateRemotePlayerVitals" | "showFloatingText"
-  >;
-  shell: Pick<GameShell, "setPlayer">;
+  scene: Pick<GameScene, "playerSnapshot">;
   clock?: NPCActionClock;
 };
 
@@ -39,7 +34,6 @@ export type NPCActionDisposition =
   | "ignored";
 
 export const NPC_ACTION_TIMEOUT_MS = 10_000;
-const NPC_HEALING_COLOR = 0x22c55e;
 
 export class NPCActionController {
   private requestSequence = 0;
@@ -98,7 +92,6 @@ export class NPCActionController {
     if (this.destroyed) {
       return "ignored";
     }
-    this.applyHealing(message);
     const pending = this.pending;
     if (
       !pending ||
@@ -147,42 +140,6 @@ export class NPCActionController {
     this.destroyed = true;
     this.generation++;
     this.settlePending(false);
-  }
-
-  private applyHealing(message: NPCActionSucceededMessage) {
-    const { playerId, healing } = message.payload;
-    const localPlayer = this.options.scene.playerSnapshot();
-    if (localPlayer?.playerId === playerId) {
-      const updated = this.options.scene.updatePlayerVitals(
-        healing.currentHp,
-        healing.maxHp
-      );
-      if (!updated) {
-        return;
-      }
-      this.options.shell.setPlayer(updated);
-      if (healing.amount > 0) {
-        this.options.scene.showFloatingText(
-          updated.position,
-          `+${healing.amount}`,
-          NPC_HEALING_COLOR
-        );
-      }
-      return;
-    }
-
-    const updated = this.options.scene.updateRemotePlayerVitals(
-      playerId,
-      healing.currentHp,
-      healing.maxHp
-    );
-    if (updated && healing.amount > 0) {
-      this.options.scene.showFloatingText(
-        updated.position,
-        `+${healing.amount}`,
-        NPC_HEALING_COLOR
-      );
-    }
   }
 
   private settlePending(succeeded: boolean) {

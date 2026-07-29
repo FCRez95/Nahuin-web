@@ -514,7 +514,6 @@ export type ItemActionSucceededMessage = {
     itemId: string;
     equipmentSlot?: EquipmentSlot;
     healthRestored?: number;
-    player: PlayerSnapshot;
     summary: CharacterSummaryResponse;
   };
 };
@@ -528,14 +527,14 @@ export type ItemActionFailedMessage = {
   };
 };
 
-export type PlayerItemEffectAppliedMessage = {
-  type: "player_item_effect_applied";
+export type HealingAppliedMessage = {
+  type: "healing_applied";
   payload: {
+    sourceKind: string;
+    sourceId?: string;
     playerId: string;
-    itemId: string;
-    healthRestored: number;
-    currentHp: number;
-    maxHp: number;
+    playerPosition: Vec2;
+    amount: number;
   };
 };
 
@@ -555,9 +554,8 @@ export type QuestSummary = { questId: string; title: string; description: string
 export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: QuestSummary[] };
 export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary; grantedItems: InventoryItemSummary[]; newlyAccepted: boolean } };
 export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
-export type PlayerProgressionSnapshot = { characterLevel: Progress; maxHp: number; maxMana: number };
 export type LearnedSkillSummary = { skillId: SkillId; progress: Progress; newlyLearned: boolean };
-export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; newlyCompleted: boolean; learnedSkill?: LearnedSkillSummary; progression: PlayerProgressionSnapshot } };
+export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; newlyCompleted: boolean; learnedSkill?: LearnedSkillSummary } };
 export type QuestCompleteFailedMessage = { type: "quest_complete_failed"; payload: { requestId: string; questId: string; reason: string } };
 
 export type DialogueChoiceAction = {
@@ -728,8 +726,6 @@ export type MerchantTradeFailedMessage = {
 
 export type NPCHealingResult = {
   amount: number;
-  currentHp: number;
-  maxHp: number;
 };
 
 export type NPCActionSucceededMessage = {
@@ -777,7 +773,9 @@ export type LootContainerRemovedMessage = {
 
 export type CharacterLevelUpMessage = {
   type: "character_level_up";
-  payload?: PlayerSnapshot;
+  payload: {
+    level: number;
+  };
 };
 
 export type SkillLevelUpMessage = {
@@ -839,6 +837,7 @@ export type ServerMessage =
   | SpellCreationFailedMessage
   | SpellCastSucceededMessage
   | SpellResultMessage
+  | HealingAppliedMessage
   | PlayerCorrectionMessage
   | LootContainerMessage
   | LootContainerRemovedMessage
@@ -862,7 +861,6 @@ export type ServerMessage =
   | MerchantTradeFailedMessage
   | ItemActionSucceededMessage
   | ItemActionFailedMessage
-  | PlayerItemEffectAppliedMessage
   | { type: string; payload?: unknown };
 
 export type MapTile = {

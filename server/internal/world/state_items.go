@@ -36,11 +36,15 @@ type ItemActionRequest struct {
 }
 
 type ItemActionResult struct {
-	Action         ItemAction
-	Player         RuntimePlayer
-	ItemID         string
-	EquipmentSlot  content.EquipmentSlot
-	HealthRestored int
+	MutationTimeUnix int64
+	Action           ItemAction
+	Player           RuntimePlayer
+	RealtimeFacts    PlayerRealtimeFacts
+	PublishSelf      bool
+	PublishPublic    bool
+	ItemID           string
+	EquipmentSlot    content.EquipmentSlot
+	HealthRestored   int
 }
 
 func (s *State) PerformItemAction(
@@ -63,6 +67,9 @@ func (s *State) PerformItemAction(
 		return ItemActionResult{}, ErrItemActionPlayerDead
 	}
 
+	mutationTimeUnix := now.UnixMilli()
+	beforePlayer := copyRuntimePlayer(player)
+	beforeFacts := PlayerRealtimeFactsAt(beforePlayer, items, mutationTimeUnix)
 	candidatePlayer := copyRuntimePlayer(player)
 	candidateInventory := append([]character.InventoryItem(nil), candidatePlayer.Inventory...)
 	if err := character.AddInventoryQuantities(&candidateInventory, nil); err != nil {
@@ -88,6 +95,10 @@ func (s *State) PerformItemAction(
 	s.AdvancePlayerPersistenceRevisionLocked(&candidatePlayer)
 	*player = candidatePlayer
 	result.Player = copyRuntimePlayer(player)
+	result.MutationTimeUnix = mutationTimeUnix
+	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, mutationTimeUnix)
+	result.PublishSelf = PlayerSelfProjectionChanged(beforeFacts, result.RealtimeFacts)
+	result.PublishPublic = PlayerPublicProjectionChanged(beforePlayer, result.Player)
 	return result, nil
 }
 

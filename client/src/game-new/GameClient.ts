@@ -4,6 +4,7 @@ import type {
   CharacterLevelUpMessage,
   CharacterRefreshRequiredMessage,
   EnterWorldFailedMessage,
+  HealingAppliedMessage,
   ItemActionFailedMessage,
   ItemActionSucceededMessage,
   LootContainerMessage,
@@ -19,7 +20,6 @@ import type {
   NPCInteractionFailedMessage,
   NPCInteractionStartedMessage,
   PlayerCorrectionMessage,
-  PlayerItemEffectAppliedMessage,
   PlayerJoinedMessage,
   PlayerLeftMessage,
   PublicPlayerStateMessage,
@@ -30,7 +30,6 @@ import type {
   SaveAndLeaveWorldFailedMessage,
   SelfPlayerStateMessage,
   ServerMessage,
-  SkillLevelUpMessage,
   SpellCastSucceededMessage,
   SpellCreatedMessage,
   SpellCreationFailedMessage,
@@ -40,6 +39,7 @@ import type {
 import { CharacterController } from "./character/CharacterController";
 import type { CharacterSummaryLoader } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
+import { HealingPresentationController } from "./effects/HealingPresentationController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
 import { MagicController } from "./magic/MagicController";
@@ -106,6 +106,7 @@ export class GameClient {
   private playerController?: PlayerController;
   private targetController?: TargetController;
   private battleController?: BattleController;
+  private healingPresentationController?: HealingPresentationController;
   private progressionController?: ProgressionController;
   private lootController?: LootController;
   private characterController?: CharacterController;
@@ -162,6 +163,7 @@ export class GameClient {
       this.battleController = new BattleController({
         scene
       });
+      this.healingPresentationController = new HealingPresentationController(scene);
       this.progressionController = new ProgressionController({ scene, shell });
       this.lootController = new LootController({ scene, connection, shell });
       this.characterController = new CharacterController({
@@ -182,7 +184,7 @@ export class GameClient {
         connection,
         onLateAuthoritativeChange: () => this.npcController?.recoverAfterLateQuestChange()
       });
-      this.npcActionController = new NPCActionController({ scene, connection, shell });
+      this.npcActionController = new NPCActionController({ scene, connection });
       this.merchantController = new MerchantController({ shell, connection });
       this.npcController = new NPCController({
         scene,
@@ -250,6 +252,7 @@ export class GameClient {
     this.playerController = undefined;
     this.targetController = undefined;
     this.battleController = undefined;
+    this.healingPresentationController = undefined;
     this.progressionController = undefined;
     this.lootController = undefined;
     this.characterController?.destroy();
@@ -329,8 +332,8 @@ export class GameClient {
       case "item_action_failed":
         this.characterController?.applyItemActionFailed(message as ItemActionFailedMessage);
         return;
-      case "player_item_effect_applied":
-        this.applyPlayerItemEffect(message as PlayerItemEffectAppliedMessage);
+      case "healing_applied":
+        this.healingPresentationController?.apply(message as HealingAppliedMessage);
         return;
       case "self_player_state":
         this.applySelfPlayerState(message as SelfPlayerStateMessage);
@@ -381,14 +384,9 @@ export class GameClient {
         return;
       case "character_level_up":
         this.applyCharacterLevelUp(message as CharacterLevelUpMessage);
-        this.characterController?.refreshIfOpen();
-        this.magicController?.refreshCharacterSummary();
         return;
       case "skill_level_up":
-        this.applySkillLevelUp(message as SkillLevelUpMessage);
         this.progressionController?.applySkillLevelUp();
-        this.characterController?.refreshIfOpen();
-        this.magicController?.refreshCharacterSummary();
         return;
       case "character_refresh_required":
         this.applyCharacterRefreshRequired(message as CharacterRefreshRequiredMessage);
@@ -490,18 +488,6 @@ export class GameClient {
   }
 
   private applyItemActionSucceeded(message: ItemActionSucceededMessage) {
-    const updatedPlayer = this.scene?.applyPlayerSnapshot(message.payload.player);
-    if (updatedPlayer) {
-      this.shell?.setPlayer(updatedPlayer);
-      this.magicController?.syncWithPlayer();
-      if (message.payload.action === "use" && (message.payload.healthRestored ?? 0) > 0) {
-        this.scene?.showFloatingText(
-          updatedPlayer.position,
-          `+${message.payload.healthRestored}`,
-          ITEM_HEALING_COLOR
-        );
-      }
-    }
     this.characterController?.applyItemActionSucceeded(message);
   }
 
@@ -563,35 +549,12 @@ export class GameClient {
     this.lootController?.removeContainer({ ...message, payload });
   }
 
-  private applyPlayerItemEffect(message: PlayerItemEffectAppliedMessage) {
-    const updatedPlayer = this.scene?.updateRemotePlayerVitals(
-      message.payload.playerId,
-      message.payload.currentHp,
-      message.payload.maxHp
-    );
-    if (!updatedPlayer) {
-      return;
-    }
-    this.scene?.showFloatingText(
-      updatedPlayer.position,
-      `+${message.payload.healthRestored}`,
-      ITEM_HEALING_COLOR
-    );
-  }
-
-  private applyCharacterLevelUp(message: CharacterLevelUpMessage) {
-    if (!message.payload) return;
-    this.applyProgression({
-      characterLevel: message.payload.characterLevel,
-      maxHp: message.payload.stats.maxHp,
-      maxMana: message.payload.stats.maxMana
-    });
+  private applyCharacterLevelUp(_message: CharacterLevelUpMessage) {
+    this.progressionController?.applyCharacterLevelUp();
   }
 
   private applyQuestCompleted(message: QuestCompletedMessage) {
     const disposition = this.questController?.applyCompleted(message);
-    this.applyProgression(message.payload.progression);
-    this.applyLearnedSkill(message.payload.learnedSkill);
     if (disposition === "duplicate_or_unknown") return;
     if (message.payload.newlyCompleted) {
       const learned = message.payload.learnedSkill;
@@ -614,30 +577,6 @@ export class GameClient {
     }
     const names = message.payload.grantedItems.map((item) => item.definition.name).join(", ");
     this.shell?.setStatus(`Lesson accepted. Received: ${names}`);
-  }
-
-  private applyProgression(incoming: QuestCompletedMessage["payload"]["progression"]) {
-    const current = this.scene?.playerSnapshot();
-    if (!current) return;
-    const leveledUp = incoming.characterLevel.level > current.level;
-    const updatedPlayer = this.scene?.applySelfPlayerState({
-      ...current,
-      level: incoming.characterLevel.level,
-      maxHp: incoming.maxHp,
-      maxMana: incoming.maxMana
-    });
-    if (!updatedPlayer) return;
-    this.shell?.setPlayer(updatedPlayer);
-    this.magicController?.syncWithPlayer();
-    if (leveledUp) {
-      this.progressionController?.applyCharacterLevelUp();
-    }
-  }
-
-  private applyLearnedSkill(_learned: QuestCompletedMessage["payload"]["learnedSkill"]) {
-  }
-
-  private applySkillLevelUp(_message: SkillLevelUpMessage) {
   }
 
   private async applyWorldSnapshot(message: WorldSnapshotMessage) {
@@ -716,7 +655,6 @@ export class GameClient {
   }
 }
 
-const ITEM_HEALING_COLOR = 0x22c55e;
 
 function formatZoneName(zoneId: string) {
   switch (zoneId) {

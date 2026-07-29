@@ -29,7 +29,6 @@ func TestQuestResultMessagesEncodeCanonicalEffectsAndNonNullCollections(t *testi
 		&LearnedSkillSummary{
 			SkillID: content.SkillIDRunning, Progress: progress, NewlyLearned: true,
 		},
-		PlayerProgressionSnapshot{},
 	)
 	if completed.Payload.LearnedSkill == nil ||
 		completed.Payload.LearnedSkill.SkillID != content.SkillIDRunning ||

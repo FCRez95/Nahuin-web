@@ -42,6 +42,11 @@ func TestMerchantHandlersUseBoundPlayerAndReturnRequesterOnlyAuthority(t *testin
 		"requestId": "buy-one", "npcId": content.NPCIDRookGuardShopKeeper,
 		"itemId": "cloth_hood", "quantity": 2, "playerId": "observer", "unitPrice": 0,
 	})
+	var refresh protocol.Message
+	readJSON(t, requester, &refresh)
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("buy did not invalidate private summary: %+v", refresh)
+	}
 	var bought protocol.MerchantTradeSucceededMessage
 	readJSON(t, requester, &bought)
 	if bought.Payload.RequestID != "buy-one" || bought.Payload.Coins != 0 ||
@@ -53,6 +58,10 @@ func TestMerchantHandlersUseBoundPlayerAndReturnRequesterOnlyAuthority(t *testin
 		"requestId": "sell-one", "npcId": content.NPCIDRookGuardShopKeeper,
 		"inventoryItemId": "loot-stack", "quantity": 2, "playerId": "observer", "unitPrice": 999,
 	})
+	readJSON(t, requester, &refresh)
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("sale did not invalidate private summary: %+v", refresh)
+	}
 	var sold protocol.MerchantTradeSucceededMessage
 	readJSON(t, requester, &sold)
 	if sold.Payload.Coins != 2 || sold.Payload.Direction != protocol.MerchantTradeDirectionSell ||

@@ -188,8 +188,7 @@ export class CharacterController {
       responseGeneration === undefined ||
       responseGeneration !== this.itemActionGeneration ||
       !this.open ||
-      message.payload.player.playerId !== message.payload.summary.playerId ||
-      message.payload.player.playerId !== this.options.getPlayer()?.playerId
+      message.payload.summary.playerId !== this.options.getPlayer()?.playerId
     ) {
       this.itemActionRequestGenerations.delete(message.payload.requestId);
       return;

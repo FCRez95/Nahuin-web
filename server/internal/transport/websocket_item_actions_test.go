@@ -110,6 +110,17 @@ func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) 
 		"healthRestoreAmount": 9_999,
 		"quantity":            999,
 	})
+	var selfState protocol.SelfPlayerStateMessage
+	readJSON(t, requester, &selfState)
+	if selfState.Type != "self_player_state" ||
+		selfState.Payload.PlayerID != "requester" ||
+		selfState.Payload.CurrentHP != 75 {
+		t.Fatalf("unexpected self state: %+v", selfState)
+	}
+	var requesterHealing protocol.HealingAppliedMessage
+	readJSON(t, requester, &requesterHealing)
+	var refresh protocol.Message
+	readJSON(t, requester, &refresh)
 	var success protocol.ItemActionSucceededMessage
 	readJSON(t, requester, &success)
 	if success.Type != "item_action_succeeded" ||
@@ -117,8 +128,6 @@ func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) 
 		success.Payload.Action != world.ItemActionUse ||
 		success.Payload.ItemID != "weak_health_potion" ||
 		success.Payload.HealthRestored != 25 ||
-		success.Payload.Player.PlayerID != "requester" ||
-		success.Payload.Player.CurrentHP != 75 ||
 		success.Payload.Summary.PlayerID != "requester" ||
 		success.Payload.Summary.CurrentHP != 75 ||
 		len(success.Payload.Summary.Inventory) != 1 ||
@@ -126,23 +135,18 @@ func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) 
 		t.Fatalf("unexpected private success: %+v", success)
 	}
 
-	var effect struct {
-		Type    string         `json:"type"`
-		Payload map[string]any `json:"payload"`
+	var observerHealing protocol.HealingAppliedMessage
+	readJSON(t, observer, &observerHealing)
+	if !reflect.DeepEqual(requesterHealing, observerHealing) ||
+		observerHealing.Type != "healing_applied" ||
+		observerHealing.Payload.SourceKind != "item" ||
+		observerHealing.Payload.SourceID != "weak_health_potion" ||
+		observerHealing.Payload.PlayerID != "requester" ||
+		observerHealing.Payload.Amount != 25 {
+		t.Fatalf("unexpected public healing: %+v", observerHealing)
 	}
-	readJSON(t, observer, &effect)
-	if effect.Type != "player_item_effect_applied" || len(effect.Payload) != 5 ||
-		effect.Payload["playerId"] != "requester" ||
-		effect.Payload["itemId"] != "weak_health_potion" ||
-		effect.Payload["healthRestored"] != float64(25) ||
-		effect.Payload["currentHp"] != float64(75) ||
-		effect.Payload["maxHp"] != float64(100) {
-		t.Fatalf("unexpected public effect: %+v", effect)
-	}
-	for _, privateKey := range []string{"inventory", "summary", "coins", "quests", "magic", "requestId"} {
-		if _, leaked := effect.Payload[privateKey]; leaked {
-			t.Fatalf("public effect leaked %q: %+v", privateKey, effect)
-		}
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("missing private refresh: %+v", refresh)
 	}
 
 	live, _ := server.State.PlayerCopy("requester")
@@ -210,7 +214,7 @@ func TestItemActionFailuresDoNotConsumeOrHeal(t *testing.T) {
 	}
 }
 
-func TestEquipmentItemActionsReturnDirectAuthorityWithoutRefreshMessage(t *testing.T) {
+func TestEquipmentItemActionsReturnDirectAuthorityWithSeparateRefresh(t *testing.T) {
 	server := newTestServer(t)
 	player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 10, Y: 10})
 	player.Inventory = []character.InventoryItem{{
@@ -228,6 +232,7 @@ func TestEquipmentItemActionsReturnDirectAuthorityWithoutRefreshMessage(t *testi
 		"inventoryItemId": "axe-stack",
 		"equipmentSlot":   "main_hand",
 	})
+	readCharacterRefresh(t, conn)
 	var equipped protocol.ItemActionSucceededMessage
 	readJSON(t, conn, &equipped)
 	if equipped.Payload.Action != world.ItemActionEquip ||
@@ -242,6 +247,7 @@ func TestEquipmentItemActionsReturnDirectAuthorityWithoutRefreshMessage(t *testi
 		"action":        "unequip",
 		"equipmentSlot": "main_hand",
 	})
+	readCharacterRefresh(t, conn)
 	var unequipped protocol.ItemActionSucceededMessage
 	readJSON(t, conn, &unequipped)
 	if unequipped.Payload.Action != world.ItemActionUnequip ||

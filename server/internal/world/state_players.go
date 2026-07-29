@@ -41,6 +41,7 @@ type PlayerPositionUpdateResult struct {
 	RealtimeFacts         PlayerRealtimeFacts
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
+	PrivateRefresh        bool
 	SkillLevelChange      *character.SkillLevelChange
 }
 
@@ -294,9 +295,11 @@ func (s *State) UpdatePlayerPosition(
 	player.LastPositionUnix = now
 
 	var skillLevelChange *character.SkillLevelChange
+	runningXPAwarded := false
 	if character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDRunning) {
 		totalDistance := player.RunningDistanceRemainder + distance
 		awards := int(totalDistance / RunningDistancePerAward)
+		runningXPAwarded = awards > 0
 		player.RunningDistanceRemainder = totalDistance - float64(awards)*RunningDistancePerAward
 		for range awards {
 			if change := character.AwardRunningXP(&player.Stats.Skills); change != nil {
@@ -332,6 +335,7 @@ func (s *State) UpdatePlayerPosition(
 	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, now)
 	result.QuestApplications = applications
 	result.QuestProgressionError = progressionError
+	result.PrivateRefresh = runningXPAwarded || len(applications) > 0
 	result.SkillLevelChange = skillLevelChange
 	return result
 }

@@ -141,6 +141,7 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 		"currentCount":     99,
 		"rewardExperience": 999,
 	})
+	readCharacterRefresh(t, conn)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, conn, &accepted)
 	if accepted.Type != "quest_accepted" || accepted.Payload.RequestID != "request-1" {
@@ -282,6 +283,7 @@ func TestQuestAcceptanceStateDoesNotLeakAcrossPlayers(t *testing.T) {
 	}
 
 	sendQuestRequest(t, a, map[string]any{"requestId": "one", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	readCharacterRefresh(t, a)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, a, &accepted)
 	if accepted.Type != "quest_accepted" {
@@ -327,6 +329,7 @@ func TestEveryInstructorLessonCanBeAcceptedWithCanonicalGrantProjection(t *testi
 			sendQuestRequest(t, conn, map[string]any{
 				"requestId": "accept", "questId": test.questID, "npcId": test.npcID,
 			})
+			readCharacterRefresh(t, conn)
 			var accepted protocol.QuestAcceptedMessage
 			readJSON(t, conn, &accepted)
 			if accepted.Type != "quest_accepted" || !accepted.Payload.NewlyAccepted ||
@@ -368,6 +371,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 		"requestId": "axe", "questId": content.QuestIDRookGuardAxeFightingInitiation,
 		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
 	})
+	readCharacterRefresh(t, conn)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, conn, &accepted)
 	if !accepted.Payload.NewlyAccepted || len(accepted.Payload.GrantedItems) != 1 {
@@ -397,6 +401,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 		"requestId": "running", "questId": content.QuestIDRookGuardRunningInitiation,
 		"npcId": content.NPCIDRookGuardSupportSkillsInstructor,
 	})
+	readCharacterRefresh(t, conn)
 	readJSON(t, conn, &accepted)
 	if !accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil ||
 		len(accepted.Payload.GrantedItems) != 0 {
@@ -412,6 +417,15 @@ func serverHandler(server *Server) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", server.WebsocketHandler)
 	return mux
+}
+
+func readCharacterRefresh(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	var refresh protocol.Message
+	readJSON(t, conn, &refresh)
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("character refresh = %+v", refresh)
+	}
 }
 
 func dialAndEnter(t *testing.T, baseURL, id string) *websocket.Conn {

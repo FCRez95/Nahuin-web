@@ -77,7 +77,7 @@ function success(
       playerId,
       npcId: "rookguard_healer",
       actionId: "heal",
-      healing: { amount, currentHp: 100, maxHp: 100 }
+      healing: { amount }
     }
   };
 }
@@ -96,47 +96,25 @@ function failure(requestId: string): NPCActionFailedMessage {
 
 function harness(sendResult = true) {
   const clock = fakeClock();
-  let local = player("local");
-  const remotes = new Map([["remote", remotePlayer("remote")]]);
+  const local = player("local");
   const sendPerformNPCAction = vi.fn(() => sendResult);
-  const updatePlayerVitals = vi.fn((currentHp: number, maxHp: number) => {
-    local.currentHp = currentHp;
-    local.maxHp = maxHp;
-    return local;
-  });
-  const updateRemotePlayerVitals = vi.fn((playerId: string, currentHp: number, maxHp: number) => {
-    const remote = remotes.get(playerId);
-    if (!remote) return undefined;
-    remote.alive = currentHp > 0 && maxHp > 0;
-    return remote;
-  });
-  const showFloatingText = vi.fn();
-  const setPlayer = vi.fn();
   const options: NPCActionControllerOptions = {
     connection: { sendPerformNPCAction },
     scene: {
-      playerSnapshot: () => local,
-      updatePlayerVitals,
-      updateRemotePlayerVitals,
-      showFloatingText
+      playerSnapshot: () => local
     },
-    shell: { setPlayer },
     clock: clock.clock
   };
   return {
     controller: new NPCActionController(options),
     clock,
     sendPerformNPCAction,
-    updatePlayerVitals,
-    updateRemotePlayerVitals,
-    showFloatingText,
-    setPlayer,
     local: () => local
   };
 }
 
 describe("NPCActionController", () => {
-  it("correlates success by request, local player, NPC, and action while applying local vitals", async () => {
+  it("correlates private success by request, local player, NPC, and action", async () => {
     const test = harness();
     const pending = test.controller.perform("rookguard_healer", "heal");
     expect(test.sendPerformNPCAction).toHaveBeenCalledWith(
@@ -148,13 +126,7 @@ describe("NPCActionController", () => {
       "correlated_success"
     );
     await expect(pending).resolves.toBe(true);
-    expect(test.local().currentHp).toBe(100);
-    expect(test.setPlayer).toHaveBeenCalledWith(test.local());
-    expect(test.showFloatingText).toHaveBeenCalledWith(
-      test.local().position,
-      "+75",
-      0x22c55e
-    );
+    expect(test.local().currentHp).toBe(25);
   });
 
   it("does not resolve another player's colliding request sequence", async () => {
@@ -163,7 +135,6 @@ describe("NPCActionController", () => {
     expect(
       test.controller.applySucceeded(success("npc-action-1", "remote", 20))
     ).toBe("broadcast_or_late");
-    expect(test.updateRemotePlayerVitals).toHaveBeenCalledWith("remote", 100, 100);
 
     let settled = false;
     void pending.then(() => {
@@ -186,7 +157,6 @@ describe("NPCActionController", () => {
     expect(timed.controller.applySucceeded(success("npc-action-1", "local", 10))).toBe(
       "broadcast_or_late"
     );
-    expect(timed.updatePlayerVitals).toHaveBeenCalledWith(100, 100);
 
     const unsent = harness(false);
     await expect(unsent.controller.perform("rookguard_healer", "heal")).resolves.toBe(false);
@@ -203,12 +173,10 @@ describe("NPCActionController", () => {
     expect(destroyed.controller.applySucceeded(success("npc-action-1"))).toBe("ignored");
   });
 
-  it("updates remote zero-healing vitals without showing a misleading +0", () => {
+  it("ignores an uncorrelated zero-healing private result", () => {
     const test = harness();
     expect(test.controller.applySucceeded(success("other-session", "remote", 0))).toBe(
       "broadcast_or_late"
     );
-    expect(test.updateRemotePlayerVitals).toHaveBeenCalledWith("remote", 100, 100);
-    expect(test.showFloatingText).not.toHaveBeenCalled();
   });
 });

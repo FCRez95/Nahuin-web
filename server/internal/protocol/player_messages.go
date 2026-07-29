@@ -84,8 +84,12 @@ type RookGuardStageTransitionFailedMessage struct {
 }
 
 type CharacterLevelUpMessage struct {
-	Type    string         `json:"type"`
-	Payload PlayerSnapshot `json:"payload"`
+	Type    string                  `json:"type"`
+	Payload CharacterLevelUpPayload `json:"payload"`
+}
+
+type CharacterLevelUpPayload struct {
+	Level int `json:"level"`
 }
 
 type SkillLevelUpPayload struct {

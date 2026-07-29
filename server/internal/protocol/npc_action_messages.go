@@ -17,9 +17,7 @@ type PerformNPCActionPayload struct {
 }
 
 type NPCHealingResultPayload struct {
-	Amount    int `json:"amount"`
-	CurrentHP int `json:"currentHp"`
-	MaxHP     int `json:"maxHp"`
+	Amount int `json:"amount"`
 }
 
 type NPCActionSucceededPayload struct {
@@ -63,14 +61,11 @@ func BuildNPCActionSucceededMessage(
 	}
 	switch result.ActionID {
 	case content.NPCActionIDHeal:
-		if result.Healing == nil || result.Healing.Amount < 0 ||
-			result.Healing.CurrentHP < 0 || result.Healing.MaxHP <= 0 {
+		if result.Healing == nil || result.Healing.Amount < 0 {
 			return NPCActionSucceededMessage{}, fmt.Errorf("heal action requires valid healing result")
 		}
 		payload.Healing = &NPCHealingResultPayload{
-			Amount:    result.Healing.Amount,
-			CurrentHP: result.Healing.CurrentHP,
-			MaxHP:     result.Healing.MaxHP,
+			Amount: result.Healing.Amount,
 		}
 	default:
 		return NPCActionSucceededMessage{}, fmt.Errorf("unsupported NPC action %q", result.ActionID)

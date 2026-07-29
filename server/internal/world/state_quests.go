@@ -16,12 +16,18 @@ type QuestAcceptanceResult struct {
 }
 
 type QuestCompletionResult struct {
-	Progress         character.QuestProgress
-	Player           RuntimePlayer
-	LearnedSkill     *character.Progress
-	RewardExperience int
-	NewlyCompleted   bool
-	NewlyLearned     bool
+	MutationTimeUnix   int64
+	Progress           character.QuestProgress
+	Player             RuntimePlayer
+	RealtimeFacts      PlayerRealtimeFacts
+	HasRealtimeFacts   bool
+	PublishSelf        bool
+	PublishPublic      bool
+	CharacterLeveledUp bool
+	LearnedSkill       *character.Progress
+	RewardExperience   int
+	NewlyCompleted     bool
+	NewlyLearned       bool
 }
 
 func copyQuestProgress(progress character.QuestProgress) character.QuestProgress {
@@ -188,6 +194,7 @@ func (s *State) CompletePlayerQuest(
 	playerID string,
 	definition content.QuestDefinition,
 	now time.Time,
+	itemRegistries ...*content.ItemRegistry,
 ) (QuestCompletionResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,7 +236,11 @@ func (s *State) CompletePlayerQuest(
 		return QuestCompletionResult{}, err
 	}
 	s.EnsurePlayerPersistenceRevisionAvailableLocked(player)
-	character.AwardCharacterXP(&player.CharacterLevel, definition.RewardExperience)
+	beforePlayer := copyRuntimePlayer(player)
+	characterLeveledUp := character.AwardCharacterXP(
+		&player.CharacterLevel,
+		definition.RewardExperience,
+	)
 	newlyLearned := false
 	if definition.RewardLearnedSkill != "" {
 		var err error
@@ -240,7 +251,24 @@ func (s *State) CompletePlayerQuest(
 	}
 	player.Quests[questIndex] = completed
 	s.AdvancePlayerPersistenceRevisionLocked(player)
-	return questCompletionResult(player, completed, definition, definition.RewardExperience, true, newlyLearned), nil
+	result := questCompletionResult(
+		player,
+		completed,
+		definition,
+		definition.RewardExperience,
+		true,
+		newlyLearned,
+	)
+	result.MutationTimeUnix = completedAt
+	result.CharacterLeveledUp = characterLeveledUp
+	if len(itemRegistries) > 0 && itemRegistries[0] != nil {
+		beforeFacts := PlayerRealtimeFactsAt(beforePlayer, itemRegistries[0], completedAt)
+		result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, itemRegistries[0], completedAt)
+		result.HasRealtimeFacts = true
+		result.PublishSelf = PlayerSelfProjectionChanged(beforeFacts, result.RealtimeFacts)
+		result.PublishPublic = PlayerPublicProjectionChanged(beforePlayer, result.Player)
+	}
+	return result, nil
 }
 
 func questCompletionResult(

@@ -47,6 +47,9 @@ func TestPlayerAttackAppliesAtomicWeaponFactsAndIdentifiedLevelChange(t *testing
 	if !outcome.AttackResult.Killed || outcome.AttackResult.Damage <= 0 {
 		t.Fatalf("expected a damaging kill: %+v", outcome.AttackResult)
 	}
+	if !outcome.PrivateRefresh {
+		t.Fatal("damaging progression did not invalidate the private character summary")
+	}
 	if outcome.SkillLevelChange == nil ||
 		outcome.SkillLevelChange.SkillID != content.SkillIDAxeFighting ||
 		outcome.SkillLevelChange.Level != 2 {
@@ -225,6 +228,9 @@ func TestMonsterAttackEmitsExclusiveDefenseFactAndIdentifiedLevelChange(t *testi
 			}
 			outcome := outcomes[0]
 			test.assertKind(t, outcome)
+			if !outcome.PrivateRefresh {
+				t.Fatal("monster attack progression did not invalidate the private character summary")
+			}
 			if outcome.SkillLevelChange == nil ||
 				outcome.SkillLevelChange.SkillID != test.skillID ||
 				outcome.SkillLevelChange.Level != 2 {
@@ -264,6 +270,9 @@ func TestConnectedZeroDamageAttackStillAdvancesShieldLesson(t *testing.T) {
 	if len(outcomes[0].QuestApplications) != 1 ||
 		player.Quests[0].Requirements[0].CurrentCount != 1 {
 		t.Fatalf("connected attack did not advance Shield lesson: %+v", outcomes)
+	}
+	if !outcomes[0].PrivateRefresh {
+		t.Fatal("zero-damage quest progress did not invalidate the private character summary")
 	}
 }
 

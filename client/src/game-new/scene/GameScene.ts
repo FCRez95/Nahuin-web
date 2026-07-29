@@ -9,7 +9,6 @@ import type {
   PublicPlayerState,
   SelfPlayerSnapshot,
   SelfPlayerState,
-  PlayerSnapshot,
   PlayerLeftMessage,
   Vec2,
   MonsterStateMessage,
@@ -26,7 +25,6 @@ import {
   createPlayerView,
   removePlayerView,
   setPlayerViewPosition,
-  setPlayerViewVitals,
   updatePlayerInterpolation,
   updatePlayerViewMetadata,
   updatePlayerViewForSnapshot,
@@ -49,7 +47,6 @@ import {
   createMonsterView,
   isDeadMonster,
   removeMonsterView,
-  setMonsterHealth,
   setMonsterSelected,
   type MonsterView
 } from "../monsters/monsterViews";
@@ -142,36 +139,6 @@ export class GameScene {
     this.localMonsterIds.clear();
     this.monsterController?.replace(this.monsters);
     this.updateCamera();
-  }
-
-  applyPlayerSnapshot(snapshot: PlayerSnapshot | undefined) {
-    if (!snapshot || !this.map || !this.player || snapshot.playerId !== this.player.playerId) {
-      return undefined;
-    }
-
-    this.player = {
-      playerId: snapshot.playerId,
-      name: snapshot.name,
-      zoneId: snapshot.zoneId,
-      position: { ...snapshot.position },
-      level: snapshot.characterLevel.level,
-      currentHp: snapshot.currentHp,
-      maxHp: snapshot.stats.maxHp,
-      currentMana: snapshot.currentMana,
-      maxMana: snapshot.stats.maxMana,
-      movementSpeedBasis: snapshot.stats.baseMovementSpeed,
-      activeEffects: (snapshot.activeEffects ?? []).map((effect) => ({
-        effectType: effect.effectType,
-        elementMarkId: effect.elementMarkId,
-        expiresAtUnix: effect.expiresAtUnix,
-        movementSpeedPercent: effect.movementSpeedPercent
-      }))
-    };
-    if (this.playerView) {
-      updatePlayerViewForSnapshot(this.playerView, this.map, this.player);
-    }
-    this.updateCamera();
-    return this.player;
   }
 
   establishAuthoritativeBaseline(
@@ -514,17 +481,7 @@ export class GameScene {
     }
   }
 
-  updateMonsterHealth(monsterId: string, currentHp: number, maxHp: number) {
-    const monster = this.monsters.get(monsterId);
-    if (!monster) {
-      return undefined;
-    }
-
-    setMonsterHealth(monster, currentHp, maxHp);
-    return monster;
-  }
-
-  removeMonster(monsterId: string) {
+  private removeMonster(monsterId: string) {
     const monster = this.monsters.get(monsterId);
     if (!monster) {
       return false;
@@ -534,40 +491,6 @@ export class GameScene {
     this.monsters.delete(monsterId);
     this.localMonsterIds.delete(monsterId);
     return true;
-  }
-
-  updatePlayerVitals(currentHp: number, maxHp: number) {
-    if (!this.player) {
-      return undefined;
-    }
-
-    this.player.currentHp = currentHp;
-    this.player.maxHp = maxHp;
-    return this.player;
-  }
-
-  updatePlayerActiveEffects(playerId: string, activeEffects: LocalPlayerState["activeEffects"]) {
-    if (this.player?.playerId === playerId) {
-      this.player.activeEffects = activeEffects;
-      return this.player;
-    }
-
-    return undefined;
-  }
-
-  updateRemotePlayerVitals(playerId: string, currentHp: number, maxHp: number) {
-    const view = this.remotePlayers.get(playerId);
-    if (!view) {
-      return undefined;
-    }
-
-    setPlayerViewVitals(view, currentHp, maxHp);
-    const state = this.publicPlayerStates.get(playerId);
-    if (!state) {
-      return undefined;
-    }
-    state.alive = currentHp > 0;
-    return state;
   }
 
   showFloatingText(position: Vec2, text: string, color: number) {

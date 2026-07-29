@@ -9,6 +9,8 @@ import (
 
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
+
+	"github.com/coder/websocket"
 )
 
 func (s *Server) handleBuyFromMerchant(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -61,12 +63,24 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 	}
 	resultDirection, ok := protocolMerchantDirection(result.Direction)
 	if !ok {
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+		log.Printf("merchant_trade_committed_direction_invariant")
+		return s.stopClientAfterDrain(
+			client,
+			websocket.StatusInternalError,
+			"merchant trade result invariant",
+		)
 	}
+	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+		Type: "character_refresh_required",
+	})
 	inventory, err := protocol.BuildInventorySummary(s.Content.Items(), result.Inventory)
 	if err != nil {
-		log.Printf("merchant trade inventory projection failed: %v", err)
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+		log.Printf("merchant_trade_committed_projection_invariant: %v", err)
+		return s.stopClientAfterDrain(
+			client,
+			websocket.StatusInternalError,
+			"merchant trade projection invariant",
+		)
 	}
 	message, err := protocol.BuildMerchantTradeSucceededMessage(protocol.MerchantTradeSucceededPayload{
 		RequestID: requestID, NPCID: result.NPCID, MerchantID: result.MerchantID,
@@ -75,8 +89,12 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 		Coins: result.Coins, Inventory: inventory,
 	})
 	if err != nil {
-		log.Printf("merchant trade payload invariant failed: %v", err)
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "trade_unavailable")
+		log.Printf("merchant_trade_committed_result_invariant: %v", err)
+		return s.stopClientAfterDrain(
+			client,
+			websocket.StatusInternalError,
+			"merchant trade result invariant",
+		)
 	}
 	return s.EnqueueJSON(client, message)
 }

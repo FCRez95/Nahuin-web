@@ -24,11 +24,15 @@ type NPCActionHealingResult struct {
 }
 
 type NPCActionResult struct {
-	PlayerID string
-	ZoneID   string
-	NPCID    string
-	ActionID content.NPCActionID
-	Healing  *NPCActionHealingResult
+	MutationTimeUnix int64
+	PlayerID         string
+	ZoneID           string
+	NPCID            string
+	ActionID         content.NPCActionID
+	RealtimeFacts    PlayerRealtimeFacts
+	PublishSelf      bool
+	PublishPublic    bool
+	Healing          *NPCActionHealingResult
 }
 
 func (s *State) PerformNPCAction(
@@ -78,7 +82,9 @@ func (s *State) PerformNPCAction(
 	}
 	switch actionID {
 	case content.NPCActionIDHeal:
-		maxHP := PlayerFinalBattleStats(player, registry.Items(), now.UnixMilli()).MaxHP
+		mutationTimeUnix := now.UnixMilli()
+		before := copyRuntimePlayer(player)
+		maxHP := PlayerFinalBattleStats(player, registry.Items(), mutationTimeUnix).MaxHP
 		amount := maxHP - player.CurrentHP
 		if amount < 0 {
 			amount = 0
@@ -92,6 +98,12 @@ func (s *State) PerformNPCAction(
 		}
 		result.Healing = &NPCActionHealingResult{
 			Amount: amount, CurrentHP: player.CurrentHP, MaxHP: maxHP,
+		}
+		result.MutationTimeUnix = mutationTimeUnix
+		if amount > 0 {
+			result.RealtimeFacts = PlayerRealtimeFactsAt(*player, registry.Items(), mutationTimeUnix)
+			result.PublishSelf = true
+			result.PublishPublic = PlayerPublicProjectionChanged(before, result.RealtimeFacts.Player)
 		}
 		return result, nil
 	default:

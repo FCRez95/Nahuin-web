@@ -26,7 +26,9 @@ func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T
 	}
 	encoded, _ := json.Marshal(message)
 	if !strings.Contains(string(encoded), `"actionId":"heal"`) ||
-		!strings.Contains(string(encoded), `"healing":{"amount":25,"currentHp":100,"maxHp":100}`) {
+		!strings.Contains(string(encoded), `"healing":{"amount":25}`) ||
+		strings.Contains(string(encoded), `"currentHp"`) ||
+		strings.Contains(string(encoded), `"maxHp"`) {
 		t.Fatalf("unexpected success JSON: %s", encoded)
 	}
 

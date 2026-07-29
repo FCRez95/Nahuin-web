@@ -50,7 +50,6 @@ func TestItemActionSuccessBuildersValidateAllVariantsAndIdentity(t *testing.T) {
 	base := ItemActionSucceededPayload{
 		RequestID: "request",
 		ItemID:    "training_axe",
-		Player:    PlayerSnapshot{PlayerID: "player"},
 		Summary:   CharacterSummaryResponse{PlayerID: "player", Inventory: []InventoryItemSummary{}},
 	}
 	equip := base
@@ -83,7 +82,7 @@ func TestItemActionSuccessBuildersValidateAllVariantsAndIdentity(t *testing.T) {
 		}(),
 		func() ItemActionSucceededPayload { value := equip; value.HealthRestored = 1; return value }(),
 		func() ItemActionSucceededPayload { value := equip; value.EquipmentSlot = ""; return value }(),
-		func() ItemActionSucceededPayload { value := use; value.Player.PlayerID = "other"; return value }(),
+		func() ItemActionSucceededPayload { value := use; value.Summary.PlayerID = ""; return value }(),
 		func() ItemActionSucceededPayload { value := use; value.Action = "unknown"; return value }(),
 	}
 	for _, payload := range invalid {
@@ -130,28 +129,5 @@ func TestItemActionFailureBuilderUsesClosedReasons(t *testing.T) {
 	)
 	if err != nil || sanitized.Payload.RequestID != "" || sanitized.Payload.Action != "" {
 		t.Fatalf("invalid correlation was not sanitized: %+v err=%v", sanitized, err)
-	}
-}
-
-func TestPlayerItemEffectBuilderRejectsPrivateOrImpossibleState(t *testing.T) {
-	valid := PlayerItemEffectAppliedPayload{
-		PlayerID: "player", ItemID: "weak_health_potion",
-		HealthRestored: 25, CurrentHP: 75, MaxHP: 100,
-	}
-	if message, err := BuildPlayerItemEffectAppliedMessage(valid); err != nil ||
-		message.Type != "player_item_effect_applied" {
-		t.Fatalf("valid public effect failed: %+v err=%v", message, err)
-	}
-	tests := []PlayerItemEffectAppliedPayload{
-		func() PlayerItemEffectAppliedPayload { value := valid; value.PlayerID = ""; return value }(),
-		func() PlayerItemEffectAppliedPayload { value := valid; value.ItemID = ""; return value }(),
-		func() PlayerItemEffectAppliedPayload { value := valid; value.HealthRestored = 0; return value }(),
-		func() PlayerItemEffectAppliedPayload { value := valid; value.CurrentHP = 101; return value }(),
-		func() PlayerItemEffectAppliedPayload { value := valid; value.MaxHP = 0; return value }(),
-	}
-	for _, payload := range tests {
-		if _, err := BuildPlayerItemEffectAppliedMessage(payload); err == nil {
-			t.Fatalf("invalid public effect passed: %+v", payload)
-		}
 	}
 }

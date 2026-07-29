@@ -20,7 +20,6 @@ type ItemActionSucceededPayload struct {
 	ItemID         string                   `json:"itemId"`
 	EquipmentSlot  content.EquipmentSlot    `json:"equipmentSlot,omitempty"`
 	HealthRestored int                      `json:"healthRestored,omitempty"`
-	Player         PlayerSnapshot           `json:"player"`
 	Summary        CharacterSummaryResponse `json:"summary"`
 }
 
@@ -38,19 +37,6 @@ type ItemActionFailedPayload struct {
 type ItemActionFailedMessage struct {
 	Type    string                  `json:"type"`
 	Payload ItemActionFailedPayload `json:"payload"`
-}
-
-type PlayerItemEffectAppliedPayload struct {
-	PlayerID       string `json:"playerId"`
-	ItemID         string `json:"itemId"`
-	HealthRestored int    `json:"healthRestored"`
-	CurrentHP      int    `json:"currentHp"`
-	MaxHP          int    `json:"maxHp"`
-}
-
-type PlayerItemEffectAppliedMessage struct {
-	Type    string                         `json:"type"`
-	Payload PlayerItemEffectAppliedPayload `json:"payload"`
 }
 
 func ValidatePerformItemActionPayload(payload PerformItemActionPayload) error {
@@ -82,9 +68,7 @@ func BuildItemActionSucceededMessage(
 	if !validProtocolID(payload.RequestID) || !validProtocolID(payload.ItemID) {
 		return ItemActionSucceededMessage{}, fmt.Errorf("item action success IDs are invalid")
 	}
-	if !validProtocolID(payload.Player.PlayerID) ||
-		!validProtocolID(payload.Summary.PlayerID) ||
-		payload.Player.PlayerID != payload.Summary.PlayerID {
+	if !validProtocolID(payload.Summary.PlayerID) {
 		return ItemActionSucceededMessage{}, fmt.Errorf("item action success player identity is invalid")
 	}
 	if err := validateInventorySummary(payload.Summary.Inventory); err != nil {
@@ -130,20 +114,6 @@ func BuildItemActionFailedMessage(
 			Action:    action,
 			Reason:    reason,
 		},
-	}, nil
-}
-
-func BuildPlayerItemEffectAppliedMessage(
-	payload PlayerItemEffectAppliedPayload,
-) (PlayerItemEffectAppliedMessage, error) {
-	if !validProtocolID(payload.PlayerID) || !validProtocolID(payload.ItemID) ||
-		payload.HealthRestored <= 0 || payload.CurrentHP <= 0 || payload.MaxHP <= 0 ||
-		payload.CurrentHP > payload.MaxHP || payload.HealthRestored > payload.CurrentHP {
-		return PlayerItemEffectAppliedMessage{}, fmt.Errorf("player item effect payload is invalid")
-	}
-	return PlayerItemEffectAppliedMessage{
-		Type:    "player_item_effect_applied",
-		Payload: payload,
 	}, nil
 }
 

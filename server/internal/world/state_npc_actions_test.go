@@ -40,7 +40,10 @@ func TestPerformNPCActionHealsOnlyMissingHP(t *testing.T) {
 	if result.PlayerID != player.PlayerID || result.ZoneID != player.ZoneID ||
 		result.NPCID != content.NPCIDRookGuardHealer || result.ActionID != content.NPCActionIDHeal ||
 		result.Healing == nil || result.Healing.Amount != maxHP-before.CurrentHP ||
-		result.Healing.CurrentHP != maxHP || result.Healing.MaxHP != maxHP {
+		result.Healing.CurrentHP != maxHP || result.Healing.MaxHP != maxHP ||
+		!result.PublishSelf || result.PublishPublic ||
+		result.RealtimeFacts.Player.CurrentHP != maxHP ||
+		result.MutationTimeUnix != now.UnixMilli() {
 		t.Fatalf("unexpected healing result: %+v", result)
 	}
 	after, _ := state.PlayerCopy(player.PlayerID)
@@ -72,7 +75,8 @@ func TestPerformNPCActionFullAndAboveMaximumAreNonReducingSuccesses(t *testing.T
 				t.Fatal(err)
 			}
 			if result.Healing == nil || result.Healing.Amount != 0 ||
-				result.Healing.CurrentHP != maxHP+offset || result.Healing.MaxHP != maxHP {
+				result.Healing.CurrentHP != maxHP+offset || result.Healing.MaxHP != maxHP ||
+				result.PublishSelf || result.PublishPublic {
 				t.Fatalf("unexpected capped result: %+v", result)
 			}
 			after, _ := state.PlayerCopy(player.PlayerID)

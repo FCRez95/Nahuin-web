@@ -21,6 +21,7 @@ type SpellCastOutcome struct {
 	Players           []PlayerPublication
 	Monsters          []world.RuntimeMonster
 	Loot              []world.LootContainer
+	PrivateRefresh    bool
 
 	// Compatibility fields for existing server-side behavioral tests.
 	SpellResult          protocol.SpellResultPayload
@@ -194,6 +195,9 @@ func ProcessPreparedSpellCast(
 		CharacterLeveledUp:  characterLeveledUp,
 		SkillLevelChange:    skillLevelChange,
 		MonsterStateChanged: monsterStateChanged,
+		PrivateRefresh: (damage > 0 &&
+			character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
+			(killed && monster.Stats.ExperienceReward > 0),
 	}
 	if damage > 0 || monsterStateChanged || killed {
 		outcome.Monsters = append(outcome.Monsters, world.DetachRuntimeMonster(monster))
@@ -280,6 +284,7 @@ func processPreparedHealSpellCastLocked(
 			NextSpellCastUnix: nextSpellCastUnix,
 		},
 		SkillLevelChange: skillLevelChange,
+		PrivateRefresh:   healing > 0,
 	}
 	if healing > 0 {
 		outcome.Players = append(outcome.Players, PlayerPublication{
@@ -349,6 +354,7 @@ func processPreparedBuffSpellCastLocked(
 		NextSpellCastUnix: nextSpellCastUnix,
 		SpellResult:       presentation,
 		SkillLevelChange:  skillLevelChange,
+		PrivateRefresh:    appliedBuff,
 	}
 	if appliedBuff {
 		outcome.Presentations = append(outcome.Presentations, presentation)

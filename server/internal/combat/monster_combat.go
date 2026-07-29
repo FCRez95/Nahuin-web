@@ -15,6 +15,7 @@ type MonsterAttackOutcome struct {
 	ZoneID                string
 	AttackResult          protocol.MonsterAttackResultPayload
 	Players               []PlayerPublication
+	PrivateRefresh        bool
 	SkillLevelChange      *character.SkillLevelChange
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
@@ -101,6 +102,7 @@ func processSingleMonsterAttack(
 		if durableChanged || len(outcome.QuestApplications) > 0 {
 			state.AdvancePlayerPersistenceRevisionLocked(target)
 		}
+		outcome.PrivateRefresh = durableChanged || len(outcome.QuestApplications) > 0
 		return outcome, true
 	}
 	if defensiveResult.Blocked {
@@ -127,6 +129,7 @@ func processSingleMonsterAttack(
 		if durableChanged || len(outcome.QuestApplications) > 0 {
 			state.AdvancePlayerPersistenceRevisionLocked(target)
 		}
+		outcome.PrivateRefresh = durableChanged || len(outcome.QuestApplications) > 0
 		return outcome, true
 	}
 
@@ -178,6 +181,9 @@ func processSingleMonsterAttack(
 		len(outcome.QuestApplications) > 0 {
 		state.AdvancePlayerPersistenceRevisionLocked(target)
 	}
+	outcome.PrivateRefresh = damage > 0 ||
+		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
+		len(outcome.QuestApplications) > 0
 	return outcome, true
 }
 

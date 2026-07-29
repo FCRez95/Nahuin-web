@@ -67,9 +67,11 @@ const (
 )
 
 type LeaveResolution struct {
-	Outcome      LeaveResolutionOutcome
-	OnlineTicket PersistenceTicket
-	Err          error
+	Outcome           LeaveResolutionOutcome
+	OnlineTicket      PersistenceTicket
+	RestoredPlayer    world.RuntimePlayer
+	HasRestoredPlayer bool
+	Err               error
 }
 
 type OnlinePersistenceConflictEvent struct {
@@ -433,8 +435,9 @@ func (coordinator *Coordinator) ResolveLeave(
 					Err:     missingErr,
 				}
 			}
+			restoredSnapshot := copySnapshot(*record.finalSnapshot)
 			if restoreErr := coordinator.world.RestorePlayerFromPersistence(
-				*copySnapshot(*record.finalSnapshot),
+				*restoredSnapshot,
 			); restoreErr != nil {
 				terminalIncident = coordinator.toTerminalLocked(record, "restore_failed", restoreErr)
 				return LeaveResolution{
@@ -450,8 +453,10 @@ func (coordinator *Coordinator) ResolveLeave(
 			record.attempts = 0
 			coordinator.enqueueLocked(record, time.Now().Add(coordinator.config.AutosaveInterval))
 			return LeaveResolution{
-				Outcome:      LeaveRestored,
-				OnlineTicket: ticketFor(record),
+				Outcome:           LeaveRestored,
+				OnlineTicket:      ticketFor(record),
+				RestoredPlayer:    restoredSnapshot.Player,
+				HasRestoredPlayer: true,
 			}
 		case LeaveFallbackDetach:
 			record.state = playerPersistenceDetached

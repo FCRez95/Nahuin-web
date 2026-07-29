@@ -298,6 +298,15 @@ func TestCoordinatorLeaveUsesTypedCompletionAndRestoreResults(t *testing.T) {
 		if resolution.Outcome != LeaveRestored {
 			t.Fatalf("resolution = %+v", resolution)
 		}
+		if !resolution.HasRestoredPlayer ||
+			resolution.RestoredPlayer.PlayerID != "restore" {
+			t.Fatalf("restore did not return detached lifecycle player: %+v", resolution)
+		}
+		resolution.RestoredPlayer.Name = "mutated result"
+		live, _ := state.PlayerCopy("restore")
+		if live.Name == "mutated result" {
+			t.Fatal("leave resolution aliases restored resident player")
+		}
 	})
 
 	t.Run("completion after waiter cancellation retains tombstone", func(t *testing.T) {
@@ -424,6 +433,10 @@ func TestCoordinatorRestoreSerializesWithAttemptCompletion(t *testing.T) {
 	resolution := coordinator.ResolveLeave(leaveTicket, LeaveFallbackRestore)
 	if resolution.Outcome != LeaveRestored {
 		t.Fatalf("restore resolution = %+v", resolution)
+	}
+	if !resolution.HasRestoredPlayer ||
+		resolution.RestoredPlayer.PlayerID != "restore-race" {
+		t.Fatalf("restore lifecycle player = %+v", resolution)
 	}
 	if _, found := state.PlayerCopy("restore-race"); !found {
 		t.Fatal("restore outcome became visible before the player was reattached")

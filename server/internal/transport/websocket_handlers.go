@@ -76,12 +76,18 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 		log.Printf("quest acceptance inventory projection failed: %v", err)
 		return fail("quest_unavailable")
 	}
-	return s.EnqueueJSON(client, protocol.BuildQuestAcceptedMessage(
+	message := protocol.BuildQuestAcceptedMessage(
 		payload.RequestID,
 		summary,
 		grantedItems,
 		result.NewlyAccepted,
-	))
+	)
+	if result.NewlyAccepted {
+		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+			Type: "character_refresh_required",
+		})
+	}
+	return s.EnqueueJSON(client, message)
 }
 
 func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -124,13 +130,18 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 		}
 	}
 
-	_, err = s.State.ApplyPlayerQuestActionFacts(playerID, s.Content, []questflow.ActionFact{{
+	applications, err := s.State.ApplyPlayerQuestActionFacts(playerID, s.Content, []questflow.ActionFact{{
 		Type:  questflow.ActionFactNPCInteraction,
 		NPCID: payload.NPCID,
 	}})
 	if err != nil {
 		log.Printf("NPC quest flow failed: %v", err)
 		return fail("interaction_unavailable")
+	}
+	if len(applications) > 0 {
+		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+			Type: "character_refresh_required",
+		})
 	}
 	player, _, playerFound, _ = s.State.PlayerNPCContext(playerID, payload.NPCID)
 	if !playerFound {
@@ -192,7 +203,12 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	if world.DistanceBetween(player.Position, npc.Position) > npcDefinition.InteractionDistance {
 		return fail("out_of_range")
 	}
-	result, err := s.State.CompletePlayerQuest(playerID, definition, time.Now())
+	result, err := s.State.CompletePlayerQuest(
+		playerID,
+		definition,
+		time.Now(),
+		s.Content.Items(),
+	)
 	if err != nil {
 		log.Printf("quest completion failed: %v", err)
 		return fail("quest_not_ready")
@@ -208,14 +224,43 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 			NewlyLearned: result.NewlyLearned,
 		}
 	}
-	return s.EnqueueJSON(client, protocol.BuildQuestCompletedMessage(
+	message := protocol.BuildQuestCompletedMessage(
 		payload.RequestID,
 		summary,
 		result.RewardExperience,
 		result.NewlyCompleted,
 		learnedSkill,
-		protocol.PlayerToProgressionSnapshot(s.Content.Items(), result.Player),
-	))
+	)
+	if result.HasRealtimeFacts {
+		s.publishPlayerRealtimeAlreadyHeld(
+			result.RealtimeFacts,
+			result.PublishSelf,
+			result.PublishPublic,
+		)
+	}
+	if result.NewlyCompleted {
+		if result.CharacterLeveledUp {
+			s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.CharacterLevelUpMessage{
+				Type: "character_level_up",
+				Payload: protocol.CharacterLevelUpPayload{
+					Level: result.Player.CharacterLevel.Level,
+				},
+			})
+		}
+		if result.NewlyLearned && result.LearnedSkill != nil {
+			s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.SkillLevelUpMessage{
+				Type: "skill_level_up",
+				Payload: protocol.SkillLevelUpPayload{
+					SkillID: definition.RewardLearnedSkill,
+					Level:   result.LearnedSkill.Level,
+				},
+			})
+		}
+		s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+			Type: "character_refresh_required",
+		})
+	}
+	return s.EnqueueJSON(client, message)
 }
 
 func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBytes json.RawMessage) error {
@@ -711,12 +756,13 @@ func (s *Server) handleSaveAndLeaveWorld(ctx context.Context, client *Client) er
 			fallback,
 		)
 		if resolution.Outcome == persistence.LeaveRestored &&
-			world.IsOnlinePlayerZone(persistenceSnapshot.Player.ZoneID) {
+			resolution.HasRestoredPlayer &&
+			world.IsOnlinePlayerZone(resolution.RestoredPlayer.ZoneID) {
 			s.broadcastJSONToZoneExceptAlreadyHeld(
-				persistenceSnapshot.Player.ZoneID,
+				resolution.RestoredPlayer.ZoneID,
 				playerID,
 				protocol.BuildPlayerJoinedMessage(
-					&persistenceSnapshot.Player,
+					&resolution.RestoredPlayer,
 				),
 			)
 		}
@@ -808,7 +854,13 @@ func (s *Server) handlePlayerPosition(ctx context.Context, client *Client, paylo
 		if result.QuestProgressionError != nil {
 			log.Printf("movement quest progression failed: %v", result.QuestProgressionError)
 		}
-		s.sendLevelUpNotificationsAlreadyHeld(playerID, false, result.SkillLevelChange)
+		s.sendLevelUpNotificationsAlreadyHeld(playerID, 0, result.SkillLevelChange)
+		if result.PrivateRefresh {
+			s.enqueueJSONToPlayerAlreadyHeld(
+				playerID,
+				protocol.Message{Type: "character_refresh_required"},
+			)
+		}
 		if result.SkillLevelChange != nil {
 			s.enqueueJSONToPlayerAlreadyHeld(
 				playerID,
@@ -938,6 +990,9 @@ func (s *Server) handlePickupLoot(ctx context.Context, client *Client, payloadBy
 			protocol.BuildLootContainerRemovedMessage(result.RemovedContainerID, result.ZoneID),
 		)
 	}
+	s.enqueueJSONToPlayerAlreadyHeld(playerID, protocol.Message{
+		Type: "character_refresh_required",
+	})
 }
 
 func (s *Server) handleSpendMagicSpecializationPoint(
@@ -1095,6 +1150,10 @@ func (s *Server) handleCreateSpell(ctx context.Context, client *Client, payloadB
 			playerID,
 			protocol.BuildSelfPlayerStateMessage(creation.RealtimeFacts),
 		)
+		s.enqueueJSONToPlayerAlreadyHeld(
+			playerID,
+			protocol.Message{Type: "character_refresh_required"},
+		)
 	}
 	return s.EnqueueJSON(client, protocol.BuildSpellCreatedMessage(
 		playerID,
@@ -1140,6 +1199,10 @@ func (s *Server) publishSpellCreationFailureAlreadyHeld(
 			}),
 		)
 	}
+	s.enqueueJSONToPlayerAlreadyHeld(
+		playerID,
+		protocol.Message{Type: "character_refresh_required"},
+	)
 }
 
 func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadBytes json.RawMessage) {
@@ -1171,7 +1234,17 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		),
 	)
 	for _, publication := range outcome.Players {
-		s.publishCombatPlayerAlreadyHeld(publication)
+		s.publishPlayerRealtimeAlreadyHeld(
+			publication.Facts,
+			publication.PublishToSelf,
+			publication.PublishToPublic,
+		)
+	}
+	if outcome.PrivateRefresh {
+		s.enqueueJSONToPlayerAlreadyHeld(
+			outcome.PlayerID,
+			protocol.Message{Type: "character_refresh_required"},
+		)
 	}
 	if len(outcome.Monsters) > 0 {
 		s.broadcastJSONToZoneAlreadyHeld(
@@ -1194,7 +1267,11 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 	}
 
 	s.sendLevelUpNotificationsAlreadyHeld(outcome.PlayerID,
-		outcome.CharacterLeveledUp,
+		characterLevelFromPublications(
+			outcome.Players,
+			outcome.PlayerID,
+			outcome.CharacterLeveledUp,
+		),
 		outcome.SkillLevelChange,
 	)
 }

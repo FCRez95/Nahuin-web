@@ -139,18 +139,34 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 		"requestId": "heal-one", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
 		"playerId": "observer", "amount": 9999,
 	})
+	var selfState protocol.SelfPlayerStateMessage
+	readJSON(t, requester, &selfState)
+	var requesterHealing protocol.HealingAppliedMessage
+	var observerHealing protocol.HealingAppliedMessage
+	readJSON(t, requester, &requesterHealing)
+	readJSON(t, observer, &observerHealing)
+	var refresh protocol.Message
+	readJSON(t, requester, &refresh)
 	var requesterSuccess protocol.NPCActionSucceededMessage
-	var observerSuccess protocol.NPCActionSucceededMessage
 	readJSON(t, requester, &requesterSuccess)
-	readJSON(t, observer, &observerSuccess)
-	if !reflect.DeepEqual(requesterSuccess, observerSuccess) || requesterSuccess.Payload.RequestID != "heal-one" ||
+	if requesterSuccess.Payload.RequestID != "heal-one" ||
 		requesterSuccess.Payload.PlayerID != "requester" || requesterSuccess.Payload.Healing == nil ||
-		requesterSuccess.Payload.Healing.Amount <= 0 ||
-		requesterSuccess.Payload.Healing.CurrentHP != requesterSuccess.Payload.Healing.MaxHP {
-		t.Fatalf("unexpected zone-visible success: requester=%+v observer=%+v", requesterSuccess, observerSuccess)
+		requesterSuccess.Payload.Healing.Amount <= 0 {
+		t.Fatalf("unexpected private success: %+v", requesterSuccess)
+	}
+	if !reflect.DeepEqual(requesterHealing, observerHealing) ||
+		requesterHealing.Type != "healing_applied" ||
+		requesterHealing.Payload.SourceKind != "npc" ||
+		requesterHealing.Payload.PlayerID != "requester" ||
+		requesterHealing.Payload.Amount != requesterSuccess.Payload.Healing.Amount {
+		t.Fatalf("unexpected zone healing: requester=%+v observer=%+v", requesterHealing, observerHealing)
+	}
+	if selfState.Payload.CurrentHP != selfState.Payload.MaxHP ||
+		refresh.Type != "character_refresh_required" {
+		t.Fatalf("unexpected state/refresh: state=%+v refresh=%+v", selfState, refresh)
 	}
 	player, _ := server.State.PlayerCopy("requester")
-	if player.CurrentHP != requesterSuccess.Payload.Healing.MaxHP {
+	if player.CurrentHP != selfState.Payload.MaxHP {
 		t.Fatalf("authoritative player was not healed: %+v", player)
 	}
 
@@ -166,10 +182,15 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 		"requestId": "heal-two", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
 	})
 	readJSON(t, requester, &requesterSuccess)
-	readJSON(t, observer, &observerSuccess)
 	if requesterSuccess.Payload.Healing == nil || requesterSuccess.Payload.Healing.Amount != 0 {
 		t.Fatalf("duplicate full-health action was not capped: %+v", requesterSuccess)
 	}
+	ctx, cancel = context.WithTimeout(context.Background(), 75*time.Millisecond)
+	if err := wsjson.Read(ctx, observer, &observerHealing); err == nil {
+		cancel()
+		t.Fatalf("zero healing was broadcast: %+v", observerHealing)
+	}
+	cancel()
 	saver.mu.Lock()
 	defer saver.mu.Unlock()
 	if len(saver.snapshots) != 0 {

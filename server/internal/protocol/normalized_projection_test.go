@@ -186,6 +186,47 @@ func TestSpellPrivateResultsDoNotCarryRealtimeVitalsOrBacklashPresentation(t *te
 	}
 }
 
+func TestPrivateActionAndProgressionResultsDoNotCarrySceneAuthority(t *testing.T) {
+	npc, err := BuildNPCActionSucceededMessage("request", world.NPCActionResult{
+		PlayerID: "player",
+		NPCID:    content.NPCIDRookGuardHealer,
+		ActionID: content.NPCActionIDHeal,
+		Healing:  &world.NPCActionHealingResult{Amount: 10, CurrentHP: 80, MaxHP: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := BuildItemActionSucceededMessage(ItemActionSucceededPayload{
+		RequestID:      "request",
+		Action:         world.ItemActionUse,
+		ItemID:         "weak_health_potion",
+		HealthRestored: 10,
+		Summary: CharacterSummaryResponse{
+			PlayerID:  "player",
+			Inventory: []InventoryItemSummary{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quest := BuildQuestCompletedMessage(
+		"request",
+		QuestSummary{QuestID: "quest"},
+		10,
+		true,
+		nil,
+	)
+	level := CharacterLevelUpMessage{
+		Type:    "character_level_up",
+		Payload: CharacterLevelUpPayload{Level: 2},
+	}
+
+	assertJSONFields(t, npc.Payload, nil, []string{"currentHp", "maxHp", "currentMana", "maxMana"})
+	assertJSONFields(t, item.Payload, nil, []string{"player", "position", "activeEffects"})
+	assertJSONFields(t, quest.Payload, nil, []string{"progression", "currentHp", "maxHp", "maxMana"})
+	assertJSONFields(t, level.Payload, nil, []string{"position", "stats", "currentHp", "currentMana"})
+}
+
 func assertJSONFields(
 	t *testing.T,
 	value any,

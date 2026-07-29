@@ -13,6 +13,7 @@ import (
 
 type MonsterStatusEffectOutcome struct {
 	PlayerID             string
+	PrivateRefresh       bool
 	CharacterLeveledUp   bool
 	SkillLevelChange     *character.SkillLevelChange
 	CreatedLootContainer *world.LootContainer
@@ -252,6 +253,8 @@ func processSingleMonsterStatusEffectsLocked(
 				)
 				createdLootContainer := createLootContainerForMonsterLocked(state, player, monster, items)
 				outcome := outcomeForPlayer(&outcomes, killPlayerID)
+				outcome.PrivateRefresh = outcome.PrivateRefresh ||
+					monster.Stats.ExperienceReward > 0
 				outcome.CharacterLeveledUp = outcome.CharacterLeveledUp || characterLeveledUp
 				outcome.CreatedLootContainer = createdLootContainer
 			}
@@ -311,10 +314,15 @@ func buildStatusEffectDamageOutcomesLocked(
 			continue
 		}
 
-		if character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic) {
+		learnedMagic := character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)
+		if learnedMagic {
 			state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		}
 		skillLevelChange := awardMagicSkillXP(player)
+		if learnedMagic {
+			outcome := outcomeForPlayer(&outcomes, playerID)
+			outcome.PrivateRefresh = true
+		}
 		if skillLevelChange != nil {
 			outcome := outcomeForPlayer(&outcomes, playerID)
 			outcome.SkillLevelChange = skillLevelChange

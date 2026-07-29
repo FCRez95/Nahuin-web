@@ -68,6 +68,7 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	markTestPlayerDirty(server, "player")
 
 	sendNPCInteraction(t, conn, "crys", content.NPCIDRookGuardCrys)
+	readCharacterRefresh(t, conn)
 	var information protocol.NPCInteractionStartedMessage
 	readJSON(t, conn, &information)
 	if information.Payload.Interaction.Type != content.NPCInteractionTypeInformationDialogue {
@@ -85,6 +86,7 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 		t.Fatal(err)
 	}
 	sendNPCInteraction(t, conn, "crystal", content.NPCIDRookGuardGatewayCrystal)
+	readCharacterRefresh(t, conn)
 	var readyDialogue protocol.NPCInteractionStartedMessage
 	readJSON(t, conn, &readyDialogue)
 	progress, _ = server.State.PlayerQuestProgress("player", active.QuestID)
@@ -93,13 +95,17 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	}
 
 	sendCompleteQuest(t, conn, "complete-one")
+	var refresh protocol.Message
+	readJSON(t, conn, &refresh)
+	if refresh.Type != "character_refresh_required" {
+		t.Fatalf("completion did not invalidate private summary: %+v", refresh)
+	}
 	var completed protocol.QuestCompletedMessage
 	readJSON(t, conn, &completed)
 	if completed.Payload.Quest.Status != character.QuestStatusCompleted ||
 		completed.Payload.RewardExperience != 25 ||
 		!completed.Payload.NewlyCompleted ||
-		completed.Payload.LearnedSkill != nil ||
-		completed.Payload.Progression.CharacterLevel.CurrentExperience != 25 {
+		completed.Payload.LearnedSkill != nil {
 		t.Fatalf("unexpected completion: %+v", completed)
 	}
 	sendCompleteQuest(t, conn, "complete-replay")
@@ -318,6 +324,7 @@ func TestUnexpectedDisconnectPersistsFinalRuntimeState(t *testing.T) {
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	sendQuestRequest(t, conn, map[string]any{"requestId": "accept", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	readCharacterRefresh(t, conn)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, conn, &accepted)
 	conn.CloseNow()
@@ -363,6 +370,19 @@ func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) 
 	defer conn.CloseNow()
 
 	sendInstructorCompletion(t, conn, "complete")
+	var selfState protocol.SelfPlayerStateMessage
+	readJSON(t, conn, &selfState)
+	if selfState.Type != "self_player_state" {
+		t.Fatalf("instructor completion self state = %+v", selfState)
+	}
+	var skillCue protocol.SkillLevelUpMessage
+	readJSON(t, conn, &skillCue)
+	if skillCue.Type != "skill_level_up" ||
+		skillCue.Payload.SkillID != content.SkillIDRunning ||
+		skillCue.Payload.Level != 1 {
+		t.Fatalf("instructor completion skill cue = %+v", skillCue)
+	}
+	readCharacterRefresh(t, conn)
 	var completed protocol.QuestCompletedMessage
 	readJSON(t, conn, &completed)
 	if !completed.Payload.NewlyCompleted || completed.Payload.RewardExperience != 25 ||

@@ -97,7 +97,6 @@ function success(
       action: "use",
       itemId: "weak_health_potion",
       healthRestored: 25,
-      player: player(75),
       summary: authoritativeSummary
     }
   };
