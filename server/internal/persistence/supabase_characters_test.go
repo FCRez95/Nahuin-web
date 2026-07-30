@@ -391,6 +391,9 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 		"incompatible equipment": func(player *world.RuntimePlayer) {
 			player.Equipment.Head = "training_axe"
 		},
+		"unlearned off-hand weapon": func(player *world.RuntimePlayer) {
+			player.Equipment.OffHand = "training_sword"
+		},
 		"invalid quest fraction": func(player *world.RuntimePlayer) {
 			player.Quests = []character.QuestProgress{{
 				QuestID: "quest", Status: character.QuestStatusActive, AcceptedAtUnix: 1,
@@ -409,6 +412,23 @@ func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFilteri
 	}
 	if _, err := buildSaveRuntimeCharacterStatePayload(nil, valid); err == nil {
 		t.Fatal("nil item registry must fail save projection")
+	}
+
+	dual := copyPersistenceTestPlayer(valid)
+	dual.Stats.Skills.DualWielding = character.NewProgressPointer(
+		1,
+		character.ExperienceToNextSkillLevel(1),
+	)
+	dual.Equipment = content.PlayerEquipment{
+		MainHand: "training_axe",
+		OffHand:  "training_sword",
+	}
+	payload, err = buildSaveRuntimeCharacterStatePayload(items, &dual)
+	if err != nil {
+		t.Fatalf("learned mixed dual equipment failed save validation: %v", err)
+	}
+	if len(payload.Equipment) != 2 {
+		t.Fatalf("dual equipment payload = %+v", payload.Equipment)
 	}
 }
 

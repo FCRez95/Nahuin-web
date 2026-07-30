@@ -90,6 +90,7 @@ Examples:
 
 - A client can request a movement update, but the server decides whether it is valid.
 - A client can select a target, but the server decides when attacks happen, whether range checks pass, how much damage is dealt, and whether loot drops.
+- A dual-wielding client still selects only one target; the server snapshots main/off-hand stats, resolves each hand's cooldown, range, defense rolls, damage, progression, and result independently, and suppresses off hand when main hand kills.
 - A client can request an item pickup, but the server mutates the loot container and player inventory.
 - A client can request a merchant buy or sell by item identity and quantity, but the server derives the session player and immutable catalog price, revalidates the merchant and range, and mutates private coins and inventory atomically under the world lock.
 - A client can request equip, unequip, or use through one correlated item action, but the server derives the bound player, canonical item category and effect, current maximum life, and every resulting inventory, equipment, and life mutation.
@@ -195,7 +196,9 @@ Action dialogues are authored separately from quest dialogues even though both r
 
 `world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, or emit quest/skill facts. Nonzero healing advances the player's persistence revision under that lock but performs no database I/O in the gameplay handler. The requester receives the correlated action result and exact private refresh. The zone receives a state-free `healing_applied` presentation and the healed player's complete public state; zero healing emits neither. Autosave or a final lifecycle snapshot makes the resulting current HP durable.
 
-Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. Correlated success or failure and the Character Summary refresh remain private. A successful potion emits the same state-free `healing_applied` presentation used by NPC healing, plus complete self and public projections for their respective audiences. Inventory and request identity are never broadcast.
+Equip, unequip, and use share `perform_item_action`, with one request ID and an action-specific payload that contains no player ID or effect amount. The server validates and commits the complete candidate inventory/equipment/life change under one world lock. Off-hand weapons are admitted only when their immutable item definition explicitly permits `off_hand` and the runtime character has learned `dual_wielding`; the character helper, live action, runtime admission, and save projection all enforce the same invariant before mutation. Correlated success or failure and the Character Summary refresh remain private. A successful potion emits the same state-free `healing_applied` presentation used by NPC healing, plus complete self and public projections for their respective audiences. Inventory and request identity are never broadcast.
+
+Player `attack_result` is state-free presentation and identifies `attackHand` as `main_hand` or `off_hand`. Normal attacks always report main hand. Active dual combat snapshots both final hand attacks and the Dual Wielding multiplier once per player tick, tries main before off, and emits a separate presentation for every hand that reaches a defense or damage roll. Each positive hand commits its own monster revision and applies its own native weapon-hit fact; a main-hand kill ends the pair so character XP, kill facts, and loot occur once. A hand on cooldown or outside its range does not prevent the other hand. Dodge, block, or zero final damage consumes only that hand's cooldown and grants no attack-skill XP.
 
 ## Realtime State Synchronization
 
@@ -282,10 +285,11 @@ Access is protected by a mutex. Most gameplay mutations happen inside state meth
 - prepared spell
 - active effects
 - transient timestamps for attack, spell cooldown, and movement validation
+- a separate runtime-only off-hand attack timestamp when dual wielding is active
 
 ### Item Catalog And Inventory
 
-The aggregate `content.Registry` owns one immutable, validated twelve-item catalog: ten equipment definitions, Weak Health Potion, and Redvein Root. Each definition has common identity, name, description, and an `equipment`, `consumable`, or `ingredient` discriminator. Category-specific data is nested: equipment contains its equipment type, slots, level, combat values, weapon skill, and skill bonuses, while Weak Health Potion contains a fixed 25-life restoration amount. Redvein Root is deliberately inert: wolves may drop it, but it has no use, recipe, or merchant entry.
+The aggregate `content.Registry` owns one immutable, validated twelve-item catalog: ten equipment definitions, Weak Health Potion, and Redvein Root. Each definition has common identity, name, description, and an `equipment`, `consumable`, or `ingredient` discriminator. Category-specific data is nested: equipment contains its equipment type, slots, level, combat values, weapon skill, and skill bonuses, while Weak Health Potion contains a fixed 25-life restoration amount. Weapon definitions may opt into main hand, off hand, or both; non-weapons retain one exact canonical slot. Training Sword is currently the only weapon that opts into both hands. Redvein Root is deliberately inert: wolves may drop it, but it has no use, recipe, or merchant entry.
 
 Catalog construction deep-copies authored definitions, and reads return deep copies, so callers cannot mutate the installed authority through nested pointers or allowed-slot slices. Aggregate startup validation resolves quest grants, merchant entries, starter equipment, and the initial monster-loot table against that exact catalog. Equipment, combat, movement, healing, loot materialization, merchants, protocol projection, runtime validation, and persistence save validation receive the installed item registry explicitly rather than consulting package-global defaults.
 
@@ -316,7 +320,7 @@ Lairs, monsters, slots, and deadlines are not protocol fields and are not persis
 
 ### Persistent State
 
-Supabase stores durable character records including non-negative coins, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals.
+Supabase stores durable character records including non-negative coins, skills, equipment, inventory, elemental marks, magic paths, learned magic marks, first-login state, magic specialization points, and quest journals. `dual_wielding` participates in both the `character_skills` table constraint and the current inner JSON replacement allowlist. The inner unversioned save remains revoked from every application role; only the service-role versioned wrapper can persist it through the normal revision, lineage, and digest gate.
 
 Authenticated entry authorizes before claiming the character binding, revision-fences the multi-request Supabase load, reserves coordinator capacity before world visibility, initializes both world persistence watermarks from the loaded revision, and records `Client.PersistenceAuthorized` only after activation. Legacy string-form entry can render existing development state but cannot invoke character persistence.
 
@@ -331,6 +335,8 @@ If a fresh manual entry arrives while an abrupt-disconnect snapshot is still own
 Each save carries the immutable revision, the coordinator's expected database revision, a runtime-generation lineage UUID, and a SHA-256 digest of every persisted field, including durable quest and elemental-mark timestamps. PostgreSQL locks the character row and either applies, idempotently covers, or explicitly conflicts the snapshot. A delayed request therefore cannot overwrite a newer accepted revision. A permanent online conflict removes the player, closes the session, and retains a terminal in-process reservation rather than permitting knowingly non-durable play.
 
 Gate P remains a single-authoritative-process design. The database fencing chooses one crash-overlapping branch but does not merge it, persist the losing in-memory branch, or provide distributed ownership leases. Resumable sessions, replay, and multi-process ownership remain later roadmap stages.
+
+Dual Wielding acquisition content is intentionally absent. Automated fixtures and a development-only offline database grant exercise the mechanic; a production quest or lesson will define acquisition later. Two-handed weapon semantics and hand-specific client animations are also outside the current model.
 
 ## Zones And Visibility
 

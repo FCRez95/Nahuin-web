@@ -1,6 +1,9 @@
 package protocol
 
-import "nahuin/server/internal/world"
+import (
+	"nahuin/server/internal/content"
+	"nahuin/server/internal/world"
+)
 
 const (
 	CombatResultHit      = "hit"
@@ -11,12 +14,13 @@ const (
 )
 
 type AttackResultPayload struct {
-	AttackerID       string         `json:"attackerId"`
-	TargetID         string         `json:"targetId"`
-	AttackerPosition world.Position `json:"attackerPosition"`
-	TargetPosition   world.Position `json:"targetPosition"`
-	Outcome          string         `json:"outcome"`
-	Damage           int            `json:"damage"`
+	AttackerID       string                `json:"attackerId"`
+	TargetID         string                `json:"targetId"`
+	AttackerPosition world.Position        `json:"attackerPosition"`
+	TargetPosition   world.Position        `json:"targetPosition"`
+	Outcome          string                `json:"outcome"`
+	Damage           int                   `json:"damage"`
+	AttackHand       content.EquipmentSlot `json:"attackHand"`
 }
 
 type AttackResultMessage struct {

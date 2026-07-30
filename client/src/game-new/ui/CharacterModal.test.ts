@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { InventoryItemSummary, ItemDefinition, SkillBonuses } from "../../shared/types";
-import { contextualItemAction, targetSlotForInventoryItem } from "./CharacterModal";
+import type {
+  FinalBattleStats,
+  InventoryItemSummary,
+  ItemDefinition,
+  SkillBonuses
+} from "../../shared/types";
+import {
+  battleStatRows,
+  contextualItemAction,
+  targetSlotForInventoryItem
+} from "./CharacterModal";
 
 const skillBonuses: SkillBonuses = {
   running: 0,
@@ -41,7 +50,9 @@ describe("targetSlotForInventoryItem", () => {
     };
     const item = inventoryItem(definition);
 
+    expect(targetSlotForInventoryItem(item, "main_hand")).toBe("main_hand");
     expect(targetSlotForInventoryItem(item, "off_hand")).toBe("off_hand");
+    expect(targetSlotForInventoryItem(item, undefined)).toBe("main_hand");
     expect(targetSlotForInventoryItem(item, "head")).toBe("main_hand");
   });
 
@@ -137,5 +148,54 @@ describe("contextualItemAction", () => {
       kind: "none",
       message: "No action is available for this ingredient."
     });
+  });
+});
+
+describe("battleStatRows", () => {
+  const normal: FinalBattleStats = {
+    maxHp: 100,
+    maxMana: 80,
+    attackPower: 7,
+    defense: 4,
+    dodgeChance: 0.02,
+    blockChance: 0.01,
+    attackInterval: 2.7,
+    attackRange: 1,
+    movementSpeed: 1
+  };
+
+  it("preserves normal combat labels when no off-hand attack is active", () => {
+    expect(battleStatRows(normal).map(([label]) => label)).toEqual([
+      "Max Life",
+      "Max Mana",
+      "Attack",
+      "Defense",
+      "Dodge",
+      "Block",
+      "Attack Speed",
+      "Range",
+      "Move Speed"
+    ]);
+  });
+
+  it("shows independent hand values and the per-hand damage percentage", () => {
+    const rows = battleStatRows({
+      ...normal,
+      offHandAttack: {
+        attackPower: 6,
+        attackInterval: 2.5,
+        attackRange: 3
+      },
+      dualWieldDamageMultiplier: 0.305
+    });
+
+    expect(rows).toContainEqual(["Main Attack", "7"]);
+    expect(rows).toContainEqual(["Off-hand Attack", "6"]);
+    expect(rows).toContainEqual(["Main Attack Speed", "2.7s"]);
+    expect(rows).toContainEqual(["Off-hand Attack Speed", "2.5s"]);
+    expect(rows).toContainEqual(["Main Range", "1"]);
+    expect(rows).toContainEqual(["Off-hand Range", "3"]);
+    expect(rows).toContainEqual(["Per-hand Damage", "30.5%"]);
+    expect(rows.some(([label]) => label === "Attack")).toBe(false);
   });
 });

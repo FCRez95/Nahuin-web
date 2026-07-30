@@ -218,6 +218,21 @@ func TestPerformItemActionEquipmentFailuresRollBack(t *testing.T) {
 			want:   ErrItemActionLevelRequirement,
 		},
 		{
+			name: "off-hand weapon skill requirement",
+			request: ItemActionRequest{
+				Action: ItemActionEquip, InventoryItemID: "sword-stack", EquipmentSlot: content.EquipmentSlotOffHand,
+			},
+			mutate: func(player *RuntimePlayer) {
+				player.Equipment.OffHand = "wooden_shield"
+				player.Inventory = append(player.Inventory, character.InventoryItem{
+					InstanceID: "sword-stack",
+					ItemID:     "training_sword",
+					Quantity:   2,
+				})
+			},
+			want: ErrItemActionSkillRequirement,
+		},
+		{
 			name: "ingredient cannot equip",
 			request: ItemActionRequest{
 				Action: ItemActionEquip, InventoryItemID: "root-stack", EquipmentSlot: content.EquipmentSlotMainHand,
@@ -283,6 +298,43 @@ func TestPerformItemActionEquipmentFailuresRollBack(t *testing.T) {
 				t.Fatalf("failure mutated player:\nbefore=%+v\nafter=%+v", before, after)
 			}
 		})
+	}
+}
+
+func TestPerformItemActionEquipsTwoTrainingSwordsWhenDualWieldingIsLearned(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	player := itemActionTestPlayer()
+	player.Equipment.MainHand = "training_sword"
+	player.Equipment.OffHand = "wooden_shield"
+	player.Stats.Skills.DualWielding = character.NewProgressPointer(
+		1,
+		character.ExperienceToNextSkillLevel(1),
+	)
+	player.Inventory = append(player.Inventory, character.InventoryItem{
+		InstanceID: "sword-stack",
+		ItemID:     "training_sword",
+		Quantity:   1,
+	})
+	state.Players[player.PlayerID] = player
+
+	result, err := state.PerformItemAction(ItemActionRequest{
+		PlayerID:        player.PlayerID,
+		Action:          ItemActionEquip,
+		InventoryItemID: "sword-stack",
+		EquipmentSlot:   content.EquipmentSlotOffHand,
+	}, registry.Items(), time.UnixMilli(1_700_000_000_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Player.Equipment.MainHand != "training_sword" ||
+		result.Player.Equipment.OffHand != "training_sword" ||
+		inventoryQuantity(result.Player.Inventory, "training_sword") != 0 ||
+		inventoryQuantity(result.Player.Inventory, "wooden_shield") != 1 {
+		t.Fatalf("unexpected dual equip result: %+v", result.Player)
 	}
 }
 

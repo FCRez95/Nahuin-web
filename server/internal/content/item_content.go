@@ -52,9 +52,12 @@ func itemContent() contentDefinitions {
 				"Training Sword",
 				"A balanced practice sword made for learning the fundamentals of sword fighting.",
 				EquipmentDefinition{
-					EquipmentType:    EquipmentTypeWeapon,
-					RequiredLevel:    1,
-					AllowedSlots:     []EquipmentSlot{EquipmentSlotMainHand},
+					EquipmentType: EquipmentTypeWeapon,
+					RequiredLevel: 1,
+					AllowedSlots: []EquipmentSlot{
+						EquipmentSlotMainHand,
+						EquipmentSlotOffHand,
+					},
 					AttackPowerBonus: 5,
 					AttackInterval:   2.5,
 					AttackRange:      1,

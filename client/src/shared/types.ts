@@ -19,7 +19,8 @@ export type SkillId =
   | "club_fighting"
   | "distance_fighting"
   | "shield"
-  | "magic";
+  | "magic"
+  | "dual_wielding";
 
 export type Skills = {
   running?: Progress;
@@ -32,6 +33,7 @@ export type Skills = {
   distanceFighting?: Progress;
   shield?: Progress;
   magic?: Progress;
+  dualWielding?: Progress;
 };
 
 export type PlayerEquipment = {
@@ -51,6 +53,12 @@ export type EquipmentSlot =
   | "main_hand"
   | "off_hand";
 
+export type FinalAttackStats = {
+  attackPower: number;
+  attackInterval: number;
+  attackRange: number;
+};
+
 export type FinalBattleStats = {
   maxHp: number;
   maxMana: number;
@@ -61,6 +69,8 @@ export type FinalBattleStats = {
   attackInterval: number;
   attackRange: number;
   movementSpeed: number;
+  offHandAttack?: FinalAttackStats;
+  dualWieldDamageMultiplier?: number;
 };
 
 export type SelfPlayerEffect = {
@@ -210,6 +220,7 @@ export type AttackResultMessage = {
     targetPosition: Vec2;
     outcome: "hit" | "dodged" | "blocked" | "no_damage" | "killed";
     damage: number;
+    attackHand: "main_hand" | "off_hand";
   };
 };
 
@@ -455,6 +466,7 @@ export type ItemActionFailureReason =
   | "action_unavailable"
   | "invalid_slot"
   | "level_requirement"
+  | "skill_requirement"
   | "inventory_limit"
   | "health_full";
 

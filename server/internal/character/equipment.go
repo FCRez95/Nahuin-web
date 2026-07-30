@@ -7,6 +7,7 @@ func EquipItem(
 	inventory *[]InventoryItem,
 	equipment *content.PlayerEquipment,
 	characterLevel Progress,
+	skills *Skills,
 	inventoryItemID string,
 	slot content.EquipmentSlot,
 ) bool {
@@ -30,7 +31,7 @@ func EquipItem(
 		return false
 	}
 
-	if !definition.CanEquipIn(slot) {
+	if !CanEquipItemInSlot(definition, slot, skills) {
 		return false
 	}
 
@@ -56,6 +57,22 @@ func EquipItem(
 
 	*inventory = candidateInventory
 	*equipment = candidateEquipment
+	return true
+}
+
+func CanEquipItemInSlot(
+	definition content.ItemDefinition,
+	slot content.EquipmentSlot,
+	skills *Skills,
+) bool {
+	if !definition.CanEquipIn(slot) {
+		return false
+	}
+	if slot == content.EquipmentSlotOffHand &&
+		definition.IsWeapon() &&
+		!HasLearnedSkill(skills, content.SkillIDDualWielding) {
+		return false
+	}
 	return true
 }
 

@@ -1198,7 +1198,7 @@ func validateSaveItems(items *content.ItemRegistry, player *world.RuntimePlayer)
 			continue
 		}
 		definition, ok := items.Get(itemID)
-		if !ok || !definition.CanEquipIn(slot) {
+		if !ok || !character.CanEquipItemInSlot(definition, slot, &player.Stats.Skills) {
 			return fmt.Errorf("invalid equipment row for slot %q", slot)
 		}
 	}

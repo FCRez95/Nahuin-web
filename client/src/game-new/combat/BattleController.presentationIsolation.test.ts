@@ -31,7 +31,8 @@ describe("BattleController presentation isolation", () => {
           attackerPosition: { x: 1, y: 1 },
           targetPosition: { x: 3, y: 1 },
           outcome: "hit",
-          damage: 3
+          damage: 3,
+          attackHand: "main_hand"
         }
       },
       {
@@ -42,7 +43,8 @@ describe("BattleController presentation isolation", () => {
           attackerPosition: { x: 1, y: 1 },
           targetPosition: { x: 3, y: 1 },
           outcome: "dodged",
-          damage: 0
+          damage: 0,
+          attackHand: "off_hand"
         }
       }
     ];

@@ -17,6 +17,7 @@ func TestSkillIDsAreStableAndMapWeaponSkillsExplicitly(t *testing.T) {
 		SkillIDDistanceFighting,
 		SkillIDShield,
 		SkillIDMagic,
+		SkillIDDualWielding,
 	}
 	got := AllSkillIDs()
 	if !reflect.DeepEqual(got, want) {

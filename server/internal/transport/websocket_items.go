@@ -137,6 +137,8 @@ func itemActionFailureReason(err error) string {
 		return "invalid_slot"
 	case errors.Is(err, world.ErrItemActionLevelRequirement):
 		return "level_requirement"
+	case errors.Is(err, world.ErrItemActionSkillRequirement):
+		return "skill_requirement"
 	case errors.Is(err, world.ErrItemActionInventoryLimit):
 		return "inventory_limit"
 	case errors.Is(err, world.ErrItemActionHealthFull):

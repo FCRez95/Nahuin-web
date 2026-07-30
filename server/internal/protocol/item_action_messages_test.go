@@ -101,6 +101,7 @@ func TestItemActionFailureBuilderUsesClosedReasons(t *testing.T) {
 		"action_unavailable",
 		"invalid_slot",
 		"level_requirement",
+		"skill_requirement",
 		"inventory_limit",
 		"health_full",
 	}

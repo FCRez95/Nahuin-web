@@ -142,51 +142,58 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			}
 
 			playerAttackOutcomes := combat.ProcessPlayerAutoAttacks(s.State, s.Content)
-			for _, outcome := range playerAttackOutcomes {
-				if outcome.QuestProgressionError != nil {
-					log.Printf("player attack quest progression failed: %v", outcome.QuestProgressionError)
-				}
-				for _, publication := range outcome.Players {
-					s.publishPlayerRealtimeAlreadyHeld(
-						publication.Facts,
-						publication.PublishToSelf,
-						publication.PublishToPublic,
-					)
-				}
-				if len(outcome.Monsters) > 0 {
-					s.broadcastLatestMonsterStateAlreadyHeld(
-						outcome.ZoneID,
-						protocol.BuildMonsterStateMessage(outcome.Monsters),
-					)
-				}
-				s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID, protocol.AttackResultMessage{
-					Type:    "attack_result",
-					Payload: outcome.AttackResult,
-				})
-
-				for index := range outcome.Loot {
-					container := outcome.Loot[index]
-					s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID,
-						protocol.BuildLootContainerSpawnedMessage(&container),
-					)
-				}
-
-				s.sendLevelUpNotificationsAlreadyHeld(outcome.AttackResult.AttackerID,
-					characterLevelFromPublications(
-						outcome.Players,
-						outcome.AttackResult.AttackerID,
-						outcome.CharacterLeveledUp,
-					),
-					outcome.SkillLevelChange,
-				)
-				if outcome.PrivateRefresh {
-					s.enqueueJSONToPlayerAlreadyHeld(
-						outcome.AttackResult.AttackerID,
-						protocol.BuildCharacterRefreshRequiredMessage(),
-					)
-				}
-			}
+			s.publishPlayerAttackOutcomesAlreadyHeld(playerAttackOutcomes)
 			s.routePublicationMu.RUnlock()
+		}
+	}
+}
+
+func (s *Server) publishPlayerAttackOutcomesAlreadyHeld(
+	outcomes []combat.PlayerAttackOutcome,
+) {
+	for _, outcome := range outcomes {
+		if outcome.QuestProgressionError != nil {
+			log.Printf("player attack quest progression failed: %v", outcome.QuestProgressionError)
+		}
+		for _, publication := range outcome.Players {
+			s.publishPlayerRealtimeAlreadyHeld(
+				publication.Facts,
+				publication.PublishToSelf,
+				publication.PublishToPublic,
+			)
+		}
+		if len(outcome.Monsters) > 0 {
+			s.broadcastLatestMonsterStateAlreadyHeld(
+				outcome.ZoneID,
+				protocol.BuildMonsterStateMessage(outcome.Monsters),
+			)
+		}
+		s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID, protocol.AttackResultMessage{
+			Type:    "attack_result",
+			Payload: outcome.AttackResult,
+		})
+
+		for index := range outcome.Loot {
+			container := outcome.Loot[index]
+			s.broadcastJSONToZoneAlreadyHeld(outcome.ZoneID,
+				protocol.BuildLootContainerSpawnedMessage(&container),
+			)
+		}
+
+		s.sendPlayerAttackLevelUpNotificationsAlreadyHeld(
+			outcome.AttackResult.AttackerID,
+			characterLevelFromPublications(
+				outcome.Players,
+				outcome.AttackResult.AttackerID,
+				outcome.CharacterLeveledUp,
+			),
+			outcome.SkillLevelChanges,
+		)
+		if outcome.PrivateRefresh {
+			s.enqueueJSONToPlayerAlreadyHeld(
+				outcome.AttackResult.AttackerID,
+				protocol.BuildCharacterRefreshRequiredMessage(),
+			)
 		}
 	}
 }
@@ -208,6 +215,17 @@ func (s *Server) publishPlayerRealtimeAlreadyHeld(
 			facts.Player.PlayerID,
 			protocol.BuildPublicPlayerStateMessage(facts.Player),
 		)
+	}
+}
+
+func (s *Server) sendPlayerAttackLevelUpNotificationsAlreadyHeld(
+	playerID string,
+	characterLevel int,
+	skillLevelChanges []character.SkillLevelChange,
+) {
+	s.sendLevelUpNotificationsAlreadyHeld(playerID, characterLevel, nil)
+	for index := range skillLevelChanges {
+		s.sendLevelUpNotificationsAlreadyHeld(playerID, 0, &skillLevelChanges[index])
 	}
 }
 

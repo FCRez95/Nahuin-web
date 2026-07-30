@@ -120,7 +120,7 @@ func validateRuntimeItems(items *content.ItemRegistry, player *RuntimePlayer) er
 			continue
 		}
 		definition, ok := items.Get(itemID)
-		if !ok || !definition.CanEquipIn(slot) {
+		if !ok || !character.CanEquipItemInSlot(definition, slot, &player.Stats.Skills) {
 			return fmt.Errorf("runtime equipment slot %q is invalid", slot)
 		}
 	}

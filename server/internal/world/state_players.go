@@ -96,6 +96,7 @@ type RuntimePlayer struct {
 	Inventory                 []character.InventoryItem `json:"inventory"`
 	Coins                     int                       `json:"-"`
 	LastAttackUnix            int64                     `json:"-"`
+	LastOffHandAttackUnix     int64                     `json:"-"`
 	NextSpellCastUnix         int64                     `json:"-"`
 	LastPositionUnix          int64                     `json:"-"`
 	SelectedTargetID          string                    `json:"-"`
@@ -562,6 +563,7 @@ func copySkills(skills character.Skills) character.Skills {
 		DistanceFighting: copyProgress(skills.DistanceFighting),
 		Shield:           copyProgress(skills.Shield),
 		Magic:            copyProgress(skills.Magic),
+		DualWielding:     copyProgress(skills.DualWielding),
 	}
 }
 

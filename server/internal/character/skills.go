@@ -17,6 +17,7 @@ type Skills struct {
 	DistanceFighting *Progress `json:"distanceFighting,omitempty"`
 	Shield           *Progress `json:"shield,omitempty"`
 	Magic            *Progress `json:"magic,omitempty"`
+	DualWielding     *Progress `json:"dualWielding,omitempty"`
 }
 
 func SkillProgress(skills *Skills, skillID content.SkillID) *Progress {
@@ -44,6 +45,8 @@ func SkillProgress(skills *Skills, skillID content.SkillID) *Progress {
 		return skills.Shield
 	case content.SkillIDMagic:
 		return skills.Magic
+	case content.SkillIDDualWielding:
+		return skills.DualWielding
 	default:
 		return nil
 	}
@@ -86,6 +89,8 @@ func LearnSkill(skills *Skills, skillID content.SkillID) (bool, error) {
 		skills.Shield = progress
 	case content.SkillIDMagic:
 		skills.Magic = progress
+	case content.SkillIDDualWielding:
+		skills.DualWielding = progress
 	}
 	return true, nil
 }

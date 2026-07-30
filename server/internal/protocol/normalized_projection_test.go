@@ -165,6 +165,7 @@ func TestPresentationContractsContainNoAuthorityOrPrivateCorrelation(t *testing.
 	payloads := []any{
 		AttackResultPayload{
 			AttackerID: "player", TargetID: "monster", Outcome: CombatResultHit, Damage: 4,
+			AttackHand: content.EquipmentSlotMainHand,
 		},
 		MonsterAttackResultPayload{
 			MonsterID: "monster", PlayerID: "player", Outcome: CombatResultBlocked,

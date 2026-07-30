@@ -3,12 +3,14 @@ package character
 import "nahuin/server/internal/content"
 
 const (
-	weaponSkillXPPerDamageAction = 5
-	magicSkillXPPerAction        = 10
-	shieldSkillXPPerDamageAction = 5
-	dodgingXPPerSuccessfulDodge  = 15
-	blockingXPPerSuccessfulBlock = 15
-	runningXPPerDistanceAward    = 5
+	weaponSkillXPPerDamageAction          = 5
+	dualWieldingXPPerDamageAction         = 5
+	dualWieldWeaponSkillXPPerDamageAction = 3
+	magicSkillXPPerAction                 = 10
+	shieldSkillXPPerDamageAction          = 5
+	dodgingXPPerSuccessfulDodge           = 15
+	blockingXPPerSuccessfulBlock          = 15
+	runningXPPerDistanceAward             = 5
 )
 
 type SkillLevelChange struct {
@@ -41,12 +43,52 @@ func AwardWeaponSkillXP(skills *Skills, weaponSkillType content.WeaponSkillType)
 		content.SkillIDClubFighting,
 		content.SkillIDDistanceFighting,
 		content.SkillIDUnarmedCombat:
-		return awardSkillProgressXP(SkillProgress(skills, skillID), skillID, weaponSkillXPPerDamageAction)
+		return AwardWeaponSkillXPAmount(skills, weaponSkillType, weaponSkillXPPerDamageAction)
 	case content.SkillIDMagic:
 		return AwardMagicSkillXP(skills)
 	default:
 		return nil
 	}
+}
+
+func AwardDualWieldWeaponSkillXP(
+	skills *Skills,
+	weaponSkillType content.WeaponSkillType,
+) *SkillLevelChange {
+	return AwardWeaponSkillXPAmount(
+		skills,
+		weaponSkillType,
+		dualWieldWeaponSkillXPPerDamageAction,
+	)
+}
+
+func AwardWeaponSkillXPAmount(
+	skills *Skills,
+	weaponSkillType content.WeaponSkillType,
+	amount int,
+) *SkillLevelChange {
+	skillID, ok := content.SkillIDForWeaponSkill(weaponSkillType)
+	if !ok {
+		return nil
+	}
+	switch skillID {
+	case content.SkillIDAxeFighting,
+		content.SkillIDSwordFighting,
+		content.SkillIDClubFighting,
+		content.SkillIDDistanceFighting,
+		content.SkillIDUnarmedCombat:
+		return awardSkillProgressXP(SkillProgress(skills, skillID), skillID, amount)
+	default:
+		return nil
+	}
+}
+
+func AwardDualWieldingXP(skills *Skills) *SkillLevelChange {
+	return awardSkillProgressXP(
+		SkillProgress(skills, content.SkillIDDualWielding),
+		content.SkillIDDualWielding,
+		dualWieldingXPPerDamageAction,
+	)
 }
 
 func AwardMagicSkillXP(skills *Skills) *SkillLevelChange {

@@ -69,6 +69,31 @@ describe("itemDetailRows", () => {
     ]);
   });
 
+  it("lists every explicitly compatible hand for a dual-slot weapon", () => {
+    const definition: ItemDefinition = {
+      itemId: "training_sword",
+      name: "Training Sword",
+      description: "A balanced practice sword.",
+      itemKind: "equipment",
+      equipment: {
+        equipmentType: "weapon",
+        requiredLevel: 1,
+        allowedSlots: ["main_hand", "off_hand"],
+        attackPowerBonus: 5,
+        defenseBonus: 0,
+        attackInterval: 2.5,
+        attackRange: 1,
+        weaponSkillType: "sword_fighting",
+        skillBonuses
+      }
+    };
+
+    expect(itemDetailRows(definition)).toContainEqual({
+      label: "Slot",
+      value: "Main Hand, Off Hand"
+    });
+  });
+
   it("renders an ingredient without inventing an effect", () => {
     const definition: ItemDefinition = {
       itemId: "test_herb",

@@ -104,6 +104,18 @@ func (registry *ItemRegistry) GetMainHandWeapon(equipment PlayerEquipment) (Item
 	return item, true
 }
 
+func (registry *ItemRegistry) GetOffHandWeapon(equipment PlayerEquipment) (ItemDefinition, bool) {
+	if equipment.OffHand == "" {
+		return ItemDefinition{}, false
+	}
+
+	item, ok := registry.Get(equipment.OffHand)
+	if !ok || !item.IsWeapon() {
+		return ItemDefinition{}, false
+	}
+	return item, true
+}
+
 func (registry *ItemRegistry) CalculateEquipmentStatBonuses(equipment PlayerEquipment) EquipmentStatBonuses {
 	bonuses := EquipmentStatBonuses{}
 	for _, item := range registry.GetEquippedItemDefinitions(equipment) {
@@ -159,7 +171,21 @@ func validateEquipmentDefinition(definition EquipmentDefinition) error {
 	if definition.RequiredLevel < 1 {
 		return fmt.Errorf("equipment has invalid required level %d", definition.RequiredLevel)
 	}
-	if len(definition.AllowedSlots) != 1 || definition.AllowedSlots[0] != expectedSlot {
+	if definition.EquipmentType == EquipmentTypeWeapon {
+		if len(definition.AllowedSlots) == 0 {
+			return fmt.Errorf("weapon must declare at least one hand slot")
+		}
+		seenSlots := make(map[EquipmentSlot]struct{}, len(definition.AllowedSlots))
+		for _, slot := range definition.AllowedSlots {
+			if slot != EquipmentSlotMainHand && slot != EquipmentSlotOffHand {
+				return fmt.Errorf("weapon has invalid slot %q", slot)
+			}
+			if _, duplicate := seenSlots[slot]; duplicate {
+				return fmt.Errorf("weapon has duplicate slot %q", slot)
+			}
+			seenSlots[slot] = struct{}{}
+		}
+	} else if len(definition.AllowedSlots) != 1 || definition.AllowedSlots[0] != expectedSlot {
 		return fmt.Errorf(
 			"equipment type %q requires exactly slot %q, got %v",
 			definition.EquipmentType,

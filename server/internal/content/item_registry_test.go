@@ -77,6 +77,9 @@ func TestItemRegistryAcceptsKindsSortsAndDeepCopies(t *testing.T) {
 	if _, ok := nilRegistry.GetMainHandWeapon(PlayerEquipment{MainHand: "anything"}); ok {
 		t.Fatal("nil registry reported a weapon")
 	}
+	if _, ok := nilRegistry.GetOffHandWeapon(PlayerEquipment{OffHand: "anything"}); ok {
+		t.Fatal("nil registry reported an off-hand weapon")
+	}
 	if got := nilRegistry.CalculateEquipmentStatBonuses(PlayerEquipment{MainHand: "anything"}); got != (EquipmentStatBonuses{}) {
 		t.Fatalf("nil registry bonuses = %+v", got)
 	}
@@ -158,7 +161,6 @@ func TestItemRegistryValidatesExactEquipmentRules(t *testing.T) {
 		{EquipmentTypeChest, EquipmentSlotChest},
 		{EquipmentTypeLegs, EquipmentSlotLegs},
 		{EquipmentTypeBoots, EquipmentSlotFeet},
-		{EquipmentTypeWeapon, EquipmentSlotMainHand},
 		{EquipmentTypeShield, EquipmentSlotOffHand},
 	}
 	for _, mapping := range mappings {
@@ -184,6 +186,22 @@ func TestItemRegistryValidatesExactEquipmentRules(t *testing.T) {
 	}
 
 	valid := validEquipmentItem("item", EquipmentTypeWeapon, EquipmentSlotMainHand)
+	for name, slots := range map[string][]EquipmentSlot{
+		"main only": {EquipmentSlotMainHand},
+		"off only":  {EquipmentSlotOffHand},
+		"both hands": {
+			EquipmentSlotMainHand,
+			EquipmentSlotOffHand,
+		},
+	} {
+		t.Run("weapon "+name, func(t *testing.T) {
+			item := copyItemDefinition(valid)
+			item.Equipment.AllowedSlots = append([]EquipmentSlot(nil), slots...)
+			if _, err := NewItemRegistry([]ItemDefinition{item}); err != nil {
+				t.Fatalf("valid weapon slots %v failed: %v", slots, err)
+			}
+		})
+	}
 	tests := map[string]func(*EquipmentDefinition){
 		"unknown type":     func(value *EquipmentDefinition) { value.EquipmentType = "ring" },
 		"zero level":       func(value *EquipmentDefinition) { value.RequiredLevel = 0 },
@@ -199,6 +217,10 @@ func TestItemRegistryValidatesExactEquipmentRules(t *testing.T) {
 		"negative skill":   func(value *EquipmentDefinition) { value.SkillBonuses.Shield = -1 },
 		"blank slots":      func(value *EquipmentDefinition) { value.AllowedSlots = nil },
 		"unknown slot":     func(value *EquipmentDefinition) { value.AllowedSlots[0] = "ring" },
+		"armor slot":       func(value *EquipmentDefinition) { value.AllowedSlots[0] = EquipmentSlotHead },
+		"duplicate slots": func(value *EquipmentDefinition) {
+			value.AllowedSlots = []EquipmentSlot{EquipmentSlotMainHand, EquipmentSlotMainHand}
+		},
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -292,8 +314,12 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 			description: "A balanced practice sword made for learning the fundamentals of sword fighting.",
 			equipment: EquipmentDefinition{
 				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotMainHand}, AttackPowerBonus: 5,
-				AttackInterval: 2.5, AttackRange: 1, WeaponSkillType: WeaponSkillSwordFighting,
+				AllowedSlots: []EquipmentSlot{
+					EquipmentSlotMainHand,
+					EquipmentSlotOffHand,
+				},
+				AttackPowerBonus: 5,
+				AttackInterval:   2.5, AttackRange: 1, WeaponSkillType: WeaponSkillSwordFighting,
 			},
 		},
 		"training_axe": {
@@ -341,6 +367,20 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 				SkillBonuses: SkillBonuses{Shield: 1},
 			},
 		},
+	}
+
+	if weapon, ok := registry.Items().GetOffHandWeapon(PlayerEquipment{OffHand: "training_sword"}); !ok ||
+		weapon.ItemID != "training_sword" {
+		t.Fatalf("Training Sword did not resolve as off-hand weapon: %+v ok=%v", weapon, ok)
+	}
+	for name, equipment := range map[string]PlayerEquipment{
+		"empty":   {},
+		"shield":  {OffHand: "wooden_shield"},
+		"unknown": {OffHand: "missing"},
+	} {
+		if weapon, ok := registry.Items().GetOffHandWeapon(equipment); ok {
+			t.Fatalf("%s resolved as off-hand weapon: %+v", name, weapon)
+		}
 	}
 	for _, item := range registry.Items().All() {
 		expected, isEquipment := want[item.ItemID]

@@ -216,6 +216,22 @@ describe("CharacterController item actions", () => {
     expect(test.state().itemActionStatusTone).toBe("error");
   });
 
+  it("explains the off-hand weapon skill requirement without changing local authority", async () => {
+    const test = harness();
+    await openAndSelectPotion(test);
+    const original = test.state().summary;
+    test.actions().onUseSelected();
+
+    test.controller.applyItemActionFailed(failure("item-action-1", "skill_requirement"));
+
+    expect(test.state().itemActionPending).toBe(false);
+    expect(test.state().summary).toBe(original);
+    expect(test.state().itemActionStatus).toBe(
+      "Learn Dual Wielding before equipping an off-hand weapon."
+    );
+    expect(test.state().itemActionStatusTone).toBe("error");
+  });
+
   it("times out without retrying, refreshes, and accepts late authority", async () => {
     const test = harness();
     await openAndSelectPotion(test);

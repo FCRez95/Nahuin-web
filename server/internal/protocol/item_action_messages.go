@@ -149,6 +149,7 @@ func validItemActionFailureReason(reason string) bool {
 		"action_unavailable",
 		"invalid_slot",
 		"level_requirement",
+		"skill_requirement",
 		"inventory_limit",
 		"health_full":
 		return true

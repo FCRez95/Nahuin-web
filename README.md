@@ -69,6 +69,7 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Client-side optimistic local movement with server correction messages.
 - Stable-slot monster lairs with ten-second respawn, plus wander, chase, return, status effects, and attacks.
 - Player target selection and server-ticked auto attacks.
+- Skill-gated mixed-weapon dual wielding with independent main/off-hand stats, cadence, range, results, progression, and post-defense damage scaling; Training Sword is the first explicitly dual-slot weapon.
 - Spell preparation and casting for the currently implemented magic slice.
 - Loot container creation, pickup, inventory, equipment, character refresh, XP, skill level, and character level events.
 - Revisioned Supabase persistence with staggered autosave, bounded retries, abrupt-disconnect snapshots, save-and-leave acknowledgement, and graceful shutdown draining.
@@ -93,6 +94,7 @@ Outbound dispatches pass through a strict type/wire/intent catalog. Snapshots, l
 - Hardened WebSocket origin checks, rate limits, abuse controls, and full input validation.
 - A public demo mode that does not require Supabase credentials.
 - Complete magic progression beyond the implemented slice.
+- The Dual Wielding acquisition quest, two-handed weapons, and hand-specific combat animations.
 - Production-grade content tooling and admin workflows.
 
 See [docs/productionization-plan.md](docs/productionization-plan.md) for the full gap analysis.

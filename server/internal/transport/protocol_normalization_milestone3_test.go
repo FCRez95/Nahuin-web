@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -29,6 +30,7 @@ func TestCombatAndSpellPresentationReachOnlyExactZone(t *testing.T) {
 	presentations := []any{
 		protocol.AttackResultMessage{Type: "attack_result", Payload: protocol.AttackResultPayload{
 			AttackerID: "actor", TargetID: "monster", Outcome: "hit", Damage: 3,
+			AttackHand: content.EquipmentSlotMainHand,
 		}},
 		protocol.MonsterAttackResultMessage{Type: "monster_attack_result", Payload: protocol.MonsterAttackResultPayload{
 			MonsterID: "monster", PlayerID: "victim", Outcome: "dodged",

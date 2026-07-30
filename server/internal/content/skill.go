@@ -13,6 +13,7 @@ const (
 	SkillIDDistanceFighting SkillID = "distance_fighting"
 	SkillIDShield           SkillID = "shield"
 	SkillIDMagic            SkillID = "magic"
+	SkillIDDualWielding     SkillID = "dual_wielding"
 )
 
 var allSkillIDs = []SkillID{
@@ -26,6 +27,7 @@ var allSkillIDs = []SkillID{
 	SkillIDDistanceFighting,
 	SkillIDShield,
 	SkillIDMagic,
+	SkillIDDualWielding,
 }
 
 func (id SkillID) Valid() bool {
@@ -39,7 +41,8 @@ func (id SkillID) Valid() bool {
 		SkillIDClubFighting,
 		SkillIDDistanceFighting,
 		SkillIDShield,
-		SkillIDMagic:
+		SkillIDMagic,
+		SkillIDDualWielding:
 		return true
 	default:
 		return false
@@ -91,6 +94,8 @@ func SkillDisplayName(id SkillID) (string, bool) {
 		return "Shield", true
 	case SkillIDMagic:
 		return "Magic", true
+	case SkillIDDualWielding:
+		return "Dual Wielding", true
 	default:
 		return "", false
 	}

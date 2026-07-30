@@ -21,15 +21,15 @@ The Training Sword becomes the first weapon allowed in both `main_hand` and `off
 - [x] (2026-07-30 00:10Z) Read `.agent/PLANS.MD` and traced the current skill, equipment, item registry, battle-stat, player attack, quest fact, transport, persistence, migration, client type, modal, and test paths.
 - [x] (2026-07-30 00:10Z) Resolved the gameplay rules and compatibility boundaries in this plan, including mixed weapon types, per-hand scheduling, damage scaling, XP, unarmed fallback, multiple level-ups, and quest acquisition being out of scope.
 - [x] (2026-07-30 00:10Z) Recorded the clean planning baseline and the current timing constants that must not be accidentally reverted: `monsterMovementTick` is 150 ms, `POSITION_SEND_INTERVAL_MS` is 220, and `INTERPOLATION_DURATION` is 0.21.
-- [ ] Record a fresh baseline by running the existing server, client, and database tests before editing implementation files; add the exact transcript and any pre-existing failure to this document.
-- [ ] Milestone 1: add the Dual Wielding skill throughout Go, TypeScript, and PostgreSQL persistence while deliberately adding no acquisition quest.
-- [ ] Milestone 2: generalize weapon slot declarations, make Training Sword legal in both hands, and enforce the learned-skill requirement atomically at all equipment admission boundaries.
-- [ ] Milestone 3: calculate detached main- and off-hand attack statistics, including independent weapon skill modifiers and both-hand attack-speed buffs, without changing existing non-dual values.
-- [ ] Milestone 4: refactor player attacks through one per-hand resolver and add dual scheduling, damage scaling, progression, quest facts, and multiple simultaneous skill level changes.
-- [ ] Milestone 5: expose attack-hand results and off-hand final stats to the client, render useful dual-wielding statistics, and preserve the existing non-dual presentation.
-- [ ] Milestone 6: run focused tests, full Go normal/race/static checks, client tests/build, database reset/pgTAP, and the manual mixed-weapon and two-sword scenarios.
-- [ ] Update `docs/architecture.md`, `docs/development.md`, and the relevant implemented-feature summary in `README.md`, explicitly recording that acquisition content and two-handed weapons are not part of this feature.
-- [ ] Complete `Outcomes & Retrospective` with exact commands, results, remaining limitations, and any follow-up work.
+- [x] (2026-07-30 00:28Z) Recorded a fresh clean baseline before implementation: all 12 tested Go packages passed, all 34 client files/127 client tests passed, local Supabase reset applied all existing migrations, and all 4 pgTAP files/122 assertions passed.
+- [x] (2026-07-30 00:37Z) Milestone 1: added Dual Wielding throughout Go, TypeScript, detached runtime copies, and PostgreSQL persistence while deliberately adding no acquisition quest. Focused Go/client tests pass; local reset applies the guarded migration; all 5 pgTAP files/141 assertions pass.
+- [x] (2026-07-30 00:45Z) Milestone 2: generalized weapon hand-slot declarations, made only Training Sword legal in both hands, and enforced the learned-skill requirement atomically in character helpers, live item actions, runtime admission, and save projection. Protocol, transport, controller, and selected-slot tests pass.
+- [x] (2026-07-30 01:08Z) Milestone 3: added detached main- and off-hand attack statistics, independent weapon bonuses/native skill modifiers, exact capped Dual Wielding multipliers, empty-main unarmed stats, and value-safe both-hand attack-speed buffs. Existing non-dual characterization values remain unchanged.
+- [x] (2026-07-30 01:16Z) Milestone 4: refactored player attacks through one per-hand resolver and added ordered dual scheduling, post-defense scaling, independent cooldown/range/defense rolls, native plus Dual Wielding progression, per-hand quest facts, consecutive mutations, attack-hand payloads, and multiple same-hit skill level changes. Focused normal/race tests pass.
+- [x] (2026-07-30 01:17Z) Milestone 5: exposed required attack-hand results and optional off-hand final stats to the client, preserved sequential presentations, rendered main/off stats plus per-hand damage, and kept existing non-dual labels. All 34 files/131 client tests, TypeScript checks, and the production build pass.
+- [x] (2026-07-30 01:34Z) Milestone 6: completed focused and full Go normal/race/static checks, client tests/typecheck/build, a fresh database reset, all pgTAP tests, backend health verification, and an unauthenticated client boot check. The authenticated mixed-weapon/two-sword UI exercise was not run because the configured environment points at remote Supabase and lacks the required service-role credential and a disposable offline character; deterministic server, transport, client, persistence, and database tests cover those acceptance cases without mutating remote data.
+- [x] (2026-07-30 01:34Z) Updated `docs/architecture.md`, `docs/development.md`, and the implemented/planned feature summaries in `README.md`, explicitly recording that acquisition content, two-handed weapons, and hand-specific animation are not part of this feature.
+- [x] (2026-07-30 01:34Z) Completed `Outcomes & Retrospective` with exact commands, results, compatibility conclusions, remaining manual-environment limitation, and deferred follow-up work.
 
 
 ## Surprises & Discoveries
@@ -54,6 +54,15 @@ The Training Sword becomes the first weapon allowed in both `main_hand` and `off
 
 - Observation: `monsterMovementTick`, `POSITION_SEND_INTERVAL_MS`, and `INTERPOLATION_DURATION` have intentional current values even though dual-wield work only needs to touch the surrounding game-loop file.
   Evidence: at planning time the values are 150 ms, 220, and 0.21 respectively. Preserve them unless a separate request changes them.
+
+- Observation: the focused persistence package uses `httptest` loopback listeners, which the managed filesystem/network sandbox does not permit even though the same tests passed in the pre-edit baseline.
+  Evidence: the sandboxed focused run failed at `httptest.NewServer` with `listen tcp6 [::1]:0: bind: operation not permitted`; rerunning `GOCACHE=/tmp/nahuin-go-cache go test ./internal/persistence` with approved loopback access passed in 0.904s.
+
+- Observation: current production slime and wolf definitions have zero block chance, so an integration-level player-attack test cannot naturally observe a monster block.
+  Evidence: `content.MonsterTypes` defines `BlockChance: 0` for both current monsters. The deterministic combat test temporarily supplies a nonzero slime block chance with `t.Cleanup` restoration, while production content remains unchanged.
+
+- Observation: the checked-in local environment is intentionally insufficient for an authenticated persistence smoke test: the client and server Supabase URLs identify a remote project, while the server environment has no service-role credential.
+  Evidence: starting the server with the available Supabase variables fails closed with `persistent gameplay requires SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY together`. Starting without those variables reaches development-only mode, and the already-running backend answers `GET /healthz` with `200 {"status":"ok"}`. The local client boots to the Nahuin authentication screen, but no remote character or credentials were used.
 
 
 ## Decision Log
@@ -130,12 +139,26 @@ The Training Sword becomes the first weapon allowed in both `main_hand` and `off
   Rationale: the user will define acquisition requirements later. Automated fixtures and a clearly labeled development-only database insert provide testability without making temporary acquisition content part of the game.
   Date/Author: 2026-07-30 / user
 
+- Decision: do not use the configured remote Supabase project to manufacture a manual test character or grant Dual Wielding during this implementation run.
+  Rationale: the environment lacks the service-role credential required by the persistent server, and no disposable offline character was supplied. The automated suites exercise the complete mixed-weapon, two-sword, persistence, UI projection, and delivery contracts without risking durable remote state.
+  Date/Author: 2026-07-30 / Codex
+
 
 ## Outcomes & Retrospective
 
-Planning is complete and implementation has not begun. The intended outcome is a server-authoritative, independently scheduled two-hand combat path that reuses one hit resolver and leaves every non-dual characterization test unchanged. Fill this section at each completed milestone with the behavior delivered, exact validation evidence, any deviations from the interfaces below, and the reason for each deviation.
+Milestones 1 and 2 are complete. `dual_wielding` is now a closed-set skill in the Go domain and TypeScript client, detached runtime copies retain it, the character modal can display it, and a guarded migration extends both the table constraint and the current revoked inner save implementation. The new pgTAP test proves direct and versioned persistence, invalid-snapshot atomicity, and unchanged inner/outer permissions. No production acquisition path was introduced.
 
-At final completion, explicitly report whether all normal combat characterization tests remained byte-for-byte or value-for-value compatible, whether both database save layers retain `dual_wielding`, whether an unskilled off-hand equip was proven atomic, whether two positive hits produced +10 Dual Wielding XP and the correct native XP, and whether a main-hand kill suppressed off-hand loot and XP.
+Weapons can now explicitly declare main hand, off hand, or both; every non-weapon retains its prior exact slot. Only Training Sword opts into both. One character-domain policy enforces the learned Dual Wielding requirement, and live actions run it before inventory or equipment mutation. Runtime-load and durable-save validation consume the same policy. Focused tests prove unlearned atomic failure, learned two-sword and mixed equipment, shield displacement, inventory accounting, malformed slot rejection, protocol mapping, and client-selected slot behavior.
+
+Milestone 3 adds the combat-stat projection without yet changing attack scheduling. Existing scalar attack fields remain the main hand. A detached optional off-hand block is present only for a learned Dual Wielding character with an off-hand weapon. Character base/level attack applies fully to both hands, weapon bonuses and native learned skill multipliers stay hand-local, and the multiplier helper returns 0.305/0.80/1.00 at levels 1/100/140. Attack-speed buffs copy and modify the optional off-hand stats rather than mutating caller-owned state. All pre-existing non-dual expected values still pass.
+
+Milestone 4 activates those stats through one common per-hand resolver. Normal attacks still use one main-hand specification with multiplier 1 and 5 native XP. Active dual combat snapshots both hands once, tries main then off with one timestamp, uses independent readiness/range/dodge/block/damage rolls, applies the multiplier after defense, and commits one authoritative monster mutation per positive hand. Native weapon changes precede Dual Wielding changes; empty main retains normal unarmed learning/5 XP. Deterministic tests cover same-type and mixed progression, unlearned native skills, multiplier truncation, cooldown/range independence, defensive results, main-kill suppression, quest facts, consecutive revisions, and paired-stat snapshot behavior. Transport tests prove both presentations and both same-hit skill notifications remain ordered and deliverable. The 150 ms monster movement tick remains unchanged.
+
+Milestone 5 makes the feature legible without introducing new animation logic. TypeScript now requires `attackHand` on player attack results, and the existing presentation controller processes main/off messages independently even when attacker and target IDs match. Normal character summaries retain `Attack`, `Attack Speed`, and `Range`; dual summaries instead show distinct main/off attack, interval, and range rows plus `Per-hand Damage` (30.5% at level 1). The item panel lists both explicit Training Sword slots, and preferred main/off selection plus main-hand default remain covered.
+
+Milestone 6 closes the feature with the complete validation matrix and documentation. All existing normal-combat characterization expectations remain value-for-value compatible. The table constraint and versioned runtime save path both retain `dual_wielding`, while unknown skill IDs remain rejected and the revoked inner save function remains inaccessible. Unskilled off-hand equip is proven atomic at the live action boundary and rejected again at runtime/save admission. Two positive same-type weapon hits produce +10 Dual Wielding XP and +6 native weapon XP; mixed weapons progress their own learned native skills. A main-hand kill suppresses the off-hand attack, loot, quest facts, and XP. No acquisition quest, starter grant, two-handed weapon model, or hand-specific animation was added.
+
+The only incomplete human exercise is the authenticated mixed-weapon/two-sword browser walkthrough. It requires a local persistent Supabase configuration and disposable offline character that this environment does not provide. The development guide now contains the reviewed local-only SQL grant and eight-step walkthrough so it can be performed when those prerequisites exist. This is a manual-environment limitation rather than an unverified behavior gap: deterministic combat, transport, client projection, save, and pgTAP tests cover the planned acceptance outcomes.
 
 
 ## Context and Orientation
@@ -583,6 +606,147 @@ The latest-state monster publication may be coalesced by the delivery system, bu
 
 Append focused test names, concise passing output, and manual observations here as implementation proceeds. Never paste secrets, full WebSocket authorization headers, or production character identifiers.
 
+Fresh implementation baseline (2026-07-30 00:28Z):
+
+    $ git status --short
+    <no output>
+
+    $ git diff --check
+    <no output>
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./...
+    ok  nahuin/server/internal/{character,combat,content,interaction,magic,persistence,protocol,questflow,spatial,transport,world}
+    ?   nahuin/server/cmd/game-server [no test files]
+
+    $ cd client && pnpm test
+    Test Files  34 passed (34)
+    Tests       127 passed (127)
+
+    $ supabase db reset
+    Finished supabase db reset on branch quests-npc.
+
+    $ supabase test db
+    Files=4, Tests=122
+    Result: PASS
+
+Milestone 1 verification (2026-07-30 00:37Z):
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/content ./internal/character ./internal/world
+    ok  nahuin/server/internal/{content,character,world}
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./internal/persistence
+    ok  nahuin/server/internal/persistence  0.904s
+
+    $ cd client && pnpm test -- CharacterModal
+    Test Files  34 passed (34)
+    Tests       127 passed (127)
+
+    $ supabase db reset
+    Applying migration 20260730001000_dual_wielding_skill.sql...
+    Finished supabase db reset on branch quests-npc.
+
+    $ supabase test db
+    Files=5, Tests=141
+    Result: PASS
+
+Milestone 2 verification (2026-07-30 00:45Z):
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/content ./internal/character ./internal/world ./internal/protocol
+    ok  nahuin/server/internal/{content,character,world,protocol}
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/persistence ./internal/transport
+    ok  nahuin/server/internal/persistence  0.828s
+    ok  nahuin/server/internal/transport    2.322s
+
+    $ cd client && pnpm test -- CharacterModal CharacterController itemDetails
+    Test Files  34 passed (34)
+    Tests       128 passed (128)
+
+Milestone 3 verification (2026-07-30 01:08Z):
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/character ./internal/world
+    ok  nahuin/server/internal/character  1.181s
+    ok  nahuin/server/internal/world      0.824s
+
+    $ cd client && pnpm exec tsc --noEmit
+    <no output>
+
+Milestone 4 verification (2026-07-30 01:16Z):
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/combat ./internal/protocol ./internal/transport
+    ok  nahuin/server/internal/combat
+    ok  nahuin/server/internal/protocol   0.770s
+    ok  nahuin/server/internal/transport  1.743s
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test -race \
+        ./internal/combat ./internal/transport
+    ok  nahuin/server/internal/combat     1.493s
+    ok  nahuin/server/internal/transport  7.669s
+
+Milestone 5 verification (2026-07-30 01:17Z):
+
+    $ cd client && pnpm test
+    Test Files  34 passed (34)
+    Tests       131 passed (131)
+
+    $ cd client && pnpm exec tsc --noEmit
+    <no output>
+
+    $ cd client && pnpm run build
+    ✓ 825 modules transformed.
+    ✓ built in 2.37s
+
+The client build emitted Vite's chunk-size advisory for the 699.75 kB main JavaScript bundle. It is a non-failing optimization warning; this plan does not change code splitting or bundle architecture.
+
+Milestone 6 verification (2026-07-30 01:34Z):
+
+    $ cd server && rg --files -g '*.go' | xargs gofmt -l
+    <no output>
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    <no output>
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./...
+    all packages passed
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test -race ./...
+    all packages passed
+
+    $ cd client && pnpm test
+    Test Files  34 passed (34)
+    Tests       131 passed (131)
+
+    $ cd client && pnpm exec tsc --noEmit
+    <no output>
+
+    $ cd client && pnpm run build
+    ✓ 825 modules transformed.
+    ✓ built in 2.37s
+
+    $ supabase db reset
+    Applying migration 20260730001000_dual_wielding_skill.sql...
+    Finished supabase db reset on branch quests-npc.
+
+    $ supabase test db
+    Files=5, Tests=141
+    Result: PASS
+
+    $ curl -sS -i http://localhost:8080/healthz
+    HTTP/1.1 200 OK
+    {"status":"ok"}
+
+    $ browser smoke at http://localhost:5173/
+    title: Nahuin
+    final URL: http://localhost:5173/auth
+    visible region: Enter the world
+
+The browser smoke proves the client bundle renders and routes to authentication. It deliberately does not claim the authenticated combat walkthrough: the available server environment lacks `SUPABASE_SERVICE_ROLE_KEY`, and the configured Supabase endpoints are remote. No access token, credential, remote character, or durable remote row was read or changed.
+
 
 ## Interfaces and Dependencies
 
@@ -728,3 +892,17 @@ The database migration must preserve the exact versioned save signature and perm
 
 
 Revision note (2026-07-30, Codex): Created the initial self-contained ExecPlan after repository-wide design research and the completed gameplay discussion. It includes Training Sword dual-slot compatibility, exact per-hand damage and progression rules, an additive battle-stat/protocol design, persistence migration safeguards, compatibility boundaries, and automated plus development-only manual acceptance paths. No gameplay implementation was made while authoring this plan.
+
+Revision note (2026-07-30, Codex): Recorded the clean implementation baseline required before source edits, including Go, client, local migration reset, pgTAP results, and the preserved timing constants.
+
+Revision note (2026-07-30, Codex): Marked Milestone 1 complete and recorded its implementation, database-permission coverage, exact verification results, and the loopback-listener requirement discovered in focused persistence tests.
+
+Revision note (2026-07-30, Codex): Marked Milestone 2 complete and recorded the generalized weapon-slot contract, the shared character-dependent skill gate, atomic admission boundaries, and focused verification evidence.
+
+Revision note (2026-07-30, Codex): Marked Milestone 3 complete and recorded the additive per-hand stat model, damage multiplier boundary cases, value-safe buff behavior, and unchanged non-dual characterization evidence.
+
+Revision note (2026-07-30, Codex): Marked Milestone 4 complete and recorded the shared per-hand resolver, independent scheduling and progression semantics, deterministic combat/transport coverage, race-detector results, and the unchanged 150 ms game-loop timing.
+
+Revision note (2026-07-30, Codex): Marked Milestone 5 complete and recorded the client protocol/UI behavior, preserved normal labels, dual per-hand presentation, exact client verification totals, and the non-failing Vite bundle-size advisory.
+
+Revision note (2026-07-30, Codex): Marked Milestone 6 and the ExecPlan complete after the full Go, race, static, client, build, migration, pgTAP, backend-health, and client-boot checks. Recorded the safe refusal to mutate remote Supabase without a service-role credential/disposable character, the automated acceptance substitutes, final compatibility conclusions, documentation coverage, and explicit deferred scope.

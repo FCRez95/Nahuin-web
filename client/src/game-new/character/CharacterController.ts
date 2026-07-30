@@ -680,6 +680,8 @@ function itemActionFailureMessage(message: ItemActionFailedMessage) {
       return "That item is no longer available.";
     case "level_requirement":
       return "Your level is too low to equip that item.";
+    case "skill_requirement":
+      return "Learn Dual Wielding before equipping an off-hand weapon.";
     case "inventory_limit":
       return "That inventory stack cannot accept another item.";
     case "invalid_slot":

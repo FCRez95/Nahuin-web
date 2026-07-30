@@ -65,7 +65,8 @@ describe("GameClient entity revision convergence", () => {
         attackerPosition: { x: 1, y: 1 },
         targetPosition: { x: 3, y: 3 },
         outcome: "hit",
-        damage: 1
+        damage: 1,
+        attackHand: "main_hand"
       }
     });
     expect(harness.applyAttackResult).toHaveBeenCalledTimes(1);

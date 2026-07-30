@@ -2,6 +2,7 @@ import type {
   CharacterMagicSummary,
   CharacterSummaryResponse,
   EquipmentSlot,
+  FinalBattleStats,
   InventoryItemSummary,
   ItemDefinition,
   MagicLearnedMarkSummary,
@@ -88,7 +89,8 @@ const skillRows: Array<{ key: keyof Skills; label: string }> = [
   { key: "clubFighting", label: "Club" },
   { key: "distanceFighting", label: "Distance" },
   { key: "shield", label: "Shield" },
-  { key: "magic", label: "Magic" }
+  { key: "magic", label: "Magic" },
+  { key: "dualWielding", label: "Dual Wielding" }
 ];
 
 export class CharacterModal {
@@ -370,23 +372,10 @@ export class CharacterModal {
 	}
 
   private renderBattleStats(summary: CharacterSummaryResponse) {
-    const stats = summary.finalBattleStats;
     const list = document.createElement("dl");
     list.className = "game-client-character-stat-list";
 
-    const rows = [
-      ["Max Life", String(stats.maxHp)],
-      ["Max Mana", String(stats.maxMana)],
-      ["Attack", formatNumber(stats.attackPower)],
-      ["Defense", formatNumber(stats.defense)],
-      ["Dodge", formatPercent(stats.dodgeChance)],
-      ["Block", formatPercent(stats.blockChance)],
-      ["Attack Speed", `${formatNumber(stats.attackInterval)}s`],
-      ["Range", formatNumber(stats.attackRange)],
-      ["Move Speed", formatNumber(stats.movementSpeed)]
-    ];
-
-    for (const [label, value] of rows) {
+    for (const [label, value] of battleStatRows(summary.finalBattleStats)) {
       appendMetadata(list, label, value);
     }
 
@@ -1024,6 +1013,38 @@ function sectionTitle(text: string) {
   const title = document.createElement("h3");
   title.textContent = text;
   return title;
+}
+
+export function battleStatRows(stats: FinalBattleStats): Array<[string, string]> {
+  if (!stats.offHandAttack) {
+    return [
+      ["Max Life", String(stats.maxHp)],
+      ["Max Mana", String(stats.maxMana)],
+      ["Attack", formatNumber(stats.attackPower)],
+      ["Defense", formatNumber(stats.defense)],
+      ["Dodge", formatPercent(stats.dodgeChance)],
+      ["Block", formatPercent(stats.blockChance)],
+      ["Attack Speed", `${formatNumber(stats.attackInterval)}s`],
+      ["Range", formatNumber(stats.attackRange)],
+      ["Move Speed", formatNumber(stats.movementSpeed)]
+    ];
+  }
+
+  return [
+    ["Max Life", String(stats.maxHp)],
+    ["Max Mana", String(stats.maxMana)],
+    ["Main Attack", formatNumber(stats.attackPower)],
+    ["Off-hand Attack", formatNumber(stats.offHandAttack.attackPower)],
+    ["Defense", formatNumber(stats.defense)],
+    ["Dodge", formatPercent(stats.dodgeChance)],
+    ["Block", formatPercent(stats.blockChance)],
+    ["Main Attack Speed", `${formatNumber(stats.attackInterval)}s`],
+    ["Off-hand Attack Speed", `${formatNumber(stats.offHandAttack.attackInterval)}s`],
+    ["Main Range", formatNumber(stats.attackRange)],
+    ["Off-hand Range", formatNumber(stats.offHandAttack.attackRange)],
+    ["Per-hand Damage", formatPercent(stats.dualWieldDamageMultiplier ?? 0)],
+    ["Move Speed", formatNumber(stats.movementSpeed)]
+  ];
 }
 
 function equippedItemForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {

@@ -2,6 +2,7 @@ package character
 
 import (
 	"math"
+
 	"nahuin/server/internal/content"
 )
 
@@ -32,15 +33,23 @@ const (
 )
 
 type FinalBattleStats struct {
-	MaxHP          int     `json:"maxHp"`
-	MaxMana        int     `json:"maxMana"`
+	MaxHP                     int               `json:"maxHp"`
+	MaxMana                   int               `json:"maxMana"`
+	AttackPower               float64           `json:"attackPower"`
+	Defense                   float64           `json:"defense"`
+	DodgeChance               float64           `json:"dodgeChance"`
+	BlockChance               float64           `json:"blockChance"`
+	AttackInterval            float64           `json:"attackInterval"`
+	AttackRange               float64           `json:"attackRange"`
+	MovementSpeed             float64           `json:"movementSpeed"`
+	OffHandAttack             *FinalAttackStats `json:"offHandAttack,omitempty"`
+	DualWieldDamageMultiplier float64           `json:"dualWieldDamageMultiplier,omitempty"`
+}
+
+type FinalAttackStats struct {
 	AttackPower    float64 `json:"attackPower"`
-	Defense        float64 `json:"defense"`
-	DodgeChance    float64 `json:"dodgeChance"`
-	BlockChance    float64 `json:"blockChance"`
 	AttackInterval float64 `json:"attackInterval"`
 	AttackRange    float64 `json:"attackRange"`
-	MovementSpeed  float64 `json:"movementSpeed"`
 }
 
 type StatBuffModifiers struct {
@@ -59,35 +68,34 @@ func CalculatePlayerFinalBattleStats(
 ) FinalBattleStats {
 	equipmentBonuses := items.CalculateEquipmentStatBonuses(equipment)
 	mainHandWeapon, hasMainHandWeapon := items.GetMainHandWeapon(equipment)
+	offHandWeapon, hasOffHandWeapon := items.GetOffHandWeapon(equipment)
 	hasShield := items.HasShieldEquipped(equipment)
 
 	levelBonus := math.Max(float64(characterLevel.Level-1), 0)
 	levelMovementBonus := math.Min(levelBonus*movementSpeedPerLevel, maxLevelMovementSpeedBonus)
 
-	levelAdjustedAttackPower := float64(stats.BaseAttackPower+equipmentBonuses.AttackPowerBonus) + levelBonus*attackPowerPerLevel
+	nonWeaponAttackPowerBonus := equipmentBonuses.AttackPowerBonus
+	if hasMainHandWeapon {
+		nonWeaponAttackPowerBonus -= mainHandWeapon.Equipment.AttackPowerBonus
+	}
+	if hasOffHandWeapon {
+		nonWeaponAttackPowerBonus -= offHandWeapon.Equipment.AttackPowerBonus
+	}
+	sharedAttackPower := float64(stats.BaseAttackPower+nonWeaponAttackPowerBonus) +
+		levelBonus*attackPowerPerLevel
 	levelAdjustedDefense := float64(stats.BaseDefense+equipmentBonuses.DefenseBonus) + levelBonus*defensePerLevel
 	levelAdjustedDodgeChance := stats.BaseDodgeChance + levelBonus*dodgeChancePerLevel
 	levelAdjustedBlockChance := stats.BaseBlockChance + levelBonus*blockChancePerLevel
 	levelAdjustedMovementSpeed := stats.BaseMovementSpeed + levelMovementBonus
 
-	weaponSkillType := content.WeaponSkillUnarmedCombat
-	baseAttackInterval := stats.BaseAttackInterval
-	attackRange := stats.BaseAttackRange
-
-	if hasMainHandWeapon {
-		weaponSkillType = mainHandWeapon.Equipment.WeaponSkillType
-		baseAttackInterval = mainHandWeapon.Equipment.AttackInterval
-		attackRange = mainHandWeapon.Equipment.AttackRange
-	}
-
-	attackSkillLevel := attackSkillLevelForWeapon(
+	mainAttack := calculateFinalAttackStats(
+		sharedAttackPower,
+		stats,
+		mainHandWeapon,
+		hasMainHandWeapon,
 		stats.Skills,
 		equipmentBonuses.SkillBonuses,
-		weaponSkillType,
 	)
-
-	attackInterval := calculateAttackInterval(baseAttackInterval, attackSkillLevel)
-	attackMultiplier := 1 + float64(attackSkillLevel)*attackPowerPerSkillLevel
 
 	shieldSkillLevel := float64(effectiveSkillLevel(stats.Skills.Shield, equipmentBonuses.SkillBonuses.Shield))
 	defenseMultiplier := 1 + shieldSkillLevel*defensePerShieldSkillLevel
@@ -116,22 +124,45 @@ func CalculatePlayerFinalBattleStats(
 		maxRunningSpeedBonus,
 	)
 
-	return FinalBattleStats{
+	finalStats := FinalBattleStats{
 		MaxHP:          stats.MaxHP + int(levelBonus)*hpPerLevel,
 		MaxMana:        stats.MaxMana + int(levelBonus)*manaPerLevel,
-		AttackPower:    levelAdjustedAttackPower * attackMultiplier,
+		AttackPower:    mainAttack.AttackPower,
 		Defense:        levelAdjustedDefense * defenseMultiplier,
 		DodgeChance:    dodgeChance,
 		BlockChance:    blockChance,
-		AttackInterval: attackInterval,
-		AttackRange:    attackRange,
+		AttackInterval: mainAttack.AttackInterval,
+		AttackRange:    mainAttack.AttackRange,
 		MovementSpeed:  levelAdjustedMovementSpeed * (1 + runningSpeedBonus),
 	}
+
+	if hasOffHandWeapon && HasLearnedSkill(&stats.Skills, content.SkillIDDualWielding) {
+		offHandAttack := calculateFinalAttackStats(
+			sharedAttackPower,
+			stats,
+			offHandWeapon,
+			true,
+			stats.Skills,
+			equipmentBonuses.SkillBonuses,
+		)
+		finalStats.OffHandAttack = &offHandAttack
+		finalStats.DualWieldDamageMultiplier = DualWieldDamageMultiplier(
+			normalizedProgressLevel(stats.Skills.DualWielding),
+		)
+	}
+
+	return finalStats
 }
 
 func ApplyStatBuffModifiers(stats FinalBattleStats, modifiers StatBuffModifiers) FinalBattleStats {
 	if modifiers.AttackSpeedPercent > 0 {
 		stats.AttackInterval = stats.AttackInterval / (1 + modifiers.AttackSpeedPercent/100)
+		if stats.OffHandAttack != nil {
+			offHandAttack := *stats.OffHandAttack
+			offHandAttack.AttackInterval = offHandAttack.AttackInterval /
+				(1 + modifiers.AttackSpeedPercent/100)
+			stats.OffHandAttack = &offHandAttack
+		}
 	}
 
 	if modifiers.MovementSpeedPercent > 0 {
@@ -157,6 +188,42 @@ func ApplyStatBuffModifiers(stats FinalBattleStats, modifiers StatBuffModifiers)
 	}
 
 	return stats
+}
+
+func DualWieldDamageMultiplier(level int) float64 {
+	if level <= 0 {
+		return 0
+	}
+	return math.Min(1, 0.30+0.005*float64(level))
+}
+
+func calculateFinalAttackStats(
+	sharedAttackPower float64,
+	stats PlayerStats,
+	weapon content.ItemDefinition,
+	hasWeapon bool,
+	skills Skills,
+	bonuses content.SkillBonuses,
+) FinalAttackStats {
+	rawAttackPower := sharedAttackPower
+	weaponSkillType := content.WeaponSkillUnarmedCombat
+	baseAttackInterval := stats.BaseAttackInterval
+	attackRange := stats.BaseAttackRange
+
+	if hasWeapon {
+		rawAttackPower += float64(weapon.Equipment.AttackPowerBonus)
+		weaponSkillType = weapon.Equipment.WeaponSkillType
+		baseAttackInterval = weapon.Equipment.AttackInterval
+		attackRange = weapon.Equipment.AttackRange
+	}
+
+	attackSkillLevel := attackSkillLevelForWeapon(skills, bonuses, weaponSkillType)
+	return FinalAttackStats{
+		AttackPower: rawAttackPower *
+			(1 + float64(attackSkillLevel)*attackPowerPerSkillLevel),
+		AttackInterval: calculateAttackInterval(baseAttackInterval, attackSkillLevel),
+		AttackRange:    attackRange,
+	}
 }
 
 func normalizedProgressLevel(progress *Progress) int {

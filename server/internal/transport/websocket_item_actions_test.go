@@ -63,6 +63,12 @@ func TestItemActionHandlerRejectsMalformedAndUnboundRequests(t *testing.T) {
 	}
 }
 
+func TestItemActionFailureReasonMapsDualWieldingRequirement(t *testing.T) {
+	if got := itemActionFailureReason(world.ErrItemActionSkillRequirement); got != "skill_requirement" {
+		t.Fatalf("skill requirement reason = %q", got)
+	}
+}
+
 func TestItemActionUseReturnsPrivateAuthorityAndMinimalZoneEffect(t *testing.T) {
 	saver := &recordingCharacterSaver{}
 	server := newTestServer(t)

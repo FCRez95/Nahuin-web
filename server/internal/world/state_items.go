@@ -24,6 +24,7 @@ var (
 	ErrItemActionUnavailable      = errors.New("item action is unavailable")
 	ErrItemActionInvalidSlot      = errors.New("equipment slot is invalid")
 	ErrItemActionLevelRequirement = errors.New("item level requirement is not met")
+	ErrItemActionSkillRequirement = errors.New("item skill requirement is not met")
 	ErrItemActionInventoryLimit   = errors.New("item action exceeds the inventory quantity limit")
 	ErrItemActionHealthFull       = errors.New("player life is already full")
 )
@@ -141,6 +142,9 @@ func performEquipItemAction(
 	}
 	if !definition.CanEquipIn(request.EquipmentSlot) {
 		return ItemActionResult{}, ErrItemActionInvalidSlot
+	}
+	if !character.CanEquipItemInSlot(definition, request.EquipmentSlot, &player.Stats.Skills) {
+		return ItemActionResult{}, ErrItemActionSkillRequirement
 	}
 	if player.CharacterLevel.Level < definition.Equipment.RequiredLevel {
 		return ItemActionResult{}, ErrItemActionLevelRequirement

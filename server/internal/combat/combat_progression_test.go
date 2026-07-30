@@ -46,16 +46,17 @@ func TestPlayerAttackAppliesAtomicWeaponFactsAndIdentifiedLevelChange(t *testing
 	}
 	outcome := outcomes[0]
 	if outcome.AttackResult.Outcome != protocol.CombatResultKilled ||
-		outcome.AttackResult.Damage <= 0 {
+		outcome.AttackResult.Damage <= 0 ||
+		outcome.AttackResult.AttackHand != content.EquipmentSlotMainHand {
 		t.Fatalf("expected a damaging kill: %+v", outcome.AttackResult)
 	}
 	if !outcome.PrivateRefresh {
 		t.Fatal("damaging progression did not invalidate the private character summary")
 	}
-	if outcome.SkillLevelChange == nil ||
-		outcome.SkillLevelChange.SkillID != content.SkillIDAxeFighting ||
-		outcome.SkillLevelChange.Level != 2 {
-		t.Fatalf("unexpected level change: %+v", outcome.SkillLevelChange)
+	if len(outcome.SkillLevelChanges) != 1 ||
+		outcome.SkillLevelChanges[0].SkillID != content.SkillIDAxeFighting ||
+		outcome.SkillLevelChanges[0].Level != 2 {
+		t.Fatalf("unexpected level changes: %+v", outcome.SkillLevelChanges)
 	}
 	if outcome.QuestProgressionError != nil || len(outcome.QuestApplications) != 1 {
 		t.Fatalf("unexpected quest result: applications=%+v err=%v", outcome.QuestApplications, outcome.QuestProgressionError)

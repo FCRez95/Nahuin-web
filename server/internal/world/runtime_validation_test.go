@@ -61,6 +61,9 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 		"unlearned remainder": func(player *RuntimePlayer) {
 			player.RunningDistanceRemainder = 1
 		},
+		"unlearned off-hand weapon": func(player *RuntimePlayer) {
+			player.Equipment.OffHand = "training_sword"
+		},
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -70,6 +73,19 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 				t.Fatal("expected validation failure")
 			}
 		})
+	}
+
+	dual := copyRuntimePlayer(valid)
+	dual.Stats.Skills.DualWielding = character.NewProgressPointer(
+		1,
+		character.ExperienceToNextSkillLevel(1),
+	)
+	dual.Equipment = content.PlayerEquipment{
+		MainHand: "training_axe",
+		OffHand:  "training_sword",
+	}
+	if err := ValidateRuntimePlayerSnapshot(registry, &dual); err != nil {
+		t.Fatalf("learned mixed dual equipment failed: %v", err)
 	}
 }
 

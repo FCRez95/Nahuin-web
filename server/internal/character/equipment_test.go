@@ -23,6 +23,7 @@ func TestEquipItemTransfersSelectedAndDisplacedItemsAtomically(t *testing.T) {
 		&inventory,
 		&equipment,
 		Progress{Level: 1},
+		nil,
 		"axe-stack",
 		content.EquipmentSlotMainHand,
 	) {
@@ -85,7 +86,7 @@ func TestEquipItemFailuresDoNotMutateInventoryOrEquipment(t *testing.T) {
 			beforeInventory := append([]InventoryItem(nil), inventory...)
 			beforeEquipment := equipment
 
-			if EquipItem(registry.Items(), &inventory, &equipment, test.level, test.stackID, test.slot) {
+			if EquipItem(registry.Items(), &inventory, &equipment, test.level, nil, test.stackID, test.slot) {
 				t.Fatal("invalid equip succeeded")
 			}
 			if !reflect.DeepEqual(inventory, beforeInventory) || equipment != beforeEquipment {
@@ -93,6 +94,59 @@ func TestEquipItemFailuresDoNotMutateInventoryOrEquipment(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEquipItemRequiresDualWieldingForOffHandWeapon(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := []InventoryItem{{InstanceID: "swords", ItemID: "training_sword", Quantity: 2}}
+	equipment := content.PlayerEquipment{OffHand: "wooden_shield"}
+	beforeInventory := append([]InventoryItem(nil), inventory...)
+	beforeEquipment := equipment
+
+	if EquipItem(
+		registry.Items(),
+		&inventory,
+		&equipment,
+		Progress{Level: 1},
+		nil,
+		"swords",
+		content.EquipmentSlotOffHand,
+	) {
+		t.Fatal("unlearned character equipped an off-hand weapon")
+	}
+	if !reflect.DeepEqual(inventory, beforeInventory) || equipment != beforeEquipment {
+		t.Fatalf("skill failure mutated state: inventory=%+v equipment=%+v", inventory, equipment)
+	}
+
+	skills := Skills{DualWielding: NewProgressPointer(1, ExperienceToNextSkillLevel(1))}
+	if !EquipItem(
+		registry.Items(),
+		&inventory,
+		&equipment,
+		Progress{Level: 1},
+		&skills,
+		"swords",
+		content.EquipmentSlotOffHand,
+	) {
+		t.Fatal("learned character could not equip an off-hand weapon")
+	}
+	if equipment.OffHand != "training_sword" ||
+		inventoryQuantityForEquipmentTest(inventory, "training_sword") != 1 ||
+		inventoryQuantityForEquipmentTest(inventory, "wooden_shield") != 1 {
+		t.Fatalf("unexpected learned equip result: inventory=%+v equipment=%+v", inventory, equipment)
+	}
+}
+
+func inventoryQuantityForEquipmentTest(inventory []InventoryItem, itemID string) int {
+	for _, item := range inventory {
+		if item.ItemID == itemID {
+			return item.Quantity
+		}
+	}
+	return 0
 }
 
 func TestUnequipItemIsAtomicAtInventoryLimit(t *testing.T) {

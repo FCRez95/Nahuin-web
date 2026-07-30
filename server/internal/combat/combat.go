@@ -43,9 +43,20 @@ type PlayerAttackOutcome struct {
 	Loot                  []world.LootContainer
 	PrivateRefresh        bool
 	CharacterLeveledUp    bool
-	SkillLevelChange      *character.SkillLevelChange
+	SkillLevelChanges     []character.SkillLevelChange
 	QuestApplications     []questflow.EventApplication
 	QuestProgressionError error
+}
+
+type playerHandAttackSpec struct {
+	Hand                content.EquipmentSlot
+	Stats               character.FinalAttackStats
+	WeaponSkillType     content.WeaponSkillType
+	HasWeapon           bool
+	DamageMultiplier    float64
+	WeaponSkillXP       int
+	AwardDualWieldingXP bool
+	LastAttackUnix      *int64
 }
 
 func rollDefensiveResult(targetStats character.FinalBattleStats, rolls RollSource) defensiveRollResult {
@@ -65,12 +76,12 @@ func rollDefensiveResult(targetStats character.FinalBattleStats, rolls RollSourc
 }
 
 func calculateRolledDamage(
-	attackerStats character.FinalBattleStats,
+	attackPower float64,
 	targetStats character.FinalBattleStats,
 	rolls RollSource,
 ) int {
-	rawDamageRange := attackerStats.AttackPower * (maxDamageMultiplier - minDamageMultiplier)
-	rawDamage := attackerStats.AttackPower*minDamageMultiplier + rolls.Float64()*rawDamageRange
+	rawDamageRange := attackPower * (maxDamageMultiplier - minDamageMultiplier)
+	rawDamage := attackPower*minDamageMultiplier + rolls.Float64()*rawDamageRange
 
 	finalDamage := int(rawDamage - targetStats.Defense)
 	if finalDamage < minimumDamage {
@@ -80,51 +91,146 @@ func calculateRolledDamage(
 	return finalDamage
 }
 
-func processPlayerAttackLocked(
+func processPlayerAttacksLocked(
 	state *world.State,
 	player *world.RuntimePlayer,
 	monster *world.RuntimeMonster,
 	registry *content.Registry,
 	rolls RollSource,
-) (PlayerAttackOutcome, bool) {
+) []PlayerAttackOutcome {
 	if player == nil || monster == nil {
-		return PlayerAttackOutcome{}, false
+		return nil
 	}
 
 	if player.CurrentHP <= 0 {
-		return PlayerAttackOutcome{}, false
+		return nil
 	}
 
 	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
 		player.SelectedTargetID = ""
-		return PlayerAttackOutcome{}, false
+		return nil
 	}
 
 	if monster.ZoneID != player.ZoneID {
 		player.SelectedTargetID = ""
-		return PlayerAttackOutcome{}, false
+		return nil
 	}
 
 	now := time.Now().UnixMilli()
 	playerFinalStats := world.PlayerFinalBattleStats(player, registry.Items(), now)
 	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
+	mainHandWeapon, hasMainHandWeapon := registry.Items().GetMainHandWeapon(player.Equipment)
+	mainWeaponSkillType := content.WeaponSkillUnarmedCombat
+	if hasMainHandWeapon {
+		mainWeaponSkillType = mainHandWeapon.Equipment.WeaponSkillType
+	}
 
-	attackIntervalMs := int64(playerFinalStats.AttackInterval * 1000)
+	mainSpec := playerHandAttackSpec{
+		Hand: content.EquipmentSlotMainHand,
+		Stats: character.FinalAttackStats{
+			AttackPower:    playerFinalStats.AttackPower,
+			AttackInterval: playerFinalStats.AttackInterval,
+			AttackRange:    playerFinalStats.AttackRange,
+		},
+		WeaponSkillType:  mainWeaponSkillType,
+		HasWeapon:        hasMainHandWeapon,
+		DamageMultiplier: 1,
+		WeaponSkillXP:    5,
+		LastAttackUnix:   &player.LastAttackUnix,
+	}
 
-	if player.LastAttackUnix > 0 && now-player.LastAttackUnix < attackIntervalMs {
+	if playerFinalStats.OffHandAttack == nil ||
+		playerFinalStats.DualWieldDamageMultiplier <= 0 {
+		outcome, attacked := resolvePlayerHandAttackLocked(
+			state,
+			player,
+			monster,
+			registry,
+			monsterFinalStats,
+			mainSpec,
+			now,
+			rolls,
+		)
+		if !attacked {
+			return nil
+		}
+		return []PlayerAttackOutcome{outcome}
+	}
+
+	mainSpec.DamageMultiplier = playerFinalStats.DualWieldDamageMultiplier
+	mainSpec.WeaponSkillXP = 3
+	mainSpec.AwardDualWieldingXP = true
+
+	outcomes := make([]PlayerAttackOutcome, 0, 2)
+	if outcome, attacked := resolvePlayerHandAttackLocked(
+		state,
+		player,
+		monster,
+		registry,
+		monsterFinalStats,
+		mainSpec,
+		now,
+		rolls,
+	); attacked {
+		outcomes = append(outcomes, outcome)
+	}
+	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
+		return outcomes
+	}
+
+	offHandWeapon, hasOffHandWeapon := registry.Items().GetOffHandWeapon(player.Equipment)
+	if !hasOffHandWeapon {
+		return outcomes
+	}
+	offHandSpec := playerHandAttackSpec{
+		Hand:                content.EquipmentSlotOffHand,
+		Stats:               *playerFinalStats.OffHandAttack,
+		WeaponSkillType:     offHandWeapon.Equipment.WeaponSkillType,
+		HasWeapon:           true,
+		DamageMultiplier:    playerFinalStats.DualWieldDamageMultiplier,
+		WeaponSkillXP:       3,
+		AwardDualWieldingXP: true,
+		LastAttackUnix:      &player.LastOffHandAttackUnix,
+	}
+	if outcome, attacked := resolvePlayerHandAttackLocked(
+		state,
+		player,
+		monster,
+		registry,
+		monsterFinalStats,
+		offHandSpec,
+		now,
+		rolls,
+	); attacked {
+		outcomes = append(outcomes, outcome)
+	}
+	return outcomes
+}
+
+func resolvePlayerHandAttackLocked(
+	state *world.State,
+	player *world.RuntimePlayer,
+	monster *world.RuntimeMonster,
+	registry *content.Registry,
+	monsterFinalStats character.FinalBattleStats,
+	spec playerHandAttackSpec,
+	now int64,
+	rolls RollSource,
+) (PlayerAttackOutcome, bool) {
+	if spec.LastAttackUnix == nil {
+		return PlayerAttackOutcome{}, false
+	}
+	attackIntervalMs := int64(spec.Stats.AttackInterval * 1000)
+	if *spec.LastAttackUnix > 0 && now-*spec.LastAttackUnix < attackIntervalMs {
+		return PlayerAttackOutcome{}, false
+	}
+	if world.DistanceBetween(player.Position, monster.Position) > spec.Stats.AttackRange {
 		return PlayerAttackOutcome{}, false
 	}
 
-	distance := world.DistanceBetween(player.Position, monster.Position)
-	if distance > playerFinalStats.AttackRange {
-		return PlayerAttackOutcome{}, false
-	}
-
+	*spec.LastAttackUnix = now
 	defensiveResult := rollDefensiveResult(monsterFinalStats, rolls)
-
 	if defensiveResult.Dodged || defensiveResult.Blocked {
-		player.LastAttackUnix = now
-
 		attackResult := protocol.AttackResultPayload{
 			AttackerID:       player.PlayerID,
 			TargetID:         monster.MonsterID,
@@ -132,6 +238,7 @@ func processPlayerAttackLocked(
 			TargetPosition:   monster.Position,
 			Outcome:          combatOutcome(defensiveResult.Dodged, defensiveResult.Blocked, false, 0),
 			Damage:           0,
+			AttackHand:       spec.Hand,
 		}
 
 		return PlayerAttackOutcome{
@@ -141,7 +248,8 @@ func processPlayerAttackLocked(
 		}, true
 	}
 
-	damage := calculateRolledDamage(playerFinalStats, monsterFinalStats, rolls)
+	normalDamage := calculateRolledDamage(spec.Stats.AttackPower, monsterFinalStats, rolls)
+	damage := int(float64(normalDamage) * spec.DamageMultiplier)
 	if damage > 0 {
 		state.EnsurePlayerPersistenceRevisionAvailableLocked(player)
 		state.EnsureEntityRevisionAvailableLocked()
@@ -149,26 +257,34 @@ func processPlayerAttackLocked(
 	monster.CurrentHP -= damage
 
 	playerDurableChanged := false
-	var skillLevelChange *character.SkillLevelChange
+	skillLevelChanges := make([]character.SkillLevelChange, 0, 2)
 	weaponSkillID := content.SkillID("")
-	weaponSkillMapped := false
+	weaponSkillID, weaponSkillMapped := content.SkillIDForWeaponSkill(spec.WeaponSkillType)
 	if damage > 0 {
-		weaponSkillType := content.WeaponSkillUnarmedCombat
-		mainHandWeapon, hasMainHandWeapon := registry.Items().GetMainHandWeapon(player.Equipment)
-		if hasMainHandWeapon {
-			weaponSkillType = mainHandWeapon.Equipment.WeaponSkillType
-		}
-		weaponSkillID, weaponSkillMapped = content.SkillIDForWeaponSkill(weaponSkillType)
-		if !hasMainHandWeapon && weaponSkillMapped && weaponSkillID == content.SkillIDUnarmedCombat {
+		if !spec.HasWeapon && weaponSkillMapped && weaponSkillID == content.SkillIDUnarmedCombat {
 			award, err := character.LearnAndAwardUnarmedHitXP(&player.Stats.Skills)
 			if err != nil {
 				return PlayerAttackOutcome{}, false
 			}
-			skillLevelChange = award.LevelChange
 			playerDurableChanged = true
-		} else if hasMainHandWeapon && weaponSkillMapped {
+			if award.LevelChange != nil {
+				skillLevelChanges = append(skillLevelChanges, *award.LevelChange)
+			}
+		} else if spec.HasWeapon && weaponSkillMapped {
 			playerDurableChanged = character.HasLearnedSkill(&player.Stats.Skills, weaponSkillID)
-			skillLevelChange = awardPlayerWeaponSkillXP(player, weaponSkillType)
+			if change := character.AwardWeaponSkillXPAmount(
+				&player.Stats.Skills,
+				spec.WeaponSkillType,
+				spec.WeaponSkillXP,
+			); change != nil {
+				skillLevelChanges = append(skillLevelChanges, *change)
+			}
+		}
+		if spec.AwardDualWieldingXP {
+			playerDurableChanged = true
+			if change := character.AwardDualWieldingXP(&player.Stats.Skills); change != nil {
+				skillLevelChanges = append(skillLevelChanges, *change)
+			}
 		}
 	}
 
@@ -185,8 +301,6 @@ func processPlayerAttackLocked(
 
 		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, registry.Items())
 	}
-
-	player.LastAttackUnix = now
 
 	var questApplications []questflow.EventApplication
 	var questProgressionError error
@@ -237,6 +351,7 @@ func processPlayerAttackLocked(
 		TargetPosition:   monster.Position,
 		Outcome:          combatOutcome(false, false, killed, damage),
 		Damage:           damage,
+		AttackHand:       spec.Hand,
 	}
 
 	outcome := PlayerAttackOutcome{
@@ -244,7 +359,7 @@ func processPlayerAttackLocked(
 		MutationTimeUnix:      now,
 		ZoneID:                player.ZoneID,
 		AttackResult:          attackResult,
-		SkillLevelChange:      skillLevelChange,
+		SkillLevelChanges:     skillLevelChanges,
 		QuestApplications:     questApplications,
 		QuestProgressionError: questProgressionError,
 		PrivateRefresh:        playerDurableChanged,
@@ -337,12 +452,10 @@ func processPlayerAutoAttacksWithRolls(
 			continue
 		}
 
-		outcome, attacked := processPlayerAttackLocked(state, player, monster, registry, rolls)
-		if !attacked {
-			continue
-		}
-
-		outcomes = append(outcomes, outcome)
+		outcomes = append(
+			outcomes,
+			processPlayerAttacksLocked(state, player, monster, registry, rolls)...,
+		)
 	}
 
 	return outcomes

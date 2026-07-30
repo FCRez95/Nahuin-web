@@ -120,7 +120,7 @@ The Crys/Quest 1 migration at `supabase/migrations/20260722010000_crys_quest_pro
 
 The later `supabase/migrations/20260722130000_save_and_leave_quest_journal.sql` migration folds the complete quest journal and Running remainder into `save_runtime_character_state`. Browser access tokens and RLS remain responsible for loading and authorizing a character. The full save RPC is a service-role-only write made by the Go server after an authenticated character binding; historical quest mutation RPCs are no longer used and have service-role execution revoked. Never expose the service-role key to the browser or call server persistence RPCs from client code.
 
-The merchant migration at `supabase/migrations/20260725020000_rookguard_merchant_coins.sql` adds a non-negative zero-default `characters.coins` balance. The Persistence Gate migration at `supabase/migrations/20260727230000_message_delivery_persistence_gate.sql` then adds revision, lineage, and digest fencing and replaces the public save RPC with its versioned result-bearing signature. Coins and inventory change together in live memory and become durable through periodic autosave or a final lifecycle snapshot. The RPC remains service-role-only.
+The merchant migration at `supabase/migrations/20260725020000_rookguard_merchant_coins.sql` adds a non-negative zero-default `characters.coins` balance. The Persistence Gate migration at `supabase/migrations/20260727230000_message_delivery_persistence_gate.sql` then adds revision, lineage, and digest fencing and replaces the public save RPC with its versioned result-bearing signature. The Dual Wielding migration at `supabase/migrations/20260730001000_dual_wielding_skill.sql` extends the durable skill constraint and guarded inner JSON allowlist without granting access to that revoked inner function. Coins, skills, and inventory change in live memory and become durable through periodic autosave or a final lifecycle snapshot. The versioned RPC remains the service-role-only save entry point.
 
 Inspect fixed-cardinality runtime persistence health at `GET /debug/persistence-metrics`. The endpoint reports dirty/pending/active counts, dirty age, attempts, retries, conflicts, terminal reservations, leave timeouts, and shutdown remainder without character IDs, lineages, digests, or snapshot contents.
 
@@ -175,6 +175,42 @@ ExecPlan 15 completed the connection-local semantic outbox. Strict type/wire/int
 ExecPlan 16 completed two-layer world-cell spatial interest. The authoritative world and transport viewer index share six-tile grid geometry but retain separate locks and lifecycle ownership. Online snapshots and state use a virtual 956-by-440 camera center with 13-tile entry and 15-tile exit hysteresis; typed presentation anchors use 16 tiles. `entity_visibility_exit` is a nonauthoritative local removal that purges pending state and forgets one browser ledger entry, while actual removals remain revisioned tombstones. A pre-outbox per-route/entity ticket sequence keeps visibility lifecycle ordered and reservation-accounted. Offline-zone behavior and every exact simulation/action radius remain unchanged. Later stages still own resumable sessions, replay, session epochs, inbound admission, command idempotency, distributed character ownership, and durable recovery tooling for a losing persistence branch.
 
 The 64 MiB default is a logical per-recipient obligation ceiling, not an exact heap promise. Each concurrent in-flight monster aggregate may temporarily add at most one `NAHUIN_WS_MAX_FRAME_BYTES` allocation plus bounded candidate/reservation metadata; the number of such aggregates cannot exceed the global entry limit. Socket-write success also is not browser application acknowledgement, and the server keeps no replay log.
+
+## Dual Wielding Development Walkthrough
+
+Dual Wielding has no production acquisition quest yet. To exercise it locally, stop or sign out the target character so a live runtime snapshot cannot overwrite the edit. In the local Supabase SQL editor or local `psql`, replace the placeholder with a disposable development character UUID:
+
+```sql
+insert into public.character_skills (
+  character_id,
+  skill_id,
+  level,
+  current_experience
+)
+values (
+  '<development-character-uuid>',
+  'dual_wielding',
+  1,
+  0
+)
+on conflict (character_id, skill_id) do update
+set
+  level = excluded.level,
+  current_experience = excluded.current_experience;
+```
+
+Re-enter so the runtime snapshot loads the skill. Training Sword is the only current weapon that explicitly supports both hands; every other current weapon remains main-hand-only.
+
+1. Before granting the skill, select Off Hand and try to equip Training Sword. Confirm the client says to learn Dual Wielding and that inventory plus existing off-hand equipment remain unchanged.
+2. Grant the skill offline, re-enter, and equip Training Sword off hand. Confirm a shield is displaced through normal inventory handling and the Character overview shows main/off attack, speed, range, and `Per-hand Damage: 30.5%`.
+3. Use Training Axe main hand and Training Sword off hand against a healthy monster. When both are due, confirm `attack_result` presents `main_hand` before `off_hand`; later ticks may contain only the hand whose independent interval is ready.
+4. Compare skills around positive hits. Each damaging hand grants 5 Dual Wielding XP, and each already-learned native weapon skill grants 3 XP for its own hand. Dodge, block, and post-penalty zero damage grant none.
+5. Equip two Training Swords from a quantity-two stack and confirm both slots retain `training_sword` independently and both use Sword Fighting when learned.
+6. Leave main hand empty with Training Sword off hand. Confirm main attacks unarmed, the first damaging unarmed hit can learn Unarmed Combat and grants its normal 5 XP, and the off-hand sword remains independent.
+7. Apply the existing Fire attack-speed buff and confirm both displayed intervals decrease.
+8. Save and leave, then re-enter. Confirm the skill and legal off-hand equipment persist. Use a low-HP monster separately to confirm a main-hand kill produces no off-hand result, duplicate character XP, kill fact, or loot.
+
+This SQL grant is development-only. Do not add it to production UI or treat it as the future acquisition design. Two-handed weapons and distinct hand animations remain deferred.
 
 ## Useful Endpoints
 

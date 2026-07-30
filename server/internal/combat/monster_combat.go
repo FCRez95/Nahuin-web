@@ -140,7 +140,7 @@ func processSingleMonsterAttack(
 		return outcome, true
 	}
 
-	damage := calculateRolledDamage(monsterFinalStats, playerFinalStats, rolls)
+	damage := calculateRolledDamage(monsterFinalStats.AttackPower, playerFinalStats, rolls)
 	if damage > 0 ||
 		character.HasLearnedSkill(&target.Stats.Skills, content.SkillIDShield) ||
 		len(target.Quests) > 0 {
