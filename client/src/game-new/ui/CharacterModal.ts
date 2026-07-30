@@ -61,7 +61,7 @@ export type CharacterModalActions = {
   onSelectMagicAimMark: (markId: string) => void;
   onSelectMagicExtraEffectMark: (markId: string) => void;
   onSpendMagicSpecializationPoint: () => void;
-  onEquipSelected: () => void;
+  onEquipSelected: (slot: EquipmentSlot) => void;
   onUnequipSelected: () => void;
   onUseSelected: () => void;
 };
@@ -176,6 +176,8 @@ export class CharacterModal {
         .equipmentSlot;
       const inventoryItemId = target?.closest<HTMLElement>("[data-inventory-item-id]")?.dataset
         .inventoryItemId;
+      const equipSlot = target?.closest<HTMLButtonElement>("[data-equip-slot]")?.dataset
+        .equipSlot;
       const crystalMarkId = target?.closest<HTMLButtonElement>("[data-magic-crystal-mark-id]")
         ?.dataset.magicCrystalMarkId;
       const specializationMarkId = target
@@ -222,8 +224,8 @@ export class CharacterModal {
         return;
       }
 
-      if (target?.closest("[data-equip-selected]")) {
-        actions.onEquipSelected();
+      if (equipSlot) {
+        actions.onEquipSelected(equipSlot as EquipmentSlot);
         return;
       }
 
@@ -814,10 +816,9 @@ export class CharacterModal {
     if (inventoryItem) {
       content.append(
         this.renderItemDetails(inventoryItem.definition, inventoryItem.quantity),
-        this.renderContextualItemAction(contextualItemAction({
+        this.renderContextualItemActions(contextualItemActions({
           definition: inventoryItem.definition,
           origin: "inventory",
-          preferredSlot: this.state.selectedEquipmentSlot,
           pending: this.state.itemActionPending
         }))
       );
@@ -831,7 +832,7 @@ export class CharacterModal {
     if (selectedSlot && equippedItem) {
       content.append(
         this.renderItemDetails(equippedItem),
-        this.renderContextualItemAction(contextualItemAction({
+        this.renderContextualItemActions(contextualItemActions({
           definition: equippedItem,
           origin: "equipped",
           equipmentSlot: selectedSlot,
@@ -882,6 +883,16 @@ export class CharacterModal {
     return wrapper;
   }
 
+  private renderContextualItemActions(actions: ContextualItemAction[]) {
+    const container = document.createElement("div");
+    container.className = "game-client-character-action-list";
+
+    for (const action of actions) {
+      container.append(this.renderContextualItemAction(action));
+    }
+    return container;
+  }
+
   private renderContextualItemAction(action: ContextualItemAction) {
     if (action.kind === "none") {
       const message = document.createElement("p");
@@ -896,7 +907,7 @@ export class CharacterModal {
     button.disabled = action.disabled;
     button.textContent = action.label;
     if (action.kind === "equip") {
-      button.dataset.equipSelected = "true";
+      button.dataset.equipSlot = action.slot;
     } else if (action.kind === "unequip") {
       button.dataset.unequipSelected = "true";
     } else {
@@ -1102,52 +1113,47 @@ export type ContextualItemAction =
       message: string;
     };
 
-export function contextualItemAction(options: {
+export function contextualItemActions(options: {
   definition: ItemDefinition;
   origin: "inventory" | "equipped";
-  preferredSlot?: EquipmentSlot;
   equipmentSlot?: EquipmentSlot;
   pending?: boolean;
-}): ContextualItemAction {
+}): ContextualItemAction[] {
   if (options.origin === "equipped" && options.equipmentSlot) {
-    return {
+    return [{
       kind: "unequip",
       slot: options.equipmentSlot,
       label: `Unequip ${equipmentSlotLabel(options.equipmentSlot)}`,
       disabled: Boolean(options.pending)
-    };
+    }];
   }
 
   if (options.definition.itemKind === "equipment") {
-    const item: InventoryItemSummary = {
-      instanceId: "",
-      quantity: 1,
-      definition: options.definition
-    };
-    const slot = targetSlotForInventoryItem(item, options.preferredSlot);
-    if (!slot) {
-      return { kind: "none", message: "No action is available for this equipment." };
+    const allowedSlots = options.definition.equipment?.allowedSlots ?? [];
+    if (allowedSlots.length === 0) {
+      return [{ kind: "none", message: "No action is available for this equipment." }];
     }
-    return {
+
+    return allowedSlots.map((slot) => ({
       kind: "equip",
       slot,
       label: `Equip to ${equipmentSlotLabel(slot)}`,
       disabled: Boolean(options.pending)
-    };
+    }));
   }
 
   if (options.definition.itemKind === "consumable") {
-    return {
+    return [{
       kind: "use",
       label: `Use ${options.definition.name}`,
       disabled: Boolean(options.pending)
-    };
+    }];
   }
 
-  return {
+  return [{
     kind: "none",
     message: "No action is available for this ingredient."
-  };
+  }];
 }
 
 function itemIdForSlot(summary: CharacterSummaryResponse, slot: EquipmentSlot) {

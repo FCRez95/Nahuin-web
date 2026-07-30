@@ -2699,6 +2699,12 @@ input:focus {
   white-space: normal;
 }
 
+.game-client-character-action-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
 .game-client-character-item-no-action,
 .game-client-character-item-action-status {
   margin: 0;

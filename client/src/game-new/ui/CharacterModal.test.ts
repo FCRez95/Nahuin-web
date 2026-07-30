@@ -8,7 +8,7 @@ import type {
 } from "../../shared/types";
 import {
   battleStatRows,
-  contextualItemAction,
+  contextualItemActions,
   targetSlotForInventoryItem
 } from "./CharacterModal";
 
@@ -75,7 +75,7 @@ describe("targetSlotForInventoryItem", () => {
   });
 });
 
-describe("contextualItemAction", () => {
+describe("contextualItemActions", () => {
   const potion: ItemDefinition = {
     itemId: "weak_health_potion",
     name: "Weak Health Potion",
@@ -107,47 +107,63 @@ describe("contextualItemAction", () => {
     }
   };
 
-  it("offers equip and unequip according to item origin", () => {
-    expect(contextualItemAction({
+  it("offers every allowed equipment slot and preserves their declared order", () => {
+    expect(contextualItemActions({
       definition: weapon,
-      origin: "inventory",
-      preferredSlot: "off_hand"
-    })).toEqual({
-      kind: "equip",
-      slot: "off_hand",
-      label: "Equip to Off Hand",
-      disabled: false
-    });
-    expect(contextualItemAction({
+      origin: "inventory"
+    })).toEqual([
+      {
+        kind: "equip",
+        slot: "main_hand",
+        label: "Equip to Main Hand",
+        disabled: false
+      },
+      {
+        kind: "equip",
+        slot: "off_hand",
+        label: "Equip to Off Hand",
+        disabled: false
+      }
+    ]);
+  });
+
+  it("offers one unequip action for equipped items", () => {
+    expect(contextualItemActions({
       definition: weapon,
       origin: "equipped",
       equipmentSlot: "main_hand",
       pending: true
-    })).toEqual({
-      kind: "unequip",
-      slot: "main_hand",
-      label: "Unequip Main Hand",
-      disabled: true
-    });
+    })).toEqual([
+      {
+        kind: "unequip",
+        slot: "main_hand",
+        label: "Unequip Main Hand",
+        disabled: true
+      }
+    ]);
   });
 
   it("offers use for a consumable and plain copy for an ingredient", () => {
-    expect(contextualItemAction({
+    expect(contextualItemActions({
       definition: potion,
       origin: "inventory",
       pending: true
-    })).toEqual({
-      kind: "use",
-      label: "Use Weak Health Potion",
-      disabled: true
-    });
-    expect(contextualItemAction({
+    })).toEqual([
+      {
+        kind: "use",
+        label: "Use Weak Health Potion",
+        disabled: true
+      }
+    ]);
+    expect(contextualItemActions({
       definition: ingredient,
       origin: "inventory"
-    })).toEqual({
-      kind: "none",
-      message: "No action is available for this ingredient."
-    });
+    })).toEqual([
+      {
+        kind: "none",
+        message: "No action is available for this ingredient."
+      }
+    ]);
   });
 });
 

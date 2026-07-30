@@ -134,8 +134,8 @@ export class CharacterController {
       onSpendMagicSpecializationPoint: () => {
         this.spendMagicSpecializationPoint();
       },
-      onEquipSelected: () => {
-        this.equipSelected();
+      onEquipSelected: (slot) => {
+        this.equipSelected(slot);
       },
       onUnequipSelected: () => {
         this.unequipSelected();
@@ -290,15 +290,14 @@ export class CharacterController {
     }
   }
 
-  private equipSelected() {
+  private equipSelected(slot: EquipmentSlot) {
     const player = this.options.getPlayer();
     const inventoryItem = this.selectedInventoryItem();
     if (!player || !inventoryItem) {
       return;
     }
 
-    const slot = targetSlotForInventoryItem(inventoryItem, this.selectedEquipmentSlot);
-    if (!slot) {
+    if (targetSlotForInventoryItem(inventoryItem, slot) !== slot) {
       return;
     }
 

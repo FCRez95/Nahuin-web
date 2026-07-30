@@ -22,6 +22,35 @@ const potion: ItemDefinition = {
   consumable: { healthRestoreAmount: 25 }
 };
 
+const trainingSword: ItemDefinition = {
+  itemId: "training_sword",
+  name: "Training Sword",
+  description: "A practice sword.",
+  itemKind: "equipment",
+  equipment: {
+    equipmentType: "weapon",
+    requiredLevel: 1,
+    allowedSlots: ["main_hand", "off_hand"],
+    attackPowerBonus: 5,
+    defenseBonus: 0,
+    attackInterval: 2.5,
+    attackRange: 1,
+    weaponSkillType: "sword_fighting",
+    skillBonuses: {
+      running: 0,
+      dodging: 0,
+      blocking: 0,
+      unarmedCombat: 0,
+      axeFighting: 0,
+      swordFighting: 0,
+      clubFighting: 0,
+      distanceFighting: 0,
+      shield: 0,
+      magic: 0
+    }
+  }
+};
+
 function summary(quantity = 2, currentHp = 50): CharacterSummaryResponse {
   return {
     playerId: "local",
@@ -164,6 +193,47 @@ async function openAndSelectPotion(test: ReturnType<typeof harness>) {
 }
 
 describe("CharacterController item actions", () => {
+  it.each(["main_hand", "off_hand"] as const)(
+    "sends the explicit %s slot selected by an equip button",
+    async (equipmentSlot) => {
+      const test = harness();
+      const loaded = summary(0);
+      loaded.inventory = [{
+        instanceId: "training-sword-stack",
+        quantity: 2,
+        definition: trainingSword
+      }];
+      test.setLoadedSummary(loaded);
+      await test.controller.openModal();
+      test.actions().onSelectInventoryItem("training-sword-stack");
+
+      test.actions().onEquipSelected(equipmentSlot);
+
+      expect(test.sendPerformItemAction).toHaveBeenCalledWith("item-action-1", {
+        action: "equip",
+        inventoryItemId: "training-sword-stack",
+        equipmentSlot
+      });
+    }
+  );
+
+  it("does not send an equip action for a slot the item does not allow", async () => {
+    const test = harness();
+    const loaded = summary(0);
+    loaded.inventory = [{
+      instanceId: "training-sword-stack",
+      quantity: 1,
+      definition: trainingSword
+    }];
+    test.setLoadedSummary(loaded);
+    await test.controller.openModal();
+    test.actions().onSelectInventoryItem("training-sword-stack");
+
+    test.actions().onEquipSelected("head");
+
+    expect(test.sendPerformItemAction).not.toHaveBeenCalled();
+  });
+
   it("sends one correlated use and keeps a remaining stack selected on success", async () => {
     const test = harness();
     await openAndSelectPotion(test);
