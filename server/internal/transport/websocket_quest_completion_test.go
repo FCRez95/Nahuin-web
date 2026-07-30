@@ -153,6 +153,67 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	}
 }
 
+func TestBrotherQuestCompletionProjectsCoinRewardDeltaAndReplayArray(t *testing.T) {
+	server := newTestServer(t)
+	server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructorBrother] = &world.RuntimeNPC{
+		NPCID:      content.NPCIDRookGuardDualWieldingInstructorBrother,
+		ZoneID:     world.ZoneRookGuard2,
+		Position:   world.Position{X: 1, Y: 1},
+		BodyRadius: .35,
+	}
+	player := validTransportPlayer(
+		"player",
+		world.ZoneRookGuard2,
+		world.Position{X: 1, Y: 1},
+	)
+	definition, _ := server.Content.Quests().Get(content.QuestIDRookGuardBrothersErrand)
+	player.Quests = []character.QuestProgress{readyTransportQuestProgress(
+		definition,
+		time.UnixMilli(1_700_000_000_000),
+	)}
+	server.CharacterLoader = questTestLoader{
+		players: map[string]*world.RuntimePlayer{"player": player},
+	}
+	httpServer := httptest.NewServer(serverHandler(server))
+	defer httpServer.Close()
+	conn := dialAndEnter(t, httpServer.URL, "player")
+	defer conn.CloseNow()
+
+	sendBrotherQuestCompletion(t, conn, "complete")
+	readCharacterRefresh(t, conn)
+	var completed protocol.QuestCompletedMessage
+	readJSON(t, conn, &completed)
+	if !completed.Payload.NewlyCompleted ||
+		completed.Payload.RewardExperience != 25 ||
+		len(completed.Payload.GrantedItems) != 1 ||
+		completed.Payload.GrantedItems[0] != (protocol.QuestRewardItemSummary{
+			ItemID:   content.ItemIDDualCoin,
+			Name:     "Dual Coin",
+			Quantity: 1,
+		}) {
+		t.Fatalf("unexpected brother completion: %+v", completed)
+	}
+	after, _ := server.State.PlayerCopy("player")
+	if len(after.Inventory) != 1 ||
+		after.Inventory[0].ItemID != content.ItemIDDualCoin ||
+		after.Inventory[0].Quantity != 1 {
+		t.Fatalf("brother completion did not grant coin: %+v", after)
+	}
+
+	sendBrotherQuestCompletion(t, conn, "replay")
+	readJSON(t, conn, &completed)
+	if completed.Payload.NewlyCompleted ||
+		completed.Payload.RewardExperience != 0 ||
+		completed.Payload.GrantedItems == nil ||
+		len(completed.Payload.GrantedItems) != 0 {
+		t.Fatalf("brother completion replay duplicated reward: %+v", completed)
+	}
+	afterReplay, _ := server.State.PlayerCopy("player")
+	if len(afterReplay.Inventory) != 1 || afterReplay.Inventory[0].Quantity != 1 {
+		t.Fatalf("brother completion replay changed inventory: %+v", afterReplay.Inventory)
+	}
+}
+
 func TestEnterWorldStartsMovementValidationFromARealTimestamp(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -428,6 +489,41 @@ func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) 
 		completed.Payload.LearnedSkill.NewlyLearned ||
 		completed.Payload.LearnedSkill.Progress.Level != 1 {
 		t.Fatalf("completion replay duplicated effects: %+v", completed.Payload)
+	}
+}
+
+func sendBrotherQuestCompletion(t *testing.T, conn *websocket.Conn, requestID string) {
+	t.Helper()
+	if err := wsjson.Write(context.Background(), conn, protocol.Message{
+		Type: "complete_quest",
+		Payload: mustRaw(t, protocol.CompleteQuestPayload{
+			RequestID: requestID,
+			QuestID:   content.QuestIDRookGuardBrothersErrand,
+			NPCID:     content.NPCIDRookGuardDualWieldingInstructorBrother,
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readyTransportQuestProgress(
+	definition content.QuestDefinition,
+	acceptedAt time.Time,
+) character.QuestProgress {
+	requirements := make([]character.QuestRequirementProgress, len(definition.Requirements))
+	for index, requirement := range definition.Requirements {
+		requirements[index] = character.QuestRequirementProgress{
+			RequirementID: requirement.RequirementID,
+			CurrentCount:  requirement.RequiredCount,
+			RequiredCount: requirement.RequiredCount,
+			SequenceIndex: index,
+		}
+	}
+	return character.QuestProgress{
+		QuestID:        definition.QuestID,
+		Status:         character.QuestStatusReadyToTurnIn,
+		Requirements:   requirements,
+		AcceptedAtUnix: acceptedAt.UnixMilli(),
 	}
 }
 

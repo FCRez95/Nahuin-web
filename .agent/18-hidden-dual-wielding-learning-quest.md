@@ -26,8 +26,8 @@ The feature also introduces reusable content-registry support for inventory-gate
 - [x] (2026-07-30 03:55Z) Milestone 1: added detached and validated reveal-item requirements, total gated quest-to-set-to-group validation, strict inert unavailable dialogue validation, shared inventory-only eligibility, item-ID-based candidate consumption, hidden refusal/reveal resolution, and replay-safe authoritative acceptance.
 - [x] (2026-07-30 03:55Z) Milestone 2: added mandatory-registry canonical completion, atomic item reward quantities, instance-free grant deltas, journal and completion protocol projection, non-null replay arrays, item-aware Quest tab reward copy, and completion status formatting.
 - [x] (2026-07-30 03:55Z) Milestone 3: installed the exact Dual Coin, Brother's Errand, hidden Dual Wielding Initiation, both NPCs and dialogues, placements `(2,47)` and `(31,31)`, and the provisional instructor/brother procedural visuals. Focused content, world, interaction, protocol, character, questflow, and client tests pass; the coin asset hash remains unchanged.
-- [ ] Milestone 4: prove the complete normal-quest-to-hidden-lesson flow, persistence, bypass resistance, replay safety, and compatibility.
-- [ ] Update active architecture, development, and README documentation and complete `Outcomes & Retrospective`.
+- [x] (2026-07-30 04:07Z) Milestone 4: proved the complete brother-quest-to-hidden-lesson flow, serialized refusal secrecy, offer/accept race rejection, eligible direct acceptance, real stack-ID consumption, completion deltas, replays, and two stateful mocked Supabase save/reload checkpoints.
+- [x] (2026-07-30 04:07Z) Updated `README.md`, `docs/architecture.md`, and `docs/development.md`; completed the full Go vet/test/race and client test/type/build matrix, map and asset checks, and this retrospective.
 
 
 ## Surprises & Discoveries
@@ -73,6 +73,9 @@ The feature also introduces reusable content-registry support for inventory-gate
 
 - Observation: the transport suite uses local `httptest` listeners and cannot run inside the restricted filesystem/network sandbox.
   Evidence: the first focused transport run panicked with `listen tcp6 [::1]:0: bind: operation not permitted`; rerunning the same package outside the sandbox passed.
+
+- Observation: the existing generic persistence schema and loader preserve the new acquisition flow without SQL changes, including replacement of authored inventory instance identity with a database row ID.
+  Evidence: `TestDualWieldingAcquisitionSurvivesTwoSaveAndReloadCheckpoints` reloads the earned coin as instance `database-row-dual_coin`, consumes it through hidden acceptance, then reloads both completed quests, 50 total reward XP, learned Dual Wielding, and no coin.
 
 
 ## Decision Log
@@ -164,7 +167,13 @@ The feature also introduces reusable content-registry support for inventory-gate
 
 ## Outcomes & Retrospective
 
-Implementation has not started. At completion, summarize the observed normal quest, coin reward, hidden refusal, hidden reveal, atomic coin consumption, Dual Wielding learning, replay behavior, and save/reload result. Record exact automated test totals and any manual environment limitation. Compare the outcome to the Purpose section, and state whether the dedicated-one-quest-group restriction remained sufficient or exposed a need for a later mixed hidden/visible group design.
+ExecPlan 18 is implemented. Brother's Errand is visible at the isolated-hut NPC, progresses through Crys and return, and atomically awards 25 XP plus one canonical Dual Coin. The instructor returns only its inert refusal before eligibility, reveals the full offer while the coin is present, leaves the coin untouched when the offer is merely viewed, and rechecks and consumes exactly one coin only when new acceptance commits. The lesson then progresses through the Melee Weapons Instructor and return, awards another 25 XP, and learns canonical level-1 Dual Wielding.
+
+Presentation and mutation boundaries use the same inventory-only quantity rule, while the authoritative acceptance transaction independently prevents a constructed-request bypass. Acceptance and completion replays produced no duplicate progress, item consumption, item grant, XP, or skill learning. Completion reward projection names the item without exposing inventory stack identity, and the Character Quest tab advertises `Reward: 25 XP, 1 Dual Coin`.
+
+The stateful mocked Supabase test saved and reloaded the intermediate earned-coin state, continued from a database-style inventory instance ID, saved again, and reloaded the final consumed-coin state with both quests complete, 50 total reward XP, and Dual Wielding learned. No migration was needed. The final automated matrix returned successful results for all 12 Go package targets under ordinary and race-enabled runs (the command target has no tests), Go vet, 36 client test files and 140 client tests, TypeScript checking, and the production build. The only build notice is the pre-existing large-chunk advisory, now reporting an approximately 700.88 kB main minified JavaScript chunk.
+
+An authenticated browser walkthrough was not performed because this implementation session had no disposable Supabase credentials or character; deterministic world, interaction, transport, client, and stateful persistence tests cover the specified behavior without altering remote data. The dedicated one-quest-group restriction was sufficient and kept hidden detail pages out of the ineligible payload. Mixed visible/hidden multi-lesson groups still require a later safe pruning and navigation-remapping design.
 
 
 ## Context and Orientation
@@ -803,6 +812,36 @@ Milestones 1–3 implementation evidence on 2026-07-30:
     $ shasum -a 256 client/public/assets/items/dual_coin.png
     0f4d47dc2ce142dd086f9647cebaf2de579583d31be2968927b84ff2d857234b  client/public/assets/items/dual_coin.png
 
+Final verification on 2026-07-30:
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go vet ./...
+    <no diagnostics>
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test ./...
+    12 package targets succeeded; cmd/game-server has no test files
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test -race ./...
+    12 package targets succeeded with no reported race; cmd/game-server has no test files
+
+    $ cd client && npm test
+    Test Files  36 passed (36)
+    Tests       140 passed (140)
+
+    $ cd client && npx tsc --noEmit
+    <no TypeScript diagnostics>
+
+    $ cd client && npm run build
+    ✓ 827 modules transformed.
+    ✓ built in 3.03s
+
+    $ cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
+    <no output; map copies remain byte-identical>
+
+    $ shasum -a 256 client/public/assets/items/dual_coin.png
+    0f4d47dc2ce142dd086f9647cebaf2de579583d31be2968927b84ff2d857234b  client/public/assets/items/dual_coin.png
+
+The build retained the existing non-failing large-chunk advisory. Both tracked item assets had empty working-tree and staged diffs. The authenticated manual walkthrough was not run because no disposable credentials or character were available.
+
 
 ## Interfaces and Dependencies
 
@@ -944,3 +983,5 @@ Do not add a second quest journal, client-owned eligibility calculation, local i
 Revision note (2026-07-30 / Codex): Initial ExecPlan created after repository analysis and user discussion. It fixes the deliberately simple content, secure reveal and consumption semantics, completion item reward model, exact placements, provisional visuals, validation matrix, and deferred content-quality boundaries so implementation can proceed without unresolved design choices.
 
 Revision note (2026-07-30 / Codex): Updated after external review and repository-state verification. The revision replaces stale untracked-asset instructions with the committed baseline, adds total and unique gated quest-to-set-to-group invariants plus inert unavailable-dialogue validation, defines completion rewards as instance-free deltas with a mandatory canonical registry, and upgrades persistence acceptance from projection inspection to two mocked save-and-reload checkpoints.
+
+Revision note (2026-07-30 / Codex): Implemented all four milestones. The completed plan now records the secure reveal/accept transaction, atomic completion item rewards, canonical production content and placements, client projection, end-to-end and transport proof, two stateful persistence checkpoints, documentation updates, full verification totals, unchanged asset/map evidence, and the unavailable authenticated-browser limitation.

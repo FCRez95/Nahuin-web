@@ -413,6 +413,126 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 	}
 }
 
+func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(t *testing.T) {
+	t.Run("coin removed after offer", func(t *testing.T) {
+		server := newTestServer(t)
+		server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructor] = &world.RuntimeNPC{
+			NPCID:      content.NPCIDRookGuardDualWieldingInstructor,
+			ZoneID:     world.ZoneRookGuard2,
+			Position:   world.Position{X: 1, Y: 1},
+			BodyRadius: .35,
+		}
+		player := validTransportPlayer(
+			"player",
+			world.ZoneRookGuard2,
+			world.Position{X: 1, Y: 1},
+		)
+		player.Inventory = []character.InventoryItem{{
+			InstanceID: "persisted-coin-row",
+			ItemID:     content.ItemIDDualCoin,
+			Quantity:   1,
+		}}
+		server.CharacterLoader = questTestLoader{
+			players: map[string]*world.RuntimePlayer{"player": player},
+		}
+		httpServer := httptest.NewServer(serverHandler(server))
+		defer httpServer.Close()
+		conn := dialAndEnter(t, httpServer.URL, "player")
+		defer conn.CloseNow()
+
+		sendNPCInteraction(
+			t,
+			conn,
+			"offer",
+			content.NPCIDRookGuardDualWieldingInstructor,
+		)
+		var interaction protocol.NPCInteractionStartedMessage
+		readJSON(t, conn, &interaction)
+		if dialogue := interaction.Payload.Interaction.Dialogue; dialogue == nil ||
+			dialogue.DialogueID != content.DialogueIDRookGuardDualWieldingOffer {
+			t.Fatalf("eligible talk did not reveal hidden offer: %+v", interaction)
+		}
+		server.State.Lock()
+		server.State.Players["player"].Inventory = nil
+		server.State.Unlock()
+
+		sendQuestRequest(t, conn, map[string]any{
+			"requestId": "accept-after-removal",
+			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
+			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+		})
+		var failed protocol.QuestAcceptFailedMessage
+		readJSON(t, conn, &failed)
+		if failed.Payload.Reason != "quest_unavailable" {
+			t.Fatalf("removed coin did not reject acceptance: %+v", failed)
+		}
+		after, _ := server.State.PlayerCopy("player")
+		if len(after.Quests) != 0 || len(after.Inventory) != 0 {
+			t.Fatalf("rejected hidden acceptance mutated state: %+v", after)
+		}
+	})
+
+	t.Run("direct eligible request and replay", func(t *testing.T) {
+		server := newTestServer(t)
+		server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructor] = &world.RuntimeNPC{
+			NPCID:      content.NPCIDRookGuardDualWieldingInstructor,
+			ZoneID:     world.ZoneRookGuard2,
+			Position:   world.Position{X: 1, Y: 1},
+			BodyRadius: .35,
+		}
+		player := validTransportPlayer(
+			"player",
+			world.ZoneRookGuard2,
+			world.Position{X: 1, Y: 1},
+		)
+		player.Inventory = []character.InventoryItem{{
+			InstanceID: "persisted-coin-row",
+			ItemID:     content.ItemIDDualCoin,
+			Quantity:   1,
+		}}
+		server.CharacterLoader = questTestLoader{
+			players: map[string]*world.RuntimePlayer{"player": player},
+		}
+		httpServer := httptest.NewServer(serverHandler(server))
+		defer httpServer.Close()
+		conn := dialAndEnter(t, httpServer.URL, "player")
+		defer conn.CloseNow()
+
+		sendQuestRequest(t, conn, map[string]any{
+			"requestId": "direct-accept",
+			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
+			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+		})
+		readCharacterRefresh(t, conn)
+		var accepted protocol.QuestAcceptedMessage
+		readJSON(t, conn, &accepted)
+		if !accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil ||
+			len(accepted.Payload.GrantedItems) != 0 {
+			t.Fatalf("direct eligible acceptance failed: %+v", accepted)
+		}
+		after, _ := server.State.PlayerCopy("player")
+		if len(after.Inventory) != 0 || len(after.Quests) != 1 ||
+			after.Quests[0].QuestID != content.QuestIDRookGuardDualWieldingInitiation {
+			t.Fatalf("direct acceptance effects are wrong: %+v", after)
+		}
+
+		sendQuestRequest(t, conn, map[string]any{
+			"requestId": "direct-replay",
+			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
+			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+		})
+		readJSON(t, conn, &accepted)
+		if accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil ||
+			len(accepted.Payload.GrantedItems) != 0 {
+			t.Fatalf("hidden acceptance replay duplicated effects: %+v", accepted)
+		}
+		afterReplay, _ := server.State.PlayerCopy("player")
+		if len(afterReplay.Inventory) != 0 || len(afterReplay.Quests) != 1 {
+			t.Fatalf("hidden acceptance replay changed state: %+v", afterReplay)
+		}
+	})
+}
+
 func serverHandler(server *Server) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", server.WebsocketHandler)

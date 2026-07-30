@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/magic"
+	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 )
 
@@ -326,6 +329,153 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 	}
 }
 
+func TestDualWieldingAcquisitionSurvivesTwoSaveAndReloadCheckpoints(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newStatefulRuntimePersistenceServer(t)
+	defer server.Close()
+	saver := NewSupabaseRuntimeCharacterSaver(server.URL, "service-secret", registry.Items())
+	loader := NewSupabaseCharacterStore(server.URL, "anon-key")
+	lineageID := "11111111-2222-4333-8444-555555555555"
+	now := time.UnixMilli(1_700_000_000_000)
+
+	firstState := world.NewState()
+	player := &world.RuntimePlayer{
+		PlayerID:       "character-1",
+		Name:           "Quest Tester",
+		ZoneID:         world.ZoneRookGuard2,
+		Position:       world.Position{X: 2, Y: 47},
+		CurrentHP:      100,
+		CurrentMana:    100,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: character.ExperienceToNextCharacterLevel(1)},
+		Stats:          character.NewBasePlayerStats(),
+	}
+	if err := firstState.InitializePlayerPersistence(player, 0); err != nil {
+		t.Fatal(err)
+	}
+	firstState.AddOrUpdatePlayer(player)
+	brotherQuest, _ := registry.Quests().Get(content.QuestIDRookGuardBrothersErrand)
+	if _, err := firstState.AcceptPlayerQuest(player.PlayerID, registry, brotherQuest, now); err != nil {
+		t.Fatal(err)
+	}
+	applyPersistenceQuestNPCFact(t, firstState, registry, player.PlayerID, content.NPCIDRookGuardCrys)
+	applyPersistenceQuestNPCFact(t, firstState, registry, player.PlayerID, content.NPCIDRookGuardDualWieldingInstructorBrother)
+	if _, err := firstState.CompletePlayerQuest(
+		player.PlayerID,
+		registry,
+		brotherQuest.QuestID,
+		now.Add(time.Hour),
+	); err != nil {
+		t.Fatal(err)
+	}
+	intermediateSnapshot, ok := firstState.PlayerPersistenceSnapshot(player.PlayerID)
+	if !ok {
+		t.Fatal("missing intermediate persistence snapshot")
+	}
+	firstSave, err := saver.SaveRuntimeSnapshot(context.Background(), SaveRuntimeSnapshotRequest{
+		Snapshot:                  intermediateSnapshot,
+		ExpectedPersistedRevision: 0,
+		LineageID:                 lineageID,
+	})
+	if err != nil || !firstSave.Applied || !firstSave.Covered ||
+		firstSave.PersistedRevision != intermediateSnapshot.Revision {
+		t.Fatalf("intermediate save failed: %+v err=%v", firstSave, err)
+	}
+
+	intermediate, err := loader.LoadRuntimePlayerWithRevision(
+		context.Background(),
+		player.PlayerID,
+		"test-token",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world.ValidateRuntimePlayerSnapshot(registry, intermediate.Player); err != nil {
+		t.Fatalf("intermediate reload is invalid: %v", err)
+	}
+	if intermediate.PersistenceRevision != intermediateSnapshot.Revision ||
+		len(intermediate.Player.Inventory) != 1 ||
+		intermediate.Player.Inventory[0].InstanceID != "database-row-dual_coin" ||
+		intermediate.Player.Inventory[0].ItemID != content.ItemIDDualCoin ||
+		intermediate.Player.Inventory[0].Quantity != 1 ||
+		len(intermediate.Player.Quests) != 1 ||
+		intermediate.Player.Quests[0].QuestID != content.QuestIDRookGuardBrothersErrand ||
+		intermediate.Player.Quests[0].Status != character.QuestStatusCompleted ||
+		character.HasLearnedSkill(&intermediate.Player.Stats.Skills, content.SkillIDDualWielding) {
+		t.Fatalf("unexpected intermediate reload: %+v", intermediate)
+	}
+
+	secondState := world.NewState()
+	if err := secondState.InitializePlayerPersistence(
+		intermediate.Player,
+		intermediate.PersistenceRevision,
+	); err != nil {
+		t.Fatal(err)
+	}
+	secondState.AddOrUpdatePlayer(intermediate.Player)
+	dualWieldingQuest, _ := registry.Quests().Get(content.QuestIDRookGuardDualWieldingInitiation)
+	if _, err := secondState.AcceptPlayerQuest(
+		player.PlayerID,
+		registry,
+		dualWieldingQuest,
+		now.Add(2*time.Hour),
+	); err != nil {
+		t.Fatalf("accept persisted-coin lesson: %v", err)
+	}
+	afterAcceptance, _ := secondState.PlayerCopy(player.PlayerID)
+	if len(afterAcceptance.Inventory) != 0 {
+		t.Fatalf("persisted stack ID prevented coin consumption: %+v", afterAcceptance.Inventory)
+	}
+	applyPersistenceQuestNPCFact(t, secondState, registry, player.PlayerID, content.NPCIDRookGuardMeleeWeaponsInstructor)
+	applyPersistenceQuestNPCFact(t, secondState, registry, player.PlayerID, content.NPCIDRookGuardDualWieldingInstructor)
+	if _, err := secondState.CompletePlayerQuest(
+		player.PlayerID,
+		registry,
+		dualWieldingQuest.QuestID,
+		now.Add(3*time.Hour),
+	); err != nil {
+		t.Fatal(err)
+	}
+	finalSnapshot, ok := secondState.PlayerPersistenceSnapshot(player.PlayerID)
+	if !ok {
+		t.Fatal("missing final persistence snapshot")
+	}
+	secondSave, err := saver.SaveRuntimeSnapshot(context.Background(), SaveRuntimeSnapshotRequest{
+		Snapshot:                  finalSnapshot,
+		ExpectedPersistedRevision: intermediate.PersistenceRevision,
+		LineageID:                 lineageID,
+	})
+	if err != nil || !secondSave.Applied || !secondSave.Covered ||
+		secondSave.PersistedRevision != finalSnapshot.Revision {
+		t.Fatalf("final save failed: %+v err=%v", secondSave, err)
+	}
+
+	final, err := loader.LoadRuntimePlayerWithRevision(
+		context.Background(),
+		player.PlayerID,
+		"test-token",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world.ValidateRuntimePlayerSnapshot(registry, final.Player); err != nil {
+		t.Fatalf("final reload is invalid: %v", err)
+	}
+	if final.PersistenceRevision != finalSnapshot.Revision ||
+		len(final.Player.Inventory) != 0 ||
+		len(final.Player.Quests) != 2 ||
+		final.Player.Quests[0].Status != character.QuestStatusCompleted ||
+		final.Player.Quests[1].Status != character.QuestStatusCompleted ||
+		final.Player.CharacterLevel.CurrentExperience != 50 ||
+		!character.HasLearnedSkill(&final.Player.Stats.Skills, content.SkillIDDualWielding) ||
+		final.Player.Stats.Skills.DualWielding.Level != 1 ||
+		final.Player.Stats.Skills.DualWielding.CurrentExperience != 0 {
+		t.Fatalf("unexpected final reload: %+v", final)
+	}
+}
+
 func TestBuildSaveRuntimeCharacterStatePayloadRejectsMalformedRowsWithoutFiltering(t *testing.T) {
 	items := persistenceTestItems(t)
 	valid := &world.RuntimePlayer{
@@ -461,6 +611,172 @@ func TestBuildSaveRuntimeCharacterStatePayloadUsesSuppliedItemRegistry(t *testin
 	if _, err := buildSaveRuntimeCharacterStatePayload(defaultItems, player); err == nil {
 		t.Fatal("default registry accepted a custom-only item")
 	}
+}
+
+func applyPersistenceQuestNPCFact(
+	t *testing.T,
+	state *world.State,
+	registry *content.Registry,
+	playerID string,
+	npcID string,
+) {
+	t.Helper()
+	applications, err := state.ApplyPlayerQuestActionFacts(
+		playerID,
+		registry,
+		[]questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: npcID}},
+	)
+	if err != nil || len(applications) != 1 {
+		t.Fatalf("apply NPC quest fact %q: %+v err=%v", npcID, applications, err)
+	}
+}
+
+func newStatefulRuntimePersistenceServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	var stored saveRuntimeCharacterStatePayload
+	hasStored := false
+
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+
+		if r.Method == http.MethodPost &&
+			r.URL.Path == "/rest/v1/rpc/save_runtime_character_state" {
+			if r.Header.Get("Authorization") != "Bearer service-secret" {
+				t.Fatalf("unexpected save authorization: %q", r.Header.Get("Authorization"))
+			}
+			var payload saveRuntimeCharacterStatePayload
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatalf("decode stateful save: %v", err)
+			}
+			if hasStored && payload.ExpectedPersistedRevision != stored.PersistenceRevision {
+				t.Fatalf(
+					"save base revision = %d, want %d",
+					payload.ExpectedPersistedRevision,
+					stored.PersistenceRevision,
+				)
+			}
+			stored = payload
+			hasStored = true
+			_ = json.NewEncoder(w).Encode([]map[string]any{{
+				"persisted_revision": payload.PersistenceRevision,
+				"applied":            true,
+				"covered":            true,
+				"conflict_reason":    nil,
+			}})
+			return
+		}
+		if r.Method != http.MethodGet {
+			t.Fatalf("unexpected stateful persistence request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Fatalf("unexpected load authorization: %q", r.Header.Get("Authorization"))
+		}
+		if !hasStored {
+			t.Fatal("stateful persistence load happened before a save")
+		}
+
+		switch r.URL.Path {
+		case "/rest/v1/characters":
+			_ = json.NewEncoder(w).Encode([]characterRow{{
+				ID:                        stored.CharacterID,
+				Name:                      "Quest Tester",
+				ZoneID:                    stored.ZoneID,
+				PositionX:                 stored.PositionX,
+				PositionY:                 stored.PositionY,
+				Level:                     stored.Level,
+				CurrentExperience:         stored.CurrentExperience,
+				CurrentHP:                 stored.CurrentHP,
+				CurrentMana:               stored.CurrentMana,
+				Coins:                     stored.Coins,
+				MagicSpecializationPoints: stored.MagicSpecializationPoints,
+				RunningDistanceRemainder:  stored.RunningDistanceRemainder,
+				PersistenceRevision:       stored.PersistenceRevision,
+			}})
+		case "/rest/v1/character_skills":
+			rows := make([]characterSkillRow, len(stored.Skills))
+			for index, skill := range stored.Skills {
+				rows[index] = characterSkillRow{
+					SkillID: skill.SkillID, Level: skill.Level,
+					CurrentExperience: skill.CurrentExperience,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_equipment":
+			rows := make([]characterEquipmentRow, len(stored.Equipment))
+			for index, equipment := range stored.Equipment {
+				rows[index] = characterEquipmentRow{
+					Slot: equipment.Slot, ItemID: equipment.ItemID,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_inventory":
+			rows := make([]characterInventoryRow, len(stored.Inventory))
+			for index, item := range stored.Inventory {
+				rows[index] = characterInventoryRow{
+					ID: "database-row-" + item.ItemID, ItemID: item.ItemID,
+					Quantity: item.Quantity,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_elemental_marks":
+			rows := make([]characterElementalMarkRow, len(stored.ElementalMarks))
+			for index, mark := range stored.ElementalMarks {
+				rows[index] = characterElementalMarkRow{
+					ElementMarkID: mark.ElementMarkID, AcquiredAt: mark.AcquiredAt,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_magic_paths":
+			rows := make([]characterMagicPathRow, len(stored.MagicPaths))
+			for index, path := range stored.MagicPaths {
+				rows[index] = characterMagicPathRow{
+					ElementMarkID:        path.ElementMarkID,
+					SpecializationMarkID: path.SpecializationMarkID,
+					Depth:                path.Depth,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_learned_magic_marks":
+			rows := make([]characterLearnedMagicMarkRow, len(stored.LearnedMagicMarks))
+			for index, mark := range stored.LearnedMagicMarks {
+				rows[index] = characterLearnedMagicMarkRow{
+					MarkCategory: mark.MarkCategory, MarkID: mark.MarkID,
+					Unlocked: mark.Unlocked, Level: mark.Level,
+					CurrentProgress: mark.CurrentProgress, ProgressToNext: mark.ProgressToNext,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_quests":
+			rows := make([]characterQuestRow, len(stored.Quests))
+			for index, quest := range stored.Quests {
+				rows[index] = characterQuestRow{
+					QuestID: quest.QuestID, Status: quest.Status,
+					AcceptedAt: quest.AcceptedAt, CompletedAt: quest.CompletedAt,
+					RequirementCount: quest.RequirementCount,
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/rest/v1/character_quest_requirements":
+			rows := make([]characterQuestRequirementRow, 0)
+			for _, quest := range stored.Quests {
+				for _, requirement := range quest.Requirements {
+					rows = append(rows, characterQuestRequirementRow{
+						QuestID: quest.QuestID, RequirementID: requirement.RequirementID,
+						CurrentCount:  requirement.CurrentCount,
+						RequiredCount: requirement.RequiredCount,
+						SequenceIndex: requirement.SequenceIndex,
+						PartialCount:  requirement.PartialCount,
+					})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		default:
+			t.Fatalf("unexpected stateful persistence path: %s", r.URL.Path)
+		}
+	}))
 }
 
 func persistenceTestItems(t *testing.T) *content.ItemRegistry {

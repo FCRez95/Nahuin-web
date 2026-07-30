@@ -140,7 +140,7 @@ Expected route cleanup or navigation remains silent. Unexpected socket close/err
 
 ## Running Instructor, Healer, And Shop Keeper Walkthrough
 
-Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile trunk reaches Crys and three paired village rows. The west instructor huts and instructors remain fixed; the east huts and instructors are three tiles farther east, leaving eight complete walkable columns between each instructor-row pair. The northern pair moves inward equally, has two gap columns and south-facing doors, and places the Healer at `(28,41)` and Shop Keeper at `(35,41)`. A second empty hut shares the outer northwest walls. The fifteen slime slots are unchanged; the fifteen wolf slots form three dirt crosses in the southeast. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all seven combat lessons progress naturally alongside Running and provide loot that can be sold for coins.
+Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile trunk reaches Crys and three paired village rows. The west instructor huts and instructors remain fixed; the east huts and instructors are three tiles farther east, leaving eight complete walkable columns between each instructor-row pair. The Dual Wielding Instructor stands east of Crys at `(31,31)`. The northern pair moves inward equally, has two gap columns and south-facing doors, and places the Healer at `(28,41)` and Shop Keeper at `(35,41)`. The isolated northwest hut contains the Dual Wielding Instructor's Brother at `(2,47)`. The fifteen slime slots are unchanged; the fifteen wolf slots form three dirt crosses in the southeast. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all combat lessons progress naturally alongside Running and provide loot that can be sold for coins.
 
 1. Complete Stage 1 and enter Stage 2. The first movement packet is speed-validated from the server entry timestamp; rejected movement adds no quest distance or Running progress.
 2. Use the three-tile opening in the chamber's north wall, follow the two-tile road northeast to the village's northwest hut, and speak with the Essencial Skills Instructor at `(25,34)`. Inspect Running and use the explicit `Accept lesson` action. Running remains unlearned while the journal starts at Travel `0/200`, Return `0/1`.
@@ -148,7 +148,7 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 4. Travel completes before Return. Interact with the instructor to reach Return `1/1`, then complete the lesson. Completion awards 25 character XP and learns Running at level 1 with `0/50` skill XP. Repeating the command does not duplicate the reward or learning.
 5. After learning, each 100 accepted units awards 5 Running XP and retains excess distance. At 99 units Running is still `0/50`; crossing 100 produces `5/50` without a dedicated non-leveling progress message. An actual level crossing emits `skill_level_up` with `skillId: "running"` and the authoritative level.
 6. Use save-and-leave to make the complete state durable, then enter again from character selection and confirm Quest History, character XP, Running, partial quest distance, and Running remainder survive. Automated tests establish the exact saved-remainder continuation `25 + 74 = 99`, then `+1` awards 5 XP and resets the remainder to zero.
-7. On desktop and a narrow viewport, walk both eight-column instructor gaps, the northern two-column gap, both south-facing northern doors, the Shop Keeper's northeast hut, and the isolated empty northwest hut. Confirm predicted and authoritative collision agree at every wall and that the old `x=40`/`y=40` boundaries are open interior terrain where no hut wall replaces them.
+7. On desktop and a narrow viewport, walk both eight-column instructor gaps, the northern two-column gap, both south-facing northern doors, the Shop Keeper's northeast hut, and the isolated northwest hut around the instructor's brother. Confirm predicted and authoritative collision agree at every wall and that the old `x=40`/`y=40` boundaries are open interior terrain where no hut wall replaces them.
 8. Take positive monster damage while remaining alive, enter the Healer's northwest hut, stand within one tile of `(28,41)`, and speak with `Healer`. The offer reads `I am the village Healer. I can restore your health. Would you like to be healed?`
 9. Choose `No, thanks` once. The browser closes the conversation locally, sends no action command, and current HP does not change.
 10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, NPC ID, and `heal`; the server restores authoritative HP to its calculated maximum, sends the correlated result and complete self state directly, and publishes a state-free healing cue plus complete public player state to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
@@ -178,7 +178,21 @@ The 64 MiB default is a logical per-recipient obligation ceiling, not an exact h
 
 ## Dual Wielding Development Walkthrough
 
-Dual Wielding has no production acquisition quest yet. To exercise it locally, stop or sign out the target character so a live runtime snapshot cannot overwrite the edit. In the local Supabase SQL editor or local `psql`, replace the placeholder with a disposable development character UUID:
+Dual Wielding is acquired through normal Stage 2 gameplay. Training Sword is the only current weapon that explicitly supports both hands; every other current weapon remains main-hand-only.
+
+1. Use a fresh or disposable character without Dual Wielding and without a Dual Coin. Talk to the Dual Wielding Instructor immediately east of Crys at `(31,31)`. Confirm the conversation contains only `I have nothing to say to you.`, the hidden lesson is absent from Quests, and trying to equip Training Sword off hand still says to learn Dual Wielding.
+2. Enter the isolated northwest hut through `(2,45)` and talk to the Dual Wielding Instructor's Brother at `(2,47)`. Accept Brother's Errand, talk to Crys, return to the brother, and complete the quest. Confirm the character receives 25 XP and one ingredient named `Dual Coin` with description exactly `Mysterious coin`.
+3. Return to the Dual Wielding Instructor. Confirm the hidden `Dual Wielding Initiation` offer is now visible. Close it once and verify the coin remains, then reopen and accept. Acceptance consumes exactly one coin and creates the active lesson.
+4. Talk to the Melee Weapons Instructor, return to the Dual Wielding Instructor, and complete the lesson. Confirm another 25 character XP is awarded and Dual Wielding is learned at level 1 with zero current skill XP. Repeating acceptance or completion does not duplicate XP, coins, progress, or learning.
+5. Equip Training Sword off hand. Confirm a shield is displaced through normal inventory handling and the Character overview shows main/off attack, speed, range, and `Per-hand Damage: 30.5%`.
+6. Use Training Axe main hand and Training Sword off hand against a healthy monster. When both are due, confirm `attack_result` presents `main_hand` before `off_hand`; later ticks may contain only the hand whose independent interval is ready. Each damaging hand grants 5 Dual Wielding XP, and each already-learned native weapon skill grants 3 XP for its own hand. Dodge, block, and post-penalty zero damage grant none.
+7. Equip two Training Swords from a quantity-two stack and confirm both slots retain `training_sword` independently and both use Sword Fighting when learned. Then leave main hand empty with Training Sword off hand; confirm main attacks unarmed while the off-hand sword remains independent.
+8. Apply the existing Fire attack-speed buff and confirm both displayed intervals decrease. Use a low-HP monster separately to confirm a main-hand kill produces no off-hand result, duplicate character XP, kill fact, or loot.
+9. Save and leave, then re-enter. Confirm both quests remain completed, Dual Wielding and legal off-hand equipment persist, and the consumed coin does not return.
+
+### Emergency/Test Fixture
+
+For an isolated combat test that deliberately skips acquisition, stop or sign out the disposable character first so a live runtime snapshot cannot overwrite the edit. Then use the local Supabase SQL editor or local `psql`:
 
 ```sql
 insert into public.character_skills (
@@ -199,18 +213,7 @@ set
   current_experience = excluded.current_experience;
 ```
 
-Re-enter so the runtime snapshot loads the skill. Training Sword is the only current weapon that explicitly supports both hands; every other current weapon remains main-hand-only.
-
-1. Before granting the skill, select Off Hand and try to equip Training Sword. Confirm the client says to learn Dual Wielding and that inventory plus existing off-hand equipment remain unchanged.
-2. Grant the skill offline, re-enter, and equip Training Sword off hand. Confirm a shield is displaced through normal inventory handling and the Character overview shows main/off attack, speed, range, and `Per-hand Damage: 30.5%`.
-3. Use Training Axe main hand and Training Sword off hand against a healthy monster. When both are due, confirm `attack_result` presents `main_hand` before `off_hand`; later ticks may contain only the hand whose independent interval is ready.
-4. Compare skills around positive hits. Each damaging hand grants 5 Dual Wielding XP, and each already-learned native weapon skill grants 3 XP for its own hand. Dodge, block, and post-penalty zero damage grant none.
-5. Equip two Training Swords from a quantity-two stack and confirm both slots retain `training_sword` independently and both use Sword Fighting when learned.
-6. Leave main hand empty with Training Sword off hand. Confirm main attacks unarmed, the first damaging unarmed hit can learn Unarmed Combat and grants its normal 5 XP, and the off-hand sword remains independent.
-7. Apply the existing Fire attack-speed buff and confirm both displayed intervals decrease.
-8. Save and leave, then re-enter. Confirm the skill and legal off-hand equipment persist. Use a low-HP monster separately to confirm a main-hand kill produces no off-hand result, duplicate character XP, kill fact, or loot.
-
-This SQL grant is development-only. Do not add it to production UI or treat it as the future acquisition design. Two-handed weapons and distinct hand animations remain deferred.
+Re-enter so the runtime snapshot loads the skill. This grant is development-only and bypasses both quests and the coin gate; it is not the normal acquisition path. Two-handed weapons and distinct hand animations remain deferred.
 
 ## Useful Endpoints
 

@@ -312,12 +312,17 @@ func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) 
 		t.Fatalf("completion replay duplicated item reward: %+v err=%v", replay, err)
 	}
 
+	incompleteRegistry, err := content.NewRegistry(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name     string
 		registry *content.Registry
 		quantity int
 	}{
 		{name: "nil registry", registry: nil, quantity: 1},
+		{name: "incomplete registry", registry: incompleteRegistry, quantity: 1},
 		{name: "quantity ceiling", registry: registry, quantity: character.MaxInventoryItemQuantity},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -347,6 +352,128 @@ func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) 
 				t.Fatalf("failed item reward mutated player:\nbefore=%+v\nafter=%+v", before, after)
 			}
 		})
+	}
+}
+
+func TestDualWieldingAcquisitionFlowCompletesEndToEndWithoutReplayEffects(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	brotherQuest, _ := registry.Quests().Get(content.QuestIDRookGuardBrothersErrand)
+	dualWieldingQuest, _ := registry.Quests().Get(content.QuestIDRookGuardDualWieldingInitiation)
+	now := time.UnixMilli(1_700_000_000_000)
+	state := NewState()
+	state.AddOrUpdatePlayer(&RuntimePlayer{
+		PlayerID:       "player",
+		ZoneID:         ZoneRookGuard2,
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+	})
+
+	if result, err := state.AcceptPlayerQuest("player", registry, brotherQuest, now); err != nil ||
+		!result.NewlyAccepted {
+		t.Fatalf("accept Brother's Errand: result=%+v err=%v", result, err)
+	}
+	for _, npcID := range []string{
+		content.NPCIDRookGuardCrys,
+		content.NPCIDRookGuardDualWieldingInstructorBrother,
+	} {
+		applications, err := state.ApplyPlayerQuestActionFacts(
+			"player",
+			registry,
+			[]questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: npcID}},
+		)
+		if err != nil || len(applications) != 1 {
+			t.Fatalf("apply Brother's Errand interaction %q: %+v err=%v", npcID, applications, err)
+		}
+	}
+	brotherCompletion, err := state.CompletePlayerQuest(
+		"player",
+		registry,
+		brotherQuest.QuestID,
+		now.Add(time.Hour),
+	)
+	if err != nil || !brotherCompletion.NewlyCompleted ||
+		len(brotherCompletion.GrantedItems) != 1 ||
+		brotherCompletion.GrantedItems[0].ItemID != content.ItemIDDualCoin {
+		t.Fatalf("complete Brother's Errand: result=%+v err=%v", brotherCompletion, err)
+	}
+
+	acceptedLesson, err := state.AcceptPlayerQuest(
+		"player",
+		registry,
+		dualWieldingQuest,
+		now.Add(2*time.Hour),
+	)
+	if err != nil || !acceptedLesson.NewlyAccepted {
+		t.Fatalf("accept hidden lesson: result=%+v err=%v", acceptedLesson, err)
+	}
+	for _, npcID := range []string{
+		content.NPCIDRookGuardMeleeWeaponsInstructor,
+		content.NPCIDRookGuardDualWieldingInstructor,
+	} {
+		applications, err := state.ApplyPlayerQuestActionFacts(
+			"player",
+			registry,
+			[]questflow.ActionFact{{Type: questflow.ActionFactNPCInteraction, NPCID: npcID}},
+		)
+		if err != nil || len(applications) != 1 {
+			t.Fatalf("apply Dual Wielding interaction %q: %+v err=%v", npcID, applications, err)
+		}
+	}
+	lessonCompletion, err := state.CompletePlayerQuest(
+		"player",
+		registry,
+		dualWieldingQuest.QuestID,
+		now.Add(3*time.Hour),
+	)
+	if err != nil || !lessonCompletion.NewlyCompleted || !lessonCompletion.NewlyLearned ||
+		lessonCompletion.LearnedSkill == nil || lessonCompletion.LearnedSkill.Level != 1 {
+		t.Fatalf("complete hidden lesson: result=%+v err=%v", lessonCompletion, err)
+	}
+
+	player, _ := state.PlayerCopy("player")
+	if len(player.Quests) != 2 ||
+		player.Quests[0].Status != character.QuestStatusCompleted ||
+		player.Quests[1].Status != character.QuestStatusCompleted ||
+		player.CharacterLevel.CurrentExperience != 50 ||
+		len(player.Inventory) != 0 ||
+		!character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDDualWielding) ||
+		player.Stats.Skills.DualWielding.Level != 1 ||
+		player.Stats.Skills.DualWielding.CurrentExperience != 0 {
+		t.Fatalf("unexpected final acquisition state: %+v", player)
+	}
+
+	for _, quest := range []content.QuestDefinition{brotherQuest, dualWieldingQuest} {
+		acceptReplay, err := state.AcceptPlayerQuest(
+			"player",
+			registry,
+			quest,
+			now.Add(4*time.Hour),
+		)
+		if err != nil || acceptReplay.NewlyAccepted {
+			t.Fatalf("acceptance replay for %q: %+v err=%v", quest.QuestID, acceptReplay, err)
+		}
+		completionReplay, err := state.CompletePlayerQuest(
+			"player",
+			registry,
+			quest.QuestID,
+			now.Add(5*time.Hour),
+		)
+		if err != nil || completionReplay.NewlyCompleted ||
+			completionReplay.RewardExperience != 0 ||
+			completionReplay.GrantedItems == nil ||
+			len(completionReplay.GrantedItems) != 0 {
+			t.Fatalf("completion replay for %q: %+v err=%v", quest.QuestID, completionReplay, err)
+		}
+	}
+	afterReplay, _ := state.PlayerCopy("player")
+	if afterReplay.CharacterLevel.CurrentExperience != 50 ||
+		len(afterReplay.Inventory) != 0 ||
+		len(afterReplay.Quests) != 2 ||
+		afterReplay.Stats.Skills.DualWielding.Level != 1 {
+		t.Fatalf("replay changed final acquisition state: %+v", afterReplay)
 	}
 }
 
