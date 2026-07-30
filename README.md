@@ -36,6 +36,7 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
 - **Content:** JSON tile maps plus Go content registries for monsters, items, loot, stats, and magic behavior.
+- **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool; its first slice is a read-only browser for the current maps.
 
 ## Architecture Summary
 
@@ -127,6 +128,16 @@ Then open `http://localhost:5173`.
 
 The Vite dev server proxies `/ws`, `/dev`, and `/healthz` to `http://localhost:8080` by default. Override that with `NAHUIN_SERVER_URL` when needed.
 
+The standalone World Builder does not require the client, server, or Supabase:
+
+```sh
+cd world-builder
+pnpm install
+pnpm run dev
+```
+
+Open `http://localhost:5174`, then choose one of the three owned map snapshots.
+
 For Supabase-backed gameplay, set these in `client/.env.local` and in the server environment:
 
 ```sh
@@ -163,6 +174,7 @@ The repository has Vitest browser-unit tests and a deterministic 100-viewer inte
 
 - `client/` - TypeScript/Pixi browser client, auth screens, character screens, game rendering, input, UI, networking.
 - `server/` - Go authoritative game server, transport, world state, combat, magic, content, persistence adapters.
+- `world-builder/` - Independent TypeScript/Pixi offline world-authoring application.
 - `supabase/migrations/` - Postgres schema, RLS policies, character/magic persistence RPCs.
 - `docs/magic-system.md` - Broader magic-system design notes.
 - `docs/architecture.md` - Current runtime architecture and state synchronization.
