@@ -11,7 +11,7 @@ import (
 	"nahuin/server/internal/world"
 )
 
-const monsterMovementTick = 100 * time.Millisecond
+const monsterMovementTick = 150 * time.Millisecond
 
 func (s *Server) StartGameLoop(ctx context.Context) {
 	ticker := time.NewTicker(monsterMovementTick)
