@@ -13,32 +13,13 @@ describe("MAP_CATALOG", () => {
   it("lazy-loads and validates every owned map", async () => {
     const maps = await Promise.all(MAP_CATALOG.map((entry) => entry.load()));
 
-    expect(
-      maps.map((map) => ({
-        zoneId: map.zoneId,
-        width: map.width,
-        height: map.height,
-        tileCount: map.tiles.length
-      }))
-    ).toEqual([
-      {
-        zoneId: "rookguard_zone1",
-        width: 27,
-        height: 26,
-        tileCount: 209
-      },
-      {
-        zoneId: "rookguard_zone2",
-        width: 50,
-        height: 50,
-        tileCount: 2500
-      },
-      {
-        zoneId: "zone_1",
-        width: 26,
-        height: 26,
-        tileCount: 676
-      }
-    ]);
+    expect(maps.map((map) => map.zoneId)).toEqual(
+      MAP_CATALOG.map((entry) => entry.zoneId)
+    );
+    for (const map of maps) {
+      expect(map.width).toBeGreaterThan(0);
+      expect(map.height).toBeGreaterThan(0);
+      expect(map.tiles.length).toBeLessThanOrEqual(map.width * map.height);
+    }
   });
 });

@@ -13,9 +13,10 @@ flowchart TD
   Client -->|"Supabase Auth\ncharacter CRUD under RLS"| Supabase["Supabase"]
   Server -->|"token + RLS\nload and authorize"| Supabase
   Server -->|"service role\nfull save-and-leave snapshot"| Supabase
-  Server --> Maps["JSON gameplay maps"]
+  Server --> Bundle["Installed World Bundle"]
+  Server -->|"GET /world-bundle"| Client
   Server --> Content["Go content registries"]
-  Client --> Assets["sprites, terrain, map JSON"]
+  Client --> Assets["sprites and terrain textures"]
 ```
 
 The browser owns presentation and input. The Go process owns live game rules. Supabase owns durable account and character data.
@@ -29,6 +30,9 @@ The client lives under `client/src`.
 Responsibilities:
 
 - Render the Pixi.js scene, terrain, players, monsters, loot, floating text, UI, and mobile controls.
+- Fetch and independently validate the public World Bundle once before opening
+  the WebSocket, then resolve every snapshot zone from its in-memory map
+  registry.
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
 - Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `perform_item_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `create_spell`, and `spell_cast`.
@@ -47,6 +51,9 @@ Responsibilities:
 
 - Accept WebSocket connections on `/ws`.
 - Accept exactly one `enter_world` attempt per connection and bind a successful connection to one character.
+- Load and validate the installed World Bundle before listening, serve its
+  exact bytes at `/world-bundle`, and require its revision on normal
+  object-form entry.
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
@@ -340,7 +347,7 @@ Dual Wielding has a production acquisition path. Brother's Errand awards one `du
 
 ## Zones And Visibility
 
-The server loads multiple gameplay maps:
+The server loads one startup-only map World Bundle containing exactly:
 
 - `zone_1`
 - `rookguard_zone1`
@@ -348,7 +355,21 @@ The server loads multiple gameplay maps:
 
 Player visibility is classified explicitly and fails closed. `rookguard_zone1` is private/offline and hides other players and other-player collision. `rookguard_zone2` and `zone_1` are online and use camera-centered spatial interest for public players, monsters, loot, and presentation. An unknown zone does not silently become multiplayer-visible. Private-zone clients keep the complete existing monster, combat, and loot route after activation rather than acquiring connection interest state.
 
-`rookguard_zone2` is a complete open `50×50` online map. Its southwest Crystal chamber and Stage 2 start connect through the unchanged two-tile trunk to a village containing Crys, five instructors, the Dual Wielding Instructor's Brother, the Healer, and the Shop Keeper. The Dual Wielding Instructor stands immediately east of Crys at `(31,31)`. The two instructor rows have eight complete walkable columns between west and east hut walls. A third inward-shifted pair has two walkable gap columns and south-facing doors; the Healer occupies its northwest hut at `(28,41)` and the Shop Keeper occupies its northeast hut at `(35,41)`. The isolated northwest hut contains the brother at `(2,47)`. The unchanged slime crosses remain west/north of the village, while the wolf crosses occupy the furthest legal southeast formation one full walkable tile inside the boundary. Only the outer boundary, Crystal chamber, six village huts, and isolated hut are blocked stone; every other walkable cell is connected to the start.
+The active `rookguard_zone2` map is `100×80`. Its southwest Crystal chamber
+and Stage 2 start connect to the authored village containing Crys, five
+instructors, the Dual Wielding Instructor's Brother, the Healer, and the Shop
+Keeper. Startup validates every hard-coded NPC, transition, and monster-lair
+placement against the installed map. Missing zones and sparse, absent cells
+fail closed rather than borrowing another zone's terrain.
+
+The active artifact is `server/data/world/nahuin-world.json` by default, with
+`NAHUIN_WORLD_BUNDLE_PATH` available for deployment-specific installation.
+The server recomputes its SHA-256 content identity before creating the HTTP
+listener. The client independently repeats the schema, map, ordering, and
+checksum checks, sends `worldRevision` in `enter_world`, and treats a mismatch
+as a terminal incompatibility that requires a fresh client from character
+selection. `zone_1` remains a compatibility/development zone inside the
+bundle; it is not a separate runtime file.
 
 ## Performance And Scaling Assumptions
 

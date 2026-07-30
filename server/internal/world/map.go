@@ -1,10 +1,22 @@
 package world
 
 import (
-	"encoding/json"
+	"fmt"
 	"math"
-	"os"
+	"regexp"
 )
+
+const maxSafeMapDimension = 9_007_199_254_740_991 / 64
+
+var gameplayMapZoneIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+var supportedTerrainTileIDs = map[string]struct{}{
+	"dirt":  {},
+	"grass": {},
+	"sand":  {},
+	"stone": {},
+	"water": {},
+}
 
 type GameplayMap struct {
 	ZoneID  string    `json:"zoneId"`
@@ -29,21 +41,68 @@ type Cell struct {
 	Y int
 }
 
-func LoadGameplayMap(path string) (*GameplayMap, error) {
-	bytes, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+func NewGameplayMap(input GameplayMap) (*GameplayMap, error) {
+	if !gameplayMapZoneIDPattern.MatchString(input.ZoneID) {
+		return nil, fmt.Errorf("gameplay map has malformed zone ID %q", input.ZoneID)
+	}
+	if input.Width <= 0 || input.Width > maxSafeMapDimension {
+		return nil, fmt.Errorf(
+			"gameplay map %q has invalid width %d",
+			input.ZoneID,
+			input.Width,
+		)
+	}
+	if input.Height <= 0 || input.Height > maxSafeMapDimension {
+		return nil, fmt.Errorf(
+			"gameplay map %q has invalid height %d",
+			input.ZoneID,
+			input.Height,
+		)
+	}
+	if input.OriginX != 0 || input.OriginY != 0 {
+		return nil, fmt.Errorf(
+			"gameplay map %q has unsupported origin (%d, %d)",
+			input.ZoneID,
+			input.OriginX,
+			input.OriginY,
+		)
 	}
 
-	var gameplayMap GameplayMap
-	if err := json.Unmarshal(bytes, &gameplayMap); err != nil {
-		return nil, err
-	}
-
-	gameplayMap.walkableByCell = map[Cell]bool{}
-
-	for _, tile := range gameplayMap.Tiles {
-		gameplayMap.walkableByCell[Cell{X: tile.X, Y: tile.Y}] = tile.Walkable
+	gameplayMap := input
+	gameplayMap.Tiles = append([]MapTile(nil), input.Tiles...)
+	gameplayMap.walkableByCell = make(map[Cell]bool, len(gameplayMap.Tiles))
+	for index, tile := range gameplayMap.Tiles {
+		if tile.X < 0 || tile.X >= gameplayMap.Width ||
+			tile.Y < 0 || tile.Y >= gameplayMap.Height {
+			return nil, fmt.Errorf(
+				"gameplay map %q tile %d coordinate (%d, %d) is outside %dx%d",
+				gameplayMap.ZoneID,
+				index,
+				tile.X,
+				tile.Y,
+				gameplayMap.Width,
+				gameplayMap.Height,
+			)
+		}
+		cell := Cell{X: tile.X, Y: tile.Y}
+		if _, duplicate := gameplayMap.walkableByCell[cell]; duplicate {
+			return nil, fmt.Errorf(
+				"gameplay map %q contains duplicate tile coordinate (%d, %d)",
+				gameplayMap.ZoneID,
+				tile.X,
+				tile.Y,
+			)
+		}
+		if _, supported := supportedTerrainTileIDs[tile.TileID]; !supported {
+			return nil, fmt.Errorf(
+				"gameplay map %q tile (%d, %d) has unsupported terrain %q",
+				gameplayMap.ZoneID,
+				tile.X,
+				tile.Y,
+				tile.TileID,
+			)
+		}
+		gameplayMap.walkableByCell[cell] = tile.Walkable
 	}
 
 	return &gameplayMap, nil
@@ -51,7 +110,7 @@ func LoadGameplayMap(path string) (*GameplayMap, error) {
 
 func (m *GameplayMap) IsWalkableCell(x int, y int) bool {
 	if m == nil {
-		return true
+		return false
 	}
 
 	walkable, exists := m.walkableByCell[Cell{X: x, Y: y}]
@@ -71,7 +130,7 @@ func PositionToCell(position Position) Cell {
 
 func (m *GameplayMap) IsWalkablePosition(position Position, radius float64) bool {
 	if m == nil {
-		return true
+		return false
 	}
 
 	points := []Position{

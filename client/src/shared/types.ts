@@ -767,7 +767,10 @@ export type MagicSpecializationPointSpendFailedMessage = {
 export type EnterWorldFailedMessage = {
   type: "enter_world_failed";
   payload: {
-    code?: "persistence_pending" | (string & {});
+    code?:
+      | "persistence_pending"
+      | "world_revision_mismatch"
+      | (string & {});
     reason: string;
   };
 };

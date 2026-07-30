@@ -9,10 +9,11 @@ This guide covers the current local development workflow for the Nahuin prototyp
 - pnpm
 - A Supabase project if you want the normal auth and character persistence flow
 
-The repo contains two independently runnable parts:
+The repo contains three independently runnable parts:
 
 - `server/` - Go game server
 - `client/` - Vite/Pixi browser client
+- `world-builder/` - Vite/Pixi repository-backed map authoring tool
 
 ## Environment Variables
 
@@ -26,6 +27,7 @@ SUPABASE_URL=...
 SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
 NAHUIN_VALIDATE_PLAYER_SPEED=true
+NAHUIN_WORLD_BUNDLE_PATH=data/world/nahuin-world.json
 ```
 
 Notes:
@@ -34,6 +36,9 @@ Notes:
 - URL, anonymous key, and service-role key must be configured together for authenticated persistent gameplay. No credentials selects development-only mode; a partial set fails startup.
 - `SUPABASE_SERVICE_ROLE_KEY` is server-only; never put it in `client/.env.local` or a `VITE_` variable.
 - `NAHUIN_VALIDATE_PLAYER_SPEED` defaults to true.
+- `NAHUIN_WORLD_BUNDLE_PATH` overrides the startup-only World Bundle path. It
+  defaults to `data/world/nahuin-world.json`, relative to the server working
+  directory.
 - The server also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as fallback names for local convenience.
 - Persistence defaults are a 30-second autosave interval, four concurrent saves, a five-second attempt timeout, four total attempts, a 25-second save-and-leave deadline, and 4096 tracked players. Override them with the `NAHUIN_PERSISTENCE_*` variables defined in `server/internal/persistence/runtime_config.go`.
 - WebSocket delivery defaults to 256 logical obligations and 2 MiB per connection, a 1 MiB maximum frame, a two-second protected maximum age, and a two-second write timeout. The semantic defaults are 16 ordered-reserve entries, ordered-reserve bytes equal to the final maximum frame size, 64 ephemeral entries/256 KiB, a 750 ms presentation TTL, at most 64 monster candidates per aggregate, scheduler weights 2:2:1, and process-wide limits of 8,192 logical entries/64 MiB.
@@ -55,7 +60,8 @@ The Vite proxy target can be overridden:
 NAHUIN_SERVER_URL=http://localhost:8080
 ```
 
-By default, the client proxies `/ws`, `/dev`, and `/healthz` to `http://localhost:8080`.
+By default, the client proxies `/ws`, `/world-bundle`, `/dev`, and `/healthz`
+to `http://localhost:8080`.
 
 ## Install Dependencies
 
@@ -75,7 +81,8 @@ go test ./...
 
 ## Run Locally
 
-Start the server from the `server` directory. This matters because the current entrypoint loads maps from relative paths like `data/maps/zone_1.json`.
+Start the server from the `server` directory. This matters because the default
+active World Bundle path is relative:
 
 ```sh
 cd server
@@ -94,6 +101,27 @@ Open:
 ```text
 http://localhost:5173
 ```
+
+The server validates `data/world/nahuin-world.json` before it creates its HTTP
+listener. The browser fetches that same validated artifact once before opening
+its WebSocket and includes the revision in normal `enter_world`. A missing,
+corrupt, or incompatible bundle prevents server startup; a browser/server
+revision mismatch returns the player to character selection without automatic
+reconnect.
+
+## Publish World Builder map changes
+
+The editable maps live only under `world-builder/src/maps/data/`. Runtime
+publication is intentionally manual and startup-only:
+
+1. Run the World Builder and choose **Save all changes**.
+2. Choose **Export world bundle**.
+3. Replace `server/data/world/nahuin-world.json` with the exported file.
+4. Restart the game server.
+
+The short workflow is: **Save authoring maps → Export → replace active server
+bundle → restart server**. Do not recreate client or server per-zone map
+files; they are no longer runtime inputs.
 
 ## Supabase Setup
 
@@ -220,6 +248,8 @@ Re-enter so the runtime snapshot loads the skill. This grant is development-only
 Server:
 
 - `GET /healthz` - returns `{"status":"ok"}`.
+- `GET /world-bundle` - publicly returns the exact startup-validated map-only
+  artifact with `Cache-Control: no-store` and a revision ETag.
 - `GET /dev/player` - creates/adds a development player in memory and returns its summary.
 - `GET /dev/player/character-summary?playerId=...` - returns the in-memory runtime character summary only when `Authorization: Bearer <current Supabase access token>` owns `playerId`. Authorization happens before the live-player lookup, so unauthorized responses do not reveal whether a player is online.
 - `GET /debug/delivery-metrics` - returns fixed-cardinality aggregate socket, logical obligation, class, replacement, batching, expiry/reclaim, scheduling, global-pressure, world-cell, interest-transition, sequencer, presentation, and estimated avoided-fan-out counters. It contains no player, connection, entity, zone, map, key, route, payload, or close-reason value.
@@ -281,7 +311,10 @@ The committed frontend tests cover one-shot connection termination, destroy-befo
 ### Map Load Fails On Server Start
 
 - Run `go run ./cmd/game-server` from inside `server/`.
-- The current map paths are relative to the server working directory.
+- Confirm `data/world/nahuin-world.json` exists, or set
+  `NAHUIN_WORLD_BUNDLE_PATH` to an exported bundle.
+- Check the startup error for schema, checksum, revision, zone membership,
+  canonical ordering, or placement incompatibility.
 
 ### Character Does Not Persist
 
@@ -303,6 +336,9 @@ The committed frontend tests cover one-shot connection termination, destroy-befo
 - `client/src/characters/` - character CRUD and selection.
 - `server/internal/transport/` - HTTP, WebSocket, game loop, message handlers.
 - `server/internal/world/` - runtime world state, movement validation, maps, zones, loot.
+- `server/internal/worldbundle/` - strict World Bundle parsing, checksum
+  validation, and indexed map construction.
+- `server/data/world/nahuin-world.json` - the installed runtime artifact.
 - `server/internal/combat/` - attacks, spells in combat, status effects, magic progression rewards.
 - `server/internal/magic/` - spell graph, validation, prepared spell building.
 - `server/internal/persistence/` - Supabase character load/save adapter.

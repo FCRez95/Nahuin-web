@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/transport"
 	"nahuin/server/internal/world"
+	"nahuin/server/internal/worldbundle"
 )
 
 const processShutdownTimeout = 30 * time.Second
@@ -55,34 +57,25 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load persistence configuration: %v", err)
 	}
+	activeWorld, err := worldbundle.LoadFile(worldbundle.ConfiguredPath())
+	if err != nil {
+		log.Fatalf("failed to load active World Bundle: %v", err)
+	}
+	log.Printf(
+		"active World Bundle loaded: revision=%s maps=%d",
+		activeWorld.Revision,
+		activeWorld.MapCount(),
+	)
 
 	registry, err := content.NewDefaultRegistry()
 	if err != nil {
 		log.Fatalf("failed to construct content registry: %v", err)
 	}
 
-	state := world.NewState()
-
-	gameplayMap, err := world.LoadGameplayMap("data/maps/zone_1.json")
+	state, err := installWorldBundle(activeWorld)
 	if err != nil {
-		log.Fatalf("failed to load gameplay map: %v", err)
+		log.Fatalf("failed to install World Bundle: %v", err)
 	}
-
-	rookGuardMap, err := world.LoadGameplayMap("data/maps/rookguard_zone1.json")
-	if err != nil {
-		log.Fatalf("failed to load rookguard gameplay map: %v", err)
-	}
-
-	rookGuardStageTwoMap, err := world.LoadGameplayMap("data/maps/rookguard_zone2.json")
-	if err != nil {
-		log.Fatalf("failed to load rookguard stage 2 gameplay map: %v", err)
-	}
-
-	state.SetGameplayMaps(map[string]*world.GameplayMap{
-		gameplayMap.ZoneID:          gameplayMap,
-		rookGuardMap.ZoneID:         rookGuardMap,
-		rookGuardStageTwoMap.ZoneID: rookGuardStageTwoMap,
-	})
 
 	server, err := transport.NewServerWithDeliveryConfig(
 		state,
@@ -92,6 +85,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to construct transport server: %v", err)
 	}
+	server.WorldRevision = activeWorld.Revision
 
 	if err := state.InitializeMonsterLairs(
 		world.DefaultRookGuardMonsterLairs(),
@@ -134,6 +128,13 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", server.HealthzHandler)
+	mux.HandleFunc(
+		"/world-bundle",
+		transport.WorldBundleHandler(
+			activeWorld.ArtifactJSON(),
+			activeWorld.Revision,
+		),
+	)
 	mux.HandleFunc("/debug/delivery-metrics", server.DeliveryMetricsHandler)
 	mux.HandleFunc("/debug/persistence-metrics", server.PersistenceMetricsHandler)
 	mux.HandleFunc("/ws", server.WebsocketHandler)
@@ -230,4 +231,15 @@ func main() {
 	if unexpectedServeErr != nil {
 		log.Fatalf("HTTP server stopped unexpectedly: %v", unexpectedServeErr)
 	}
+}
+
+func installWorldBundle(activeWorld *worldbundle.LoadedBundle) (*world.State, error) {
+	if activeWorld == nil {
+		return nil, errors.New("active World Bundle is missing")
+	}
+	state := world.NewState()
+	if err := state.SetGameplayMaps(activeWorld.GameplayMaps()); err != nil {
+		return nil, fmt.Errorf("install gameplay maps: %w", err)
+	}
+	return state, nil
 }

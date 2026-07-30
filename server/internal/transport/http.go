@@ -10,6 +10,28 @@ import (
 	"nahuin/server/internal/world"
 )
 
+func WorldBundleHandler(
+	artifactJSON []byte,
+	revision string,
+) http.HandlerFunc {
+	artifact := append([]byte(nil), artifactJSON...)
+	etag := `"` + revision + `"`
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("ETag", etag)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(artifact)
+	}
+}
+
 func (s *Server) HealthzHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

@@ -37,7 +37,7 @@ import {
   stageToWorld,
   type WalkabilityIndex
 } from "../map/coordinates";
-import { loadMap, mapPathForZone } from "../map/loadMap";
+import type { WorldBundleRegistry } from "../map/WorldBundleRepository";
 import { renderMap } from "../map/renderMap";
 import { FloatingTextController } from "../effects/FloatingTextController";
 import { LootSceneController } from "../loot/LootSceneController";
@@ -84,12 +84,20 @@ export class GameScene {
   private tutorialTargetGraphic?: Graphics;
   private gatewayCrystalVisual?: Container;
   private removeResizeHandler?: () => void;
+  private worldBundle?: WorldBundleRegistry;
 
   async load(stage: HTMLElement) {
     const pixi = await createPixiGameApp(stage);
     this.pixi = pixi;
 
     this.assets = await loadGameAssets();
+  }
+
+  installWorldBundle(worldBundle: WorldBundleRegistry) {
+    if (this.worldBundle) {
+      throw new Error("GameScene World Bundle is already installed.");
+    }
+    this.worldBundle = worldBundle;
   }
 
   destroy() {
@@ -106,6 +114,7 @@ export class GameScene {
     this.pixi?.destroy();
     this.pixi = undefined;
     this.assets = undefined;
+    this.worldBundle = undefined;
     this.map = undefined;
     this.walkabilityIndex = undefined;
     this.camera = undefined;
@@ -552,6 +561,11 @@ export class GameScene {
   }
 
   private async loadSnapshotMap(zoneId: string) {
+    const worldBundle = this.worldBundle;
+    if (!worldBundle) {
+      throw new Error("GameScene has no active World Bundle.");
+    }
+    const map = worldBundle.mapForZone(zoneId);
     if (this.map?.zoneId === zoneId) {
       return;
     }
@@ -565,7 +579,6 @@ export class GameScene {
     this.npcController?.destroy();
     this.npcController = undefined;
     this.localMonsterIds.clear();
-    const map = await loadMap(mapPathForZone(zoneId));
 
     this.map = map;
     this.walkabilityIndex = createWalkabilityIndex(map);

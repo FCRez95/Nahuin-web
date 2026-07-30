@@ -204,7 +204,7 @@ func TestAcceptQuestValidatesShapeGiverZoneAndRangeBeforeMutation(t *testing.T) 
 			wantReason: "wrong_zone",
 		},
 		{
-			name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 12.01, Y: 6},
+			name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 12.01},
 			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal},
 			wantReason: "out_of_range",
 		},
@@ -249,8 +249,12 @@ func TestEnterWorldRejectsRegistryIncompatibleDurableSnapshot(t *testing.T) {
 	var welcome protocol.Message
 	readJSON(t, conn, &welcome)
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
-		Type:    "enter_world",
-		Payload: mustRaw(t, map[string]any{"characterId": "player", "accessToken": "token"}),
+		Type: "enter_world",
+		Payload: mustRaw(t, map[string]any{
+			"characterId":   "player",
+			"accessToken":   "token",
+			"worldRevision": testWorldRevision,
+		}),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -557,8 +561,12 @@ func dialAndEnter(t *testing.T, baseURL, id string) *websocket.Conn {
 	var welcome protocol.Message
 	readJSON(t, conn, &welcome)
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
-		Type:    "enter_world",
-		Payload: mustRaw(t, map[string]any{"characterId": id, "accessToken": "token"}),
+		Type: "enter_world",
+		Payload: mustRaw(t, map[string]any{
+			"characterId":   id,
+			"accessToken":   "token",
+			"worldRevision": testWorldRevision,
+		}),
 	}); err != nil {
 		t.Fatal(err)
 	}

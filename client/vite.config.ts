@@ -15,6 +15,10 @@ export default defineConfig({
         target,
         changeOrigin: true
       },
+      "/world-bundle": {
+        target,
+        changeOrigin: true
+      },
       "/ws": {
         target,
         ws: true,

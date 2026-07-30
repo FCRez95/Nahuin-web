@@ -37,7 +37,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/ws") || url.pathname.startsWith("/dev")) {
+  if (
+    url.pathname === "/world-bundle" ||
+    url.pathname.startsWith("/ws") ||
+    url.pathname.startsWith("/dev")
+  ) {
     return;
   }
 

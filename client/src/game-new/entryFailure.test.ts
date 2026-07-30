@@ -9,6 +9,12 @@ describe("entryFailurePresentation", () => {
     ).toEqual({ kind: "persistence_pending" });
   });
 
+  it("presents a World Bundle revision mismatch as world incompatibility", () => {
+    expect(
+      entryFailurePresentation(failure("world_revision_mismatch"))
+    ).toEqual({ kind: "world_incompatible" });
+  });
+
   it.each([undefined, "coordinator_sealed", "internal_failure"])(
     "keeps %s generic",
     (code) => {

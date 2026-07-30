@@ -35,7 +35,7 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Client:** TypeScript, Vite, Pixi.js, Supabase JS, browser WebSocket API, PWA assets.
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
-- **Content:** JSON tile maps plus Go content registries for monsters, items, loot, stats, and magic behavior.
+- **Content:** One deterministic World Bundle for runtime tile maps, plus Go content registries for monsters, items, loot, stats, and magic behavior.
 - **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool with repository-backed map editing and deterministic map-bundle export.
 
 ## Architecture Summary
@@ -65,7 +65,7 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Shared six-tile world-cell broad phases for authoritative simulation plus connection-owned online-zone interest with camera-centered 13-tile entry, 15-tile exit hysteresis, and 16-tile presentation routing.
 - Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
-- Tile-map loading on both client and server.
+- Startup-validated World Bundle loading shared by the authoritative server and browser, with revision-gated entry.
 - Server-side movement validation for walkability, collisions, living/dead state, and speed.
 - Client-side optimistic local movement with server correction messages.
 - Stable-slot monster lairs with ten-second respawn, plus wander, chase, return, status effects, and attacks.
@@ -109,7 +109,8 @@ Prerequisites:
 - Node.js and pnpm
 - Supabase project credentials if you want the normal auth/character flow
 
-Start the server from the `server` directory so map paths resolve correctly:
+Start the server from the `server` directory so the default active World
+Bundle path `data/world/nahuin-world.json` resolves correctly:
 
 ```sh
 cd server
@@ -126,7 +127,7 @@ pnpm run dev
 
 Then open `http://localhost:5173`.
 
-The Vite dev server proxies `/ws`, `/dev`, and `/healthz` to `http://localhost:8080` by default. Override that with `NAHUIN_SERVER_URL` when needed.
+The Vite dev server proxies `/ws`, `/world-bundle`, `/dev`, and `/healthz` to `http://localhost:8080` by default. Override that with `NAHUIN_SERVER_URL` when needed.
 
 The standalone World Builder does not require the client, server, or Supabase:
 
@@ -138,6 +139,10 @@ pnpm run dev
 
 Open `http://127.0.0.1:5174`, then choose one of the three saved World Builder
 maps. Save all changes before exporting a deterministic map-only World Bundle.
+To publish it locally, replace
+`server/data/world/nahuin-world.json` with the export and restart the server:
+**Save authoring maps → Export → replace active server bundle → restart
+server**.
 
 For Supabase-backed gameplay, set these in `client/.env.local` and in the server environment:
 
@@ -162,14 +167,25 @@ cd server
 go test ./...
 ```
 
-Client build:
+Client tests and build:
 
 ```sh
 cd client
+pnpm test
 pnpm run build
 ```
 
-The repository has Vitest browser-unit tests and a deterministic 100-viewer interest-routing fixture, but no end-to-end browser automation or production-representative load harness.
+World Builder tests and build:
+
+```sh
+cd world-builder
+pnpm test
+pnpm run build
+```
+
+The repository has Vitest browser-unit tests and a deterministic 100-viewer
+interest-routing fixture, but no credentialed end-to-end browser automation or
+production-representative load harness.
 
 ## Repository Map
 

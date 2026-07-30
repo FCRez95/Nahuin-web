@@ -200,8 +200,9 @@ func TestPersistencePendingReentryUsesFreshDisposableSessions(t *testing.T) {
 	if err := wsjson.Write(ctx, connectionB, protocol.Message{
 		Type: "enter_world",
 		Payload: mustRaw(t, protocol.EnterWorldPayload{
-			CharacterID: player.PlayerID,
-			AccessToken: "token",
+			CharacterID:   player.PlayerID,
+			AccessToken:   "token",
+			WorldRevision: testWorldRevision,
 		}),
 	}); err != nil {
 		t.Fatal(err)
@@ -428,8 +429,9 @@ func TestTerminalEntryFailureAfterAuthoritativeAddStopsPipelinedMutation(
 	if err := wsjson.Write(ctx, subjectConn, protocol.Message{
 		Type: "enter_world",
 		Payload: mustRaw(t, protocol.EnterWorldPayload{
-			CharacterID: subject.PlayerID,
-			AccessToken: "token",
+			CharacterID:   subject.PlayerID,
+			AccessToken:   "token",
+			WorldRevision: testWorldRevision,
 		}),
 	}); err != nil {
 		t.Fatal(err)
@@ -501,8 +503,9 @@ func dialAuthenticatedAndReadSnapshot(
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
 		Type: "enter_world",
 		Payload: mustRaw(t, protocol.EnterWorldPayload{
-			CharacterID: playerID,
-			AccessToken: "token",
+			CharacterID:   playerID,
+			AccessToken:   "token",
+			WorldRevision: testWorldRevision,
 		}),
 	}); err != nil {
 		conn.CloseNow()

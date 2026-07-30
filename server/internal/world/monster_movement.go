@@ -264,7 +264,8 @@ func chooseWanderTarget(monster *RuntimeMonster, gameplayMap *GameplayMap) (Posi
 			Y: monster.SpawnPosition.Y + math.Sin(angle)*distance,
 		}
 
-		if gameplayMap != nil && !gameplayMap.IsWalkablePosition(target, monster.BodyRadius) {
+		if gameplayMap == nil ||
+			!gameplayMap.IsWalkablePosition(target, monster.BodyRadius) {
 			continue
 		}
 
@@ -316,7 +317,8 @@ func canMonsterMoveTo(
 	npcs map[string]*RuntimeNPC,
 	gameplayMap *GameplayMap,
 ) bool {
-	if gameplayMap != nil && !gameplayMap.IsWalkablePosition(nextPosition, monster.BodyRadius) {
+	if gameplayMap == nil ||
+		!gameplayMap.IsWalkablePosition(nextPosition, monster.BodyRadius) {
 		return false
 	}
 

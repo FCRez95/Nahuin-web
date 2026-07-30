@@ -19,6 +19,7 @@ export type ConnectionTermination = {
 export type GameConnectionOptions = {
   characterId: string;
   accessToken: string;
+  worldRevision: string;
   onStatus: (status: Extract<ConnectionStatus, "connecting" | "online">) => void;
   onMessage: (message: ServerMessage) => void | Promise<void>;
   onTermination: (termination: ConnectionTermination) => void;
@@ -63,7 +64,8 @@ export class GameConnection {
         type: "enter_world",
         payload: {
           characterId: this.options.characterId,
-          accessToken: this.options.accessToken
+          accessToken: this.options.accessToken,
+          worldRevision: this.options.worldRevision
         }
       });
     });

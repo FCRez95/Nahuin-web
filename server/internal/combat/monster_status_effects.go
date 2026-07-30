@@ -188,9 +188,6 @@ func applyPreparedSpellElementalEffect(
 		return true
 	case magic.ElementalRiderEffectWeakPush:
 		gameplayMap := state.GameplayMaps[monster.ZoneID]
-		if gameplayMap == nil {
-			gameplayMap = state.GameplayMap
-		}
 		return state.PushMonsterAwayLocked(
 			monster,
 			player.Position,

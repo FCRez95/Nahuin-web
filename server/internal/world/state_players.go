@@ -113,6 +113,27 @@ type RuntimePlayer struct {
 	persistenceDirtySince     time.Time
 }
 
+func (s *State) ValidatePlayerWorldPlacement(player *RuntimePlayer) error {
+	if player == nil {
+		return fmt.Errorf("runtime player is missing")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	gameplayMap := s.gameplayMapForZoneLocked(player.ZoneID)
+	if gameplayMap == nil {
+		return fmt.Errorf("runtime player zone %q is not installed", player.ZoneID)
+	}
+	if !gameplayMap.IsWalkablePosition(player.Position, playerBodyRadius) {
+		return fmt.Errorf(
+			"runtime player position %+v is blocked in zone %q",
+			player.Position,
+			player.ZoneID,
+		)
+	}
+	return nil
+}
+
 func BuildDevPlayer() *RuntimePlayer {
 	characterLevel := character.NewProgress(2, character.ExperienceToNextCharacterLevel(1))
 	stats := character.NewDefaultPlayerStats()
@@ -273,7 +294,8 @@ func (s *State) UpdatePlayerPosition(
 	}
 
 	gameplayMap := s.gameplayMapForZoneLocked(player.ZoneID)
-	if gameplayMap != nil && !gameplayMap.IsWalkablePosition(position, playerBodyRadius) {
+	if gameplayMap == nil ||
+		!gameplayMap.IsWalkablePosition(position, playerBodyRadius) {
 		player.LastPositionUnix = now
 		result.Reason = PlayerPositionCorrectionBlockedTerrain
 		return result

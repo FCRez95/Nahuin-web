@@ -12,6 +12,12 @@ import (
 
 func TestUpdatePlayerPositionBlocksOtherPlayers(t *testing.T) {
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		"zone_1": {
+			{X: 1, Y: 1},
+			{X: 2, Y: 1},
+		},
+	})
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", Position{X: 1, Y: 1}))
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-2", Position{X: 2, Y: 1}))
 
@@ -36,8 +42,32 @@ func TestUpdatePlayerPositionBlocksOtherPlayers(t *testing.T) {
 	}
 }
 
+func TestUpdatePlayerPositionFailsClosedWithoutAZoneMap(t *testing.T) {
+	state := NewState()
+	player := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
+	state.AddOrUpdatePlayer(player)
+
+	result := state.UpdatePlayerPosition(
+		player.PlayerID,
+		Position{X: 2, Y: 1},
+		PlayerPositionValidationOptions{},
+		nil,
+	)
+	if result.Accepted ||
+		result.Reason != PlayerPositionCorrectionBlockedTerrain ||
+		result.CorrectedPosition != player.Position {
+		t.Fatalf("missing map did not fail closed: %+v", result)
+	}
+}
+
 func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		ZoneRookGuard1: {
+			{X: 1, Y: 1},
+			{X: 2, Y: 1},
+		},
+	})
 	firstPlayer := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
 	firstPlayer.ZoneID = ZoneRookGuard1
 	secondPlayer := testRuntimePlayer("player-2", Position{X: 2, Y: 1})
@@ -65,6 +95,12 @@ func TestUpdatePlayerPositionIgnoresOtherPlayersInRookGuardZone1(t *testing.T) {
 
 func TestUpdatePlayerPositionBlocksOtherPlayersInRookGuardZone2(t *testing.T) {
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		ZoneRookGuard2: {
+			{X: 1, Y: 1},
+			{X: 2, Y: 1},
+		},
+	})
 	firstPlayer := testRuntimePlayer("player-1", Position{X: 1, Y: 1})
 	firstPlayer.ZoneID = ZoneRookGuard2
 	secondPlayer := testRuntimePlayer("player-2", Position{X: 2, Y: 1})
@@ -140,6 +176,9 @@ func TestMovePlayerToZoneMovesRookGuardPlayerToStageTwo(t *testing.T) {
 
 func TestUpdatePlayerPositionAllowsOverlappingPlayersToMoveApart(t *testing.T) {
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		"zone_1": {{X: 1, Y: 1}},
+	})
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-1", Position{X: 1, Y: 1}))
 	state.AddOrUpdatePlayer(testRuntimePlayer("player-2", Position{X: 1, Y: 1}))
 
@@ -265,6 +304,12 @@ func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		"zone_1": {
+			{X: 74, Y: 0},
+			{X: 75, Y: 0},
+		},
+	})
 	player := testRuntimePlayer("player", Position{})
 	player.Stats = character.NewBasePlayerStats()
 	player.CharacterLevel = character.Progress{Level: 1, ExperienceToNext: character.ExperienceToNextCharacterLevel(1)}
@@ -308,6 +353,12 @@ func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
 
 func TestMovementDoesNotBankUnlearnedRunningAndReportsFinalLevel(t *testing.T) {
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		"zone_1": {
+			{X: 250, Y: 0},
+			{X: 9901, Y: 0},
+		},
+	})
 	player := testRuntimePlayer("player", Position{})
 	player.Stats = character.NewBasePlayerStats()
 	state.AddOrUpdatePlayer(player)
@@ -343,6 +394,9 @@ func TestMovementQuestFailureKeepsJournalButNotResolvedMovementOrRunning(t *test
 		t.Fatal(err)
 	}
 	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		"zone_1": {{X: 100, Y: 0}},
+	})
 	player := testRuntimePlayer("player", Position{})
 	player.Stats = character.NewBasePlayerStats()
 	player.Stats.Skills.Running = character.NewProgressPointer(1, character.ExperienceToNextSkillLevel(1))
@@ -378,10 +432,20 @@ func testRuntimePlayer(playerID string, position Position) *RuntimePlayer {
 }
 
 func testGameplayMap(zoneID string, walkableCells []Cell) *GameplayMap {
+	width := 20
+	height := 20
+	for _, cell := range walkableCells {
+		if cell.X >= width {
+			width = cell.X + 1
+		}
+		if cell.Y >= height {
+			height = cell.Y + 1
+		}
+	}
 	gameplayMap := &GameplayMap{
 		ZoneID:         zoneID,
-		Width:          20,
-		Height:         20,
+		Width:          width,
+		Height:         height,
 		walkableByCell: map[Cell]bool{},
 	}
 	for _, cell := range walkableCells {
@@ -394,4 +458,16 @@ func testGameplayMap(zoneID string, walkableCells []Cell) *GameplayMap {
 		gameplayMap.walkableByCell[cell] = true
 	}
 	return gameplayMap
+}
+
+func installTestGameplayMaps(t *testing.T, state *State, cellsByZone map[string][]Cell) {
+	t.Helper()
+
+	gameplayMaps := make(map[string]*GameplayMap, len(cellsByZone))
+	for zoneID, cells := range cellsByZone {
+		gameplayMaps[zoneID] = testGameplayMap(zoneID, cells)
+	}
+	if err := state.SetGameplayMaps(gameplayMaps); err != nil {
+		t.Fatalf("install test gameplay maps: %v", err)
+	}
 }

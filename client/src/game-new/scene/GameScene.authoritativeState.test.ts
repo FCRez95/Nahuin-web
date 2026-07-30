@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AuthoritativeMonsterState,
+  GameplayMap,
   PublicPlayerState,
-  SelfPlayerSnapshot
+  SelfPlayerSnapshot,
+  WorldSnapshotMessage
 } from "../../shared/types";
+import { WorldBundleRegistry } from "../map/WorldBundleRepository";
 import { GameScene } from "./GameScene";
 
 const self: SelfPlayerSnapshot = {
@@ -126,4 +129,76 @@ describe("GameScene authoritative application seams", () => {
       position: { x: 9, y: 8 }
     });
   });
+
+  it("resolves every snapshot transition from the installed registry", async () => {
+    const maps = [
+      fixtureMap("rookguard_zone1"),
+      fixtureMap("rookguard_zone2"),
+      fixtureMap("zone_1")
+    ];
+    const registry = new WorldBundleRegistry(
+      "world-123456789abc",
+      `sha256:${"a".repeat(64)}`,
+      maps
+    );
+    const lookup = vi.spyOn(registry, "mapForZone");
+    const scene = new GameScene();
+    scene.installWorldBundle(registry);
+
+    await scene.applyWorldSnapshot(snapshotPayload("rookguard_zone1"));
+    await scene.applyWorldSnapshot(snapshotPayload("rookguard_zone2"));
+
+    expect(lookup.mock.calls).toEqual([
+      ["rookguard_zone1"],
+      ["rookguard_zone2"]
+    ]);
+  });
+
+  it("rejects an unknown snapshot zone as an application error", async () => {
+    const scene = new GameScene();
+    scene.installWorldBundle(new WorldBundleRegistry(
+      "world-123456789abc",
+      `sha256:${"a".repeat(64)}`,
+      [
+        fixtureMap("rookguard_zone1"),
+        fixtureMap("rookguard_zone2"),
+        fixtureMap("zone_1")
+      ]
+    ));
+
+    await expect(
+      scene.applyWorldSnapshot(snapshotPayload("unknown_zone"))
+    ).rejects.toThrow('does not contain snapshot zone "unknown_zone"');
+  });
 });
+
+function fixtureMap(zoneId: string): GameplayMap {
+  return {
+    zoneId,
+    width: 2,
+    height: 2,
+    originX: 0,
+    originY: 0,
+    tiles: []
+  };
+}
+
+function snapshotPayload(
+  zoneId: string
+): WorldSnapshotMessage["payload"] {
+  return {
+    zoneId,
+    player: {
+      ...self,
+      zoneId
+    },
+    players: [],
+    monsters: [],
+    npcs: [],
+    lootContainers: [],
+    quests: {
+      activeQuests: [],
+      questHistory: []
+    }
+  };
+}

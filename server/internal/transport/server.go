@@ -76,6 +76,7 @@ type Server struct {
 	PersistenceCoordinator         persistence.RuntimePersistenceCoordinator
 	PersistenceSaveAndLeaveTimeout time.Duration
 	ValidatePlayerMovementSpeed    bool
+	WorldRevision                  string
 
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics

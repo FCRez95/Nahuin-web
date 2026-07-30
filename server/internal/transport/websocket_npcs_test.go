@@ -43,8 +43,8 @@ func TestInteractNPCValidatesIdentityZoneAndRange(t *testing.T) {
 	}{
 		{name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 4}, npcID: "missing", wantReason: "npc_not_found"},
 		{name: "wrong zone", zone: world.ZoneRookGuard1, position: world.Position{X: 6, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "wrong_zone"},
-		{name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 12.01, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "out_of_range"},
-		{name: "exactly six", zone: world.ZoneRookGuard2, position: world.Position{X: 12, Y: 6}, npcID: content.NPCIDRookGuardGatewayCrystal},
+		{name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 12.01}, npcID: content.NPCIDRookGuardGatewayCrystal, wantReason: "out_of_range"},
+		{name: "exactly six", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 12}, npcID: content.NPCIDRookGuardGatewayCrystal},
 		{name: "Crys out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 31.01, Y: 31}, npcID: content.NPCIDRookGuardCrys, wantReason: "out_of_range"},
 		{name: "Crys exactly one", zone: world.ZoneRookGuard2, position: world.Position{X: 31, Y: 31}, npcID: content.NPCIDRookGuardCrys},
 	}

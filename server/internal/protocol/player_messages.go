@@ -17,14 +17,16 @@ type DevPlayerResponse struct {
 }
 
 type EnterWorldPayload struct {
-	CharacterID string `json:"characterId"`
-	AccessToken string `json:"accessToken"`
+	CharacterID   string `json:"characterId"`
+	AccessToken   string `json:"accessToken"`
+	WorldRevision string `json:"worldRevision"`
 }
 
 type EnterWorldFailureCode string
 
 const (
-	EnterWorldFailurePersistencePending EnterWorldFailureCode = "persistence_pending"
+	EnterWorldFailurePersistencePending    EnterWorldFailureCode = "persistence_pending"
+	EnterWorldFailureWorldRevisionMismatch EnterWorldFailureCode = "world_revision_mismatch"
 )
 
 type EnterWorldFailedPayload struct {

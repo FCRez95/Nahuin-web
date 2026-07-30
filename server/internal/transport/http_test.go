@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,63 @@ import (
 
 	"nahuin/server/internal/world"
 )
+
+func TestWorldBundleHandlerServesValidatedArtifactPublicly(t *testing.T) {
+	artifact := []byte("{\n  \"schemaVersion\": 1\n}\n")
+	handler := WorldBundleHandler(artifact, "world-123456789abc")
+	artifact[0] = 'x'
+
+	request := httptest.NewRequest(http.MethodGet, "/world-bundle", nil)
+	recorder := httptest.NewRecorder()
+	handler(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if !bytes.Equal(
+		recorder.Body.Bytes(),
+		[]byte("{\n  \"schemaVersion\": 1\n}\n"),
+	) {
+		t.Fatalf("body bytes changed: %q", recorder.Body.Bytes())
+	}
+	if got := recorder.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q", got)
+	}
+	if got := recorder.Header().Get("ETag"); got != `"world-123456789abc"` {
+		t.Fatalf("ETag = %q", got)
+	}
+}
+
+func TestWorldBundleHandlerRejectsNonGETMethods(t *testing.T) {
+	handler := WorldBundleHandler([]byte("{}"), "world-123456789abc")
+
+	for _, method := range []string{
+		http.MethodHead,
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodDelete,
+	} {
+		t.Run(method, func(t *testing.T) {
+			request := httptest.NewRequest(method, "/world-bundle", nil)
+			request.Header.Set("Authorization", "Bearer irrelevant")
+			recorder := httptest.NewRecorder()
+			handler(recorder, request)
+
+			if recorder.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusMethodNotAllowed)
+			}
+			if got := recorder.Header().Get("Allow"); got != http.MethodGet {
+				t.Fatalf("Allow = %q", got)
+			}
+			if recorder.Body.Len() != 0 {
+				t.Fatalf("unexpected body %q", recorder.Body.String())
+			}
+		})
+	}
+}
 
 type testCharacterAuthorizer struct {
 	characterID string

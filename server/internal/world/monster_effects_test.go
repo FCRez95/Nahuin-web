@@ -39,6 +39,10 @@ func TestPushMonsterAwayMovesAwayFromSource(t *testing.T) {
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
+	gameplayMap := testGameplayMap("zone_1", []Cell{
+		{X: 3, Y: 1},
+		{X: 4, Y: 1},
+	})
 
 	pushed := PushMonsterAway(
 		monster,
@@ -47,12 +51,34 @@ func TestPushMonsterAwayMovesAwayFromSource(t *testing.T) {
 		map[string]*RuntimePlayer{},
 		map[string]*RuntimeMonster{monster.MonsterID: monster},
 		map[string]*RuntimeNPC{},
-		nil,
+		gameplayMap,
 	)
 	if !pushed {
 		t.Fatal("expected push to succeed")
 	}
 	if monster.Position.X != 3.25 || monster.Position.Y != 1 {
 		t.Fatalf("expected monster to move to x=3.25 y=1, got %+v", monster.Position)
+	}
+}
+
+func TestPushMonsterAwayFailsClosedWithoutAMap(t *testing.T) {
+	monster := CreateMonster("monster-1", "slime", Position{X: 2, Y: 1})
+	if monster == nil {
+		t.Fatal("expected monster")
+	}
+
+	if PushMonsterAway(
+		monster,
+		Position{X: 1, Y: 1},
+		1.25,
+		map[string]*RuntimePlayer{},
+		map[string]*RuntimeMonster{monster.MonsterID: monster},
+		map[string]*RuntimeNPC{},
+		nil,
+	) {
+		t.Fatal("push without an installed zone map should fail")
+	}
+	if monster.Position != (Position{X: 2, Y: 1}) {
+		t.Fatalf("failed push moved monster to %+v", monster.Position)
 	}
 }

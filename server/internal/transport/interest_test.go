@@ -40,6 +40,13 @@ func TestInterestConfigAndCameraUseJavaScriptRounding(t *testing.T) {
 		}
 	}
 	gameplayMap := &world.GameplayMap{Width: 60, Height: 40}
+	if _, err := cameraCenterForPlayer(
+		world.Position{X: 22, Y: 21},
+		nil,
+		config,
+	); err == nil {
+		t.Fatal("missing zone map should fail camera geometry")
+	}
 	center, err := cameraCenterForPlayer(
 		world.Position{X: 22, Y: 21},
 		gameplayMap,

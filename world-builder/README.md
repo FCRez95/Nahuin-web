@@ -86,9 +86,21 @@ map content creates identical JSON bytes, revision, checksum, and filename.
 
 The checksum detects accidental content changes; it is not a cryptographic
 signature. Terrain textures remain separate and tiles continue to reference
-the five terrain IDs. Installing the downloaded artifact into game
-initialization is currently a manual, future integration step: the game client
-and server still load their legacy individual map files.
+the five terrain IDs.
+
+## Install the active game world
+
+World content is startup-only. After finishing an edit:
+
+1. Choose **Save all changes**.
+2. Choose **Export world bundle**.
+3. Replace `server/data/world/nahuin-world.json` with the downloaded artifact.
+4. Restart the game server.
+
+In short: **Save authoring maps → Export → replace active server bundle →
+restart server**. The server validates the complete artifact before listening
+and exposes those same validated bytes to the game client. There is no hot
+reload or automatic publish step.
 
 ## Read-only production preview
 
@@ -110,6 +122,6 @@ pnpm run build
 ```
 
 The maps and terrain images under this directory are editor-owned. Saving
-changes only `world-builder/src/maps/data/`; it does not update the current
-copies used by the game client or server. Bundle import and canonical
-client/server bundle loading remain later implementations.
+changes only `world-builder/src/maps/data/`; exporting downloads a candidate,
+and installing that candidate at `server/data/world/nahuin-world.json` is the
+explicit runtime publication step.

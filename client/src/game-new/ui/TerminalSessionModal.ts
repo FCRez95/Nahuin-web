@@ -54,6 +54,12 @@ export function mountTerminalSessionModal(
 
 function terminalCopy(presentation: TerminalSessionPresentation) {
   switch (presentation.kind) {
+    case "world_incompatible":
+      return {
+        title: "World content changed",
+        description:
+          "This game session has an incompatible world version. Return to character selection and enter again to load the current world."
+      };
     case "persistence_pending":
       return {
         title: "Character is still saving",

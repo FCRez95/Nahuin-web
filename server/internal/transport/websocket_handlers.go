@@ -359,6 +359,19 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			entryRejectedCloseReason,
 		)
 	}
+	if payload.WorldRevision == "" ||
+		s.WorldRevision == "" ||
+		payload.WorldRevision != s.WorldRevision {
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildTypedEnterWorldFailedMessage(
+				protocol.EnterWorldFailureWorldRevisionMismatch,
+				"client World Bundle revision does not match the server",
+			),
+			websocket.StatusPolicyViolation,
+			entryRejectedCloseReason,
+		)
+	}
 
 	if s.CharacterLoader == nil {
 		log.Printf("enter_world failed: character loader is not configured")
@@ -483,6 +496,17 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		return s.rejectEnterWorld(
 			client,
 			protocol.BuildEnterWorldFailedMessage("character progress is incompatible with server content"),
+			websocket.StatusPolicyViolation,
+			entryRejectedCloseReason,
+		)
+	}
+	if err := s.State.ValidatePlayerWorldPlacement(player); err != nil {
+		s.ReleaseClientPlayerID(client)
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage(
+				"character world position is incompatible with the active world",
+			),
 			websocket.StatusPolicyViolation,
 			entryRejectedCloseReason,
 		)

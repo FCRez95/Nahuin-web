@@ -29,7 +29,11 @@ describe("GameConnection", () => {
     expect(socket.sent).toEqual([
       JSON.stringify({
         type: "enter_world",
-        payload: { characterId: "character-1", accessToken: "token-1" }
+        payload: {
+          characterId: "character-1",
+          accessToken: "token-1",
+          worldRevision: "world-123456789abc"
+        }
       })
     ]);
 
@@ -110,6 +114,7 @@ function createConnection(
   const connection = new GameConnection({
     characterId: "character-1",
     accessToken: "token-1",
+    worldRevision: "world-123456789abc",
     onStatus: (status) => statuses.push(status),
     onMessage: vi.fn(),
     onTermination: (termination) => terminations.push(termination),

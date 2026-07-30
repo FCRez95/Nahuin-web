@@ -468,6 +468,23 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 
 func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
 	state := world.NewState()
+	gameplayMap, err := world.NewGameplayMap(world.GameplayMap{
+		ZoneID: "zone_1",
+		Width:  10,
+		Height: 10,
+		Tiles: []world.MapTile{
+			{X: 3, Y: 1, TileID: "grass", Walkable: true},
+			{X: 4, Y: 1, TileID: "grass", Walkable: true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SetGameplayMaps(map[string]*world.GameplayMap{
+		gameplayMap.ZoneID: gameplayMap,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	player := &world.RuntimePlayer{
 		PlayerID:         "player-1",
 		Name:             "player-1",

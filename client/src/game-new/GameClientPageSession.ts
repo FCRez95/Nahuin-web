@@ -1,7 +1,8 @@
 export type TerminalSessionPresentation =
   | { kind: "disconnected" }
   | { kind: "entry_failed" }
-  | { kind: "persistence_pending" };
+  | { kind: "persistence_pending" }
+  | { kind: "world_incompatible" };
 
 export type GameClientLike = {
   start(): Promise<void>;

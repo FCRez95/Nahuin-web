@@ -1,8 +1,6 @@
 package world
 
 import (
-	"path/filepath"
-	"runtime"
 	"testing"
 
 	"nahuin/server/internal/content"
@@ -149,15 +147,12 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 
 func installRealRookGuardStageTwoMap(t *testing.T, state *State) {
 	t.Helper()
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate world test file")
-	}
-	gameplayMap, err := LoadGameplayMap(filepath.Join(filepath.Dir(filename), "..", "..", "data", "maps", "rookguard_zone2.json"))
-	if err != nil {
+	gameplayMap := loadInstalledGameplayMap(t, ZoneRookGuard2)
+	if err := state.SetGameplayMaps(map[string]*GameplayMap{
+		gameplayMap.ZoneID: gameplayMap,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	state.SetGameplayMaps(map[string]*GameplayMap{gameplayMap.ZoneID: gameplayMap})
 }
 
 func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
@@ -177,6 +172,12 @@ func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			state := NewState()
+			installTestGameplayMaps(t, state, map[string][]Cell{
+				test.playerZone: {
+					{X: 1, Y: 0},
+					{X: 2, Y: 0},
+				},
+			})
 			player := testRuntimePlayer("player", test.current)
 			player.ZoneID = test.playerZone
 			state.AddOrUpdatePlayer(player)
@@ -261,20 +262,24 @@ func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
+	gameplayMap := testGameplayMap(ZoneRookGuard2, []Cell{
+		{X: 1, Y: 0},
+		{X: 2, Y: 0},
+	})
 	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
-	if canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+	if canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
 		t.Fatal("monster destination overlapping NPC should be blocked")
 	}
-	if !canMonsterMoveTo(monster, Position{X: 1.3, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+	if !canMonsterMoveTo(monster, Position{X: 1.3, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
 		t.Fatal("monster destination exactly at boundary should be accepted")
 	}
 	npc.ZoneID = ZoneRookGuard1
-	if !canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+	if !canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
 		t.Fatal("monster should ignore NPCs in another zone")
 	}
 	npc.ZoneID = ZoneRookGuard2
 	monster.Position = Position{X: 2, Y: 0}
-	if !canMonsterMoveTo(monster, Position{X: 1.9, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+	if !canMonsterMoveTo(monster, Position{X: 1.9, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
 		t.Fatal("overlapping monster should be allowed to move apart")
 	}
 }

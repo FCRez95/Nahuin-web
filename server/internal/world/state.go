@@ -1,6 +1,9 @@
 package world
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
 
 type State struct {
 	mu                      sync.RWMutex
@@ -10,7 +13,6 @@ type State struct {
 	NPCs                    map[string]*RuntimeNPC
 	LootContainers          map[string]*LootContainer
 	NextLootContainerNumber int
-	GameplayMap             *GameplayMap
 	GameplayMaps            map[string]*GameplayMap
 	lastEntityRevision      EntityRevision
 	spatialIndex            *worldSpatialIndex
@@ -37,42 +39,29 @@ func (s *State) Unlock() {
 	s.mu.Unlock()
 }
 
-func (s *State) SetGameplayMap(gameplayMap *GameplayMap) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.GameplayMap = gameplayMap
-	if gameplayMap != nil && gameplayMap.ZoneID != "" {
-		if s.GameplayMaps == nil {
-			s.GameplayMaps = map[string]*GameplayMap{}
-		}
-		s.GameplayMaps[gameplayMap.ZoneID] = gameplayMap
-	}
-}
-
-func (s *State) SetGameplayMaps(gameplayMaps map[string]*GameplayMap) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.GameplayMaps = map[string]*GameplayMap{}
+func (s *State) SetGameplayMaps(gameplayMaps map[string]*GameplayMap) error {
+	next := make(map[string]*GameplayMap, len(gameplayMaps))
 	for zoneID, gameplayMap := range gameplayMaps {
 		if gameplayMap == nil {
-			continue
-		}
-
-		if zoneID == "" {
-			zoneID = gameplayMap.ZoneID
+			return fmt.Errorf("gameplay map %q is nil", zoneID)
 		}
 		if zoneID == "" {
-			continue
+			return fmt.Errorf("gameplay map key is empty")
 		}
-
-		s.GameplayMaps[zoneID] = gameplayMap
+		if gameplayMap.ZoneID != zoneID {
+			return fmt.Errorf(
+				"gameplay map key %q does not match declared zone %q",
+				zoneID,
+				gameplayMap.ZoneID,
+			)
+		}
+		next[zoneID] = gameplayMap
 	}
 
-	if s.GameplayMap == nil {
-		s.GameplayMap = s.GameplayMaps["zone_1"]
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.GameplayMaps = next
+	return nil
 }
 
 func (s *State) GameplayMapForZone(zoneID string) *GameplayMap {
@@ -83,9 +72,5 @@ func (s *State) GameplayMapForZone(zoneID string) *GameplayMap {
 }
 
 func (s *State) gameplayMapForZoneLocked(zoneID string) *GameplayMap {
-	if gameplayMap := s.GameplayMaps[zoneID]; gameplayMap != nil {
-		return gameplayMap
-	}
-
-	return s.GameplayMap
+	return s.GameplayMaps[zoneID]
 }

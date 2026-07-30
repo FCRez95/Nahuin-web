@@ -44,6 +44,10 @@ import { BattleController } from "./combat/BattleController";
 import { HealingPresentationController } from "./effects/HealingPresentationController";
 import { GameInput, type SceneTap } from "./input/GameInput";
 import { LootController } from "./loot/LootController";
+import {
+  HttpWorldBundleRepository,
+  type WorldBundleRepository
+} from "./map/WorldBundleRepository";
 import { MagicController } from "./magic/MagicController";
 import { MerchantController } from "./merchants/MerchantController";
 import {
@@ -99,6 +103,7 @@ export type GameClientOptions = {
   onFirstLoginSeen?: () => void | Promise<void>;
   onBackToCharacters: () => void | Promise<void>;
   onTerminal: (presentation: TerminalSessionPresentation) => void;
+  worldBundleRepository?: WorldBundleRepository;
 };
 
 export class GameClient {
@@ -131,8 +136,12 @@ export class GameClient {
     resolve: (result: SaveAndLeaveResult) => void;
     timeoutId: number;
   };
+  private readonly worldBundleRepository: WorldBundleRepository;
 
-  constructor(private readonly options: GameClientOptions) {}
+  constructor(private readonly options: GameClientOptions) {
+    this.worldBundleRepository =
+      options.worldBundleRepository ?? new HttpWorldBundleRepository();
+  }
 
   async start() {
     const shell = new GameShell({
@@ -156,14 +165,18 @@ export class GameClient {
     this.scene = scene;
 
     try {
-      shell.setStatus("Loading map");
-      await scene.load(shell.stageElement());
+      shell.setStatus("Loading world");
+      const [worldBundle] = await Promise.all([
+        this.worldBundleRepository.load(),
+        scene.load(shell.stageElement())
+      ]);
       if (this.destroyed) {
         scene.destroy();
         return;
       }
+      scene.installWorldBundle(worldBundle);
 
-      const connection = this.createConnection();
+      const connection = this.createConnection(worldBundle.revision);
       this.connection = connection;
       this.playerController = new PlayerController({ scene, input, connection });
       this.targetController = new TargetController({ scene, connection, shell });
@@ -277,10 +290,11 @@ export class GameClient {
     }
   }
 
-  private createConnection() {
+  private createConnection(worldRevision: string) {
     return new GameConnection({
       characterId: this.options.characterId,
       accessToken: this.options.accessToken,
+      worldRevision,
       onStatus: (status) => this.setConnectionStatus(status),
       onMessage: (message) => this.handleServerMessage(message),
       onTermination: (termination) => this.handleConnectionTermination(termination)
