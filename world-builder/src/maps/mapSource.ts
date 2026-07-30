@@ -1,0 +1,121 @@
+import type { MapCatalogEntry } from "./catalog";
+import type { GameplayMap } from "./types";
+import { validateGameplayMap } from "./validateMap";
+
+const MAPS_ENDPOINT = "/__world-builder/maps";
+
+export type MapSource = {
+  load: (zoneId: string) => Promise<GameplayMap>;
+  loadAll: () => Promise<GameplayMap[]>;
+};
+
+export type WritableMapRepository = MapSource & {
+  saveAll: (maps: readonly GameplayMap[]) => Promise<GameplayMap[]>;
+};
+
+export type SaveMapsRequest = {
+  maps: GameplayMap[];
+};
+
+export type SaveMapsResponse = {
+  maps: GameplayMap[];
+};
+
+export class DevelopmentMapRepository implements WritableMapRepository {
+  async load(zoneId: string) {
+    const response = await requestJson<{ map: unknown }>(
+      `${MAPS_ENDPOINT}/${encodeURIComponent(zoneId)}`
+    );
+    return validateGameplayMap(response.map, zoneId);
+  }
+
+  async loadAll() {
+    const response = await requestJson<{ maps: unknown[] }>(MAPS_ENDPOINT);
+    if (!Array.isArray(response.maps)) {
+      throw new Error("Map repository response must contain a maps array.");
+    }
+    return response.maps.map((map, index) => {
+      const zoneId = readZoneId(map, `repository map ${index}`);
+      return validateGameplayMap(map, zoneId);
+    });
+  }
+
+  async saveAll(maps: readonly GameplayMap[]) {
+    const body: SaveMapsRequest = {
+      maps: maps.map(cloneGameplayMap)
+    };
+    const response = await requestJson<SaveMapsResponse>(MAPS_ENDPOINT, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!Array.isArray(response.maps)) {
+      throw new Error("Map save response must contain a maps array.");
+    }
+    return response.maps.map((map, index) => {
+      const zoneId = readZoneId(map, `saved map ${index}`);
+      return validateGameplayMap(map, zoneId);
+    });
+  }
+}
+
+export class EmbeddedMapSource implements MapSource {
+  constructor(private readonly catalog: readonly MapCatalogEntry[]) {}
+
+  async load(zoneId: string) {
+    const entry = this.catalog.find((candidate) => candidate.zoneId === zoneId);
+    if (!entry) {
+      throw new Error(`Unknown embedded map "${zoneId}".`);
+    }
+    return cloneGameplayMap(await entry.load());
+  }
+
+  async loadAll() {
+    return Promise.all(
+      this.catalog.map(async (entry) => cloneGameplayMap(await entry.load()))
+    );
+  }
+}
+
+async function requestJson<T>(
+  input: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const response = await fetch(input, {
+    ...init,
+    cache: "no-store"
+  });
+  const body = (await response.json().catch(() => undefined)) as
+    | { error?: unknown }
+    | undefined;
+  if (!response.ok) {
+    const detail =
+      typeof body?.error === "string"
+        ? body.error
+        : `${response.status} ${response.statusText}`;
+    throw new Error(`Map repository request failed: ${detail}`);
+  }
+  return body as T;
+}
+
+function readZoneId(input: unknown, label: string) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new Error(`${label} must be an object.`);
+  }
+  const zoneId = (input as Record<string, unknown>).zoneId;
+  if (typeof zoneId !== "string" || zoneId === "") {
+    throw new Error(`${label} must declare a zoneId.`);
+  }
+  return zoneId;
+}
+
+function cloneGameplayMap(map: GameplayMap): GameplayMap {
+  return {
+    zoneId: map.zoneId,
+    width: map.width,
+    height: map.height,
+    originX: map.originX,
+    originY: map.originY,
+    tiles: map.tiles.map((tile) => ({ ...tile }))
+  };
+}

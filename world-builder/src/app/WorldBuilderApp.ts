@@ -2,6 +2,13 @@ import {
   loadTerrainTextures,
   type TerrainTextures
 } from "../assets/loadTerrainTextures";
+import { collectWorldMaps } from "../bundle/collectWorldMaps";
+import { downloadWorldBundle } from "../bundle/downloadWorldBundle";
+import { runWorldBundleExport } from "../bundle/runWorldBundleExport";
+import {
+  createWorldBundle,
+  type WorldBundleArtifact
+} from "../bundle/worldBundle";
 import {
   expandMapDraft,
   isDraftDirty,
@@ -14,6 +21,12 @@ import { inclusiveRectangleCells } from "../editor/gestures";
 import { MapDraftSession } from "../editor/session";
 import { MAP_CATALOG, type MapCatalogEntry } from "../maps/catalog";
 import {
+  DevelopmentMapRepository,
+  EmbeddedMapSource,
+  type MapSource,
+  type WritableMapRepository
+} from "../maps/mapSource";
+import {
   ERASE_MATERIAL,
   TERRAIN_DEFINITIONS,
   type EditTool,
@@ -24,8 +37,30 @@ import {
   type ViewportEditRequest
 } from "../renderer/MapViewport";
 
+type WorldBuilderDependencies = {
+  mapSource: MapSource;
+  mapRepository?: WritableMapRepository;
+  authoring: boolean;
+  collectWorldMaps: typeof collectWorldMaps;
+  createWorldBundle: typeof createWorldBundle;
+  downloadWorldBundle: typeof downloadWorldBundle;
+};
+
+const developmentRepository = new DevelopmentMapRepository();
+const defaultDependencies: WorldBuilderDependencies = {
+  mapSource: import.meta.env.DEV
+    ? developmentRepository
+    : new EmbeddedMapSource(MAP_CATALOG),
+  mapRepository: import.meta.env.DEV ? developmentRepository : undefined,
+  authoring: import.meta.env.DEV,
+  collectWorldMaps,
+  createWorldBundle,
+  downloadWorldBundle
+};
+
 export class WorldBuilderApp {
   private readonly draftSession = new MapDraftSession();
+  private readonly dependencies: WorldBuilderDependencies;
   private viewport?: MapViewport;
   private texturePromise?: Promise<TerrainTextures>;
   private currentTextures?: TerrainTextures;
@@ -34,19 +69,38 @@ export class WorldBuilderApp {
   private selectedTool: EditTool = "brush";
   private selectedMaterial?: PaintMaterial;
   private selectionRequest = 0;
+  private selectionInProgress = false;
+  private saveInProgress = false;
+  private exportInProgress = false;
+  private latestExport?: WorldBundleArtifact;
+  private savedSourceChangedSinceExport = false;
 
-  constructor(private readonly root: HTMLElement) {}
+  constructor(
+    private readonly root: HTMLElement,
+    dependencies: Partial<WorldBuilderDependencies> = {}
+  ) {
+    this.dependencies = { ...defaultDependencies, ...dependencies };
+  }
 
   async start() {
-    this.root.innerHTML = applicationMarkup();
+    this.root.innerHTML = applicationMarkup(this.dependencies.authoring);
     const viewportHost = this.requireElement<HTMLElement>("[data-viewport]");
     this.viewport = await MapViewport.create(viewportHost, {
       onZoomChange: (zoom) => this.updateZoom(zoom),
       onEditRequest: (request) => this.applyEditRequest(request),
       onEditMessage: (message) => this.showEditMessage(message)
     });
+    viewportHost
+      .querySelector("canvas")
+      ?.setAttribute(
+        "aria-label",
+        this.dependencies.authoring
+          ? "Selected map editor viewport"
+          : "Selected map preview viewport"
+      );
     this.bindControls();
     this.setEditingControlsDisabled(true);
+    this.updatePersistenceAvailability();
     window.addEventListener("beforeunload", this.handleBeforeUnload);
   }
 
@@ -102,10 +156,26 @@ export class WorldBuilderApp {
       "click",
       () => this.resetCurrentMap()
     );
+    this.requireElement<HTMLButtonElement>(
+      "[data-export-bundle]"
+    ).addEventListener("click", () => {
+      void this.exportWorldBundle();
+    });
+    this.requireElement<HTMLButtonElement>(
+      "[data-save-maps]"
+    ).addEventListener("click", () => {
+      void this.saveAllChanges();
+    });
   }
 
   private async selectMap(entry: MapCatalogEntry) {
+    if (this.saveInProgress || this.exportInProgress) {
+      return;
+    }
+
     const request = ++this.selectionRequest;
+    this.selectionInProgress = true;
+    this.updatePersistenceAvailability();
     this.selectedEntry = undefined;
     this.selectedDraft = undefined;
     this.selectedMaterial = undefined;
@@ -124,7 +194,9 @@ export class WorldBuilderApp {
     try {
       const existingDraft = this.draftSession.get(entry.zoneId);
       const [loadedMap, textures] = await Promise.all([
-        existingDraft ? Promise.resolve(undefined) : entry.load(),
+        existingDraft
+          ? Promise.resolve(undefined)
+          : this.dependencies.mapSource.load(entry.zoneId),
         this.loadTextures()
       ]);
       if (request !== this.selectionRequest) {
@@ -142,7 +214,11 @@ export class WorldBuilderApp {
       this.syncExpansionInputs();
       this.setEditingControlsDisabled(false);
       this.showState("ready");
-      this.showEditMessage("Choose a terrain or Erase to begin painting.");
+      this.showEditMessage(
+        this.dependencies.authoring
+          ? "Choose a terrain or Erase to begin painting."
+          : "Read-only preview. Use the navigation controls to browse this map."
+      );
     } catch (error) {
       if (request !== this.selectionRequest) {
         return;
@@ -157,10 +233,23 @@ export class WorldBuilderApp {
         `Could not load ${entry.displayName}`,
         `${message} Select another map to continue.`
       );
+    } finally {
+      if (request === this.selectionRequest) {
+        this.selectionInProgress = false;
+        this.setEditingControlsDisabled(!this.selectedDraft);
+        this.updatePersistenceAvailability();
+      }
     }
   }
 
   private applyEditRequest(request: ViewportEditRequest) {
+    if (
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
     const draft = this.selectedDraft;
     const material = this.selectedMaterial;
     if (!draft || !material) {
@@ -181,6 +270,7 @@ export class WorldBuilderApp {
 
       this.viewport?.applyTileUpdates(result.updates);
       this.updateDraftInterface();
+      this.updateSavedSourceRelationship();
       const action = material === ERASE_MATERIAL ? "Erased" : "Painted";
       this.showEditMessage(
         `${action} ${result.updates.length.toLocaleString()} ${pluralize(
@@ -196,6 +286,13 @@ export class WorldBuilderApp {
 
   private applyExpansion(event: SubmitEvent) {
     event.preventDefault();
+    if (
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
     const draft = this.selectedDraft;
     if (!draft) {
       return;
@@ -210,6 +307,7 @@ export class WorldBuilderApp {
       this.clearExpansionError();
       this.viewport?.expandMap(serializeMapDraft(draft));
       this.updateDraftInterface();
+      this.updateSavedSourceRelationship();
       this.syncExpansionInputs();
       this.showEditMessage(
         `Expanded to ${draft.width.toLocaleString()} × ${draft.height.toLocaleString()}. New cells are void.`
@@ -222,6 +320,13 @@ export class WorldBuilderApp {
   }
 
   private resetCurrentMap() {
+    if (
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
     const draft = this.selectedDraft;
     const entry = this.selectedEntry;
     const textures = this.currentTextures;
@@ -230,7 +335,7 @@ export class WorldBuilderApp {
     }
     if (
       !window.confirm(
-        `Reset ${entry.displayName} to its owned snapshot? This discards this map's session edits.`
+        `Reset ${entry.displayName} to its last saved repository version? This discards this map's unsaved edits.`
       )
     ) {
       return;
@@ -242,11 +347,20 @@ export class WorldBuilderApp {
     this.clearExpansionError();
     this.syncExpansionInputs();
     this.updateDraftInterface();
-    this.showEditMessage(`${entry.displayName} was reset to its owned snapshot.`);
+    this.updateSavedSourceRelationship();
+    this.showEditMessage(
+      `${entry.displayName} was reset to its last saved repository version.`
+    );
   }
 
   private selectTool(tool: EditTool) {
-    if (!this.selectedDraft || tool === this.selectedTool) {
+    if (
+      this.exportInProgress ||
+      this.saveInProgress ||
+      !this.dependencies.authoring ||
+      !this.selectedDraft ||
+      tool === this.selectedTool
+    ) {
       return;
     }
     this.selectedTool = tool;
@@ -266,7 +380,12 @@ export class WorldBuilderApp {
   }
 
   private selectMaterial(material: PaintMaterial) {
-    if (!this.selectedDraft) {
+    if (
+      this.exportInProgress ||
+      this.saveInProgress ||
+      !this.dependencies.authoring ||
+      !this.selectedDraft
+    ) {
       return;
     }
     this.selectedMaterial = material;
@@ -289,6 +408,80 @@ export class WorldBuilderApp {
       });
     }
     return this.texturePromise;
+  }
+
+  private async saveAllChanges() {
+    const repository = this.dependencies.mapRepository;
+    if (
+      !repository ||
+      this.saveInProgress ||
+      this.exportInProgress ||
+      this.selectionInProgress
+    ) {
+      return;
+    }
+
+    const dirtyMaps = this.draftSession.captureDirtyMaps();
+    if (dirtyMaps.length === 0) {
+      return;
+    }
+
+    this.saveInProgress = true;
+    this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.setOperationLock(true);
+    this.showSaveProgress(dirtyMaps.length);
+
+    try {
+      const savedMaps = await repository.saveAll(dirtyMaps);
+      this.draftSession.commitSavedMaps(savedMaps);
+      this.savedSourceChangedSinceExport = true;
+      this.updateDraftInterface();
+      this.updateDirtyMarkers();
+      this.showSaveSuccess(savedMaps.length);
+      this.updateSavedSourceRelationship();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showSaveError(message);
+      this.updateSavedSourceRelationship();
+    } finally {
+      this.saveInProgress = false;
+      this.setOperationLock(false);
+    }
+  }
+
+  private async exportWorldBundle() {
+    if (
+      this.saveInProgress ||
+      this.exportInProgress ||
+      this.selectionInProgress ||
+      this.draftSession.hasDirtyDrafts()
+    ) {
+      if (this.draftSession.hasDirtyDrafts()) {
+        this.updateSavedSourceRelationship();
+      }
+      return;
+    }
+
+    this.exportInProgress = true;
+    this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.setOperationLock(true);
+    this.showExportProgress();
+
+    try {
+      const artifact = await runWorldBundleExport(
+        this.dependencies.mapSource,
+        this.dependencies
+      );
+      this.latestExport = artifact;
+      this.savedSourceChangedSinceExport = false;
+      this.showExportSuccess(artifact);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showExportError(message);
+    } finally {
+      this.exportInProgress = false;
+      this.setOperationLock(false);
+    }
   }
 
   private markSelected(zoneId: string) {
@@ -317,12 +510,19 @@ export class WorldBuilderApp {
 
     const dirty = isDraftDirty(draft);
     const status = this.requireElement<HTMLElement>("[data-draft-status]");
-    status.textContent = dirty
-      ? "Unsaved session changes"
-      : "Matches owned snapshot";
+    status.textContent = this.dependencies.authoring
+      ? dirty
+        ? "Unsaved repository changes"
+        : "Matches saved repository"
+      : "Read-only build snapshot";
     status.classList.toggle("is-dirty", dirty);
-    this.requireElement<HTMLButtonElement>("[data-reset-map]").disabled = !dirty;
+    this.requireElement<HTMLButtonElement>("[data-reset-map]").disabled =
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress ||
+      !dirty;
     this.updateDirtyMarkers();
+    this.updatePersistenceAvailability();
   }
 
   private updateDirtyMarkers() {
@@ -337,6 +537,62 @@ export class WorldBuilderApp {
         marker.hidden = !dirty;
       }
     }
+  }
+
+  private updateSavedSourceRelationship() {
+    const dirty = this.draftSession.hasDirtyDrafts();
+    const saveStatus = this.requireElement<HTMLElement>("[data-save-status]");
+    if (this.dependencies.authoring && !this.saveInProgress) {
+      if (dirty && saveStatus.dataset.state !== "error") {
+        const dirtyCount = this.draftSession.captureDirtyMaps().length;
+        saveStatus.dataset.state = "unsaved";
+        saveStatus.removeAttribute("aria-busy");
+        this.setText(
+          "[data-save-summary]",
+          `${dirtyCount.toLocaleString()} ${pluralize(
+            dirtyCount,
+            "map"
+          )} must be saved to the repository.`
+        );
+      } else if (!dirty && saveStatus.dataset.state !== "success") {
+        saveStatus.dataset.state = "idle";
+        saveStatus.removeAttribute("aria-busy");
+        this.setText("[data-save-summary]", "No unsaved map changes.");
+      }
+    }
+    const status = this.requireElement<HTMLElement>("[data-export-status]");
+    if (dirty) {
+      status.dataset.state = "unsaved";
+      status.removeAttribute("aria-busy");
+      this.setText(
+        "[data-export-summary]",
+        "Save all changes before exporting. Bundles use repository maps only."
+      );
+      this.requireElement<HTMLElement>("[data-export-details]").hidden =
+        !this.latestExport;
+    } else if (this.savedSourceChangedSinceExport) {
+      status.dataset.state = "stale";
+      status.removeAttribute("aria-busy");
+      this.setText(
+        "[data-export-summary]",
+        "Repository maps are saved and ready for a new World Bundle export."
+      );
+      this.requireElement<HTMLElement>("[data-export-details]").hidden =
+        !this.latestExport;
+    } else if (this.latestExport) {
+      this.showExportSuccess(this.latestExport);
+    } else {
+      status.dataset.state = "idle";
+      status.removeAttribute("aria-busy");
+      this.setText(
+        "[data-export-summary]",
+        this.dependencies.authoring
+          ? "Exports all three saved repository maps."
+          : "Exports all three maps embedded by the latest build."
+      );
+      this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+    }
+    this.updatePersistenceAvailability();
   }
 
   private updateMaterialButtons() {
@@ -390,11 +646,144 @@ export class WorldBuilderApp {
     for (const control of this.root.querySelectorAll<
       HTMLButtonElement | HTMLInputElement
     >("[data-edit-control]")) {
-      control.disabled = disabled;
+      control.disabled = disabled || !this.dependencies.authoring;
     }
     const reset = this.requireElement<HTMLButtonElement>("[data-reset-map]");
     reset.disabled =
-      disabled || !this.selectedDraft || !isDraftDirty(this.selectedDraft);
+      disabled ||
+      !this.dependencies.authoring ||
+      !this.selectedDraft ||
+      !isDraftDirty(this.selectedDraft);
+  }
+
+  private setOperationLock(locked: boolean) {
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-map-id]"
+    )) {
+      button.disabled = locked;
+    }
+    this.setEditingControlsDisabled(locked || !this.selectedDraft);
+    this.updatePersistenceAvailability();
+  }
+
+  private updatePersistenceAvailability() {
+    const exportButton =
+      this.root.querySelector<HTMLButtonElement>("[data-export-bundle]");
+    const saveButton =
+      this.root.querySelector<HTMLButtonElement>("[data-save-maps]");
+    if (!exportButton || !saveButton) {
+      return;
+    }
+    const dirty = this.draftSession.hasDirtyDrafts();
+    const busy =
+      this.saveInProgress ||
+      this.exportInProgress ||
+      this.selectionInProgress;
+    exportButton.disabled = busy || dirty;
+    exportButton.textContent = this.exportInProgress
+      ? "Exporting…"
+      : "Export world bundle";
+    saveButton.disabled =
+      !this.dependencies.authoring || busy || !dirty;
+    saveButton.textContent = this.saveInProgress
+      ? "Saving…"
+      : this.dependencies.authoring
+        ? "Save all changes"
+        : "Save unavailable";
+  }
+
+  private showSaveProgress(mapCount: number) {
+    const status = this.requireElement<HTMLElement>("[data-save-status]");
+    status.dataset.state = "progress";
+    status.setAttribute("aria-busy", "true");
+    this.setText(
+      "[data-save-summary]",
+      `Writing ${mapCount.toLocaleString()} dirty ${pluralize(
+        mapCount,
+        "map"
+      )} to the repository…`
+    );
+  }
+
+  private showSaveSuccess(mapCount: number) {
+    const status = this.requireElement<HTMLElement>("[data-save-status]");
+    status.dataset.state = "success";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-save-summary]",
+      `Saved ${mapCount.toLocaleString()} ${pluralize(
+        mapCount,
+        "map"
+      )}. Reset now restores this repository version.`
+    );
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `Saved ${mapCount.toLocaleString()} ${pluralize(mapCount, "map")}.`;
+  }
+
+  private showSaveError(message: string) {
+    const status = this.requireElement<HTMLElement>("[data-save-status]");
+    status.dataset.state = "error";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-save-summary]",
+      `Save failed: ${message} Unsaved drafts were kept.`
+    );
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `Map repository save failed: ${message}`;
+  }
+
+  private showExportProgress() {
+    const status = this.requireElement<HTMLElement>("[data-export-status]");
+    status.dataset.state = "progress";
+    status.setAttribute("aria-busy", "true");
+    this.setText(
+      "[data-export-summary]",
+      this.dependencies.authoring
+        ? "Reading all three saved repository maps and calculating their checksum…"
+        : "Reading all three embedded maps and calculating their checksum…"
+    );
+    this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+  }
+
+  private showExportSuccess(artifact: WorldBundleArtifact) {
+    const status = this.requireElement<HTMLElement>("[data-export-status]");
+    status.dataset.state = "success";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-export-summary]",
+      `Downloaded ${artifact.filename}. The bundle matches ${
+        this.dependencies.authoring
+          ? "the saved repository maps"
+          : "the maps embedded by this build"
+      }.`
+    );
+    this.setText("[data-export-revision]", artifact.bundle.revision);
+    this.setText("[data-export-checksum]", artifact.bundle.checksum);
+    this.setText("[data-export-filename]", artifact.filename);
+    this.setText(
+      "[data-export-map-count]",
+      artifact.bundle.maps.length.toLocaleString()
+    );
+    this.setText(
+      "[data-export-tile-count]",
+      artifact.totalTileCount.toLocaleString()
+    );
+    this.requireElement<HTMLElement>("[data-export-details]").hidden = false;
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `World Bundle ${artifact.bundle.revision} downloaded.`;
+  }
+
+  private showExportError(message: string) {
+    const status = this.requireElement<HTMLElement>("[data-export-status]");
+    status.dataset.state = "error";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-export-summary]",
+      `Export failed: ${message} Fix the problem and try again.`
+    );
+    this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `World Bundle export failed: ${message}`;
   }
 
   private showState(
@@ -466,7 +855,7 @@ export class WorldBuilderApp {
   }
 }
 
-function applicationMarkup() {
+function applicationMarkup(authoring: boolean) {
   const mapButtons = MAP_CATALOG.map(
     (entry, index) => `
       <button
@@ -515,7 +904,7 @@ function applicationMarkup() {
       <p>This editor requires a viewport of at least 1024 × 640.</p>
     </div>
 
-    <div class="world-builder">
+    <div class="world-builder${authoring ? "" : " is-preview"}">
       <header class="app-header">
         <div class="brand-lockup">
           <div class="brand-mark" aria-hidden="true">N</div>
@@ -526,7 +915,7 @@ function applicationMarkup() {
         </div>
         <div class="mode-badge">
           <span class="mode-dot" aria-hidden="true"></span>
-          Session-only editor · Unsaved
+          ${authoring ? "Repository editor · Development" : "Read-only preview"}
         </div>
       </header>
 
@@ -535,19 +924,93 @@ function applicationMarkup() {
           <div class="panel-heading">
             <p class="eyebrow">World catalog</p>
             <h2 id="maps-title">Current maps</h2>
-            <p>Select an owned snapshot to create or resume its session draft.</p>
+            <p>${
+              authoring
+                ? "Select a saved repository map to create or resume its draft."
+                : "Browse the maps embedded by the latest production build."
+            }</p>
           </div>
           <div class="map-list">${mapButtons}</div>
+          <section
+            class="repository-save"
+            data-save-status
+            data-state="${authoring ? "idle" : "preview"}"
+            aria-labelledby="repository-save-title"
+          >
+            <div class="bundle-export-heading">
+              <div>
+                <p class="eyebrow">Authoring source</p>
+                <h3 id="repository-save-title">Map repository</h3>
+              </div>
+              <span>${authoring ? "Writable" : "Read only"}</span>
+            </div>
+            <button type="button" data-save-maps disabled>
+              ${authoring ? "Save all changes" : "Save unavailable"}
+            </button>
+            <p data-save-summary>
+              ${
+                authoring
+                  ? "No unsaved map changes."
+                  : "Run pnpm dev to edit and save repository maps."
+              }
+            </p>
+          </section>
+          <section
+            class="bundle-export"
+            data-export-status
+            data-state="idle"
+            aria-labelledby="bundle-export-title"
+          >
+            <div class="bundle-export-heading">
+              <div>
+                <p class="eyebrow">Map-only artifact</p>
+                <h3 id="bundle-export-title">World Bundle</h3>
+              </div>
+              <span>JSON · v1</span>
+            </div>
+            <button type="button" data-export-bundle>
+              Export world bundle
+            </button>
+            <p data-export-summary>
+              ${
+                authoring
+                  ? "Exports all three saved repository maps."
+                  : "Exports all three maps embedded by the latest build."
+              }
+            </p>
+            <dl class="bundle-export-details" data-export-details hidden>
+              <div>
+                <dt>Revision</dt>
+                <dd data-export-revision></dd>
+              </div>
+              <div class="bundle-export-wide">
+                <dt>Checksum</dt>
+                <dd data-export-checksum></dd>
+              </div>
+              <div class="bundle-export-wide">
+                <dt>Filename</dt>
+                <dd data-export-filename></dd>
+              </div>
+              <div>
+                <dt>Maps</dt>
+                <dd data-export-map-count></dd>
+              </div>
+              <div>
+                <dt>Tiles</dt>
+                <dd data-export-tile-count></dd>
+              </div>
+            </dl>
+          </section>
           <div class="panel-footnote">
             <span>3 maps</span>
-            <span>Session drafts</span>
+            <span>${authoring ? "Repository source" : "Read-only build"}</span>
           </div>
         </aside>
 
         <section class="map-workspace" aria-label="Map workspace">
           <div class="map-toolbar">
             <div class="toolbar-copy">
-              <p class="toolbar-title">Map editor</p>
+              <p class="toolbar-title">${authoring ? "Map editor" : "Map preview"}</p>
               <p class="toolbar-hint">Wheel zoom · Middle-drag or Space + drag pan</p>
             </div>
             <div class="tool-controls" aria-label="Painting tool">
@@ -600,12 +1063,16 @@ function applicationMarkup() {
                 <span></span><span></span><span></span><span></span>
               </div>
               <p class="eyebrow">No map selected</p>
-              <h2>Choose a map to begin editing.</h2>
-              <p>Each selected map receives an independent session draft.</p>
+              <h2>Choose a map to begin ${authoring ? "editing" : "browsing"}.</h2>
+              <p>${
+                authoring
+                  ? "Each selected map receives an independent unsaved draft."
+                  : "Preview mode loads the map snapshot embedded by this build."
+              }</p>
             </div>
             <div class="viewport-overlay loading-state" data-overlay="loading" hidden>
               <div class="loading-ring" aria-hidden="true"></div>
-              <p class="eyebrow">Loading owned snapshot</p>
+              <p class="eyebrow">Loading ${authoring ? "repository map" : "embedded map"}</p>
               <h2 data-loading-title>Loading map</h2>
               <p data-loading-detail></p>
             </div>
@@ -624,19 +1091,25 @@ function applicationMarkup() {
 
         <aside class="panel inspector-panel" aria-labelledby="inspector-title">
           <div class="panel-heading">
-            <p class="eyebrow">Authoring</p>
-            <h2 id="inspector-title">Map tools</h2>
+            <p class="eyebrow">${authoring ? "Authoring" : "Preview"}</p>
+            <h2 id="inspector-title">${authoring ? "Map tools" : "Map details"}</h2>
           </div>
           <div class="inspector-empty" data-meta-empty>
             <div class="inspector-line"></div>
             <div class="inspector-line short"></div>
-            <p>Paint materials and map controls appear here after selection.</p>
+            <p>${
+              authoring
+                ? "Paint materials and map controls appear here after selection."
+                : "Map metadata appears here after selection. Editing is disabled."
+            }</p>
           </div>
           <div class="inspector-details" data-meta-details hidden>
             <div class="map-identity">
               <span>Selected map</span>
               <strong data-meta-name></strong>
-              <small data-draft-status>Matches owned snapshot</small>
+              <small data-draft-status>${
+                authoring ? "Matches saved repository" : "Read-only build snapshot"
+              }</small>
             </div>
 
             <section class="inspector-section" aria-labelledby="materials-title">
@@ -734,7 +1207,11 @@ function applicationMarkup() {
             </button>
             <div class="session-note">
               <span aria-hidden="true">◇</span>
-              <p><strong>Session only.</strong> Reloading discards every draft. Saving and export arrive later.</p>
+              <p>${
+                authoring
+                  ? "<strong>Repository backed.</strong> Save all changes before export. Reloading discards only unsaved drafts."
+                  : "<strong>Read-only preview.</strong> Run pnpm dev to edit repository maps. Export uses this build's embedded maps."
+              }</p>
             </div>
           </div>
         </aside>

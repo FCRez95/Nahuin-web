@@ -134,6 +134,7 @@ button:focus-visible {
 .map-panel {
   display: flex;
   flex-direction: column;
+  overflow: hidden auto;
   border-right: 1px solid rgba(208, 224, 212, 0.11);
 }
 
@@ -218,6 +219,12 @@ button:focus-visible {
   box-shadow: inset 3px 0 0 #d7b868;
 }
 
+.map-option:disabled {
+  cursor: default;
+  opacity: 0.42;
+  transform: none;
+}
+
 .map-option-index {
   color: #607068;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -267,6 +274,162 @@ button:focus-visible {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+.bundle-export,
+.repository-save {
+  display: grid;
+  gap: 10px;
+  margin: 18px 12px 0;
+  border: 1px solid rgba(215, 184, 104, 0.18);
+  border-radius: 5px;
+  background:
+    linear-gradient(145deg, rgba(215, 184, 104, 0.055), transparent 58%),
+    rgba(13, 22, 18, 0.78);
+  padding: 12px;
+}
+
+.bundle-export-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bundle-export-heading h3 {
+  margin: 0;
+  color: #e0e7e2;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.bundle-export-heading > span {
+  color: #728178;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+}
+
+.bundle-export > button,
+.repository-save > button {
+  min-height: 34px;
+  border: 1px solid rgba(215, 184, 104, 0.42);
+  border-radius: 4px;
+  background: rgba(215, 184, 104, 0.13);
+  color: #ead28e;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bundle-export > button:hover:not(:disabled),
+.repository-save > button:hover:not(:disabled) {
+  border-color: rgba(215, 184, 104, 0.72);
+  background: rgba(215, 184, 104, 0.19);
+}
+
+.bundle-export > button:disabled,
+.repository-save > button:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+
+.bundle-export > p,
+.repository-save > p {
+  margin: 0;
+  color: #7d8c83;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.bundle-export[data-state="progress"],
+.repository-save[data-state="progress"] {
+  border-color: rgba(145, 170, 154, 0.32);
+}
+
+.bundle-export[data-state="success"],
+.repository-save[data-state="success"] {
+  border-color: rgba(101, 166, 126, 0.38);
+}
+
+.bundle-export[data-state="success"] > p,
+.repository-save[data-state="success"] > p {
+  color: #8fb49b;
+}
+
+.bundle-export[data-state="stale"] {
+  border-color: rgba(215, 184, 104, 0.44);
+}
+
+.bundle-export[data-state="stale"] > p {
+  color: #c3aa68;
+}
+
+.bundle-export[data-state="unsaved"] {
+  border-color: rgba(218, 102, 82, 0.34);
+}
+
+.bundle-export[data-state="unsaved"] > p {
+  color: #d98a7b;
+}
+
+.bundle-export[data-state="error"],
+.repository-save[data-state="error"] {
+  border-color: rgba(218, 102, 82, 0.42);
+}
+
+.bundle-export[data-state="error"] > p,
+.repository-save[data-state="error"] > p {
+  color: #df8d7e;
+}
+
+.repository-save[data-state="preview"] {
+  border-color: rgba(131, 163, 185, 0.26);
+  background:
+    linear-gradient(145deg, rgba(93, 137, 165, 0.06), transparent 58%),
+    rgba(13, 22, 18, 0.78);
+}
+
+.is-preview .mode-dot {
+  background: #83a8bf;
+  box-shadow: 0 0 12px rgba(131, 168, 191, 0.62);
+}
+
+.bundle-export-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  margin: 0;
+  border-top: 1px solid rgba(197, 215, 202, 0.08);
+  padding-top: 10px;
+}
+
+.bundle-export-details > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.bundle-export-details .bundle-export-wide {
+  grid-column: 1 / -1;
+}
+
+.bundle-export-details dt {
+  color: #687970;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.bundle-export-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #b9c7be;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  line-height: 1.4;
 }
 
 .map-workspace {

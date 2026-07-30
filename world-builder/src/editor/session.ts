@@ -1,7 +1,10 @@
 import type { GameplayMap } from "../maps/types";
 import {
+  assertSavedMapMatchesDraft,
+  commitSavedMap,
   createMapDraft,
   isDraftDirty,
+  serializeMapDraft,
   type EditableMapDraft
 } from "./draft";
 
@@ -24,5 +27,30 @@ export class MapDraftSession {
 
   hasDirtyDrafts() {
     return [...this.drafts.values()].some(isDraftDirty);
+  }
+
+  captureDirtyMaps() {
+    return [...this.drafts.values()]
+      .filter(isDraftDirty)
+      .map(serializeMapDraft)
+      .sort((left, right) =>
+        left.zoneId < right.zoneId ? -1 : left.zoneId > right.zoneId ? 1 : 0
+      );
+  }
+
+  commitSavedMaps(savedMaps: readonly GameplayMap[]) {
+    const pairs = savedMaps.map((map) => {
+      const draft = this.drafts.get(map.zoneId);
+      if (!draft) {
+        throw new Error(
+          `Saved map "${map.zoneId}" has no active World Builder draft.`
+        );
+      }
+      assertSavedMapMatchesDraft(draft, map);
+      return { draft, map };
+    });
+    for (const { draft, map } of pairs) {
+      commitSavedMap(draft, map);
+    }
   }
 }

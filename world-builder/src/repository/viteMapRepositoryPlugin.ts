@@ -1,0 +1,115 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Plugin } from "vite";
+import {
+  FileMapRepository,
+  isRepositoryZoneId
+} from "./mapRepository";
+
+const MAPS_ENDPOINT = "/__world-builder/maps";
+
+export function mapRepositoryPlugin(mapDirectory: string): Plugin {
+  const repository = new FileMapRepository(mapDirectory);
+  return {
+    name: "nahuin-world-builder-map-repository",
+    configureServer(server) {
+      server.middlewares.use(async (request, response, next) => {
+        const pathname = new URL(
+          request.url ?? "/",
+          "http://127.0.0.1"
+        ).pathname;
+        if (pathname === MAPS_ENDPOINT) {
+          if (request.method === "GET") {
+            await handle(response, async () => ({
+              maps: await repository.loadAll()
+            }));
+            return;
+          }
+          if (request.method === "PUT") {
+            await handle(response, async () => {
+              const body = await readJsonBody(request);
+              if (
+                typeof body !== "object" ||
+                body === null ||
+                !Array.isArray((body as Record<string, unknown>).maps)
+              ) {
+                throw new RequestError(
+                  'Save request must contain a "maps" array.'
+                );
+              }
+              return {
+                maps: await repository.saveAll(
+                  (body as { maps: unknown[] }).maps
+                )
+              };
+            });
+            return;
+          }
+          sendJson(response, 405, { error: "Method not allowed." });
+          return;
+        }
+
+        const prefix = `${MAPS_ENDPOINT}/`;
+        if (pathname.startsWith(prefix)) {
+          if (request.method !== "GET") {
+            sendJson(response, 405, { error: "Method not allowed." });
+            return;
+          }
+          const zoneId = decodeURIComponent(pathname.slice(prefix.length));
+          if (!isRepositoryZoneId(zoneId)) {
+            sendJson(response, 404, {
+              error: `Unknown World Builder repository map "${zoneId}".`
+            });
+            return;
+          }
+          await handle(response, async () => ({
+            map: await repository.load(zoneId)
+          }));
+          return;
+        }
+
+        next();
+      });
+    }
+  };
+}
+
+class RequestError extends Error {}
+
+async function handle(
+  response: ServerResponse,
+  operation: () => Promise<unknown>
+) {
+  try {
+    sendJson(response, 200, await operation());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    sendJson(response, error instanceof RequestError ? 400 : 500, {
+      error: message
+    });
+  }
+}
+
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RequestError(`Save request contains invalid JSON: ${message}`);
+  }
+}
+
+function sendJson(
+  response: ServerResponse,
+  statusCode: number,
+  body: unknown
+) {
+  response.statusCode = statusCode;
+  response.setHeader("Content-Type", "application/json; charset=utf-8");
+  response.setHeader("Cache-Control", "no-store");
+  response.end(JSON.stringify(body));
+}

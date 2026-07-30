@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GameplayMap } from "../maps/types";
 import {
   MAX_SAFE_MAP_DIMENSION,
+  commitSavedMap,
   createMapDraft,
   expandMapDraft,
   getDraftTile,
@@ -151,6 +152,35 @@ describe("editable map drafts", () => {
 
     expect(serializeMapDraft(draft)).toEqual(exampleMap());
     expect(isDraftDirty(draft)).toBe(false);
+  });
+
+  it("promotes a saved map to the reset baseline in place", () => {
+    const draft = createMapDraft(exampleMap());
+    paintDraftCells(draft, [{ x: 2, y: 2 }], "water");
+    expandMapDraft(draft, 7, 5);
+    const saved = serializeMapDraft(draft);
+
+    commitSavedMap(draft, saved);
+
+    expect(isDraftDirty(draft)).toBe(false);
+    expect(serializeMapDraft(draft)).toEqual(saved);
+    paintDraftCells(draft, [{ x: 2, y: 2 }], "sand");
+    resetMapDraft(draft);
+    expect(serializeMapDraft(draft)).toEqual(saved);
+  });
+
+  it("does not advance the baseline for a mismatched save response", () => {
+    const draft = createMapDraft(exampleMap());
+    paintDraftCells(draft, [{ x: 2, y: 2 }], "water");
+    const mismatch = serializeMapDraft(draft);
+    mismatch.tiles[1]!.tileId = "sand";
+
+    expect(() => commitSavedMap(draft, mismatch)).toThrow(
+      /tiles do not match/
+    );
+    expect(isDraftDirty(draft)).toBe(true);
+    resetMapDraft(draft);
+    expect(serializeMapDraft(draft)).toEqual(exampleMap());
   });
 });
 

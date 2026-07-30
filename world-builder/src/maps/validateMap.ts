@@ -6,6 +6,10 @@ import {
 } from "./types";
 
 const terrainTileIds = new Set<string>(TERRAIN_TILE_IDS);
+const TILE_SIZE = 64;
+const MAX_SAFE_MAP_DIMENSION = Math.floor(
+  Number.MAX_SAFE_INTEGER / TILE_SIZE
+);
 
 export function validateGameplayMap(
   input: unknown,
@@ -120,6 +124,14 @@ function positiveInteger(value: unknown, label: string): number {
   const result = integer(value, label);
   if (result <= 0) {
     throw new Error(`${label} must be a positive integer.`);
+  }
+  if (!Number.isSafeInteger(result)) {
+    throw new Error(`${label} must be a safe integer.`);
+  }
+  if (result > MAX_SAFE_MAP_DIMENSION) {
+    throw new Error(
+      `${label} is too large for 64-pixel map coordinates.`
+    );
   }
   return result;
 }

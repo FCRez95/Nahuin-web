@@ -23,9 +23,9 @@ export type EditableMapDraft = {
   readonly zoneId: string;
   readonly originX: 0;
   readonly originY: 0;
-  readonly baseWidth: number;
-  readonly baseHeight: number;
-  readonly baseTiles: ReadonlyMap<string, MapTile>;
+  baseWidth: number;
+  baseHeight: number;
+  baseTiles: ReadonlyMap<string, MapTile>;
   width: number;
   height: number;
   tiles: Map<string, MapTile>;
@@ -122,6 +122,50 @@ export function resetMapDraft(draft: EditableMapDraft) {
   draft.width = draft.baseWidth;
   draft.height = draft.baseHeight;
   draft.tiles = cloneTileIndex(draft.baseTiles);
+  draft.changedCells.clear();
+}
+
+export function assertSavedMapMatchesDraft(
+  draft: EditableMapDraft,
+  savedMap: GameplayMap
+) {
+  if (savedMap.zoneId !== draft.zoneId) {
+    throw new Error(
+      `Saved map "${savedMap.zoneId}" does not match draft "${draft.zoneId}".`
+    );
+  }
+  if (savedMap.originX !== 0 || savedMap.originY !== 0) {
+    throw new Error("Saved map baselines support only origin (0, 0).");
+  }
+  if (savedMap.width !== draft.width || savedMap.height !== draft.height) {
+    throw new Error(
+      `Saved map "${savedMap.zoneId}" dimensions do not match its draft.`
+    );
+  }
+
+  const savedTiles = indexTiles(savedMap.tiles);
+  if (savedTiles.size !== draft.tiles.size) {
+    throw new Error(
+      `Saved map "${savedMap.zoneId}" tiles do not match its draft.`
+    );
+  }
+  for (const [key, tile] of draft.tiles) {
+    if (!tilesEqual(tile, savedTiles.get(key))) {
+      throw new Error(
+        `Saved map "${savedMap.zoneId}" tiles do not match its draft.`
+      );
+    }
+  }
+}
+
+export function commitSavedMap(
+  draft: EditableMapDraft,
+  savedMap: GameplayMap
+) {
+  assertSavedMapMatchesDraft(draft, savedMap);
+  draft.baseWidth = savedMap.width;
+  draft.baseHeight = savedMap.height;
+  draft.baseTiles = indexTiles(savedMap.tiles);
   draft.changedCells.clear();
 }
 

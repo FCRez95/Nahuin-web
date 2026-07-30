@@ -36,7 +36,7 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
 - **Content:** JSON tile maps plus Go content registries for monsters, items, loot, stats, and magic behavior.
-- **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool; its first slice is a read-only browser for the current maps.
+- **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool with repository-backed map editing and deterministic map-bundle export.
 
 ## Architecture Summary
 
@@ -136,7 +136,8 @@ pnpm install
 pnpm run dev
 ```
 
-Open `http://localhost:5174`, then choose one of the three owned map snapshots.
+Open `http://127.0.0.1:5174`, then choose one of the three saved World Builder
+maps. Save all changes before exporting a deterministic map-only World Bundle.
 
 For Supabase-backed gameplay, set these in `client/.env.local` and in the server environment:
 

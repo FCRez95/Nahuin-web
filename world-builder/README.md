@@ -1,9 +1,10 @@
 # Nahuin World Builder
 
 This directory contains the standalone, offline World Builder application. Its
-current version is a session-only tile editor for the three current Nahuin
-maps. It does not require the game client, game server, Supabase, or any other
-service.
+current version is a repository-backed tile editor and deterministic
+map-bundle exporter for the three current Nahuin maps. Development mode saves
+edits back to the World Builder's repository map files. It does not require
+the game client, game server, or Supabase.
 
 ## Requirements
 
@@ -19,9 +20,9 @@ pnpm run dev
 
 Open `http://localhost:5174`.
 
-The application starts without a selected map. Choose a map in the left panel
-to create or resume its in-memory draft. Each map keeps an independent draft
-while you switch between maps.
+The application starts without a selected map. Choose a saved repository map
+in the left panel to create or resume its in-memory draft. Each map keeps an
+independent draft while you switch between maps.
 
 Choose one of the five terrain materials or Erase, then use:
 
@@ -42,11 +43,64 @@ write negative or out-of-bounds coordinates.
 Use the mouse wheel or toolbar buttons to zoom. Pan with the middle mouse
 button, or hold Space while dragging with the left mouse button. Choose Fit to
 restore the complete declared map view. Reset current map restores only the
-selected owned snapshot after confirmation.
+selected map's last saved repository version after confirmation.
 
-Drafts are not saved. Reloading or closing the page discards every edit, and
-the browser warns first when any draft is dirty. Saving, exporting, importing,
-undo, redo, shrinking, and origin changes are intentionally deferred.
+Choose **Save all changes** to overwrite every dirty map under
+`src/maps/data/`. A successful save clears dirty indicators and makes the
+saved maps the new Reset baselines. Reloading or closing discards only unsaved
+draft changes, and the browser warns first when any draft is dirty. Save is
+available only under `pnpm dev`.
+
+## Export a World Bundle
+
+Choose **Export world bundle** in the left catalog. Export is available before
+selecting a map and always includes exactly:
+
+- `rookguard_zone1`
+- `rookguard_zone2`
+- `zone_1`
+
+Export is disabled while any draft is dirty. Once all changes are saved, the
+exporter re-reads all three repository files rather than using drafts. The
+browser downloads `nahuin-world-<12 checksum characters>.json`; export does
+not modify the repository maps.
+
+The version-one JSON contract is:
+
+```ts
+type WorldBundleV1 = {
+  schemaVersion: 1;
+  revision: string;
+  checksum: string;
+  maps: GameplayMap[];
+};
+```
+
+Maps are ordered lexicographically by zone ID and tiles are ordered by `y`,
+then `x`. Sparse void remains absent. A compact JSON payload containing only
+`schemaVersion` and `maps` is hashed with SHA-256; the full lower-case digest
+is stored as `sha256:<digest>`, and the revision is
+`world-<first 12 digest characters>`. The final file uses two-space
+indentation and one trailing newline. There are no timestamps, so identical
+map content creates identical JSON bytes, revision, checksum, and filename.
+
+The checksum detects accidental content changes; it is not a cryptographic
+signature. Terrain textures remain separate and tiles continue to reference
+the five terrain IDs. Installing the downloaded artifact into game
+initialization is currently a manual, future integration step: the game client
+and server still load their legacy individual map files.
+
+## Read-only production preview
+
+After `pnpm run build`, run:
+
+```sh
+pnpm run preview
+```
+
+The preview at `http://127.0.0.1:5174` browses and exports the maps embedded by
+the latest build. Painting, expansion, Reset, and Save are disabled. Run
+`pnpm dev` for repository-backed authoring.
 
 ## Verify
 
@@ -55,7 +109,7 @@ pnpm test
 pnpm run build
 ```
 
-The maps and terrain images under this directory are editor-owned snapshots.
-They are intentionally independent from the current copies used by the game
-client and server. A later World Bundle implementation will replace this
-temporary ownership model.
+The maps and terrain images under this directory are editor-owned. Saving
+changes only `world-builder/src/maps/data/`; it does not update the current
+copies used by the game client or server. Bundle import and canonical
+client/server bundle loading remain later implementations.
