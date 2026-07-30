@@ -20,8 +20,9 @@ The feature also introduces reusable content-registry support for inventory-gate
 
 - [x] (2026-07-30 02:50Z) Read `.agent/PLANS.MD` and traced quest definitions, dialogue groups, interaction resolution, acceptance and completion handlers, locked world mutations, inventory helpers, protocol summaries, client quest presentation, persistence validation, NPC placement, map geometry, visuals, and existing tests.
 - [x] (2026-07-30 02:50Z) Resolved the provisional content contract: simple role names and dialogue, the brother at `(2,47)`, the instructor at `(31,31)`, an ingredient `dual_coin` with description `Mysterious coin`, a Crys-and-return prerequisite quest, a Melee-Instructor-and-return hidden lesson, coin consumption on acceptance, and 25 experience for each quest.
-- [x] (2026-07-30 02:50Z) Recorded the planning baseline: all Go packages pass, all 34 client test files and 135 tests pass, TypeScript emits no diagnostics, the production client build succeeds with only the existing large-chunk advisory, and the only working-tree entries are the user-authored untracked `dual_coin.png` and unrelated `lifebloom_herb.png`.
+- [x] (2026-07-30 02:50Z) Recorded the creation-time baseline: all Go packages pass, all 34 client test files and 135 tests pass, TypeScript emits no diagnostics, the production client build succeeds with only the existing large-chunk advisory, and, before the plan commit, the only working-tree entries were the user-authored untracked `dual_coin.png` and unrelated `lifebloom_herb.png`.
 - [x] (2026-07-30 02:57Z) Created and reviewed this self-contained ExecPlan against `.agent/PLANS.MD`, including the planning-time Dual Coin asset hash and exact implementation/acceptance commands.
+- [x] (2026-07-30 03:13Z) Reconciled external review findings: commit `186080e` already tracks this plan and both item images; gated quests now require total and unique quest-to-set-to-group startup validation; unavailable dialogue has a strict inert shape; completion grants use explicit reward deltas; the complete registry is mandatory at completion; and persistence acceptance requires mocked save-and-reload round trips.
 - [ ] Milestone 1: add validated reveal-item requirements, a dedicated unavailable dialogue, and authoritative hidden-offer eligibility without production content.
 - [ ] Milestone 2: add atomic quest-completion item rewards and project them through server protocol and client quest presentation.
 - [ ] Milestone 3: add the Dual Coin, both quests, both NPCs, their simple dialogue, exact placements, and provisional visuals.
@@ -59,7 +60,16 @@ The feature also introduces reusable content-registry support for inventory-gate
   Evidence: the Stage 2 map test identifies `(2,47)` as the isolated hut center with its door at `(2,45)`. Crys is at `(30,31)` and `(31,31)` is adjacent walkable dirt. The two radius-0.35 NPCs are one world unit apart, greater than their combined 0.70 body radius, and no monster lair occupies the village.
 
 - Observation: the user-authored coin art already follows the client item-asset convention.
-  Evidence: `client/public/assets/items/dual_coin.png` exists and `client/src/game-new/ui/itemDetails.ts::itemImageUrl` maps item ID `dual_coin` to that exact path. The file was untracked at plan creation and must be preserved byte-for-byte.
+  Evidence: `client/public/assets/items/dual_coin.png` exists and `client/src/game-new/ui/itemDetails.ts::itemImageUrl` maps item ID `dual_coin` to that exact path. The file was untracked at plan creation, then commit `186080e` added it together with this plan. It is now tracked at SHA-256 `0f4d47dc2ce142dd086f9647cebaf2de579583d31be2968927b84ff2d857234b` and must be preserved byte-for-byte.
+
+- Observation: the current dialogue graph enforces only part of the ownership relationship needed for a reusable gated quest.
+  Evidence: `DialogueRegistry` rejects one dialogue set appearing in two groups, aggregate registry validation proves every set references a real quest, and group validation proves grouped quests belong to the group's giver. No current inverse index proves that every reveal-gated quest is referenced by exactly one set or that its set belongs to any group. Gated-quest startup validation must begin from the gated quest, not only from groups that happen to reference it.
+
+- Observation: an existing inventory stack makes `InventoryItemSummary` ambiguous as a completion-reward payload.
+  Evidence: `character.AddInventoryQuantities` merges by `ItemID`, preserves the destination stack's `InstanceID`, and changes its quantity to the new total. Reporting a reward delta through `InventoryItemSummary` would either expose the total instead of the grant or construct a value that looks like a stack snapshot but contains only the delta. Completion therefore needs an item-ID-and-quantity reward delta without inventory identity.
+
+- Observation: the current persistence fixtures separately prove save projection and registered-item loading, not a mutation round trip.
+  Evidence: `TestSaveRuntimePlayerPostsDurableRuntimeState` inspects the outgoing save RPC body, while `TestLoadRuntimePlayerLoadsRegisteredInventoryItems` serves fixed REST rows. Neither test saves a quest-produced item, reloads that saved state, continues gameplay, saves again, and reloads the final state.
 
 
 ## Decision Log
@@ -88,9 +98,13 @@ The feature also introduces reusable content-registry support for inventory-gate
   Rationale: refusal prose belongs to the quest giver's conversation, while reveal requirements belong to the quest. Existing groups remain unchanged with an empty optional field.
   Date/Author: 2026-07-30 / Codex.
 
-- Decision: in this version, any dialogue group containing a reveal-gated quest must contain exactly one lesson set.
-  Rationale: dedicated groups can return either the complete hidden offer or a separate refusal dialogue without leaking metadata. Supporting mixed visible and hidden lessons requires safe page pruning and navigation remapping and is unnecessary for this feature.
-  Date/Author: 2026-07-30 / Codex.
+- Decision: every reveal-gated quest must be referenced by exactly one dialogue set, that set must belong to exactly one giver-owned group, and that group must contain only that set.
+  Rationale: dedicated groups can return either the complete hidden offer or a separate refusal dialogue without leaking metadata. Validating only groups that happen to reference gated quests would allow an orphaned gated quest or duplicate quest-to-set mappings to start successfully. Supporting mixed visible and hidden lessons requires safe page pruning and navigation remapping and is unnecessary for this feature.
+  Date/Author: 2026-07-30 / Codex, clarified after external review.
+
+- Decision: only a reveal-gated group may define `UnavailableDialogueID`, and its unavailable dialogue must be distinct from every ordinary group/set variant and contain exactly one inert page.
+  Rationale: a non-gated unavailable dialogue is dead configuration, while aliasing the ordinary offer would defeat hiding. The inert page must have no task status, choices, actions, navigation, Back configuration, or placeholders so an ineligible response cannot structurally expose quest metadata or invoke behavior. Exact production text remains separately tested because generic validation cannot determine whether arbitrary prose is narratively revealing.
+  Date/Author: 2026-07-30 / Codex, clarified after external review.
 
 - Decision: do not add an interaction-session token proving that a particular offer dialogue was previously viewed.
   Rationale: the gameplay authorization is possession of the required inventory item while in range of the correct giver. Rechecking that condition under the world lock prevents the meaningful bypass and avoids ephemeral per-connection dialogue state. A crafted request from an eligible nearby player has the same result as choosing the visible offer.
@@ -100,9 +114,13 @@ The feature also introduces reusable content-registry support for inventory-gate
   Rationale: the brother's quest promises a coin only on completion. Inventory-limit or invalid-state failure must leave quest status, experience, skills, and inventory unchanged, and completion replay must return no newly granted items.
   Date/Author: 2026-07-30 / Codex.
 
-- Decision: add reward item names and quantities to quest summaries and add newly granted inventory items to `quest_completed`.
-  Rationale: the Quest tab must accurately advertise the brother's reward before completion, and the completion status should name the received coin without waiting for a later summary fetch. The existing character refresh remains the authoritative inventory invalidation.
-  Date/Author: 2026-07-30 / Codex.
+- Decision: add reward item names and quantities to quest summaries and report newly granted item deltas, not inventory stack snapshots, in `quest_completed`.
+  Rationale: the Quest tab must accurately advertise the brother's reward before completion, and the completion status should name the received coin without waiting for a later summary fetch. A reward delta contains only item ID, canonical name, and granted quantity; it intentionally has no inventory instance ID. The existing character refresh remains the authoritative inventory invalidation and carries the resulting stack total and real instance identity.
+  Date/Author: 2026-07-30 / Codex, clarified after external review.
+
+- Decision: make the complete content registry mandatory for `CompletePlayerQuest` and resolve the canonical quest by ID inside the locked operation.
+  Rationale: item-reward completion cannot safely depend on an optional item registry or on a caller-supplied reward definition. A required registry provides the canonical quest, item definitions, and realtime projection catalog through one explicit dependency, matching the authoritative approach already used by acceptance.
+  Date/Author: 2026-07-30 / Codex, clarified after external review.
 
 - Decision: define Dual Coin as an inert ingredient with exact description `Mysterious coin`.
   Rationale: the item is a mysterious quest key, not equipment or a usable consumable. Ingredient presentation already supports inert items and automatically uses the ID-based asset path.
@@ -132,9 +150,9 @@ The feature also introduces reusable content-registry support for inventory-gate
   Rationale: both requested coordinates are already walkable and reachable. NPC runtime placements, not map layers, own NPC locations.
   Date/Author: 2026-07-30 / Codex.
 
-- Decision: preserve `client/public/assets/items/dual_coin.png` unchanged and ignore unrelated `client/public/assets/items/lifebloom_herb.png`.
-  Rationale: both are user-authored untracked files at plan creation. This feature owns only the coin asset and must not alter or accidentally stage unrelated work.
-  Date/Author: 2026-07-30 / user and Codex.
+- Decision: preserve tracked `client/public/assets/items/dual_coin.png` unchanged and leave tracked but unrelated `client/public/assets/items/lifebloom_herb.png` outside implementation scope.
+  Rationale: both were user-authored untracked files at plan creation, and commit `186080e` subsequently added both with this plan. This feature uses only the coin asset. Implementation must not alter the herb; if repository history should exclude it, handle that as an explicit follow-up change rather than silently rewriting or deleting it during this feature.
+  Date/Author: 2026-07-30 / user and Codex, updated after commit `186080e`.
 
 - Decision: do not add a database migration.
   Rationale: the item catalog and quest definitions are code-authored, inventory item IDs are category-neutral strings, quest progress stores canonical IDs and counts generically, and Dual Wielding persistence is already installed.
@@ -156,9 +174,9 @@ An atomic mutation means that all parts commit or none do. Hidden quest acceptan
 
 `server/internal/content/quest.go` defines `QuestRequirementDefinition` and `QuestDefinition`, validates each definition, stores detached copies in `QuestRegistry`, and exposes sorted lookup. Current quest definitions can grant equipment on acceptance through `AcceptanceItemIDs`, award character XP, and award one learned skill. Add reveal requirements and completion item rewards here. Do not reuse `AcceptanceItemIDs` for the Dual Coin: those items are given to the player when accepting a quest, whereas the coin must be earned when completing the brother's quest and consumed when accepting a different quest.
 
-`server/internal/content/dialogue.go` defines immutable dialogue pages, quest dialogue sets, and `QuestDialogueGroupDefinition`. A dialogue set links one quest to offer, active, ready, and completed variants. A group links one giver to one or more sets and one shared offer. Existing multi-lesson groups embed every detail page into a single offer. Add an optional unavailable dialogue identity to the group, validate and deep-copy it, and keep all existing dialogue shapes backward compatible.
+`server/internal/content/dialogue.go` defines immutable dialogue pages, quest dialogue sets, and `QuestDialogueGroupDefinition`. A dialogue set links one quest to offer, active, ready, and completed variants. A group links one giver to one or more sets and one shared offer. Existing multi-lesson groups embed every detail page into a single offer. Add an optional unavailable dialogue identity to the group, validate and deep-copy it, and keep all existing dialogue shapes backward compatible. `DialogueRegistry` already prevents one set from appearing in two groups, but it does not require every set to belong to a group or prevent two different sets from referencing the same quest.
 
-`server/internal/content/registry.go` composes item, quest, NPC, dialogue, information, action, and merchant sources and validates references across them. `NewDefaultRegistry` currently merges `itemContent`, Gateway Crystal content, information content, instructor content, action content, and merchant content. Add a separate `dualWieldingAcquisitionContent()` source rather than expanding the general instructor builder with hidden-specific branching. Cross-reference validation must prove reveal and reward items exist and gated groups are dedicated and have a real unavailable dialogue.
+`server/internal/content/registry.go` composes item, quest, NPC, dialogue, information, action, and merchant sources and validates references across them. `NewDefaultRegistry` currently merges `itemContent`, Gateway Crystal content, information content, instructor content, action content, and merchant content. Add a separate `dualWieldingAcquisitionContent()` source rather than expanding the general instructor builder with hidden-specific branching. Cross-reference validation must index dialogue sets by quest ID and groups by set ID. Starting from every reveal-gated quest, it must prove one set and one dedicated giver-owned group exist. Starting from every group, it must also prove that only a gated group defines a structurally inert unavailable dialogue.
 
 `server/internal/interaction/service.go` validates NPC existence, zone, and range, then resolves an interaction. For a quest dialogue it currently passes only the journal to `resolveQuestDialogue`. Change that private method to receive the complete detached player or both journal and inventory. Current active and ready progress takes priority over offers, all-completed dialogue follows completion, and otherwise the offer is returned. Insert the unavailable decision only for an unaccepted reveal-gated single-quest group. Active, ready, completed, information, action, and merchant behavior must remain unchanged.
 
@@ -166,13 +184,13 @@ An atomic mutation means that all parts commit or none do. Hidden quest acceptan
 
 `server/internal/world/state_quests.go` owns locked acceptance and completion. `AcceptPlayerQuest` returns existing progress before applying new-acceptance rules; preserve this order so replay after coin consumption succeeds without requiring another coin. For a new quest, validate reveal requirements, build a candidate inventory, consume each flagged requirement from the real stack instance, apply any existing acceptance grants to the same candidate, validate progress, then commit inventory and journal together. Do not mutate the live inventory while eligibility or later validation can still fail.
 
-`CompletePlayerQuest` currently clones the player, applies character XP and optional skill learning, replaces the quest progress, updates replication/persistence revisions, and commits. Extend the candidate with item reward quantities before any live assignment. Return the newly granted stacks separately so transport can project them. A completed replay returns zero reward experience, `NewlyCompleted == false`, and an empty non-nil granted-items slice.
+`CompletePlayerQuest` currently clones the player, applies character XP and optional skill learning, replaces the quest progress, updates replication/persistence revisions, and commits. Its item registry argument is optional and its reward definition comes from the caller. Replace that API with a required complete registry and a quest ID, then resolve the canonical quest under the locked operation. Extend the candidate with item reward quantities before any live assignment. Return non-inventory reward deltas containing only item ID and granted quantity. A completed replay returns zero reward experience, `NewlyCompleted == false`, and an empty non-nil granted-items slice.
 
 `server/internal/character/inventory.go` maintains one semantic stack per item ID. `AddInventoryQuantities` is all-or-nothing and enforces the PostgreSQL integer ceiling. `TakeInventoryItemQuantity` removes by instance ID. Add or use a candidate-safe helper that removes a quantity by item ID while preserving the stack's real instance ID. It must reject absent/insufficient quantity without changing the slice.
 
-`server/internal/transport/websocket_handlers.go` handles `interact_npc`, `accept_quest`, and `complete_quest`. The interaction path refreshes NPC objective progress before resolving dialogue. The acceptance path maps domain failure to `quest_unavailable`; this stable external reason is sufficient for missing reveal items. The completion path already emits `character_refresh_required` for a new completion. Extend completion projection with granted items; do not expose inventory to other players or add a new public message.
+`server/internal/transport/websocket_handlers.go` handles `interact_npc`, `accept_quest`, and `complete_quest`. The interaction path refreshes NPC objective progress before resolving dialogue. The acceptance path maps domain failure to `quest_unavailable`; this stable external reason is sufficient for missing reveal items. The completion path already emits `character_refresh_required` for a new completion. Extend completion projection with granted reward deltas; do not expose inventory to other players or add a new public message.
 
-`server/internal/protocol/quest_messages.go` builds quest journal summaries and correlated acceptance/completion messages. Add reward-item summary data to `QuestRewardSummary` and newly granted inventory summaries to `QuestCompletedPayload`. `server/internal/protocol/snapshots.go::BuildInventorySummary` already resolves canonical item definitions for an inventory slice and can be reused for completion results.
+`server/internal/protocol/quest_messages.go` builds quest journal summaries and correlated acceptance/completion messages. Add `QuestRewardItemSummary` with item ID, canonical name, and quantity, use it in `QuestRewardSummary`, and use the same value shape for newly granted deltas in `QuestCompletedPayload`. Do not use `protocol.InventoryItemSummary` or `BuildInventorySummary` for completion rewards: those describe inventory stack identity, while the completion field describes only what this operation granted.
 
 `client/src/shared/types.ts` mirrors quest summary and completion payloads. `client/src/game-new/ui/CharacterModal.ts` currently renders one reward line containing only XP. Update it to include canonical item reward name and quantity. `client/src/game-new/GameClient.ts::applyQuestCompleted` currently reports either a learned lesson or an ordinary XP reward. Extend ordinary quest completion to name newly granted items while preserving the learned-skill copy for the Dual Wielding lesson.
 
@@ -383,9 +401,9 @@ These are functional labeled circles, not final art. A future content-quality pl
 
 Extend `server/internal/content/quest.go` with detached item-quantity definition types for reveal requirements and completion rewards. Validate identifier formatting, positive quantities, unique item IDs within each list, and deep-copy the slices from input, registry storage, and lookup results. A reveal requirement includes `ConsumeOnAcceptance`; a reward does not.
 
-Extend aggregate cross-reference validation in `server/internal/content/registry.go`. Every reveal and reward item must exist in `ItemRegistry`. A group that owns any reveal-gated quest must have exactly one lesson set and a nonempty, resolvable `UnavailableDialogueID`. A group with no gated quest may leave the field empty. Reject a gated quest in a multi-lesson group rather than attempting to filter its shared offer pages.
+Extend aggregate cross-reference validation in `server/internal/content/registry.go`. Every reveal and reward item must exist in `ItemRegistry`. Build inverse indexes from quest ID to dialogue set IDs and from set ID to its owning group. For every reveal-gated quest, require exactly one referencing set, require that set to belong to exactly one group, require that group to be owned by the quest giver, require the giver NPC to point back to that group, and require the group to contain exactly that one set. Reject orphaned gated quests, two sets for one gated quest, ungrouped gated sets, wrong-giver groups, and gated quests in multi-lesson groups.
 
-Extend `QuestDialogueGroupDefinition` and its validator/copy helper in `server/internal/content/dialogue.go`. Validate an unavailable ID only when nonempty. `DialogueRegistry.validateGroupStructure` must prove the referenced dialogue exists when present.
+Extend `QuestDialogueGroupDefinition` and its validator/copy helper in `server/internal/content/dialogue.go`. Validate an unavailable ID only when nonempty. Aggregate validation requires a nonempty `UnavailableDialogueID` for the gated group and requires it to be empty for every non-gated group. The unavailable ID must resolve, must differ from the group's offer and all-completed IDs and every set variant ID, and must contain exactly one page. That page has nonblank ordinary text but `AllowBack == nil`, `TaskStatus == nil`, no choices, and no recognized or malformed placeholder markers. With no choices, it necessarily has no actions or navigation. Keep the exact production refusal-text assertion in content and interaction tests because generic structure validation cannot identify narratively revealing prose.
 
 Add a pure inventory eligibility helper to `server/internal/questflow`. It receives the canonical quest definition and a detached inventory slice and returns true only when every required item ID has at least its required quantity. It ignores equipment and consumption flags. Unit-test empty requirements, missing items, insufficient quantities, exact quantities, extra quantities, unrelated items, and detached inputs.
 
@@ -393,16 +411,16 @@ Change quest dialogue resolution in `server/internal/interaction/service.go` to 
 
 Recheck eligibility in `world.State.AcceptPlayerQuest` after returning any existing progress but before accepting a new quest. Build a detached candidate inventory, consume every reveal requirement with `ConsumeOnAcceptance == true`, apply existing acceptance items to the same candidate, and commit only after every operation and progress validation succeeds. Add an item-ID quantity removal helper in `server/internal/character/inventory.go` if needed; it must preserve the actual instance ID and fail without partial mutation.
 
-At the end of this milestone, synthetic registry and interaction tests can define a one-quest hidden group and prove refusal, reveal, secure acceptance, coin consumption, replay, and active-state behavior without installing the production Dual Wielding content.
+At the end of this milestone, synthetic registry and interaction tests can define a one-quest hidden group and prove refusal, reveal, secure acceptance, coin consumption, replay, and active-state behavior without installing the production Dual Wielding content. Registry tests also prove that an orphaned gated quest, a duplicate set for one gated quest, an ungrouped gated set, a multi-set gated group, a non-gated group with unavailable configuration, an aliased unavailable dialogue, and every non-inert unavailable-page shape fail startup.
 
 
 ### Milestone 2: Award completion items atomically and make rewards visible
 
-Extend `world.QuestCompletionResult` with a detached, non-nil `GrantedItems` slice. In `CompletePlayerQuest`, resolve canonical reward item definitions, build additions, call `character.AddInventoryQuantities` on the candidate inventory, and assign the candidate only with the completed progress, XP, skill learning, persistence revision, and any replication mutation. If inventory validation or the technical quantity ceiling fails, leave every live field unchanged.
+Add a small world-domain reward delta containing `ItemID` and `Quantity`, and extend `world.QuestCompletionResult` with a detached, non-nil `GrantedItems` slice of those deltas. Change `CompletePlayerQuest` to require the complete `*content.Registry` and a quest ID; remove the optional variadic item-registry argument. Under the world lock, resolve the canonical quest definition from that registry before inspecting or changing player state. Resolve canonical reward item definitions, build inventory additions, call `character.AddInventoryQuantities` on the candidate inventory, and assign the candidate only with the completed progress, XP, skill learning, persistence revision, and any replication mutation. If the registry is absent, the quest or reward item is unavailable, inventory validation fails, or the technical quantity ceiling is reached, leave every live field unchanged.
 
-Preserve completion replay semantics. A replay returns the existing completed progress, zero reward XP, no new skill, `NewlyCompleted == false`, and `GrantedItems: []`. Do not regenerate or report the historical reward.
+`GrantedItems` represents only quantities awarded by the successful operation, never resulting inventory stack totals. If a player has `dual_coin` quantity 3 in stack instance `persisted-coin-row`, one coin reward leaves that same stack instance at quantity 4 while the result reports `{ItemID: "dual_coin", Quantity: 1}`. The result intentionally contains no instance ID. Preserve completion replay semantics: a replay returns the existing completed progress, zero reward XP, no new skill, `NewlyCompleted == false`, and `GrantedItems: []`. Do not regenerate or report the historical reward.
 
-Extend `protocol.QuestRewardSummary` with item reward summaries containing item ID, name, and quantity. `BuildQuestSummary` resolves these from the installed item registry in authored reward order. Extend `QuestCompletedPayload` and `BuildQuestCompletedMessage` with `grantedItems`, using the existing inventory-summary projection for newly granted stacks. Keep the field as an empty JSON array rather than null when no items were granted.
+Extend `protocol.QuestRewardSummary` with `QuestRewardItemSummary` values containing item ID, name, and quantity. `BuildQuestSummary` resolves these from the installed item registry in authored reward order. Extend `QuestCompletedPayload` and `BuildQuestCompletedMessage` with `grantedItems` using that same reward-delta summary shape. Project each world delta through the mandatory registry to obtain its canonical item name. Do not include an inventory instance ID and do not reuse `InventoryItemSummary`. Keep the field as an empty JSON array rather than null when no items were granted.
 
 Update `handleCompleteQuest` to project granted items before sending success. A newly completed brother quest still triggers the existing character refresh so inventory and journal reload authoritatively. No message is broadcast to observers.
 
@@ -424,12 +442,12 @@ The learned-skill lesson message remains:
 
 Unit-test plural-safe quantity formatting even though the production reward is one. Do not change inventory presentation or item actions.
 
-At the end of this milestone, a synthetic quest can complete with an item reward atomically, show it in the journal and direct completion result, survive replay without duplication, and fail safely at the inventory quantity ceiling.
+At the end of this milestone, a synthetic quest can complete with an item reward atomically, show it in the journal and direct completion result, merge one reward into an existing quantity-3 stack without changing its real instance ID, report only a quantity-1 delta, survive replay without duplication, reject a nil or incomplete registry, and fail safely at the inventory quantity ceiling.
 
 
 ### Milestone 3: Install the production item, quests, NPCs, placements, and visuals
 
-Add Dual Coin to `itemContent` with the exact canonical definition. Add the existing user-authored `client/public/assets/items/dual_coin.png` to the feature's final version-control scope without editing its bytes. Record its planning-time hash before source work and verify the same hash at completion. Do not touch or stage `lifebloom_herb.png`.
+Add Dual Coin to `itemContent` with the exact canonical definition. The user-authored `client/public/assets/items/dual_coin.png` is already tracked by commit `186080e`; do not edit its bytes, and verify its planning-time hash before source work and at completion. The same commit also tracks `lifebloom_herb.png`, but that asset is unrelated to this feature. Do not edit or delete it, and verify that implementation produces no diff for it.
 
 Create `dual_wielding_acquisition_content.go` and author both quests, both NPC definitions, all dialogues, both sets, and both groups exactly as specified above. Merge this source in `NewDefaultRegistry`. Prefer explicit definitions over extending the existing general instructor builder; the hidden refusal and normal item-reward quest have distinct semantics.
 
@@ -440,6 +458,8 @@ Update exact registry counts and content-source composition tests. Add focused t
 - Dual Wielding Initiation has the exact reveal requirement, consumes it on acceptance, and awards `SkillIDDualWielding`.
 - Both NPC definitions own the correct one-quest groups.
 - The instructor group has the unavailable dialogue and the brother group does not.
+- Every reveal-gated quest has exactly one set and one giver-owned group, while non-gated groups cannot define unavailable dialogue.
+- The instructor's unavailable dialogue is distinct from all ordinary variants and is exactly one inert page.
 - Reversing content-source merge order leaves every public registry unchanged.
 - Removing the coin, either NPC, a referenced target NPC, a dialogue, a set, or a group produces a useful startup validation error.
 
@@ -464,7 +484,9 @@ Add interaction and transport tests for the real instructor:
 
 Add an end-to-end server flow test that accepts Brother's Errand, talks to Crys, returns to the brother, completes the quest, observes one coin, talks to the instructor, accepts and consumes the coin, talks to the Melee Weapons Instructor, returns to the instructor, completes the lesson, and observes learned Dual Wielding. Assert exact quest statuses, requirement counts, XP total of 50, no coin remaining, one learned skill at canonical level 1 progress, and no duplicate effects on replay.
 
-Add persistence projection coverage using the existing store fixtures: a snapshot taken after the brother quest but before hidden acceptance contains one `dual_coin`; a snapshot after the full flow contains both completed quests, learned Dual Wielding, and no coin. Existing generic SQL behavior is sufficient; do not add pgTAP solely for code-authored content.
+Add a stateful mocked persistence round-trip test using the existing Supabase saver and loader code, not only direct snapshot inspection. Extend or add an `httptest` fixture that accepts `SaveRuntimeSnapshot`, stores the relevant character, inventory, quest, requirement, and skill rows in memory, assigns a database-style inventory row ID distinct from `dual_coin`, and serves those rows to `LoadRuntimePlayerWithRevision`.
+
+Run two save-and-reload checkpoints through that fixture. After Brother's Errand and before hidden acceptance, reload a player with one `dual_coin`, the brother quest completed, the hidden quest absent, and Dual Wielding unlearned. Continue the flow from that reloaded player so acceptance proves it consumes the coin by `ItemID` despite the database-style `InstanceID`. After completing the hidden lesson, save and reload again and assert both quests are completed, Dual Wielding is learned at canonical level 1 progress, total reward XP is preserved, and no coin remains. Existing generic SQL behavior is sufficient; do not add pgTAP solely for code-authored content.
 
 Update active documentation:
 
@@ -483,6 +505,10 @@ Before implementation, record:
 
     git status --short
     git diff --check
+    git ls-files --error-unmatch client/public/assets/items/dual_coin.png
+    git ls-files --error-unmatch client/public/assets/items/lifebloom_herb.png
+    git diff --exit-code -- client/public/assets/items/dual_coin.png
+    git diff --exit-code -- client/public/assets/items/lifebloom_herb.png
     shasum -a 256 client/public/assets/items/dual_coin.png
     cd server
     GOCACHE=/tmp/nahuin-go-cache go test ./...
@@ -492,12 +518,9 @@ Before implementation, record:
     npm run build
     cd ..
 
-Expect `git status --short` to include:
+Both `git ls-files` commands print their path and exit zero. Both asset diff commands emit nothing and exit zero. Do not expect either image to appear as untracked: commit `186080e` already tracks both. At the review baseline immediately before this plan revision, `git status --short` emitted nothing. During implementation it will legitimately list this living plan and feature source changes; inventory every entry rather than assuming a clean tree.
 
-    ?? client/public/assets/items/dual_coin.png
-    ?? client/public/assets/items/lifebloom_herb.png
-
-The coin belongs to this feature. The herb does not. Record exact current test totals rather than assuming the planning baseline remains current.
+The feature uses the tracked coin asset. The tracked herb remains unrelated and must have no working-tree or staged diff. Record exact current test totals rather than assuming the creation-time baseline remains current.
 
 After Milestone 1, format only changed Go files and run:
 
@@ -529,7 +552,7 @@ After Milestone 2, run:
     npx tsc --noEmit
     cd ..
 
-If the existing GameClient test is not the appropriate place for completion status copy, create a focused test rather than forcing unrelated coverage into it. Update the command in this living plan to the actual file.
+The focused server tests must include the quantity-3 existing coin stack case, real instance-ID preservation in the resulting inventory, quantity-1 reward-delta projection without any instance ID, replay returning an empty non-nil array, and rejection of a nil/incomplete completion registry. If the existing GameClient test is not the appropriate place for completion status copy, create a focused test rather than forcing unrelated coverage into it. Update the command in this living plan to the actual file.
 
 After Milestone 3, run:
 
@@ -564,10 +587,14 @@ After Milestone 4 and documentation, run:
     cd ..
     cmp -s server/data/maps/rookguard_zone2.json client/public/maps/rookguard_zone2.json
     shasum -a 256 client/public/assets/items/dual_coin.png
+    git diff --exit-code -- client/public/assets/items/dual_coin.png
+    git diff --cached --exit-code -- client/public/assets/items/dual_coin.png
+    git diff --exit-code -- client/public/assets/items/lifebloom_herb.png
+    git diff --cached --exit-code -- client/public/assets/items/lifebloom_herb.png
     git diff --check
     git status --short
 
-The formatting command emits nothing. Go test and race commands report no failures or races. Client tests report no failures, TypeScript emits no diagnostics, and the build completes. The current Vite bundle-size advisory is non-failing; record it if still present. `cmp` emits nothing and exits zero. The final status must not include accidental edits or staging for `lifebloom_herb.png`.
+The formatting command emits nothing. Go test and race commands report no failures or races. Client tests report no failures, TypeScript emits no diagnostics, and the build completes. The current Vite bundle-size advisory is non-failing; record it if still present. `cmp` and all four asset diff commands emit nothing and exit zero. The final status may contain intentional implementation changes, including this living plan, but neither asset may have a working-tree or staged diff.
 
 No `supabase db reset` is required because this plan adds no migration. Running the existing pgTAP suite is optional regression evidence when a disposable local Supabase stack is already available; do not start or reset a remote project for this feature.
 
@@ -607,6 +634,8 @@ Brother's Errand is a normal visible quest from the NPC at `(2,47)`. It progress
 
 The Dual Wielding Instructor is at `(31,31)`, immediately east of Crys. Before acceptance, a player without the required coin receives exactly the one-page refusal. The serialized response contains no hidden quest metadata. Merely talking does not mutate inventory or quest progress.
 
+Startup rejects every invalid gated-dialogue graph: a gated quest with zero or multiple sets, a gated set with no group, a gated group with multiple sets or the wrong giver, a gated group without unavailable dialogue, and a non-gated group with unavailable dialogue. The valid unavailable dialogue is distinct from all ordinary variants and is exactly one inert page with ordinary text and no task status, choices, actions, navigation, Back configuration, or placeholders.
+
 A player with at least one Dual Coin receives the full hidden offer. Closing the offer does not consume anything. New acceptance rechecks inventory under the world lock and consumes exactly one coin only when acceptance commits. If the coin is absent or removed between talk and accept, acceptance fails, and no inventory, quest, XP, skill, persistence revision, or character refresh changes.
 
 Acceptance does not depend on a client-held dialogue token. A nearby player with the real coin can send the valid acceptance command and succeeds; a nearby player without the coin fails. Giver, zone, and range checks remain mandatory.
@@ -617,18 +646,20 @@ Dual Wielding Initiation progresses when the player speaks with the Melee Weapon
 
 Quest completion item rewards are atomic. If the target inventory stack is at its technical maximum or the candidate inventory is invalid, Brother's Errand remains ready to turn in, completion timestamp remains zero, XP and skills are unchanged, inventory is unchanged, and no success payload is sent.
 
-Quest reward summaries contain non-null item arrays in deterministic authored order. Existing quests still show their current XP reward, existing acceptance-granted training equipment remains unchanged, existing skill-learning dialogue still resolves, and ordinary completion messages without item rewards remain valid.
+Quest completion requires the complete content registry and resolves the canonical quest and reward items from it. A player with three coins in a persisted stack receives one coin into the same stack, finishes with quantity four and the same real instance ID, and receives a quantity-one reward delta with no instance ID. Completion replay returns an empty non-null delta array.
+
+Quest reward summaries contain non-null item arrays in deterministic authored order. Completion reward deltas contain only item ID, canonical name, and quantity granted. Existing quests still show their current XP reward, existing acceptance-granted training equipment remains unchanged, existing skill-learning dialogue still resolves, and ordinary completion messages without item rewards remain valid.
 
 Both placements initialize only when the real Stage 2 map is present, are on walkable dirt, do not overlap another NPC or authored monster spawn, and appear in sorted snapshots. Both map copies remain byte-identical and their reachability count is unchanged.
 
-The complete character snapshot persists the intermediate earned coin and the final consumed-coin/completed-quests/learned-skill state without any database migration. Runtime and save validation accept Dual Coin only because it is in the installed item registry and continue rejecting unknown inventory item IDs.
+The mocked Supabase persistence fixture saves and reloads the intermediate earned-coin state, then continues gameplay using the database-style inventory instance ID, saves again, and reloads the final consumed-coin/completed-quests/learned-skill state. Runtime and save validation accept Dual Coin only because it is in the installed item registry and continue rejecting unknown inventory item IDs. No database migration is required.
 
 All Go tests, race tests, client tests, TypeScript checking, and the production build pass. Existing NPC, merchant, action dialogue, information dialogue, multi-instructor group, quest acceptance equipment grants, combat progression, persistence revision, delivery, and Dual Wielding combat behavior remain unchanged.
 
 
 ## Idempotence and Recovery
 
-Source edits and tests are repeatable. Use `apply_patch` for file edits, format only changed Go files during milestones, and inspect the file-scoped diff after each milestone. Do not reset or overwrite the user's untracked assets.
+Source edits and tests are repeatable. Use `apply_patch` for file edits, format only changed Go files during milestones, and inspect the file-scoped diff after each milestone. Do not reset, overwrite, or delete the tracked user-authored item assets.
 
 Quest acceptance and completion operations must build detached candidates before assigning live state. If implementation stops while these transactions are partially refactored, do not merge until tests prove no failure path can partially consume a coin, append a quest, grant a coin, award XP, or learn a skill.
 
@@ -642,12 +673,12 @@ If a manual test closes or times out after acceptance succeeded, the existing co
 
 If `dual_coin.png` changes unexpectedly, compare its current hash with the planning hash recorded below and restore it only from the user's original file or version-control copy after confirming with the user. Do not regenerate it.
 
-The unrelated `client/public/assets/items/lifebloom_herb.png` remains outside this plan. Never include it in a blanket `git add client/public/assets/items`.
+The tracked but unrelated `client/public/assets/items/lifebloom_herb.png` remains outside implementation scope. Never modify or delete it as part of this feature, and never use a blanket `git add client/public/assets/items` when staging source work.
 
 
 ## Artifacts and Notes
 
-Planning baseline on 2026-07-30:
+Creation-time baseline on 2026-07-30, before commit `186080e`:
 
     $ git status --short
     ?? client/public/assets/items/dual_coin.png
@@ -683,10 +714,29 @@ Planning baseline on 2026-07-30:
 
 The build reported the existing advisory that the approximately 699.90 kB main minified JavaScript chunk exceeds 500 kB. It is not a failure and bundle splitting is outside this plan.
 
-Record the coin hash before implementation here:
+Repository and asset baseline after commit `186080e` and before this review revision:
+
+    $ git status --short
+    <no output>
+
+    $ git rev-parse --short HEAD
+    186080e
+
+    $ git ls-files client/public/assets/items/dual_coin.png client/public/assets/items/lifebloom_herb.png
+    client/public/assets/items/dual_coin.png
+    client/public/assets/items/lifebloom_herb.png
+
+The images are already tracked. The second image is historical context, not implementation scope.
+
+Recorded asset hashes:
 
     $ shasum -a 256 client/public/assets/items/dual_coin.png
     0f4d47dc2ce142dd086f9647cebaf2de579583d31be2968927b84ff2d857234b  client/public/assets/items/dual_coin.png
+
+    $ shasum -a 256 client/public/assets/items/lifebloom_herb.png
+    6c143bcf2ab0902066acd89f97ea2c5d2da4198c7262a4d10e2f455648b0ce07  client/public/assets/items/lifebloom_herb.png
+
+Only the coin hash is a feature acceptance artifact. The herb hash documents the unrelated tracked baseline so accidental edits are easy to detect.
 
 The relevant map facts at planning time are:
 
@@ -767,7 +817,7 @@ Exact Go field alignment is incidental; field names and meanings are normative. 
         UnavailableDialogueID  string
     }
 
-Existing groups use the zero value for `UnavailableDialogueID`. A reveal-gated group cannot.
+Existing non-gated groups use and must retain the zero value for `UnavailableDialogueID`. A reveal-gated quest has exactly one set and one group; its group has exactly one set and a nonzero unavailable ID whose resolved dialogue satisfies the inert-page contract above.
 
 `server/internal/questflow` exposes a pure helper with equivalent behavior:
 
@@ -799,9 +849,14 @@ The method is private; an equivalent signature is acceptable. Do not make conten
 
 By the end of Milestone 2, completion results and protocol contain equivalent additive fields:
 
+    type QuestGrantedItemDelta struct {
+        ItemID   string
+        Quantity int
+    }
+
     type QuestCompletionResult struct {
         ...
-        GrantedItems []character.InventoryItem
+        GrantedItems []QuestGrantedItemDelta
     }
 
     type QuestRewardItemSummary struct {
@@ -816,15 +871,26 @@ By the end of Milestone 2, completion results and protocol contain equivalent ad
     }
 
     type QuestCompletedPayload struct {
-        RequestID        string                 `json:"requestId"`
-        Quest            QuestSummary           `json:"quest"`
-        RewardExperience int                    `json:"rewardExperience"`
-        GrantedItems     []InventoryItemSummary `json:"grantedItems"`
-        NewlyCompleted   bool                   `json:"newlyCompleted"`
-        LearnedSkill     *LearnedSkillSummary   `json:"learnedSkill,omitempty"`
+        RequestID        string                   `json:"requestId"`
+        Quest            QuestSummary             `json:"quest"`
+        RewardExperience int                      `json:"rewardExperience"`
+        GrantedItems     []QuestRewardItemSummary `json:"grantedItems"`
+        NewlyCompleted   bool                     `json:"newlyCompleted"`
+        LearnedSkill     *LearnedSkillSummary     `json:"learnedSkill,omitempty"`
     }
 
-Mirror these fields in `client/src/shared/types.ts`. Keep arrays non-null on the wire and in Go result values.
+`QuestGrantedItemDelta` is an operation result, not an inventory row. It never has an instance ID and its quantity is the amount granted by this completion. Mirror the protocol fields in `client/src/shared/types.ts`. Keep arrays non-null on the wire and in Go result values.
+
+Replace the optional completion dependency with an equivalent required signature:
+
+    func (s *State) CompletePlayerQuest(
+        playerID string,
+        registry *content.Registry,
+        questID string,
+        now time.Time,
+    ) (QuestCompletionResult, error)
+
+Resolve the canonical quest through `registry.Quests()` inside the locked method and use `registry.Items()` for reward additions and realtime facts. A nil registry, missing quest, or missing reward item is an error with no mutation. Update every caller and test; do not retain the variadic optional item-registry path.
 
 The following existing interfaces remain the authoritative integration points:
 
@@ -836,7 +902,9 @@ The following existing interfaces remain the authoritative integration points:
     world.State.CompletePlayerQuest
     interaction.Service.Resolve
     protocol.BuildQuestSummary
-    protocol.BuildInventorySummary
+    protocol.BuildQuestCompletedMessage
+    persistence.SupabaseRuntimeCharacterSaver.SaveRuntimeSnapshot
+    persistence.SupabaseCharacterStore.LoadRuntimePlayerWithRevision
     transport.Server.handleAcceptQuest
     transport.Server.handleCompleteQuest
 
@@ -844,3 +912,5 @@ Do not add a second quest journal, client-owned eligibility calculation, local i
 
 
 Revision note (2026-07-30 / Codex): Initial ExecPlan created after repository analysis and user discussion. It fixes the deliberately simple content, secure reveal and consumption semantics, completion item reward model, exact placements, provisional visuals, validation matrix, and deferred content-quality boundaries so implementation can proceed without unresolved design choices.
+
+Revision note (2026-07-30 / Codex): Updated after external review and repository-state verification. The revision replaces stale untracked-asset instructions with the committed baseline, adds total and unique gated quest-to-set-to-group invariants plus inert unavailable-dialogue validation, defines completion rewards as instance-free deltas with a mandatory canonical registry, and upgrades persistence acceptance from projection inspection to two mocked save-and-reload checkpoints.
