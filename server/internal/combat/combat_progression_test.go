@@ -359,7 +359,7 @@ func TestEveryWeaponLessonCanReachCompletionThroughCombatFacts(t *testing.T) {
 				t.Fatal(err)
 			}
 			completed, err := state.CompletePlayerQuest(
-				player.PlayerID, definition, time.UnixMilli(1_800_000_000_000),
+				player.PlayerID, registry, definition.QuestID, time.UnixMilli(1_800_000_000_000),
 			)
 			if err != nil || !completed.NewlyCompleted || !completed.NewlyLearned ||
 				completed.LearnedSkill == nil || completed.LearnedSkill.Level != 1 ||
@@ -410,7 +410,7 @@ func TestEveryDefensiveLessonCanReachCompletionThroughCombatFacts(t *testing.T) 
 				t.Fatal(err)
 			}
 			completed, err := state.CompletePlayerQuest(
-				player.PlayerID, definition, time.UnixMilli(1_800_000_000_000),
+				player.PlayerID, registry, definition.QuestID, time.UnixMilli(1_800_000_000_000),
 			)
 			if err != nil || !completed.NewlyCompleted || !completed.NewlyLearned ||
 				!character.HasLearnedSkill(&completed.Player.Stats.Skills, test.skillID) {

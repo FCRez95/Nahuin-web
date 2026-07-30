@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -181,6 +182,105 @@ func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) 
 	if dialogue := completedResult.Interaction.Dialogue; dialogue == nil ||
 		dialogue.DialogueID != content.QuestIDRookGuardDistanceFightingInitiation+"_completed" {
 		t.Fatalf("unexpected direct Ranged completed dialogue: %+v", dialogue)
+	}
+}
+
+func TestDualWieldingOfferIsHiddenUntilInventoryEligibilityAndProgressWinsAfterAcceptance(t *testing.T) {
+	service := testService(t)
+	npcDefinition, ok := service.Registry.NPCs().Get(content.NPCIDRookGuardDualWieldingInstructor)
+	if !ok {
+		t.Fatal("missing Dual Wielding Instructor")
+	}
+	npc := world.RuntimeNPC{
+		NPCID:  content.NPCIDRookGuardDualWieldingInstructor,
+		ZoneID: world.ZoneRookGuard2, BodyRadius: .35,
+	}
+
+	unavailableResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unavailable := unavailableResult.Interaction.Dialogue
+	if unavailable == nil ||
+		unavailable.DialogueID != content.DialogueIDRookGuardDualWieldingUnavailable ||
+		len(unavailable.Pages) != 1 ||
+		unavailable.Pages[0].Text != "I have nothing to say to you." ||
+		unavailable.Pages[0].TaskStatus != nil ||
+		len(unavailable.Pages[0].Choices) != 0 {
+		t.Fatalf("unexpected hidden refusal: %+v", unavailable)
+	}
+	encoded, err := json.Marshal(unavailableResult.Interaction)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{
+		content.QuestIDRookGuardDualWieldingInitiation,
+		"Dual Wielding Initiation",
+		"Speak with the Melee Weapons Instructor",
+		"Accept lesson",
+		content.DialogueActionTypeAcceptQuest,
+		content.ItemIDDualCoin,
+	} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("hidden metadata %q leaked in %s", secret, encoded)
+		}
+	}
+
+	eligiblePlayer := world.RuntimePlayer{Inventory: []character.InventoryItem{{
+		InstanceID: "persisted-coin-row", ItemID: content.ItemIDDualCoin, Quantity: 1,
+	}}}
+	offerResult, err := service.Resolve(npc, npcDefinition, eligiblePlayer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := offerResult.Interaction.Dialogue
+	if offer == nil || offer.DialogueID != content.DialogueIDRookGuardDualWieldingOffer ||
+		len(offer.Pages) != 2 || offer.Pages[0].TaskStatus == nil ||
+		offer.Pages[0].TaskStatus.Title != "Dual Wielding Initiation" ||
+		len(offer.Pages[0].Choices) != 1 ||
+		offer.Pages[0].Choices[0].Action == nil {
+		t.Fatalf("unexpected eligible offer: %+v", offer)
+	}
+	if eligiblePlayer.Inventory[0].Quantity != 1 {
+		t.Fatalf("talking consumed the reveal item: %+v", eligiblePlayer.Inventory)
+	}
+
+	activeResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{
+		Quests: []character.QuestProgress{{
+			QuestID: content.QuestIDRookGuardDualWieldingInitiation,
+			Status:  character.QuestStatusActive,
+			Requirements: []character.QuestRequirementProgress{
+				{
+					RequirementID: content.QuestRequirementIDSpeakWithMeleeForDualWielding,
+					RequiredCount: 1,
+				},
+				{
+					RequirementID: content.QuestRequirementIDReturnToDualWieldingInstructor,
+					RequiredCount: 1,
+				},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialogue := activeResult.Interaction.Dialogue; dialogue == nil ||
+		dialogue.DialogueID != content.DialogueIDRookGuardDualWieldingActive {
+		t.Fatalf("active dialogue required a consumed coin: %+v", dialogue)
+	}
+
+	readyResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{
+		Quests: []character.QuestProgress{{
+			QuestID: content.QuestIDRookGuardDualWieldingInitiation,
+			Status:  character.QuestStatusReadyToTurnIn,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialogue := readyResult.Interaction.Dialogue; dialogue == nil ||
+		dialogue.DialogueID != content.DialogueIDRookGuardDualWieldingReady {
+		t.Fatalf("ready dialogue required a consumed coin: %+v", dialogue)
 	}
 }
 

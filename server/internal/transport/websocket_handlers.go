@@ -207,9 +207,9 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	}
 	result, err := s.State.CompletePlayerQuest(
 		playerID,
-		definition,
+		s.Content,
+		definition.QuestID,
 		time.Now(),
-		s.Content.Items(),
 	)
 	if err != nil {
 		log.Printf("quest completion failed: %v", err)
@@ -226,10 +226,23 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 			NewlyLearned: result.NewlyLearned,
 		}
 	}
+	grantedItems := make([]protocol.QuestRewardItemSummary, 0, len(result.GrantedItems))
+	for _, granted := range result.GrantedItems {
+		item, ok := s.Content.Items().Get(granted.ItemID)
+		if !ok {
+			return fail("invalid_quest_progress")
+		}
+		grantedItems = append(grantedItems, protocol.QuestRewardItemSummary{
+			ItemID:   item.ItemID,
+			Name:     item.Name,
+			Quantity: granted.Quantity,
+		})
+	}
 	message := protocol.BuildQuestCompletedMessage(
 		payload.RequestID,
 		summary,
 		result.RewardExperience,
+		grantedItems,
 		result.NewlyCompleted,
 		learnedSkill,
 	)

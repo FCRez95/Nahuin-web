@@ -44,15 +44,28 @@ type QuestRequirementDefinition struct {
 	Text            string
 }
 
+type QuestRevealItemRequirementDefinition struct {
+	ItemID              string
+	RequiredQuantity    int
+	ConsumeOnAcceptance bool
+}
+
+type QuestItemRewardDefinition struct {
+	ItemID   string
+	Quantity int
+}
+
 type QuestDefinition struct {
-	QuestID            string
-	Title              string
-	Description        string
-	QuestGiverID       string
-	Requirements       []QuestRequirementDefinition
-	AcceptanceItemIDs  []string
-	RewardExperience   int
-	RewardLearnedSkill SkillID
+	QuestID                string
+	Title                  string
+	Description            string
+	QuestGiverID           string
+	Requirements           []QuestRequirementDefinition
+	RevealItemRequirements []QuestRevealItemRequirementDefinition
+	AcceptanceItemIDs      []string
+	RewardExperience       int
+	RewardItems            []QuestItemRewardDefinition
+	RewardLearnedSkill     SkillID
 }
 
 type QuestRegistry struct {
@@ -149,6 +162,32 @@ func validateQuestDefinition(definition QuestDefinition) error {
 		}
 		itemIDs[itemID] = struct{}{}
 	}
+	revealItemIDs := make(map[string]struct{}, len(definition.RevealItemRequirements))
+	for _, requirement := range definition.RevealItemRequirements {
+		if err := validateIdentifier("quest reveal item ID", requirement.ItemID); err != nil {
+			return fmt.Errorf("quest %q: %w", definition.QuestID, err)
+		}
+		if requirement.RequiredQuantity <= 0 {
+			return fmt.Errorf("quest %q reveal item %q has non-positive required quantity", definition.QuestID, requirement.ItemID)
+		}
+		if _, exists := revealItemIDs[requirement.ItemID]; exists {
+			return fmt.Errorf("quest %q has duplicate reveal item %q", definition.QuestID, requirement.ItemID)
+		}
+		revealItemIDs[requirement.ItemID] = struct{}{}
+	}
+	rewardItemIDs := make(map[string]struct{}, len(definition.RewardItems))
+	for _, reward := range definition.RewardItems {
+		if err := validateIdentifier("quest reward item ID", reward.ItemID); err != nil {
+			return fmt.Errorf("quest %q: %w", definition.QuestID, err)
+		}
+		if reward.Quantity <= 0 {
+			return fmt.Errorf("quest %q reward item %q has non-positive quantity", definition.QuestID, reward.ItemID)
+		}
+		if _, exists := rewardItemIDs[reward.ItemID]; exists {
+			return fmt.Errorf("quest %q has duplicate reward item %q", definition.QuestID, reward.ItemID)
+		}
+		rewardItemIDs[reward.ItemID] = struct{}{}
+	}
 
 	requirementIDs := make(map[string]struct{}, len(definition.Requirements))
 	returnCount := 0
@@ -204,7 +243,9 @@ func validateQuestDefinition(definition QuestDefinition) error {
 
 func copyQuestDefinition(definition QuestDefinition) QuestDefinition {
 	definition.Requirements = append([]QuestRequirementDefinition(nil), definition.Requirements...)
+	definition.RevealItemRequirements = append([]QuestRevealItemRequirementDefinition(nil), definition.RevealItemRequirements...)
 	definition.AcceptanceItemIDs = append([]string(nil), definition.AcceptanceItemIDs...)
+	definition.RewardItems = append([]QuestItemRewardDefinition(nil), definition.RewardItems...)
 	return definition
 }
 

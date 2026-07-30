@@ -23,9 +23,9 @@ The feature also introduces reusable content-registry support for inventory-gate
 - [x] (2026-07-30 02:50Z) Recorded the creation-time baseline: all Go packages pass, all 34 client test files and 135 tests pass, TypeScript emits no diagnostics, the production client build succeeds with only the existing large-chunk advisory, and, before the plan commit, the only working-tree entries were the user-authored untracked `dual_coin.png` and unrelated `lifebloom_herb.png`.
 - [x] (2026-07-30 02:57Z) Created and reviewed this self-contained ExecPlan against `.agent/PLANS.MD`, including the planning-time Dual Coin asset hash and exact implementation/acceptance commands.
 - [x] (2026-07-30 03:13Z) Reconciled external review findings: commit `186080e` already tracks this plan and both item images; gated quests now require total and unique quest-to-set-to-group startup validation; unavailable dialogue has a strict inert shape; completion grants use explicit reward deltas; the complete registry is mandatory at completion; and persistence acceptance requires mocked save-and-reload round trips.
-- [ ] Milestone 1: add validated reveal-item requirements, a dedicated unavailable dialogue, and authoritative hidden-offer eligibility without production content.
-- [ ] Milestone 2: add atomic quest-completion item rewards and project them through server protocol and client quest presentation.
-- [ ] Milestone 3: add the Dual Coin, both quests, both NPCs, their simple dialogue, exact placements, and provisional visuals.
+- [x] (2026-07-30 03:55Z) Milestone 1: added detached and validated reveal-item requirements, total gated quest-to-set-to-group validation, strict inert unavailable dialogue validation, shared inventory-only eligibility, item-ID-based candidate consumption, hidden refusal/reveal resolution, and replay-safe authoritative acceptance.
+- [x] (2026-07-30 03:55Z) Milestone 2: added mandatory-registry canonical completion, atomic item reward quantities, instance-free grant deltas, journal and completion protocol projection, non-null replay arrays, item-aware Quest tab reward copy, and completion status formatting.
+- [x] (2026-07-30 03:55Z) Milestone 3: installed the exact Dual Coin, Brother's Errand, hidden Dual Wielding Initiation, both NPCs and dialogues, placements `(2,47)` and `(31,31)`, and the provisional instructor/brother procedural visuals. Focused content, world, interaction, protocol, character, questflow, and client tests pass; the coin asset hash remains unchanged.
 - [ ] Milestone 4: prove the complete normal-quest-to-hidden-lesson flow, persistence, bypass resistance, replay safety, and compatibility.
 - [ ] Update active architecture, development, and README documentation and complete `Outcomes & Retrospective`.
 
@@ -70,6 +70,9 @@ The feature also introduces reusable content-registry support for inventory-gate
 
 - Observation: the current persistence fixtures separately prove save projection and registered-item loading, not a mutation round trip.
   Evidence: `TestSaveRuntimePlayerPostsDurableRuntimeState` inspects the outgoing save RPC body, while `TestLoadRuntimePlayerLoadsRegisteredInventoryItems` serves fixed REST rows. Neither test saves a quest-produced item, reloads that saved state, continues gameplay, saves again, and reloads the final state.
+
+- Observation: the transport suite uses local `httptest` listeners and cannot run inside the restricted filesystem/network sandbox.
+  Evidence: the first focused transport run panicked with `listen tcp6 [::1]:0: bind: operation not permitted`; rerunning the same package outside the sandbox passed.
 
 
 ## Decision Log
@@ -772,6 +775,33 @@ The secure flow is:
       -> +25 character XP
 
 Append concise test output, hash results, manual observations, and any changed decision here as implementation proceeds. Do not paste access tokens, credentials, authorization headers, or real character identifiers.
+
+Milestones 1–3 implementation evidence on 2026-07-30:
+
+    $ cd server && GOCACHE=/tmp/nahuin-go-cache go test \
+        ./internal/character ./internal/content ./internal/questflow \
+        ./internal/interaction ./internal/world ./internal/protocol
+    ok  nahuin/server/internal/character
+    ok  nahuin/server/internal/content
+    ok  nahuin/server/internal/questflow
+    ok  nahuin/server/internal/interaction
+    ok  nahuin/server/internal/world
+    ok  nahuin/server/internal/protocol
+
+    $ cd client && npm test -- --run \
+        src/game-new/ui/CharacterModal.test.ts \
+        src/game-new/quests/questCompletionFormatting.test.ts \
+        src/game-new/npcs/instructorVisuals.test.ts \
+        src/game-new/npcs/questGiverVisuals.test.ts \
+        src/game-new/ui/itemDetails.test.ts
+    Test Files  5 passed
+    Tests       18 passed
+
+    $ cd client && npx tsc --noEmit
+    <no TypeScript diagnostics>
+
+    $ shasum -a 256 client/public/assets/items/dual_coin.png
+    0f4d47dc2ce142dd086f9647cebaf2de579583d31be2968927b84ff2d857234b  client/public/assets/items/dual_coin.png
 
 
 ## Interfaces and Dependencies

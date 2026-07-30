@@ -87,6 +87,7 @@ type QuestDialogueGroupDefinition struct {
 	LessonSetIDs           []string
 	OfferDialogueID        string
 	AllCompletedDialogueID string
+	UnavailableDialogueID  string
 }
 
 type DialogueRegistry struct {
@@ -492,6 +493,11 @@ func validateQuestDialogueGroupDefinition(group QuestDialogueGroupDefinition) er
 	}
 	if err := validateIdentifier("dialogue group all-completed dialogue ID", group.AllCompletedDialogueID); err != nil {
 		return fmt.Errorf("dialogue group %q: %w", group.ID, err)
+	}
+	if group.UnavailableDialogueID != "" {
+		if err := validateIdentifier("dialogue group unavailable dialogue ID", group.UnavailableDialogueID); err != nil {
+			return fmt.Errorf("dialogue group %q: %w", group.ID, err)
+		}
 	}
 	return nil
 }

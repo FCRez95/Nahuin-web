@@ -146,3 +146,33 @@ func TestTakeInventoryItemQuantityIsAllOrNothing(t *testing.T) {
 		t.Fatalf("exact delegated removal failed: removed=%+v inventory=%+v", removed, inventory)
 	}
 }
+
+func TestTakeInventoryItemQuantityByItemIDPreservesRealStackIdentityAndIsAtomic(t *testing.T) {
+	inventory := []InventoryItem{{
+		InstanceID: "persisted-database-row",
+		ItemID:     "dual_coin",
+		Quantity:   3,
+	}}
+	before := append([]InventoryItem(nil), inventory...)
+	if _, ok := TakeInventoryItemQuantityByItemID(&inventory, "dual_coin", 4); ok ||
+		!reflect.DeepEqual(inventory, before) {
+		t.Fatalf("insufficient item-ID removal mutated inventory: %+v", inventory)
+	}
+	removed, ok := TakeInventoryItemQuantityByItemID(&inventory, "dual_coin", 1)
+	if !ok || removed.InstanceID != "persisted-database-row" ||
+		removed.ItemID != "dual_coin" || removed.Quantity != 1 ||
+		len(inventory) != 1 || inventory[0].InstanceID != "persisted-database-row" ||
+		inventory[0].Quantity != 2 {
+		t.Fatalf("unexpected item-ID removal: removed=%+v inventory=%+v", removed, inventory)
+	}
+
+	malformed := []InventoryItem{
+		{InstanceID: "first", ItemID: "dual_coin", Quantity: 1},
+		{InstanceID: "second", ItemID: "dual_coin", Quantity: 1},
+	}
+	malformedBefore := append([]InventoryItem(nil), malformed...)
+	if _, ok := TakeInventoryItemQuantityByItemID(&malformed, "dual_coin", 1); ok ||
+		!reflect.DeepEqual(malformed, malformedBefore) {
+		t.Fatalf("malformed inventory removal was not atomic: %+v", malformed)
+	}
+}

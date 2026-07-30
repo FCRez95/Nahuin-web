@@ -93,7 +93,7 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		{
 			name:        "items",
 			definitions: itemContent(),
-			counts:      [9]int{12, 0, 0, 0, 0, 0, 0, 0, 0},
+			counts:      [9]int{13, 0, 0, 0, 0, 0, 0, 0, 0},
 		},
 		{
 			name:        "gateway crystal",
@@ -109,6 +109,11 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 			name:        "instructors",
 			definitions: instructorContent(),
 			counts:      [9]int{0, 8, 4, 31, 8, 4, 0, 0, 0},
+		},
+		{
+			name:        "dual wielding acquisition",
+			definitions: dualWieldingAcquisitionContent(),
+			counts:      [9]int{0, 2, 2, 9, 2, 2, 0, 0, 0},
 		},
 		{
 			name:        "actions",
@@ -141,8 +146,9 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	}
 
 	items := tests[0].definitions
-	if len(items.items) != 12 || items.items[0].ItemID != "cloth_hood" ||
-		items.items[10].ItemID != "weak_health_potion" || items.items[11].ItemID != "redvein_root" {
+	if len(items.items) != 13 || items.items[0].ItemID != "cloth_hood" ||
+		items.items[10].ItemID != "weak_health_potion" || items.items[11].ItemID != "redvein_root" ||
+		items.items[12].ItemID != ItemIDDualCoin {
 		t.Fatalf("unexpected item membership: %+v", items.items)
 	}
 
@@ -179,18 +185,26 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 		t.Fatalf("unexpected instructor membership: %+v", instructors)
 	}
 
-	actions := tests[4].definitions
+	acquisition := tests[4].definitions
+	if acquisition.quests[0].QuestID != QuestIDRookGuardBrothersErrand ||
+		acquisition.quests[1].QuestID != QuestIDRookGuardDualWieldingInitiation ||
+		acquisition.npcs[0].NPCID != NPCIDRookGuardDualWieldingInstructorBrother ||
+		acquisition.npcs[1].NPCID != NPCIDRookGuardDualWieldingInstructor {
+		t.Fatalf("unexpected Dual Wielding acquisition membership: %+v", acquisition)
+	}
+
+	actions := tests[5].definitions
 	if actions.npcs[0].NPCID != NPCIDRookGuardHealer ||
 		actions.actionDialogues[0].ID != ActionDialogueIDRookGuardHealer {
 		t.Fatalf("unexpected action membership: %+v", actions)
 	}
-	merchants := tests[5].definitions
+	merchants := tests[6].definitions
 	if merchants.npcs[0].NPCID != NPCIDRookGuardShopKeeper ||
 		merchants.merchants[0].ID != MerchantIDRookGuardShopKeeper {
 		t.Fatalf("unexpected merchant membership: %+v", merchants)
 	}
 
-	definitions := mergeContentDefinitions(items, gateway, information, instructors, actions, merchants)
+	definitions := mergeContentDefinitions(items, gateway, information, instructors, acquisition, actions, merchants)
 	registry, err := NewRegistry(
 		definitions.items,
 		definitions.quests,
@@ -205,9 +219,9 @@ func TestProductionContentSourcesHaveExactMembershipAndCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.Items().All()) != 12 || len(registry.Quests().All()) != 9 || len(registry.NPCs().All()) != 8 ||
-		len(registry.Dialogues().All()) != 35 || len(registry.Dialogues().Sets()) != 9 ||
-		len(registry.Dialogues().Groups()) != 5 || len(registry.InformationDialogues().All()) != 1 ||
+	if len(registry.Items().All()) != 13 || len(registry.Quests().All()) != 11 || len(registry.NPCs().All()) != 10 ||
+		len(registry.Dialogues().All()) != 44 || len(registry.Dialogues().Sets()) != 11 ||
+		len(registry.Dialogues().Groups()) != 7 || len(registry.InformationDialogues().All()) != 1 ||
 		len(registry.ActionDialogues().All()) != 1 || len(registry.Merchants().All()) != 1 {
 		t.Fatalf(
 			"unexpected composed catalog: items=%d quests=%d NPCs=%d dialogues=%d sets=%d groups=%d information=%d actions=%d merchants=%d",
@@ -270,6 +284,14 @@ func TestProductionContentSourcesReturnFreshNestedDefinitions(t *testing.T) {
 	if instructorSecond.dialogueGroups[0].LessonSetIDs[0] != QuestIDRookGuardAxeFightingInitiation+"_dialogues" {
 		t.Fatal("instructor dialogue groups leaked between source calls")
 	}
+	acquisitionFirst := dualWieldingAcquisitionContent()
+	acquisitionFirst.quests[1].RevealItemRequirements[0].RequiredQuantity = 99
+	acquisitionFirst.dialogueGroups[1].LessonSetIDs[0] = "mutated"
+	acquisitionSecond := dualWieldingAcquisitionContent()
+	if acquisitionSecond.quests[1].RevealItemRequirements[0].RequiredQuantity != 1 ||
+		acquisitionSecond.dialogueGroups[1].LessonSetIDs[0] != DialogueSetIDRookGuardDualWieldingInstructor {
+		t.Fatal("Dual Wielding acquisition content leaked between source calls")
+	}
 
 	informationFirst := informationContent()
 	informationFirst.informationDialogues[0].Topics[0].Text = "mutated"
@@ -304,12 +326,14 @@ func TestContentSourceOrderDoesNotChangePublicRegistries(t *testing.T) {
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
+		dualWieldingAcquisitionContent(),
 		actionContent(),
 		merchantContent(),
 	))
 	reversed := mustRegistryFromDefinitions(t, mergeContentDefinitions(
 		actionContent(),
 		merchantContent(),
+		dualWieldingAcquisitionContent(),
 		instructorContent(),
 		informationContent(),
 		gatewayCrystalContent(),

@@ -132,6 +132,8 @@ func TestRookGuardStageTwoMapIsCompleteOpenSquareWithLairsVillageHealerAndShopKe
 		{label: "ranged instructor", position: RookGuardRangedInstructorPosition, radius: 0.35},
 		{label: "support instructor", position: RookGuardSupportInstructorPosition, radius: 0.35},
 		{label: "effective instructor", position: RookGuardEffectiveInstructorPosition, radius: 0.35},
+		{label: "dual wielding instructor", position: RookGuardDualWieldingInstructorPosition, radius: 0.35},
+		{label: "dual wielding instructor brother", position: RookGuardDualWieldingInstructorBrotherPosition, radius: 0.35},
 		{label: "Healer", position: RookGuardHealerPosition, radius: 0.35},
 	}
 	for _, lair := range DefaultRookGuardMonsterLairs() {

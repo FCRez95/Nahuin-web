@@ -13,8 +13,14 @@ type QuestRequirementSummary struct {
 	CurrentCount  int                          `json:"currentCount"`
 	Text          string                       `json:"text"`
 }
+type QuestRewardItemSummary struct {
+	ItemID   string `json:"itemId"`
+	Name     string `json:"name"`
+	Quantity int    `json:"quantity"`
+}
 type QuestRewardSummary struct {
-	Experience int `json:"experience"`
+	Experience int                      `json:"experience"`
+	Items      []QuestRewardItemSummary `json:"items"`
 }
 type QuestSummary struct {
 	QuestID         string                    `json:"questId"`
@@ -33,7 +39,7 @@ type QuestJournalSummary struct {
 }
 
 func BuildQuestSummary(registry *content.Registry, progress character.QuestProgress) (QuestSummary, bool) {
-	if registry == nil || registry.Quests() == nil {
+	if registry == nil || registry.Quests() == nil || registry.Items() == nil {
 		return QuestSummary{}, false
 	}
 	definition, ok := registry.Quests().Get(progress.QuestID)
@@ -48,7 +54,27 @@ func BuildQuestSummary(registry *content.Registry, progress character.QuestProgr
 	for _, requirement := range definition.Requirements {
 		requirements = append(requirements, QuestRequirementSummary{requirement.RequirementID, requirement.Type, requirement.TargetID, requirement.RequiredCount, counts[requirement.RequirementID], requirement.Text})
 	}
-	return QuestSummary{definition.QuestID, definition.Title, definition.Description, definition.QuestGiverID, progress.Status, requirements, QuestRewardSummary{definition.RewardExperience}, progress.AcceptedAtUnix, progress.CompletedAtUnix}, true
+	rewardItems := make([]QuestRewardItemSummary, 0, len(definition.RewardItems))
+	for _, reward := range definition.RewardItems {
+		item, ok := registry.Items().Get(reward.ItemID)
+		if !ok {
+			return QuestSummary{}, false
+		}
+		rewardItems = append(rewardItems, QuestRewardItemSummary{
+			ItemID: item.ItemID, Name: item.Name, Quantity: reward.Quantity,
+		})
+	}
+	return QuestSummary{
+		definition.QuestID,
+		definition.Title,
+		definition.Description,
+		definition.QuestGiverID,
+		progress.Status,
+		requirements,
+		QuestRewardSummary{Experience: definition.RewardExperience, Items: rewardItems},
+		progress.AcceptedAtUnix,
+		progress.CompletedAtUnix,
+	}, true
 }
 func BuildQuestJournalSummary(registry *content.Registry, progress []character.QuestProgress) QuestJournalSummary {
 	journal := QuestJournalSummary{ActiveQuests: []QuestSummary{}, QuestHistory: []QuestSummary{}}
@@ -98,11 +124,12 @@ type CompleteQuestPayload struct {
 }
 
 type QuestCompletedPayload struct {
-	RequestID        string               `json:"requestId"`
-	Quest            QuestSummary         `json:"quest"`
-	RewardExperience int                  `json:"rewardExperience"`
-	NewlyCompleted   bool                 `json:"newlyCompleted"`
-	LearnedSkill     *LearnedSkillSummary `json:"learnedSkill,omitempty"`
+	RequestID        string                   `json:"requestId"`
+	Quest            QuestSummary             `json:"quest"`
+	RewardExperience int                      `json:"rewardExperience"`
+	GrantedItems     []QuestRewardItemSummary `json:"grantedItems"`
+	NewlyCompleted   bool                     `json:"newlyCompleted"`
+	LearnedSkill     *LearnedSkillSummary     `json:"learnedSkill,omitempty"`
 }
 
 type LearnedSkillSummary struct {
@@ -150,6 +177,7 @@ func BuildQuestCompletedMessage(
 	requestID string,
 	quest QuestSummary,
 	rewardExperience int,
+	grantedItems []QuestRewardItemSummary,
 	newlyCompleted bool,
 	learnedSkill *LearnedSkillSummary,
 ) QuestCompletedMessage {
@@ -157,6 +185,7 @@ func BuildQuestCompletedMessage(
 		Type: "quest_completed",
 		Payload: QuestCompletedPayload{
 			RequestID: requestID, Quest: quest, RewardExperience: rewardExperience,
+			GrantedItems:   append([]QuestRewardItemSummary{}, grantedItems...),
 			NewlyCompleted: newlyCompleted, LearnedSkill: learnedSkill,
 		},
 	}

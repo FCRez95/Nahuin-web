@@ -9,6 +9,7 @@ import type {
 import {
   battleStatRows,
   contextualItemActions,
+  formatQuestReward,
   targetSlotForInventoryItem
 } from "./CharacterModal";
 
@@ -213,5 +214,19 @@ describe("battleStatRows", () => {
     expect(rows).toContainEqual(["Off-hand Range", "3"]);
     expect(rows).toContainEqual(["Per-hand Damage", "30.5%"]);
     expect(rows.some(([label]) => label === "Attack")).toBe(false);
+  });
+});
+
+describe("formatQuestReward", () => {
+  it("includes authored item rewards and preserves XP-only quests", () => {
+    expect(formatQuestReward({ experience: 25, items: [] })).toBe("Reward: 25 XP");
+    expect(formatQuestReward({
+      experience: 25,
+      items: [{ itemId: "dual_coin", name: "Dual Coin", quantity: 1 }]
+    })).toBe("Reward: 25 XP, 1 Dual Coin");
+    expect(formatQuestReward({
+      experience: 25,
+      items: [{ itemId: "dual_coin", name: "Dual Coin", quantity: 2 }]
+    })).toBe("Reward: 25 XP, 2 Dual Coins");
   });
 });

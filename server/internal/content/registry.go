@@ -100,6 +100,7 @@ func NewDefaultRegistry() (*Registry, error) {
 		gatewayCrystalContent(),
 		informationContent(),
 		instructorContent(),
+		dualWieldingAcquisitionContent(),
 		actionContent(),
 		merchantContent(),
 	)
@@ -195,6 +196,17 @@ func (registry *Registry) NPCOffersAction(npcID string, actionID NPCActionID) bo
 }
 
 func (registry *Registry) validateCrossReferences() error {
+	questSetIDs := make(map[string][]string)
+	for _, set := range registry.dialogues.Sets() {
+		questSetIDs[set.QuestID] = append(questSetIDs[set.QuestID], set.ID)
+	}
+	setGroupIDs := make(map[string][]string)
+	for _, group := range registry.dialogues.Groups() {
+		for _, setID := range group.LessonSetIDs {
+			setGroupIDs[setID] = append(setGroupIDs[setID], group.ID)
+		}
+	}
+
 	for _, quest := range registry.quests.All() {
 		if _, ok := registry.npcs.Get(quest.QuestGiverID); !ok {
 			return fmt.Errorf("quest %q references missing giver %q", quest.QuestID, quest.QuestGiverID)
@@ -218,6 +230,44 @@ func (registry *Registry) validateCrossReferences() error {
 			if _, ok := registry.items.Get(itemID); !ok {
 				return fmt.Errorf("quest %q references missing acceptance item %q", quest.QuestID, itemID)
 			}
+		}
+		for _, requirement := range quest.RevealItemRequirements {
+			if _, ok := registry.items.Get(requirement.ItemID); !ok {
+				return fmt.Errorf("quest %q references missing reveal item %q", quest.QuestID, requirement.ItemID)
+			}
+		}
+		for _, reward := range quest.RewardItems {
+			if _, ok := registry.items.Get(reward.ItemID); !ok {
+				return fmt.Errorf("quest %q references missing reward item %q", quest.QuestID, reward.ItemID)
+			}
+		}
+		if len(quest.RevealItemRequirements) == 0 {
+			continue
+		}
+		setIDs := questSetIDs[quest.QuestID]
+		if len(setIDs) != 1 {
+			return fmt.Errorf("reveal-gated quest %q must have exactly one dialogue set, got %d", quest.QuestID, len(setIDs))
+		}
+		groupIDs := setGroupIDs[setIDs[0]]
+		if len(groupIDs) != 1 {
+			return fmt.Errorf("reveal-gated quest %q dialogue set %q must belong to exactly one group, got %d", quest.QuestID, setIDs[0], len(groupIDs))
+		}
+		group, ok := registry.dialogues.Group(groupIDs[0])
+		if !ok {
+			return fmt.Errorf("reveal-gated quest %q references missing dialogue group %q", quest.QuestID, groupIDs[0])
+		}
+		if len(group.LessonSetIDs) != 1 {
+			return fmt.Errorf("reveal-gated quest %q dialogue group %q must contain exactly one set", quest.QuestID, group.ID)
+		}
+		if group.QuestGiverID != quest.QuestGiverID {
+			return fmt.Errorf("reveal-gated quest %q dialogue group %q belongs to giver %q", quest.QuestID, group.ID, group.QuestGiverID)
+		}
+		giver, ok := registry.npcs.Get(quest.QuestGiverID)
+		if !ok || giver.InteractionType != NPCInteractionTypeQuestDialogue || giver.InteractionContentID != group.ID {
+			return fmt.Errorf("reveal-gated quest %q dialogue group %q is not owned by giver %q", quest.QuestID, group.ID, quest.QuestGiverID)
+		}
+		if err := registry.validateUnavailableDialogue(group); err != nil {
+			return err
 		}
 	}
 
@@ -350,6 +400,7 @@ func (registry *Registry) validateCrossReferences() error {
 			return fmt.Errorf("dialogue group %q is not owned by its giver %q", group.ID, group.QuestGiverID)
 		}
 		offer, _ := registry.dialogues.Get(group.OfferDialogueID)
+		gated := false
 		for lessonIndex, setID := range group.LessonSetIDs {
 			set, _ := registry.dialogues.Set(setID)
 			quest, ok := registry.quests.Get(set.QuestID)
@@ -359,6 +410,9 @@ func (registry *Registry) validateCrossReferences() error {
 			if quest.QuestGiverID != group.QuestGiverID {
 				return fmt.Errorf("dialogue group %q lesson %q belongs to giver %q", group.ID, quest.QuestID, quest.QuestGiverID)
 			}
+			if len(quest.RevealItemRequirements) > 0 {
+				gated = true
+			}
 			if len(group.LessonSetIDs) > 1 {
 				skillName, ok := SkillDisplayName(quest.RewardLearnedSkill)
 				if !ok || offer.Pages[0].Choices[lessonIndex].Label != skillName {
@@ -366,6 +420,48 @@ func (registry *Registry) validateCrossReferences() error {
 				}
 			}
 		}
+		if gated {
+			if err := registry.validateUnavailableDialogue(group); err != nil {
+				return err
+			}
+		} else if group.UnavailableDialogueID != "" {
+			return fmt.Errorf("non-gated dialogue group %q cannot define unavailable dialogue %q", group.ID, group.UnavailableDialogueID)
+		}
+	}
+	return nil
+}
+
+func (registry *Registry) validateUnavailableDialogue(group QuestDialogueGroupDefinition) error {
+	if group.UnavailableDialogueID == "" {
+		return fmt.Errorf("reveal-gated dialogue group %q must define an unavailable dialogue", group.ID)
+	}
+	dialogue, ok := registry.dialogues.Get(group.UnavailableDialogueID)
+	if !ok {
+		return fmt.Errorf("dialogue group %q references missing unavailable dialogue %q", group.ID, group.UnavailableDialogueID)
+	}
+	ordinaryIDs := map[string]struct{}{
+		group.OfferDialogueID:        {},
+		group.AllCompletedDialogueID: {},
+	}
+	for _, setID := range group.LessonSetIDs {
+		set, ok := registry.dialogues.Set(setID)
+		if !ok {
+			continue
+		}
+		ordinaryIDs[set.OfferDialogueID] = struct{}{}
+		ordinaryIDs[set.ActiveDialogueID] = struct{}{}
+		ordinaryIDs[set.ReadyDialogueID] = struct{}{}
+		ordinaryIDs[set.CompletedDialogueID] = struct{}{}
+	}
+	if _, aliased := ordinaryIDs[group.UnavailableDialogueID]; aliased {
+		return fmt.Errorf("dialogue group %q unavailable dialogue %q aliases an ordinary dialogue", group.ID, group.UnavailableDialogueID)
+	}
+	if len(dialogue.Pages) != 1 {
+		return fmt.Errorf("dialogue group %q unavailable dialogue must contain exactly one page", group.ID)
+	}
+	page := dialogue.Pages[0]
+	if page.AllowBack != nil || page.TaskStatus != nil || len(page.Choices) != 0 || hasDialoguePlaceholder(page.Text) {
+		return fmt.Errorf("dialogue group %q unavailable dialogue must contain one inert page", group.ID)
 	}
 	return nil
 }

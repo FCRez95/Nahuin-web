@@ -9,6 +9,7 @@ import type {
   MagicMarkSummary,
   MagicPathSummary,
   Progress,
+  QuestRewardSummary,
   Skills
 } from "../../shared/types";
 import {
@@ -367,7 +368,7 @@ export class CharacterModal {
 		for (const [title, quests, empty] of [["Active Quests",summary.quests.activeQuests,"No active quests."],["Quest History",summary.quests.questHistory,"No completed quests yet."]] as const) {
 			const section=document.createElement("section"); section.className="game-client-quest-section"; const heading=document.createElement("h3"); heading.textContent=title; section.append(heading);
 			if (!quests.length) { const message=document.createElement("p"); message.className="game-client-quest-empty"; message.textContent=empty; section.append(message); }
-			for (const quest of quests) { const card=document.createElement("article"); card.className="game-client-quest-card"; const h=document.createElement("h4"); h.textContent=quest.title; const description=document.createElement("p"); description.textContent=quest.description; const status=document.createElement("small"); status.textContent=quest.status.replaceAll("_"," "); const list=document.createElement("ul"); for(const objective of quest.requirements){const item=document.createElement("li");item.textContent=`${objective.currentCount}/${objective.requiredCount} ${objective.text}`;list.append(item)} const reward=document.createElement("strong"); reward.textContent=`Reward: ${quest.rewards.experience} XP`; card.append(h,status,description,list,reward); section.append(card); }
+			for (const quest of quests) { const card=document.createElement("article"); card.className="game-client-quest-card"; const h=document.createElement("h4"); h.textContent=quest.title; const description=document.createElement("p"); description.textContent=quest.description; const status=document.createElement("small"); status.textContent=quest.status.replaceAll("_"," "); const list=document.createElement("ul"); for(const objective of quest.requirements){const item=document.createElement("li");item.textContent=`${objective.currentCount}/${objective.requiredCount} ${objective.text}`;list.append(item)} const reward=document.createElement("strong"); reward.textContent=formatQuestReward(quest.rewards); card.append(h,status,description,list,reward); section.append(card); }
 			view.append(section);
 		}
 		return view;
@@ -969,6 +970,18 @@ export class CharacterModal {
     element.textContent = message;
     return element;
   }
+}
+
+export function formatQuestReward(rewards: QuestRewardSummary): string {
+  const parts = [`${rewards.experience} XP`];
+  for (const item of rewards.items) {
+    parts.push(`${item.quantity} ${pluralizeItemName(item.name, item.quantity)}`);
+  }
+  return `Reward: ${parts.join(", ")}`;
+}
+
+function pluralizeItemName(name: string, quantity: number): string {
+  return quantity === 1 || name.endsWith("s") ? name : `${name}s`;
 }
 
 function createResourceBar(

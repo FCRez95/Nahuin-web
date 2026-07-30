@@ -513,13 +513,14 @@ export type QuestRequirementType =
   | "successful_blocks"
   | "successful_dodges";
 export type QuestRequirementSummary = { requirementId: string; type: QuestRequirementType; targetId: string; requiredCount: number; currentCount: number; text: string };
-export type QuestRewardSummary = { experience: number };
+export type QuestRewardItemSummary = { itemId: string; name: string; quantity: number };
+export type QuestRewardSummary = { experience: number; items: QuestRewardItemSummary[] };
 export type QuestSummary = { questId: string; title: string; description: string; questGiverId: string; status: QuestStatus; requirements: QuestRequirementSummary[]; rewards: QuestRewardSummary; acceptedAtUnix: number; completedAtUnix?: number };
 export type QuestJournalSummary = { activeQuests: QuestSummary[]; questHistory: QuestSummary[] };
 export type QuestAcceptedMessage = { type: "quest_accepted"; payload: { requestId: string; quest: QuestSummary; grantedItems: InventoryItemSummary[]; newlyAccepted: boolean } };
 export type QuestAcceptFailedMessage = { type: "quest_accept_failed"; payload: { requestId: string; questId: string; reason: string } };
 export type LearnedSkillSummary = { skillId: SkillId; progress: Progress; newlyLearned: boolean };
-export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; newlyCompleted: boolean; learnedSkill?: LearnedSkillSummary } };
+export type QuestCompletedMessage = { type: "quest_completed"; payload: { requestId: string; quest: QuestSummary; rewardExperience: number; grantedItems: QuestRewardItemSummary[]; newlyCompleted: boolean; learnedSkill?: LearnedSkillSummary } };
 export type QuestCompleteFailedMessage = { type: "quest_complete_failed"; payload: { requestId: string; questId: string; reason: string } };
 
 export type DialogueChoiceAction = {

@@ -15,6 +15,8 @@ export function instructorVisual(visualId: string): InstructorVisual | undefined
       return { fill: 0x2563eb, outline: 0x172554, text: "#dbeafe", label: "Essencial" };
     case "rookguard_effective_combat_instructor":
       return { fill: 0x7e22ce, outline: 0x3b0764, text: "#f3e8ff", label: "Effective" };
+    case "rookguard_dual_wielding_instructor":
+      return { fill: 0x4338ca, outline: 0x1e1b4b, text: "#e0e7ff", label: "Dual" };
     default:
       return undefined;
   }

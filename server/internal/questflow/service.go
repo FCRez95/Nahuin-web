@@ -44,6 +44,31 @@ type EventApplication struct {
 	ChangedRequirementIDs []string
 }
 
+func MeetsQuestRevealItemRequirements(
+	definition content.QuestDefinition,
+	inventory []character.InventoryItem,
+) bool {
+	for _, requirement := range definition.RevealItemRequirements {
+		if requirement.ItemID == "" || requirement.RequiredQuantity <= 0 {
+			return false
+		}
+		total := int64(0)
+		for _, item := range inventory {
+			if item.ItemID != requirement.ItemID {
+				continue
+			}
+			if item.Quantity <= 0 {
+				return false
+			}
+			total += int64(item.Quantity)
+		}
+		if total < int64(requirement.RequiredQuantity) {
+			return false
+		}
+	}
+	return true
+}
+
 func (service Service) PlanNPCInteraction(journal []character.QuestProgress, npcID string) (*NPCInteractionMutation, error) {
 	if service.Registry == nil || service.Registry.Quests() == nil {
 		return nil, fmt.Errorf("quest registry is unavailable")

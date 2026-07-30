@@ -1,6 +1,7 @@
 package questflow
 
 import (
+	"reflect"
 	"testing"
 
 	"nahuin/server/internal/character"
@@ -25,6 +26,68 @@ func TestPlanNPCInteractionEnforcesQuestOneOrder(t *testing.T) {
 	}
 	if _, err := service.PlanNPCInteraction([]character.QuestProgress{progress, progress}, content.NPCIDRookGuardGatewayCrystal); err == nil {
 		t.Fatal("multiple matching active quests must fail")
+	}
+}
+
+func TestMeetsQuestRevealItemRequirementsUsesInventoryQuantitiesOnly(t *testing.T) {
+	definition := content.QuestDefinition{
+		RevealItemRequirements: []content.QuestRevealItemRequirementDefinition{
+			{ItemID: "dual_coin", RequiredQuantity: 2, ConsumeOnAcceptance: true},
+			{ItemID: "proof", RequiredQuantity: 1},
+		},
+	}
+	tests := []struct {
+		name      string
+		inventory []character.InventoryItem
+		want      bool
+	}{
+		{name: "missing"},
+		{
+			name: "insufficient",
+			inventory: []character.InventoryItem{
+				{InstanceID: "coin", ItemID: "dual_coin", Quantity: 1},
+				{InstanceID: "proof", ItemID: "proof", Quantity: 1},
+			},
+		},
+		{
+			name: "exact split quantity",
+			inventory: []character.InventoryItem{
+				{InstanceID: "coin-a", ItemID: "dual_coin", Quantity: 1},
+				{InstanceID: "coin-b", ItemID: "dual_coin", Quantity: 1},
+				{InstanceID: "proof", ItemID: "proof", Quantity: 1},
+			},
+			want: true,
+		},
+		{
+			name: "extra and unrelated",
+			inventory: []character.InventoryItem{
+				{InstanceID: "other", ItemID: "other", Quantity: 10},
+				{InstanceID: "coin", ItemID: "dual_coin", Quantity: 3},
+				{InstanceID: "proof", ItemID: "proof", Quantity: 2},
+			},
+			want: true,
+		},
+		{
+			name: "non-positive matching row",
+			inventory: []character.InventoryItem{
+				{InstanceID: "coin", ItemID: "dual_coin", Quantity: 2},
+				{InstanceID: "proof", ItemID: "proof", Quantity: 0},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			before := append([]character.InventoryItem(nil), test.inventory...)
+			if got := MeetsQuestRevealItemRequirements(definition, test.inventory); got != test.want {
+				t.Fatalf("eligibility = %t, want %t", got, test.want)
+			}
+			if !reflect.DeepEqual(test.inventory, before) {
+				t.Fatalf("eligibility mutated inventory: %+v", test.inventory)
+			}
+		})
+	}
+	if !MeetsQuestRevealItemRequirements(content.QuestDefinition{}, nil) {
+		t.Fatal("a quest without reveal requirements must be eligible")
 	}
 }
 

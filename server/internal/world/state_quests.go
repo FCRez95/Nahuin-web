@@ -15,6 +15,11 @@ type QuestAcceptanceResult struct {
 	NewlyAccepted bool
 }
 
+type QuestGrantedItemDelta struct {
+	ItemID   string
+	Quantity int
+}
+
 type QuestCompletionResult struct {
 	MutationTimeUnix   int64
 	Progress           character.QuestProgress
@@ -26,6 +31,7 @@ type QuestCompletionResult struct {
 	CharacterLeveledUp bool
 	LearnedSkill       *character.Progress
 	RewardExperience   int
+	GrantedItems       []QuestGrantedItemDelta
 	NewlyCompleted     bool
 	NewlyLearned       bool
 }
@@ -92,6 +98,9 @@ func (s *State) AcceptPlayerQuest(
 			return QuestAcceptanceResult{}, fmt.Errorf("quest giver already has a current lesson")
 		}
 	}
+	if !questflow.MeetsQuestRevealItemRequirements(canonical, player.Inventory) {
+		return QuestAcceptanceResult{}, fmt.Errorf("quest reveal item requirements are not met")
+	}
 	acceptedAt := now.UTC().UnixMilli()
 	if acceptedAt <= 0 {
 		return QuestAcceptanceResult{}, fmt.Errorf("acceptance time is invalid")
@@ -113,6 +122,20 @@ func (s *State) AcceptPlayerQuest(
 		return QuestAcceptanceResult{}, err
 	}
 
+	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
+	for _, requirement := range canonical.RevealItemRequirements {
+		if !requirement.ConsumeOnAcceptance {
+			continue
+		}
+		if _, ok := character.TakeInventoryItemQuantityByItemID(
+			&candidateInventory,
+			requirement.ItemID,
+			requirement.RequiredQuantity,
+		); !ok {
+			return QuestAcceptanceResult{}, fmt.Errorf("consume quest reveal item %q", requirement.ItemID)
+		}
+	}
+
 	granted := make([]character.InventoryItem, 0, len(canonical.AcceptanceItemIDs))
 	additions := make([]character.InventoryItem, 0, len(canonical.AcceptanceItemIDs))
 	for _, itemID := range canonical.AcceptanceItemIDs {
@@ -131,7 +154,6 @@ func (s *State) AcceptPlayerQuest(
 		additions = append(additions, addition)
 		granted = append(granted, addition)
 	}
-	candidateInventory := append([]character.InventoryItem(nil), player.Inventory...)
 	if err := character.AddInventoryQuantities(&candidateInventory, additions); err != nil {
 		return QuestAcceptanceResult{}, fmt.Errorf("add quest acceptance items: %w", err)
 	}
@@ -192,15 +214,22 @@ func (s *State) ApplyPlayerQuestActionFacts(
 
 func (s *State) CompletePlayerQuest(
 	playerID string,
-	definition content.QuestDefinition,
+	registry *content.Registry,
+	questID string,
 	now time.Time,
-	itemRegistries ...*content.ItemRegistry,
 ) (QuestCompletionResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	player := s.Players[playerID]
 	if player == nil {
 		return QuestCompletionResult{}, fmt.Errorf("player not found")
+	}
+	if registry == nil || registry.Quests() == nil || registry.Items() == nil {
+		return QuestCompletionResult{}, fmt.Errorf("content registry is unavailable")
+	}
+	definition, ok := registry.Quests().Get(questID)
+	if !ok {
+		return QuestCompletionResult{}, fmt.Errorf("quest definition is unavailable")
 	}
 	questIndex := -1
 	for index := range player.Quests {
@@ -217,7 +246,7 @@ func (s *State) CompletePlayerQuest(
 		return QuestCompletionResult{}, err
 	}
 	if progress.Status == character.QuestStatusCompleted {
-		return questCompletionResult(player, progress, definition, 0, false, false), nil
+		return questCompletionResult(player, progress, definition, 0, nil, false, false), nil
 	}
 	if progress.Status != character.QuestStatusReadyToTurnIn {
 		return QuestCompletionResult{}, fmt.Errorf("quest is not ready to complete")
@@ -237,6 +266,26 @@ func (s *State) CompletePlayerQuest(
 	}
 	beforePlayer := copyRuntimePlayer(player)
 	candidatePlayer := copyRuntimePlayer(player)
+	additions := make([]character.InventoryItem, 0, len(definition.RewardItems))
+	grantedItems := make([]QuestGrantedItemDelta, 0, len(definition.RewardItems))
+	for _, reward := range definition.RewardItems {
+		itemDefinition, ok := registry.Items().Get(reward.ItemID)
+		if !ok {
+			return QuestCompletionResult{}, fmt.Errorf("quest reward item %q is unavailable", reward.ItemID)
+		}
+		additions = append(additions, character.InventoryItem{
+			InstanceID: itemDefinition.ItemID,
+			ItemID:     itemDefinition.ItemID,
+			Quantity:   reward.Quantity,
+		})
+		grantedItems = append(grantedItems, QuestGrantedItemDelta{
+			ItemID:   itemDefinition.ItemID,
+			Quantity: reward.Quantity,
+		})
+	}
+	if err := character.AddInventoryQuantities(&candidatePlayer.Inventory, additions); err != nil {
+		return QuestCompletionResult{}, fmt.Errorf("add quest reward items: %w", err)
+	}
 	characterLeveledUp := character.AwardCharacterXP(
 		&candidatePlayer.CharacterLevel,
 		definition.RewardExperience,
@@ -253,12 +302,8 @@ func (s *State) CompletePlayerQuest(
 		}
 	}
 	candidatePlayer.Quests[questIndex] = completed
-	var items *content.ItemRegistry
-	if len(itemRegistries) > 0 {
-		items = itemRegistries[0]
-	}
-	beforeFacts := PlayerRealtimeFactsAt(beforePlayer, items, completedAt)
-	afterFacts := PlayerRealtimeFactsAt(candidatePlayer, items, completedAt)
+	beforeFacts := PlayerRealtimeFactsAt(beforePlayer, registry.Items(), completedAt)
+	afterFacts := PlayerRealtimeFactsAt(candidatePlayer, registry.Items(), completedAt)
 	publishSelf := PlayerSelfProjectionChanged(beforeFacts, afterFacts)
 	publishPublic := PlayerPublicProjectionChanged(beforePlayer, candidatePlayer)
 	s.EnsurePlayerPersistenceRevisionAvailableLocked(&candidatePlayer)
@@ -275,21 +320,20 @@ func (s *State) CompletePlayerQuest(
 		completed,
 		definition,
 		definition.RewardExperience,
+		grantedItems,
 		true,
 		newlyLearned,
 	)
 	result.MutationTimeUnix = completedAt
 	result.CharacterLeveledUp = characterLeveledUp
-	if items != nil {
-		projectedAtUnix := completedAt
-		if result.Player.ReplicationVersion.Valid() {
-			projectedAtUnix = result.Player.ReplicationVersion.ChangedAtUnix
-		}
-		result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, items, projectedAtUnix)
-		result.HasRealtimeFacts = true
-		result.PublishSelf = publishSelf
-		result.PublishPublic = publishPublic
+	projectedAtUnix := completedAt
+	if result.Player.ReplicationVersion.Valid() {
+		projectedAtUnix = result.Player.ReplicationVersion.ChangedAtUnix
 	}
+	result.RealtimeFacts = PlayerRealtimeFactsAt(result.Player, registry.Items(), projectedAtUnix)
+	result.HasRealtimeFacts = true
+	result.PublishSelf = publishSelf
+	result.PublishPublic = publishPublic
 	return result, nil
 }
 
@@ -298,6 +342,7 @@ func questCompletionResult(
 	progress character.QuestProgress,
 	definition content.QuestDefinition,
 	rewardExperience int,
+	grantedItems []QuestGrantedItemDelta,
 	newlyCompleted bool,
 	newlyLearned bool,
 ) QuestCompletionResult {
@@ -313,6 +358,7 @@ func questCompletionResult(
 		Player:           copyRuntimePlayer(player),
 		LearnedSkill:     learnedSkill,
 		RewardExperience: rewardExperience,
+		GrantedItems:     append([]QuestGrantedItemDelta{}, grantedItems...),
 		NewlyCompleted:   newlyCompleted,
 		NewlyLearned:     newlyLearned,
 	}

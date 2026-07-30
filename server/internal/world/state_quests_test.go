@@ -59,9 +59,9 @@ func TestQuestOneMutatesOnlyRuntimeStateAndCompletesIdempotently(t *testing.T) {
 	completedAt := acceptedAt.Add(time.Hour)
 	completed, err := state.CompletePlayerQuest(
 		"player",
-		definition,
+		registry,
+		definition.QuestID,
 		completedAt,
-		registry.Items(),
 	)
 	if err != nil || !completed.NewlyCompleted || completed.RewardExperience != 25 || completed.NewlyLearned || completed.LearnedSkill != nil {
 		t.Fatalf("unexpected completion: %+v err=%v", completed, err)
@@ -73,7 +73,7 @@ func TestQuestOneMutatesOnlyRuntimeStateAndCompletesIdempotently(t *testing.T) {
 		completed.PublishSelf || completed.PublishPublic {
 		t.Fatalf("completion publication facts = %+v", completed)
 	}
-	replayedCompletion, err := state.CompletePlayerQuest("player", definition, completedAt.Add(time.Hour))
+	replayedCompletion, err := state.CompletePlayerQuest("player", registry, definition.QuestID, completedAt.Add(time.Hour))
 	if err != nil || replayedCompletion.NewlyCompleted || replayedCompletion.RewardExperience != 0 || replayedCompletion.Progress.CompletedAtUnix != completedAt.UnixMilli() {
 		t.Fatalf("completion replay changed state: %+v err=%v", replayedCompletion, err)
 	}
@@ -130,7 +130,7 @@ func TestInstructorQuestAcceptanceAndCompletionAreAtomicAndDetached(t *testing.T
 	for range attempts {
 		go func() {
 			defer wait.Done()
-			result, err := state.CompletePlayerQuest("player", axe, now.Add(time.Hour))
+			result, err := state.CompletePlayerQuest("player", registry, axe.QuestID, now.Add(time.Hour))
 			if err != nil {
 				t.Errorf("completion failed: %v", err)
 				return
@@ -207,6 +207,149 @@ func TestQuestAcceptanceInventoryFailureDoesNotGrantOrAppendProgress(t *testing.
 	}
 }
 
+func TestDualWieldingAcceptanceRequiresAndAtomicallyConsumesCoinByItemID(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, _ := registry.Quests().Get(content.QuestIDRookGuardDualWieldingInitiation)
+	state := NewState()
+	player := &RuntimePlayer{
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+	}
+	state.AddOrUpdatePlayer(player)
+	before, _ := state.PlayerCopy(player.PlayerID)
+	now := time.UnixMilli(1_700_000_000_000)
+
+	if _, err := state.AcceptPlayerQuest(player.PlayerID, registry, definition, now); err == nil {
+		t.Fatal("hidden lesson accepted without a Dual Coin")
+	}
+	afterFailure, _ := state.PlayerCopy(player.PlayerID)
+	if !reflect.DeepEqual(afterFailure, before) {
+		t.Fatalf("failed hidden acceptance mutated player:\nbefore=%+v\nafter=%+v", before, afterFailure)
+	}
+
+	player.Inventory = []character.InventoryItem{{
+		InstanceID: "persisted-database-row",
+		ItemID:     content.ItemIDDualCoin,
+		Quantity:   2,
+	}}
+	state.AddOrUpdatePlayer(player)
+	accepted, err := state.AcceptPlayerQuest(player.PlayerID, registry, definition, now)
+	if err != nil || !accepted.NewlyAccepted || accepted.Progress.QuestID != definition.QuestID ||
+		accepted.GrantedItems == nil || len(accepted.GrantedItems) != 0 {
+		t.Fatalf("eligible hidden acceptance failed: %+v err=%v", accepted, err)
+	}
+	afterAcceptance, _ := state.PlayerCopy(player.PlayerID)
+	if len(afterAcceptance.Inventory) != 1 ||
+		afterAcceptance.Inventory[0].InstanceID != "persisted-database-row" ||
+		afterAcceptance.Inventory[0].ItemID != content.ItemIDDualCoin ||
+		afterAcceptance.Inventory[0].Quantity != 1 ||
+		len(afterAcceptance.Quests) != 1 {
+		t.Fatalf("hidden acceptance did not consume exactly one real stack item: %+v", afterAcceptance)
+	}
+
+	replay, err := state.AcceptPlayerQuest(player.PlayerID, registry, definition, now.Add(time.Hour))
+	if err != nil || replay.NewlyAccepted || replay.GrantedItems == nil ||
+		!reflect.DeepEqual(replay.Progress, accepted.Progress) {
+		t.Fatalf("hidden acceptance replay failed: %+v err=%v", replay, err)
+	}
+	afterReplay, _ := state.PlayerCopy(player.PlayerID)
+	if !reflect.DeepEqual(afterReplay.Inventory, afterAcceptance.Inventory) ||
+		len(afterReplay.Quests) != 1 {
+		t.Fatalf("hidden acceptance replay duplicated effects: %+v", afterReplay)
+	}
+}
+
+func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) {
+	registry, err := content.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, _ := registry.Quests().Get(content.QuestIDRookGuardBrothersErrand)
+	acceptedAt := time.UnixMilli(1_700_000_000_000)
+	ready := readyQuestProgress(definition, acceptedAt)
+	state := NewState()
+	state.AddOrUpdatePlayer(&RuntimePlayer{
+		PlayerID:       "player",
+		CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+		Stats:          character.NewBasePlayerStats(),
+		Inventory: []character.InventoryItem{{
+			InstanceID: "persisted-coin-row",
+			ItemID:     content.ItemIDDualCoin,
+			Quantity:   3,
+		}},
+		Quests: []character.QuestProgress{ready},
+	})
+
+	result, err := state.CompletePlayerQuest(
+		"player",
+		registry,
+		definition.QuestID,
+		acceptedAt.Add(time.Hour),
+	)
+	if err != nil || !result.NewlyCompleted || result.RewardExperience != 25 ||
+		!reflect.DeepEqual(result.GrantedItems, []QuestGrantedItemDelta{{
+			ItemID: content.ItemIDDualCoin, Quantity: 1,
+		}}) {
+		t.Fatalf("item-reward completion failed: %+v err=%v", result, err)
+	}
+	if len(result.Player.Inventory) != 1 ||
+		result.Player.Inventory[0].InstanceID != "persisted-coin-row" ||
+		result.Player.Inventory[0].Quantity != 4 {
+		t.Fatalf("item reward did not preserve stack identity: %+v", result.Player.Inventory)
+	}
+	replay, err := state.CompletePlayerQuest(
+		"player",
+		registry,
+		definition.QuestID,
+		acceptedAt.Add(2*time.Hour),
+	)
+	if err != nil || replay.NewlyCompleted || replay.RewardExperience != 0 ||
+		replay.GrantedItems == nil || len(replay.GrantedItems) != 0 {
+		t.Fatalf("completion replay duplicated item reward: %+v err=%v", replay, err)
+	}
+
+	for _, test := range []struct {
+		name     string
+		registry *content.Registry
+		quantity int
+	}{
+		{name: "nil registry", registry: nil, quantity: 1},
+		{name: "quantity ceiling", registry: registry, quantity: character.MaxInventoryItemQuantity},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			failureState := NewState()
+			failureState.AddOrUpdatePlayer(&RuntimePlayer{
+				PlayerID:       "failure",
+				CharacterLevel: character.Progress{Level: 1, ExperienceToNext: 100},
+				Stats:          character.NewBasePlayerStats(),
+				Inventory: []character.InventoryItem{{
+					InstanceID: "persisted-coin-row",
+					ItemID:     content.ItemIDDualCoin,
+					Quantity:   test.quantity,
+				}},
+				Quests: []character.QuestProgress{ready},
+			})
+			before, _ := failureState.PlayerCopy("failure")
+			if _, err := failureState.CompletePlayerQuest(
+				"failure",
+				test.registry,
+				definition.QuestID,
+				acceptedAt.Add(time.Hour),
+			); err == nil {
+				t.Fatal("unsafe completion succeeded")
+			}
+			after, _ := failureState.PlayerCopy("failure")
+			if !reflect.DeepEqual(after, before) {
+				t.Fatalf("failed item reward mutated player:\nbefore=%+v\nafter=%+v", before, after)
+			}
+		})
+	}
+}
+
 func TestPrivateOnlyQuestCompletionDoesNotRequireEntityRevisionCapacity(t *testing.T) {
 	registry, err := content.NewDefaultRegistry()
 	if err != nil {
@@ -245,9 +388,9 @@ func TestPrivateOnlyQuestCompletionDoesNotRequireEntityRevisionCapacity(t *testi
 
 	result, err := state.CompletePlayerQuest(
 		player.PlayerID,
-		definition,
+		registry,
+		definition.QuestID,
 		acceptedAt.Add(time.Hour),
-		registry.Items(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +438,27 @@ func worldQuestTestRegistry(t *testing.T) *content.Registry {
 		t.Fatal(err)
 	}
 	return registry
+}
+
+func readyQuestProgress(
+	definition content.QuestDefinition,
+	acceptedAt time.Time,
+) character.QuestProgress {
+	requirements := make([]character.QuestRequirementProgress, len(definition.Requirements))
+	for index, requirement := range definition.Requirements {
+		requirements[index] = character.QuestRequirementProgress{
+			RequirementID: requirement.RequirementID,
+			CurrentCount:  requirement.RequiredCount,
+			RequiredCount: requirement.RequiredCount,
+			SequenceIndex: index,
+		}
+	}
+	return character.QuestProgress{
+		QuestID:        definition.QuestID,
+		Status:         character.QuestStatusReadyToTurnIn,
+		Requirements:   requirements,
+		AcceptedAtUnix: acceptedAt.UnixMilli(),
+	}
 }
 
 func worldWeaponLesson(questID string, skillID content.SkillID, itemID string) content.QuestDefinition {

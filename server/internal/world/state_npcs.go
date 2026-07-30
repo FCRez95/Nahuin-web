@@ -8,14 +8,16 @@ import (
 )
 
 var (
-	RookGuardGatewayCrystalPosition      = Position{X: 6, Y: 6}
-	RookGuardCrysPosition                = Position{X: 30, Y: 31}
-	RookGuardMeleeInstructorPosition     = Position{X: 25, Y: 27}
-	RookGuardRangedInstructorPosition    = Position{X: 38, Y: 27}
-	RookGuardSupportInstructorPosition   = Position{X: 25, Y: 34}
-	RookGuardEffectiveInstructorPosition = Position{X: 38, Y: 34}
-	RookGuardHealerPosition              = Position{X: 28, Y: 41}
-	RookGuardShopKeeperPosition          = Position{X: 35, Y: 41}
+	RookGuardGatewayCrystalPosition                = Position{X: 6, Y: 6}
+	RookGuardCrysPosition                          = Position{X: 30, Y: 31}
+	RookGuardMeleeInstructorPosition               = Position{X: 25, Y: 27}
+	RookGuardRangedInstructorPosition              = Position{X: 38, Y: 27}
+	RookGuardSupportInstructorPosition             = Position{X: 25, Y: 34}
+	RookGuardEffectiveInstructorPosition           = Position{X: 38, Y: 34}
+	RookGuardDualWieldingInstructorPosition        = Position{X: 31, Y: 31}
+	RookGuardDualWieldingInstructorBrotherPosition = Position{X: 2, Y: 47}
+	RookGuardHealerPosition                        = Position{X: 28, Y: 41}
+	RookGuardShopKeeperPosition                    = Position{X: 35, Y: 41}
 )
 
 type npcPlacement struct {
@@ -31,6 +33,8 @@ var defaultNPCPlacements = []npcPlacement{
 	{NPCID: content.NPCIDRookGuardRangedWeaponsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardRangedInstructorPosition},
 	{NPCID: content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardSupportInstructorPosition},
 	{NPCID: content.NPCIDRookGuardEffectiveCombatInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardEffectiveInstructorPosition},
+	{NPCID: content.NPCIDRookGuardDualWieldingInstructor, ZoneID: ZoneRookGuard2, Position: RookGuardDualWieldingInstructorPosition},
+	{NPCID: content.NPCIDRookGuardDualWieldingInstructorBrother, ZoneID: ZoneRookGuard2, Position: RookGuardDualWieldingInstructorBrotherPosition},
 	{NPCID: content.NPCIDRookGuardHealer, ZoneID: ZoneRookGuard2, Position: RookGuardHealerPosition},
 	{NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: ZoneRookGuard2, Position: RookGuardShopKeeperPosition},
 }

@@ -13,7 +13,7 @@ function quest(status: QuestStatus): QuestSummary {
     questGiverId: "rookguard_gateway_crystal",
     status,
     requirements: [],
-    rewards: { experience: 25 },
+    rewards: { experience: 25, items: [] },
     acceptedAtUnix: 1
   };
 }

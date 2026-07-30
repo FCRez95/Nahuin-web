@@ -116,6 +116,34 @@ func TakeInventoryItemQuantity(inventory *[]InventoryItem, inventoryItemID strin
 	return InventoryItem{}, false
 }
 
+func TakeInventoryItemQuantityByItemID(inventory *[]InventoryItem, itemID string, quantity int) (InventoryItem, bool) {
+	if inventory == nil || strings.TrimSpace(itemID) == "" || itemID != strings.TrimSpace(itemID) || quantity <= 0 {
+		return InventoryItem{}, false
+	}
+	if err := validateInventoryRows(*inventory, false); err != nil {
+		return InventoryItem{}, false
+	}
+
+	candidate := append([]InventoryItem(nil), (*inventory)...)
+	for index := range candidate {
+		if candidate[index].ItemID != itemID {
+			continue
+		}
+		if candidate[index].Quantity < quantity {
+			return InventoryItem{}, false
+		}
+		removed := candidate[index]
+		removed.Quantity = quantity
+		candidate[index].Quantity -= quantity
+		if candidate[index].Quantity == 0 {
+			candidate = append(candidate[:index], candidate[index+1:]...)
+		}
+		*inventory = candidate
+		return removed, true
+	}
+	return InventoryItem{}, false
+}
+
 func AddItemDefinitionToInventory(inventory *[]InventoryItem, definition content.ItemDefinition, quantity int) error {
 	return AddInventoryQuantity(inventory, InventoryItem{
 		InstanceID: definition.ItemID,

@@ -11,8 +11,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	registry := mustDefaultRegistry(t)
 
 	quests := registry.Quests().All()
-	if len(quests) != 9 {
-		t.Fatalf("expected Quest 1 plus eight instructor quests, got %d", len(quests))
+	if len(quests) != 11 {
+		t.Fatalf("expected Quest 1, eight instructor quests, and two Dual Wielding acquisition quests, got %d", len(quests))
 	}
 	quest, ok := registry.Quests().Get(QuestIDRookGuardFirstStepsBeyondStone)
 	if !ok {
@@ -29,8 +29,8 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	npcs := registry.NPCs().All()
-	if len(npcs) != 8 {
-		t.Fatalf("expected Crystal, Crys, four instructors, Healer, and Shop Keeper, got %d", len(npcs))
+	if len(npcs) != 10 {
+		t.Fatalf("expected Crystal, Crys, five instructors, the instructor's brother, Healer, and Shop Keeper, got %d", len(npcs))
 	}
 	crystal, _ := registry.NPCs().Get(NPCIDRookGuardGatewayCrystal)
 	if crystal.Name != "RookGuard Gateway Crystal" || crystal.BodyRadius != 0.35 || crystal.InteractionDistance != 6 || crystal.VisualID != NPCIDRookGuardGatewayCrystal || crystal.InteractionType != NPCInteractionTypeQuestDialogue || crystal.InteractionContentID != DialogueSetIDRookGuardGatewayCrystal {
@@ -66,7 +66,7 @@ func TestDefaultRegistryContainsCanonicalRookGuardContent(t *testing.T) {
 	}
 
 	sets := registry.Dialogues().Sets()
-	if len(sets) != 9 || len(registry.Dialogues().Groups()) != 5 || len(registry.Dialogues().All()) != 35 {
+	if len(sets) != 11 || len(registry.Dialogues().Groups()) != 7 || len(registry.Dialogues().All()) != 44 {
 		t.Fatalf("unexpected dialogue catalog: sets=%d groups=%d dialogues=%d", len(sets), len(registry.Dialogues().Groups()), len(registry.Dialogues().All()))
 	}
 	offer, err := registry.Dialogues().Resolve(DialogueSetIDRookGuardGatewayCrystal, DialogueVariantOffer, nil)

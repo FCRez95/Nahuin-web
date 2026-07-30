@@ -236,6 +236,7 @@ func TestPrivateActionAndProgressionResultsDoNotCarrySceneAuthority(t *testing.T
 		"request",
 		QuestSummary{QuestID: "quest"},
 		10,
+		nil,
 		true,
 		nil,
 	)

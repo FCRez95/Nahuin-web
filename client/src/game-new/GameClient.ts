@@ -37,6 +37,7 @@ import type {
   SpellResultMessage,
   WorldSnapshotMessage
 } from "../shared/types";
+import { formatQuestCompletedStatus } from "./quests/questCompletionFormatting";
 import { CharacterController } from "./character/CharacterController";
 import type { CharacterSummaryLoader } from "./character/characterSummaryApi";
 import { BattleController } from "./combat/BattleController";
@@ -655,12 +656,7 @@ export class GameClient {
     const disposition = this.questController?.applyCompleted(message);
     if (disposition === "duplicate_or_unknown") return;
     if (message.payload.newlyCompleted) {
-      const learned = message.payload.learnedSkill;
-      this.shell?.setStatus(
-        learned?.newlyLearned
-          ? `Lesson complete: learned ${formatSkillId(learned.skillId)} and received ${message.payload.rewardExperience} experience`
-          : `Quest complete: received ${message.payload.rewardExperience} experience`
-      );
+      this.shell?.setStatus(formatQuestCompletedStatus(message.payload));
     }
   }
 
@@ -767,11 +763,4 @@ function formatZoneName(zoneId: string) {
     default:
       return zoneId;
   }
-}
-
-function formatSkillId(skillId: string) {
-  return skillId
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
 }

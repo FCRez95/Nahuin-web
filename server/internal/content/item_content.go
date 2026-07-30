@@ -145,6 +145,11 @@ func itemContent() contentDefinitions {
 				"Redvein Root",
 				"A tough root threaded with crimson veins and valued for alchemical study.",
 			),
+			ingredientItem(
+				ItemIDDualCoin,
+				"Dual Coin",
+				"Mysterious coin",
+			),
 		},
 	}
 }

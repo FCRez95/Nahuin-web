@@ -8,6 +8,7 @@ import (
 	"nahuin/server/internal/character"
 	"nahuin/server/internal/content"
 	"nahuin/server/internal/protocol"
+	"nahuin/server/internal/questflow"
 	"nahuin/server/internal/world"
 )
 
@@ -63,7 +64,7 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 	}
 	switch npcDefinition.InteractionType {
 	case content.NPCInteractionTypeQuestDialogue:
-		interaction, err := service.resolveQuestDialogue(npcDefinition, player.Quests)
+		interaction, err := service.resolveQuestDialogue(npcDefinition, player)
 		if err != nil {
 			return Result{}, err
 		}
@@ -112,7 +113,7 @@ func (service Service) Resolve(npc world.RuntimeNPC, npcDefinition content.NPCDe
 	}
 }
 
-func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition, journal []character.QuestProgress) (protocol.NPCInteractionPayload, error) {
+func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition, player world.RuntimePlayer) (protocol.NPCInteractionPayload, error) {
 	group, ok := service.Registry.Dialogues().Group(npcDefinition.InteractionContentID)
 	if !ok {
 		return protocol.NPCInteractionPayload{}, fmt.Errorf("NPC %q references missing dialogue group %q", npcDefinition.NPCID, npcDefinition.InteractionContentID)
@@ -126,7 +127,7 @@ func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition,
 		if !exists {
 			return protocol.NPCInteractionPayload{}, fmt.Errorf("dialogue group %q references missing set %q", group.ID, setID)
 		}
-		progress, found := findQuestProgress(journal, set.QuestID)
+		progress, found := findQuestProgress(player.Quests, set.QuestID)
 		if !found {
 			continue
 		}
@@ -172,7 +173,15 @@ func (service Service) resolveQuestDialogue(npcDefinition content.NPCDefinition,
 	} else if len(completedQuestIDs) == len(group.LessonSetIDs) {
 		dialogueDefinition, err = service.Registry.Dialogues().ResolveDialogue(group.AllCompletedDialogueID, nil)
 	} else {
-		dialogueDefinition, err = service.Registry.Dialogues().ResolveDialogue(group.OfferDialogueID, nil)
+		dialogueID := group.OfferDialogueID
+		if len(group.LessonSetIDs) == 1 && group.UnavailableDialogueID != "" {
+			set, _ := service.Registry.Dialogues().Set(group.LessonSetIDs[0])
+			quest, _ := service.Registry.Quests().Get(set.QuestID)
+			if !questflow.MeetsQuestRevealItemRequirements(quest, player.Inventory) {
+				dialogueID = group.UnavailableDialogueID
+			}
+		}
+		dialogueDefinition, err = service.Registry.Dialogues().ResolveDialogue(dialogueID, nil)
 		if err == nil && len(group.LessonSetIDs) > 1 {
 			choices := dialogueDefinition.Pages[0].Choices[:0]
 			for _, choice := range dialogueDefinition.Pages[0].Choices {

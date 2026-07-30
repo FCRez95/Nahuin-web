@@ -260,6 +260,7 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 		"cloth_hood",
 		"cloth_pants",
 		"cloth_tunic",
+		"dual_coin",
 		"redvein_root",
 		"training_axe",
 		"training_club",
@@ -409,6 +410,14 @@ func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
 				item.Equipment != nil ||
 				item.Consumable != nil {
 				t.Fatalf("unexpected production ingredient: %+v", item)
+			}
+		case ItemIDDualCoin:
+			if item.Name != "Dual Coin" ||
+				item.Description != "Mysterious coin" ||
+				item.ItemKind != ItemKindIngredient ||
+				item.Equipment != nil ||
+				item.Consumable != nil {
+				t.Fatalf("unexpected Dual Coin definition: %+v", item)
 			}
 		default:
 			t.Fatalf("unexpected production item %q: %+v", item.ItemID, item)
