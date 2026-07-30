@@ -4,11 +4,21 @@ import {
   FileMapRepository,
   isRepositoryZoneId
 } from "./mapRepository";
+import { FileContentRepository } from "./contentRepository";
 
 const MAPS_ENDPOINT = "/__world-builder/maps";
+const REGISTRY_ENDPOINT = "/__world-builder/registry";
+const CONTENT_ENDPOINT = "/__world-builder/content";
 
-export function mapRepositoryPlugin(mapDirectory: string): Plugin {
+export function mapRepositoryPlugin(
+  mapDirectory: string,
+  registryPath: string
+): Plugin {
   const repository = new FileMapRepository(mapDirectory);
+  const contentRepository = new FileContentRepository(
+    mapDirectory,
+    registryPath
+  );
   return {
     name: "nahuin-world-builder-map-repository",
     configureServer(server) {
@@ -45,6 +55,42 @@ export function mapRepositoryPlugin(mapDirectory: string): Plugin {
             return;
           }
           sendJson(response, 405, { error: "Method not allowed." });
+          return;
+        }
+
+        if (pathname === REGISTRY_ENDPOINT) {
+          if (request.method !== "GET") {
+            sendJson(response, 405, { error: "Method not allowed." });
+            return;
+          }
+          await handle(response, async () => ({
+            registry: await contentRepository.loadRegistry()
+          }));
+          return;
+        }
+
+        if (pathname === CONTENT_ENDPOINT) {
+          if (request.method !== "PUT") {
+            sendJson(response, 405, { error: "Method not allowed." });
+            return;
+          }
+          await handle(response, async () => {
+            const body = await readJsonBody(request);
+            if (
+              typeof body !== "object" ||
+              body === null ||
+              !Array.isArray((body as Record<string, unknown>).maps)
+            ) {
+              throw new RequestError(
+                'Save request must contain a "maps" array.'
+              );
+            }
+            const record = body as Record<string, unknown>;
+            return contentRepository.saveAllChanges(
+              record.maps as unknown[],
+              record.registry
+            );
+          });
           return;
         }
 

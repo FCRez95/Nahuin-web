@@ -126,6 +126,13 @@ button:focus-visible {
   grid-template-columns: 260px minmax(404px, 1fr) 340px;
 }
 
+.workspace[data-workspace-mode="registry"] {
+  grid-template-columns:
+    260px
+    minmax(360px, 1fr)
+    clamp(380px, 30vw, 440px);
+}
+
 .panel {
   min-height: 0;
   background: rgba(11, 18, 16, 0.92);
@@ -984,6 +991,616 @@ button:focus-visible {
 .reset-button:disabled {
   cursor: default;
   opacity: 0.35;
+}
+
+.catalog-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 20px 18px 9px;
+  border-top: 1px solid rgba(197, 215, 202, 0.09);
+  padding-top: 16px;
+}
+
+.catalog-section-heading > span {
+  color: #66766d;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.registry-navigation {
+  padding-bottom: 2px;
+}
+
+.registry-option {
+  min-height: 60px;
+}
+
+.registry-option-icon {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border: 1px solid rgba(145, 170, 154, 0.19);
+  border-radius: 3px;
+  background: rgba(145, 170, 154, 0.06);
+  color: #93aa9b;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+}
+
+.registry-invalid-marker {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(218, 102, 82, 0.18);
+  color: #e28d7d;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.map-option.is-invalid:not(.is-selected) {
+  border-color: rgba(218, 102, 82, 0.28);
+}
+
+.registry-workspace {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  background:
+    linear-gradient(rgba(144, 170, 153, 0.018) 1px, transparent 1px),
+    #080e0c;
+  background-size: 100% 32px;
+}
+
+.registry-message {
+  position: sticky;
+  top: 12px;
+  margin: 12px auto -44px;
+  transform: none;
+}
+
+.registry-list-host {
+  min-height: 100%;
+  padding: 34px clamp(20px, 4vw, 52px) 48px;
+}
+
+.registry-list-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 30px;
+  border-bottom: 1px solid rgba(197, 215, 202, 0.1);
+  padding: 18px 0 20px;
+}
+
+.registry-list-heading h2 {
+  margin: 0;
+  color: #edf2ee;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 30px;
+  font-weight: 500;
+}
+
+.registry-list-heading > span {
+  border: 1px solid rgba(145, 170, 154, 0.17);
+  border-radius: 999px;
+  padding: 6px 9px;
+  color: #809087;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.registry-groups {
+  display: grid;
+  gap: 30px;
+}
+
+.registry-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.registry-group-heading h3 {
+  margin: 0;
+  color: #9bad9f;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.registry-group-heading span {
+  color: #5f7067;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+}
+
+.registry-entry-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.registry-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  min-height: 68px;
+  border: 1px solid rgba(197, 215, 202, 0.1);
+  border-radius: 5px;
+  background: rgba(15, 25, 21, 0.78);
+  padding: 12px 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    transform 140ms ease;
+}
+
+.registry-entry:hover {
+  border-color: rgba(145, 170, 154, 0.32);
+  background: rgba(23, 37, 31, 0.9);
+  transform: translateY(-1px);
+}
+
+.registry-entry.is-selected {
+  border-color: rgba(215, 184, 104, 0.54);
+  background:
+    linear-gradient(110deg, rgba(215, 184, 104, 0.1), transparent),
+    rgba(20, 31, 27, 0.96);
+  box-shadow: inset 3px 0 0 #d7b868;
+}
+
+.registry-entry.is-invalid {
+  border-color: rgba(218, 102, 82, 0.32);
+}
+
+.registry-entry > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.registry-entry strong {
+  overflow: hidden;
+  color: #dfe8e2;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registry-entry small {
+  overflow: hidden;
+  color: #687970;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registry-entry-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.registry-entry-state i:not(.dirty-dot) {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(218, 102, 82, 0.16);
+  color: #e18d7d;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d7b868;
+  box-shadow: 0 0 8px rgba(215, 184, 104, 0.62);
+}
+
+.registry-entry-state b {
+  color: #617168;
+  font-size: 13px;
+}
+
+.registry-empty {
+  display: grid;
+  min-height: min(620px, calc(100vh - 150px));
+  place-content: center;
+  justify-items: center;
+  padding: 40px;
+  text-align: center;
+}
+
+.registry-empty h2 {
+  margin: 0;
+  color: #e6ede8;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 28px;
+  font-weight: 500;
+}
+
+.registry-empty > p:last-child {
+  max-width: 470px;
+  margin: 12px 0 0;
+  color: #7a8b80;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.registry-inspector-panel {
+  padding-bottom: 24px;
+}
+
+.registry-inspector-header {
+  display: grid;
+  gap: 6px;
+  border-bottom: 1px solid rgba(197, 215, 202, 0.09);
+  padding: 24px 20px 18px;
+}
+
+.registry-inspector-header h2 {
+  margin: 0;
+  color: #e9efeb;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.registry-inspector-header code,
+.registry-readonly-field code {
+  overflow-wrap: anywhere;
+  color: #778a7d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+}
+
+.registry-record-status {
+  width: max-content;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: rgba(123, 149, 132, 0.1);
+  padding: 4px 7px;
+  color: #879b8d;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.registry-record-status.is-dirty {
+  background: rgba(215, 184, 104, 0.13);
+  color: #d9bd73;
+}
+
+.registry-validation-summary {
+  margin: 14px 20px 0;
+  border: 1px solid rgba(218, 102, 82, 0.28);
+  border-radius: 4px;
+  background: rgba(218, 102, 82, 0.06);
+  padding: 10px;
+  color: #c9877a;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.registry-validation-summary ul {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding-left: 15px;
+}
+
+.registry-validation-summary code {
+  color: #e5a194;
+  font-size: 8px;
+}
+
+.registry-form {
+  display: grid;
+  gap: 16px;
+  padding: 4px 20px 0;
+}
+
+.registry-form-section {
+  margin-top: 18px;
+  border-top: 1px solid rgba(197, 215, 202, 0.09);
+  padding-top: 16px;
+}
+
+.registry-form-section.subsection {
+  margin-top: 14px;
+  border-color: rgba(197, 215, 202, 0.065);
+  padding-top: 12px;
+}
+
+.registry-form-section > h3 {
+  margin: 0 0 12px;
+  color: #cbd7ce;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.registry-form-section h4,
+.registry-form-section h5 {
+  margin: 12px 0 8px;
+  color: #9eaea2;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.registry-field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin-top: 10px;
+  color: #7f9085;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.registry-field input,
+.registry-field textarea,
+.registry-field select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid rgba(197, 215, 202, 0.14);
+  border-radius: 4px;
+  background: rgba(8, 14, 12, 0.76);
+  padding: 8px 9px;
+  color: #d9e2dc;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.registry-field textarea {
+  min-height: 66px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.registry-field input:focus,
+.registry-field textarea:focus,
+.registry-field select:focus {
+  border-color: rgba(215, 184, 104, 0.52);
+  outline: none;
+}
+
+.registry-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.registry-readonly-field {
+  display: grid;
+  grid-template-columns: minmax(0, 0.42fr) minmax(0, 0.58fr);
+  gap: 8px;
+  align-items: baseline;
+  border-bottom: 1px solid rgba(197, 215, 202, 0.06);
+  padding: 9px 0;
+}
+
+.registry-readonly-field > span {
+  color: #75867b;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.registry-readonly-field code {
+  text-align: right;
+}
+
+.registry-help {
+  margin: 8px 0;
+  color: #6f8176;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.registry-card {
+  margin-top: 9px;
+  border: 1px solid rgba(197, 215, 202, 0.1);
+  border-radius: 5px;
+  background: rgba(15, 24, 21, 0.56);
+  padding: 0 10px 10px;
+}
+
+.registry-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.registry-card > summary > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.registry-card > summary strong {
+  color: #cbd6cf;
+  font-size: 10px;
+}
+
+.registry-card > summary small {
+  overflow: hidden;
+  color: #687970;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+  text-overflow: ellipsis;
+}
+
+.nested-array-heading,
+.dialogue-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 7px;
+}
+
+.nested-array-heading > span {
+  color: #6f8176;
+  font-size: 8px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.small-action,
+.array-actions button {
+  border: 1px solid rgba(145, 170, 154, 0.19);
+  border-radius: 3px;
+  background: rgba(145, 170, 154, 0.07);
+  color: #9aac9f;
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.small-action {
+  min-height: 27px;
+  padding: 0 8px;
+}
+
+.array-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.array-actions button {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  padding: 0;
+}
+
+.array-actions button.danger {
+  border-color: rgba(218, 102, 82, 0.24);
+  background: rgba(218, 102, 82, 0.06);
+  color: #d98a7b;
+}
+
+.small-action:hover:not(:disabled),
+.array-actions button:hover:not(:disabled) {
+  border-color: rgba(215, 184, 104, 0.4);
+  color: #dfc77f;
+}
+
+.small-action:disabled,
+.array-actions button:disabled {
+  cursor: default;
+  opacity: 0.28;
+}
+
+.array-card,
+.choice-card,
+.dialogue-page {
+  position: relative;
+  margin-top: 8px;
+  border: 1px solid rgba(197, 215, 202, 0.085);
+  border-radius: 4px;
+  background: rgba(8, 14, 12, 0.42);
+  padding: 9px;
+}
+
+.array-card > .array-actions,
+.choice-card > .array-actions {
+  margin: -2px 0 3px;
+}
+
+.choice-card {
+  border-left: 2px solid rgba(145, 170, 154, 0.22);
+}
+
+.dialogue-page {
+  margin-top: 11px;
+  border-color: rgba(215, 184, 104, 0.14);
+  background: rgba(13, 20, 18, 0.66);
+}
+
+.dialogue-page-heading {
+  margin-top: 0;
+}
+
+.dialogue-page-heading strong {
+  color: #b9c7be;
+  font-size: 9px;
+}
+
+.registry-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  color: #91a297;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.registry-check input {
+  accent-color: #d7b868;
+}
+
+.registry-checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin: 12px 0 0;
+  border: 1px solid rgba(197, 215, 202, 0.09);
+  border-radius: 4px;
+  padding: 9px;
+}
+
+.registry-checkbox-group legend {
+  padding: 0 4px;
+  color: #7f9085;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.registry-checkbox-group .registry-check {
+  margin: 0;
+}
+
+.skill-bonus-grid,
+.monster-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+}
+
+.registry-inspector-panel > .reset-button,
+.registry-inspector-panel > .session-note {
+  width: calc(100% - 40px);
+  margin-right: 20px;
+  margin-left: 20px;
 }
 
 .desktop-notice {

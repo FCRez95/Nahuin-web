@@ -1,10 +1,10 @@
 # Nahuin World Builder
 
 This directory contains the standalone, offline World Builder application. Its
-current version is a repository-backed tile editor and deterministic
-map-bundle exporter for the three current Nahuin maps. Development mode saves
-edits back to the World Builder's repository map files. It does not require
-the game client, game server, or Supabase.
+current version is a repository-backed map and content-registry editor plus a
+deterministic map-bundle exporter. Development mode saves edits back to the
+World Builder's owned source snapshots. It does not require the game client,
+game server, or Supabase.
 
 ## Requirements
 
@@ -45,11 +45,41 @@ button, or hold Space while dragging with the left mouse button. Choose Fit to
 restore the complete declared map view. Reset current map restores only the
 selected map's last saved repository version after confirmation.
 
-Choose **Save all changes** to overwrite every dirty map under
-`src/maps/data/`. A successful save clears dirty indicators and makes the
-saved maps the new Reset baselines. Reloading or closing discards only unsaved
-draft changes, and the browser warns first when any draft is dirty. Save is
-available only under `pnpm dev`.
+## Edit the content registry
+
+The **Registry** section in the left catalog opens the saved NPCs, Items, or
+Monsters without selecting an entry automatically. NPCs are grouped into
+Quest Givers, Information, Actions, and Merchants; items are grouped into
+Equipment, Consumables, and Ingredients; monsters are listed alphabetically.
+Selecting a record opens a structured inspector rather than raw JSON.
+
+NPC inspectors include the content owned by their fixed interaction:
+
+- Quest givers include quests, requirements, rewards, lessons, dialogue sets,
+  dialogue pages, choices, navigation, and actions.
+- Information NPCs include their ordered topic hierarchy and dialogue text.
+- Action NPCs include dialogue pages, choices, navigation, and actions.
+- Merchants include greeting text and ordered inventory prices.
+
+Item inspectors expose common fields and the fields belonging to their fixed
+kind. Monster inspectors expose combat statistics, elemental affinities, and
+ordered loot rows. Stable record IDs, NPC interaction bindings, and item kinds
+are read-only in this slice. Nested controls can add, remove, and reorder
+owned rows. Invalid drafts remain editable and show validation feedback, but
+cannot be saved until the complete registry is valid.
+
+**Reset selected entry** restores only the selected record and its owned
+content to the last saved baseline. Map drafts and other registry entries are
+left unchanged.
+
+Choose **Save all changes** to atomically overwrite every dirty map under
+`src/maps/data/` and, when changed, the complete normalized registry at
+`src/registry/data/registry.json`. All affected files are validated and
+staged before replacement; a failed transaction leaves every draft and saved
+file unchanged. A successful save clears the affected dirty indicators and
+makes the returned content the new Reset baseline. Reloading or closing
+discards only unsaved draft changes, and the browser warns first when any map
+or registry draft is dirty. Save is available only under `pnpm dev`.
 
 ## Export a World Bundle
 
@@ -60,10 +90,13 @@ selecting a map and always includes exactly:
 - `rookguard_zone2`
 - `zone_1`
 
-Export is disabled while any draft is dirty. Once all changes are saved, the
-exporter re-reads all three repository files rather than using drafts. The
-browser downloads `nahuin-world-<12 checksum characters>.json`; export does
-not modify the repository maps.
+Export is disabled while any map draft is dirty. Once map changes are saved,
+the exporter re-reads all three repository files rather than using drafts.
+Registry drafts do not block export because World Bundle schema v1 remains
+maps-only; the export panel makes that exclusion visible. Registry changes
+never enter the checksum payload or alter its revision. The browser downloads
+`nahuin-world-<12 checksum characters>.json`; export does not modify the
+repository maps or registry.
 
 The version-one JSON contract is:
 
@@ -110,9 +143,10 @@ After `pnpm run build`, run:
 pnpm run preview
 ```
 
-The preview at `http://127.0.0.1:5174` browses and exports the maps embedded by
-the latest build. Painting, expansion, Reset, and Save are disabled. Run
-`pnpm dev` for repository-backed authoring.
+The preview at `http://127.0.0.1:5174` browses the maps and registry snapshot
+embedded by the latest build and can export those embedded maps. Painting,
+expansion, registry editing, Reset, and Save are disabled. Run `pnpm dev` for
+repository-backed authoring.
 
 ## Verify
 
@@ -121,7 +155,8 @@ pnpm test
 pnpm run build
 ```
 
-The maps and terrain images under this directory are editor-owned. Saving
-changes only `world-builder/src/maps/data/`; exporting downloads a candidate,
-and installing that candidate at `server/data/world/nahuin-world.json` is the
-explicit runtime publication step.
+The maps, terrain images, and registry snapshot under this directory are
+editor-owned. Saving changes only World Builder source files; exporting
+downloads a map-only candidate, and installing that candidate at
+`server/data/world/nahuin-world.json` is the explicit runtime publication
+step. The game does not consume `src/registry/data/registry.json` yet.

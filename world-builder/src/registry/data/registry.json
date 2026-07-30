@@ -1,0 +1,2354 @@
+{
+    "schemaVersion": 1,
+    "npcs": [
+        {
+            "npcId": "rookguard_crys",
+            "name": "Crys",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_crys",
+            "interactionType": "information_dialogue",
+            "interactionContentId": "rookguard_crys_information"
+        },
+        {
+            "npcId": "rookguard_dual_wielding_instructor",
+            "name": "Dual Wielding Instructor",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_dual_wielding_instructor",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_dual_wielding_instructor_dialogues"
+        },
+        {
+            "npcId": "rookguard_dual_wielding_instructor_brother",
+            "name": "Dual Wielding Instructor's Brother",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_dual_wielding_instructor_brother",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_dual_wielding_instructor_brother_dialogues"
+        },
+        {
+            "npcId": "rookguard_effective_combat_instructor",
+            "name": "Effective Combat Instructor",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_effective_combat_instructor",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_effective_combat_instructor_dialogues"
+        },
+        {
+            "npcId": "rookguard_gateway_crystal",
+            "name": "RookGuard Gateway Crystal",
+            "bodyRadius": 0.35,
+            "interactionDistance": 6,
+            "visualId": "rookguard_gateway_crystal",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_gateway_crystal_dialogues"
+        },
+        {
+            "npcId": "rookguard_healer",
+            "name": "Healer",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_healer",
+            "interactionType": "action_dialogue",
+            "interactionContentId": "rookguard_healer_dialogue"
+        },
+        {
+            "npcId": "rookguard_melee_weapons_instructor",
+            "name": "Melee Weapons Instructor",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_melee_weapons_instructor",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_melee_weapons_instructor_dialogues"
+        },
+        {
+            "npcId": "rookguard_ranged_weapons_instructor",
+            "name": "Ranged Weapons Instructor",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_ranged_weapons_instructor",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_ranged_weapons_instructor_dialogues"
+        },
+        {
+            "npcId": "rookguard_shop_keeper",
+            "name": "Shop Keeper",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_shop_keeper",
+            "interactionType": "merchant",
+            "interactionContentId": "rookguard_shop_keeper_merchant"
+        },
+        {
+            "npcId": "rookguard_support_skills_instructor",
+            "name": "Essencial Skills Instructor",
+            "bodyRadius": 0.35,
+            "interactionDistance": 1,
+            "visualId": "rookguard_support_skills_instructor",
+            "interactionType": "quest_dialogue",
+            "interactionContentId": "rookguard_support_skills_instructor_dialogues"
+        }
+    ],
+    "items": [
+        {
+            "itemId": "battle_axe",
+            "name": "Battle Axe",
+            "description": "A heavy battle axe built to deliver powerful chopping blows.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "main_hand"
+                ],
+                "attackPowerBonus": 10,
+                "defenseBonus": 0,
+                "attackInterval": 2.6,
+                "attackRange": 1,
+                "weaponSkillType": "axe_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "cloth_boots",
+            "name": "Cloth Boots",
+            "description": "Simple cloth boots that protect the feet without hindering movement.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "boots",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "feet"
+                ],
+                "attackPowerBonus": 0,
+                "defenseBonus": 1,
+                "attackInterval": 0,
+                "attackRange": 0,
+                "weaponSkillType": "",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "cloth_hood",
+            "name": "Cloth Hood",
+            "description": "A simple cloth hood that offers modest protection to a new adventurer.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "helmet",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "head"
+                ],
+                "attackPowerBonus": 0,
+                "defenseBonus": 1,
+                "attackInterval": 0,
+                "attackRange": 0,
+                "weaponSkillType": "",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "cloth_pants",
+            "name": "Cloth Pants",
+            "description": "Sturdy cloth pants made for the first steps of an adventurer.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "legs",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "legs"
+                ],
+                "attackPowerBonus": 0,
+                "defenseBonus": 1,
+                "attackInterval": 0,
+                "attackRange": 0,
+                "weaponSkillType": "",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "cloth_tunic",
+            "name": "Cloth Tunic",
+            "description": "A plain cloth tunic that cushions the wearer against light blows.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "chest",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "chest"
+                ],
+                "attackPowerBonus": 0,
+                "defenseBonus": 2,
+                "attackInterval": 0,
+                "attackRange": 0,
+                "weaponSkillType": "",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "dual_coin",
+            "name": "Dual Coin",
+            "description": "Mysterious coin",
+            "itemKind": "ingredient"
+        },
+        {
+            "itemId": "redvein_root",
+            "name": "Redvein Root",
+            "description": "A tough root threaded with crimson veins and valued for alchemical study.",
+            "itemKind": "ingredient"
+        },
+        {
+            "itemId": "training_axe",
+            "name": "Training Axe",
+            "description": "A blunt-edged practice axe made for learning the fundamentals of axe fighting.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "main_hand"
+                ],
+                "attackPowerBonus": 6,
+                "defenseBonus": 0,
+                "attackInterval": 2.7,
+                "attackRange": 1,
+                "weaponSkillType": "axe_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "training_club",
+            "name": "Training Club",
+            "description": "A weighted practice club made for learning the fundamentals of club fighting.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "main_hand"
+                ],
+                "attackPowerBonus": 7,
+                "defenseBonus": 0,
+                "attackInterval": 3,
+                "attackRange": 1,
+                "weaponSkillType": "club_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "training_spear",
+            "name": "Training Spear",
+            "description": "A long practice spear made for learning to strike from a distance.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "main_hand"
+                ],
+                "attackPowerBonus": 8,
+                "defenseBonus": 0,
+                "attackInterval": 3.5,
+                "attackRange": 3,
+                "weaponSkillType": "distance_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "training_sword",
+            "name": "Training Sword",
+            "description": "A balanced practice sword made for learning the fundamentals of sword fighting.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "main_hand",
+                    "off_hand"
+                ],
+                "attackPowerBonus": 5,
+                "defenseBonus": 0,
+                "attackInterval": 2.5,
+                "attackRange": 1,
+                "weaponSkillType": "sword_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
+        },
+        {
+            "itemId": "weak_health_potion",
+            "name": "Weak Health Potion",
+            "description": "A small vial of crimson tonic that restores a modest amount of life.",
+            "itemKind": "consumable",
+            "consumable": {
+                "healthRestoreAmount": 25
+            }
+        },
+        {
+            "itemId": "wooden_shield",
+            "name": "Wooden Shield",
+            "description": "A basic wooden shield that helps its bearer turn aside incoming attacks.",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "shield",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "off_hand"
+                ],
+                "attackPowerBonus": 0,
+                "defenseBonus": 3,
+                "attackInterval": 0,
+                "attackRange": 0,
+                "weaponSkillType": "",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 1,
+                    "magic": 0
+                }
+            }
+        }
+    ],
+    "monsters": [
+        {
+            "monsterId": "slime",
+            "maxHp": 30,
+            "experienceReward": 25,
+            "attackPower": 4,
+            "attackInterval": 3.5,
+            "attackRange": 1,
+            "movementSpeed": 1,
+            "aggroRange": 4,
+            "chaseRange": 7,
+            "dodgeChance": 0.01,
+            "blockChance": 0,
+            "defense": 1,
+            "hpRegen": 0,
+            "manaRegen": 0,
+            "elementalResistances": [
+                "water",
+                "earth"
+            ],
+            "elementalWeaknesses": [
+                "fire",
+                "air"
+            ]
+        },
+        {
+            "monsterId": "wolf",
+            "maxHp": 70,
+            "experienceReward": 45,
+            "attackPower": 8,
+            "attackInterval": 2.5,
+            "attackRange": 1,
+            "movementSpeed": 2,
+            "aggroRange": 5,
+            "chaseRange": 9,
+            "dodgeChance": 0.04,
+            "blockChance": 0,
+            "defense": 2,
+            "hpRegen": 0,
+            "manaRegen": 0,
+            "elementalResistances": [
+                "fire",
+                "air"
+            ],
+            "elementalWeaknesses": [
+                "water",
+                "earth"
+            ]
+        }
+    ],
+    "monsterLootTables": [
+        {
+            "monsterId": "slime",
+            "entries": [
+                {
+                    "itemId": "cloth_boots",
+                    "dropChance": 0.99,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                },
+                {
+                    "itemId": "cloth_pants",
+                    "dropChance": 0.99,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                }
+            ]
+        },
+        {
+            "monsterId": "wolf",
+            "entries": [
+                {
+                    "itemId": "training_axe",
+                    "dropChance": 0.2,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                },
+                {
+                    "itemId": "wooden_shield",
+                    "dropChance": 0.12,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                },
+                {
+                    "itemId": "redvein_root",
+                    "dropChance": 0.25,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                }
+            ]
+        }
+    ],
+    "quests": [
+        {
+            "questId": "rookguard_axe_fighting_initiation",
+            "title": "Axe Fighting Initiation",
+            "description": "Land 20 damaging hits and defeat 5 monsters with an axe, then return to the Melee Weapons Instructor.",
+            "questGiverId": "rookguard_melee_weapons_instructor",
+            "requirements": [
+                {
+                    "requirementId": "land_20_axe_hits",
+                    "type": "weapon_hits",
+                    "targetId": "",
+                    "requiredSkillId": "axe_fighting",
+                    "requiredCount": 20,
+                    "text": "Land 20 damaging hits with an axe."
+                },
+                {
+                    "requirementId": "defeat_5_monsters_with_axe",
+                    "type": "monster_kills",
+                    "targetId": "",
+                    "requiredSkillId": "axe_fighting",
+                    "requiredCount": 5,
+                    "text": "Defeat 5 monsters with an axe."
+                },
+                {
+                    "requirementId": "return_to_melee_weapons_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_melee_weapons_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Melee Weapons Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [
+                "training_axe"
+            ],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "axe_fighting"
+        },
+        {
+            "questId": "rookguard_blocking_initiation",
+            "title": "Blocking Initiation",
+            "description": "Successfully block 5 enemy attacks, then return to the Effective Combat Instructor.",
+            "questGiverId": "rookguard_effective_combat_instructor",
+            "requirements": [
+                {
+                    "requirementId": "block_5_enemy_attacks",
+                    "type": "successful_blocks",
+                    "targetId": "",
+                    "requiredSkillId": "",
+                    "requiredCount": 5,
+                    "text": "Successfully block 5 enemy attacks."
+                },
+                {
+                    "requirementId": "return_to_effective_combat_instructor_after_blocking",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_effective_combat_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Effective Combat Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [
+                "wooden_shield"
+            ],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "blocking"
+        },
+        {
+            "questId": "rookguard_brothers_errand",
+            "title": "Brother's Errand",
+            "description": "Speak with Crys, then return to the Dual Wielding Instructor's Brother.",
+            "questGiverId": "rookguard_dual_wielding_instructor_brother",
+            "requirements": [
+                {
+                    "requirementId": "speak_with_crys_for_instructor_brother",
+                    "type": "talk_to_npc",
+                    "targetId": "rookguard_crys",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Speak with Crys."
+                },
+                {
+                    "requirementId": "return_to_dual_wielding_instructor_brother",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_dual_wielding_instructor_brother",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Dual Wielding Instructor's Brother."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [
+                {
+                    "itemId": "dual_coin",
+                    "quantity": 1
+                }
+            ],
+            "rewardLearnedSkill": ""
+        },
+        {
+            "questId": "rookguard_club_fighting_initiation",
+            "title": "Club Fighting Initiation",
+            "description": "Land 20 damaging hits and defeat 5 monsters with a club, then return to the Melee Weapons Instructor.",
+            "questGiverId": "rookguard_melee_weapons_instructor",
+            "requirements": [
+                {
+                    "requirementId": "land_20_club_hits",
+                    "type": "weapon_hits",
+                    "targetId": "",
+                    "requiredSkillId": "club_fighting",
+                    "requiredCount": 20,
+                    "text": "Land 20 damaging hits with a club."
+                },
+                {
+                    "requirementId": "defeat_5_monsters_with_club",
+                    "type": "monster_kills",
+                    "targetId": "",
+                    "requiredSkillId": "club_fighting",
+                    "requiredCount": 5,
+                    "text": "Defeat 5 monsters with a club."
+                },
+                {
+                    "requirementId": "return_to_melee_weapons_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_melee_weapons_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Melee Weapons Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [
+                "training_club"
+            ],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "club_fighting"
+        },
+        {
+            "questId": "rookguard_distance_fighting_initiation",
+            "title": "Distance Fighting Initiation",
+            "description": "Land 20 damaging hits and defeat 5 monsters with a distance weapon, then return to the Ranged Weapons Instructor.",
+            "questGiverId": "rookguard_ranged_weapons_instructor",
+            "requirements": [
+                {
+                    "requirementId": "land_20_distance_hits",
+                    "type": "weapon_hits",
+                    "targetId": "",
+                    "requiredSkillId": "distance_fighting",
+                    "requiredCount": 20,
+                    "text": "Land 20 damaging hits with a distance weapon."
+                },
+                {
+                    "requirementId": "defeat_5_monsters_with_distance_weapon",
+                    "type": "monster_kills",
+                    "targetId": "",
+                    "requiredSkillId": "distance_fighting",
+                    "requiredCount": 5,
+                    "text": "Defeat 5 monsters with a distance weapon."
+                },
+                {
+                    "requirementId": "return_to_ranged_weapons_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_ranged_weapons_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Ranged Weapons Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [
+                "training_spear"
+            ],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "distance_fighting"
+        },
+        {
+            "questId": "rookguard_dodging_initiation",
+            "title": "Dodging Initiation",
+            "description": "Successfully dodge 5 enemy attacks, then return to the Effective Combat Instructor.",
+            "questGiverId": "rookguard_effective_combat_instructor",
+            "requirements": [
+                {
+                    "requirementId": "dodge_5_enemy_attacks",
+                    "type": "successful_dodges",
+                    "targetId": "",
+                    "requiredSkillId": "",
+                    "requiredCount": 5,
+                    "text": "Successfully dodge 5 enemy attacks."
+                },
+                {
+                    "requirementId": "return_to_effective_combat_instructor_after_dodging",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_effective_combat_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Effective Combat Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "dodging"
+        },
+        {
+            "questId": "rookguard_dual_wielding_initiation",
+            "title": "Dual Wielding Initiation",
+            "description": "Speak with the Melee Weapons Instructor, then return to the Dual Wielding Instructor.",
+            "questGiverId": "rookguard_dual_wielding_instructor",
+            "requirements": [
+                {
+                    "requirementId": "speak_with_melee_weapons_instructor_for_dual_wielding",
+                    "type": "talk_to_npc",
+                    "targetId": "rookguard_melee_weapons_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Speak with the Melee Weapons Instructor."
+                },
+                {
+                    "requirementId": "return_to_dual_wielding_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_dual_wielding_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Dual Wielding Instructor."
+                }
+            ],
+            "revealItemRequirements": [
+                {
+                    "itemId": "dual_coin",
+                    "requiredQuantity": 1,
+                    "consumeOnAcceptance": true
+                }
+            ],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "dual_wielding"
+        },
+        {
+            "questId": "rookguard_first_steps_beyond_stone",
+            "title": "First Steps Beyond Stone",
+            "description": "Speak with Crys, the guide for this new stage of the Crystal trials, to learn more about this zone, then return to the RookGuard Gateway Crystal.",
+            "questGiverId": "rookguard_gateway_crystal",
+            "requirements": [
+                {
+                    "requirementId": "speak_with_crys",
+                    "type": "talk_to_npc",
+                    "targetId": "rookguard_crys",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Speak with Crys and learn more about this zone."
+                },
+                {
+                    "requirementId": "return_to_gateway_crystal",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_gateway_crystal",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the RookGuard Gateway Crystal."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": ""
+        },
+        {
+            "questId": "rookguard_running_initiation",
+            "title": "Running Initiation",
+            "description": "Travel 200 world units through valid movement, then return to the Essencial Skills Instructor.",
+            "questGiverId": "rookguard_support_skills_instructor",
+            "requirements": [
+                {
+                    "requirementId": "travel_200_world_units",
+                    "type": "distance_traveled",
+                    "targetId": "",
+                    "requiredSkillId": "",
+                    "requiredCount": 200,
+                    "text": "Travel 200 world units through valid movement."
+                },
+                {
+                    "requirementId": "return_to_support_skills_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_support_skills_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Essencial Skills Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "running"
+        },
+        {
+            "questId": "rookguard_shield_initiation",
+            "title": "Shield Initiation",
+            "description": "Receive 30 connected enemy attacks, using your equipment and positioning to reduce their impact, then return to the Essencial Skills Instructor.",
+            "questGiverId": "rookguard_support_skills_instructor",
+            "requirements": [
+                {
+                    "requirementId": "receive_30_connected_attacks",
+                    "type": "incoming_hits",
+                    "targetId": "",
+                    "requiredSkillId": "",
+                    "requiredCount": 30,
+                    "text": "Receive 30 connected enemy attacks."
+                },
+                {
+                    "requirementId": "return_to_support_skills_instructor_after_shield",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_support_skills_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Essencial Skills Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "shield"
+        },
+        {
+            "questId": "rookguard_sword_fighting_initiation",
+            "title": "Sword Fighting Initiation",
+            "description": "Land 20 damaging hits and defeat 5 monsters with a sword, then return to the Melee Weapons Instructor.",
+            "questGiverId": "rookguard_melee_weapons_instructor",
+            "requirements": [
+                {
+                    "requirementId": "land_20_sword_hits",
+                    "type": "weapon_hits",
+                    "targetId": "",
+                    "requiredSkillId": "sword_fighting",
+                    "requiredCount": 20,
+                    "text": "Land 20 damaging hits with a sword."
+                },
+                {
+                    "requirementId": "defeat_5_monsters_with_sword",
+                    "type": "monster_kills",
+                    "targetId": "",
+                    "requiredSkillId": "sword_fighting",
+                    "requiredCount": 5,
+                    "text": "Defeat 5 monsters with a sword."
+                },
+                {
+                    "requirementId": "return_to_melee_weapons_instructor",
+                    "type": "return_to_quest_giver",
+                    "targetId": "rookguard_melee_weapons_instructor",
+                    "requiredSkillId": "",
+                    "requiredCount": 1,
+                    "text": "Return to the Melee Weapons Instructor."
+                }
+            ],
+            "revealItemRequirements": [],
+            "acceptanceItemIds": [
+                "training_sword"
+            ],
+            "rewardExperience": 25,
+            "rewardItems": [],
+            "rewardLearnedSkill": "sword_fighting"
+        }
+    ],
+    "dialogues": [
+        {
+            "id": "rookguard_axe_fighting_initiation_active",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_axe_fighting_initiation_completed",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Axe Fighting Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_axe_fighting_initiation_ready_to_turn_in",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Axe Fighting Initiation",
+                        "description": "Land 20 damaging hits and defeat 5 monsters with an axe, then return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_axe_fighting_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_axe_fighting_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Axe Fighting Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_blocking_initiation_active",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_blocking_initiation_completed",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "Blocking Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_blocking_initiation_ready_to_turn_in",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Blocking Initiation",
+                        "description": "Successfully block 5 enemy attacks, then return to the Effective Combat Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_blocking_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_blocking_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Blocking Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_brothers_errand_active",
+            "speakerName": "Dual Wielding Instructor's Brother",
+            "pages": [
+                {
+                    "text": "Your current objective: {{currentObjective}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_brothers_errand_completed",
+            "speakerName": "Dual Wielding Instructor's Brother",
+            "pages": [
+                {
+                    "text": "Keep the coin safe.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_brothers_errand_offer",
+            "speakerName": "Dual Wielding Instructor's Brother",
+            "pages": [
+                {
+                    "text": "I need you to speak with Crys. Return when you are done.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Brother's Errand",
+                        "description": "Speak with Crys, then return to the Dual Wielding Instructor's Brother."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_brothers_errand",
+                            "label": "Accept quest",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_brothers_errand",
+                                "successPageIndex": 1
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Come back after you speak with Crys.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_brothers_errand_ready_to_turn_in",
+            "speakerName": "Dual Wielding Instructor's Brother",
+            "pages": [
+                {
+                    "text": "You completed Brother's Errand. Complete the quest to receive your reward.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Brother's Errand",
+                        "description": "Speak with Crys, then return to the Dual Wielding Instructor's Brother."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_brothers_errand",
+                            "label": "Complete quest",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_brothers_errand",
+                                "successPageIndex": 1
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Take this coin. You receive a Dual Coin and 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_club_fighting_initiation_active",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_club_fighting_initiation_completed",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Club Fighting Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_club_fighting_initiation_ready_to_turn_in",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Club Fighting Initiation",
+                        "description": "Land 20 damaging hits and defeat 5 monsters with a club, then return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_club_fighting_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_club_fighting_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Club Fighting Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_distance_fighting_initiation_active",
+            "speakerName": "Ranged Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_distance_fighting_initiation_completed",
+            "speakerName": "Ranged Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Distance Fighting Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_distance_fighting_initiation_offer",
+            "speakerName": "Ranged Weapons Instructor",
+            "pages": [
+                {
+                    "text": "I teach Distance Fighting. You may have only one of my lessons underway at a time. I provide a basic distance weapon when you accept. Land 20 damaging hits and defeat 5 monsters with a distance weapon, then return to the Ranged Weapons Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Distance Fighting Initiation",
+                        "description": "Land 20 damaging hits with a distance weapon. Defeat 5 monsters with a distance weapon. Return to the Ranged Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_distance_fighting_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_distance_fighting_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Your lesson is recorded for this session. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Use save-and-leave when you want to make your progress durable.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_distance_fighting_initiation_ready_to_turn_in",
+            "speakerName": "Ranged Weapons Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Distance Fighting Initiation",
+                        "description": "Land 20 damaging hits and defeat 5 monsters with a distance weapon, then return to the Ranged Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_distance_fighting_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_distance_fighting_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Distance Fighting Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dodging_initiation_active",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dodging_initiation_completed",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "Dodging Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dodging_initiation_ready_to_turn_in",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Dodging Initiation",
+                        "description": "Successfully dodge 5 enemy attacks, then return to the Effective Combat Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_dodging_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_dodging_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Dodging Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dual_wielding_initiation_active",
+            "speakerName": "Dual Wielding Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dual_wielding_initiation_completed",
+            "speakerName": "Dual Wielding Instructor",
+            "pages": [
+                {
+                    "text": "You have learned Dual Wielding.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dual_wielding_initiation_offer",
+            "speakerName": "Dual Wielding Instructor",
+            "pages": [
+                {
+                    "text": "That coin has meaning. Speak with the Melee Weapons Instructor, then return to me.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Dual Wielding Initiation",
+                        "description": "Speak with the Melee Weapons Instructor, then return to the Dual Wielding Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_dual_wielding_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_dual_wielding_initiation",
+                                "successPageIndex": 1
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Return after you speak with the Melee Weapons Instructor.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dual_wielding_initiation_ready_to_turn_in",
+            "speakerName": "Dual Wielding Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Dual Wielding Initiation",
+                        "description": "Speak with the Melee Weapons Instructor, then return to the Dual Wielding Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_dual_wielding_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_dual_wielding_initiation",
+                                "successPageIndex": 1
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "You have learned Dual Wielding.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_dual_wielding_instructor_unavailable",
+            "speakerName": "Dual Wielding Instructor",
+            "pages": [
+                {
+                    "text": "I have nothing to say to you.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_effective_combat_instructor_all_completed",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "You have completed every lesson I offer.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_effective_combat_instructor_offer",
+            "speakerName": "Effective Combat Instructor",
+            "pages": [
+                {
+                    "text": "I teach Blocking and Dodging. You may have only one of my lessons underway at a time. I provide basic equipment when a lesson requires it.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": [
+                        {
+                            "choiceId": "view_rookguard_blocking_initiation",
+                            "label": "Blocking",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_blocking_initiation",
+                                "nextPageIndex": 1
+                            }
+                        },
+                        {
+                            "choiceId": "view_rookguard_dodging_initiation",
+                            "label": "Dodging",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_dodging_initiation",
+                                "nextPageIndex": 2
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Successfully block 5 enemy attacks, then return to the Effective Combat Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Blocking Initiation",
+                        "description": "Successfully block 5 enemy attacks. Return to the Effective Combat Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_blocking_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_blocking_initiation",
+                                "successPageIndex": 3
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_blocking_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_blocking_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Successfully dodge 5 enemy attacks, then return to the Effective Combat Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Dodging Initiation",
+                        "description": "Successfully dodge 5 enemy attacks. Return to the Effective Combat Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_dodging_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_dodging_initiation",
+                                "successPageIndex": 3
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_dodging_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_dodging_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Your lesson is recorded for this session. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Use save-and-leave when you want to make your progress durable.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_gateway_crystal_active",
+            "speakerName": "RookGuard Gateway Crystal",
+            "pages": [
+                {
+                    "text": "Your current objective: {{currentObjective}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_gateway_crystal_completed",
+            "speakerName": "RookGuard Gateway Crystal",
+            "pages": [
+                {
+                    "text": "First Steps Beyond Stone is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_gateway_crystal_offer",
+            "speakerName": "RookGuard Gateway Crystal",
+            "pages": [
+                {
+                    "text": "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                },
+                {
+                    "text": "This chamber is a controlled echo of the world beyond. Here, you will learn the main mechanics needed to survive outside the Crystal.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                },
+                {
+                    "text": "Your first lesson is quests. A quest gives you an objective, records your progress, and asks you to return when the work is done.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                },
+                {
+                    "text": "First Steps Beyond Stone asks you to speak with Crys, the guide for this new stage of the Crystal trials. He can teach you more about this zone. Then return to me for your reward.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "First Steps Beyond Stone",
+                        "description": "Speak with Crys, the guide for this new stage of the Crystal trials, to learn more about this zone, then return to the RookGuard Gateway Crystal."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_first_steps_beyond_stone",
+                            "label": "Accept quest",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_first_steps_beyond_stone",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_gateway_crystal_ready_to_turn_in",
+            "speakerName": "RookGuard Gateway Crystal",
+            "pages": [
+                {
+                    "text": "Your objectives are complete. Finish First Steps Beyond Stone to receive your reward.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "First Steps Beyond Stone",
+                        "description": "Speak with Crys and return to the RookGuard Gateway Crystal."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_first_steps_beyond_stone",
+                            "label": "Complete quest",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_first_steps_beyond_stone",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "First Steps Beyond Stone is complete. You receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_melee_weapons_instructor_all_completed",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "You have completed every lesson I offer.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_melee_weapons_instructor_offer",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "I teach Axe Fighting, Sword Fighting, and Club Fighting. You may have only one of my lessons underway at a time. I provide the matching basic weapon when you accept.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": [
+                        {
+                            "choiceId": "view_rookguard_axe_fighting_initiation",
+                            "label": "Axe Fighting",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_axe_fighting_initiation",
+                                "nextPageIndex": 1
+                            }
+                        },
+                        {
+                            "choiceId": "view_rookguard_sword_fighting_initiation",
+                            "label": "Sword Fighting",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_sword_fighting_initiation",
+                                "nextPageIndex": 2
+                            }
+                        },
+                        {
+                            "choiceId": "view_rookguard_club_fighting_initiation",
+                            "label": "Club Fighting",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_club_fighting_initiation",
+                                "nextPageIndex": 3
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Land 20 damaging hits and defeat 5 monsters with an axe, then return to the Melee Weapons Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Axe Fighting Initiation",
+                        "description": "Land 20 damaging hits with an axe. Defeat 5 monsters with an axe. Return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_axe_fighting_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_axe_fighting_initiation",
+                                "successPageIndex": 4
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_axe_fighting_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_axe_fighting_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Land 20 damaging hits and defeat 5 monsters with a sword, then return to the Melee Weapons Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Sword Fighting Initiation",
+                        "description": "Land 20 damaging hits with a sword. Defeat 5 monsters with a sword. Return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_sword_fighting_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_sword_fighting_initiation",
+                                "successPageIndex": 4
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_sword_fighting_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_sword_fighting_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Land 20 damaging hits and defeat 5 monsters with a club, then return to the Melee Weapons Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Club Fighting Initiation",
+                        "description": "Land 20 damaging hits with a club. Defeat 5 monsters with a club. Return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_club_fighting_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_club_fighting_initiation",
+                                "successPageIndex": 4
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_club_fighting_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_club_fighting_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Your lesson is recorded for this session. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Use save-and-leave when you want to make your progress durable.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_running_initiation_active",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_running_initiation_completed",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "Running Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_running_initiation_ready_to_turn_in",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Running Initiation",
+                        "description": "Travel 200 world units through valid movement, then return to the Essencial Skills Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_running_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_running_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Running Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_shield_initiation_active",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_shield_initiation_completed",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "Shield Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_shield_initiation_ready_to_turn_in",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Shield Initiation",
+                        "description": "Receive 30 connected enemy attacks, using your equipment and positioning to reduce their impact, then return to the Essencial Skills Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_shield_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_shield_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Shield Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_support_skills_instructor_all_completed",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "You have completed every lesson I offer.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_support_skills_instructor_offer",
+            "speakerName": "Essencial Skills Instructor",
+            "pages": [
+                {
+                    "text": "I teach Running and Shield. You may have only one of my lessons underway at a time. Choose the lesson you want to begin.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": [
+                        {
+                            "choiceId": "view_rookguard_running_initiation",
+                            "label": "Running",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_running_initiation",
+                                "nextPageIndex": 1
+                            }
+                        },
+                        {
+                            "choiceId": "view_rookguard_shield_initiation",
+                            "label": "Shield",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_shield_initiation",
+                                "nextPageIndex": 2
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Travel 200 world units through valid movement, then return to the Essencial Skills Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Running Initiation",
+                        "description": "Travel 200 world units through valid movement. Return to the Essencial Skills Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_running_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_running_initiation",
+                                "successPageIndex": 3
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_running_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_running_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Receive 30 connected enemy attacks, using your equipment and positioning to reduce their impact, then return to the Essencial Skills Instructor.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Shield Initiation",
+                        "description": "Receive 30 connected enemy attacks. Return to the Essencial Skills Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "accept_rookguard_shield_initiation",
+                            "label": "Accept lesson",
+                            "action": {
+                                "type": "accept_quest",
+                                "questId": "rookguard_shield_initiation",
+                                "successPageIndex": 3
+                            },
+                            "navigation": null
+                        },
+                        {
+                            "choiceId": "back_rookguard_shield_initiation",
+                            "label": "Back",
+                            "action": null,
+                            "navigation": {
+                                "questId": "rookguard_shield_initiation",
+                                "nextPageIndex": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Your lesson is recorded for this session. If I provided training equipment, open Menu → Equipment and equip it. Menu → Quests shows every objective. Use save-and-leave when you want to make your progress durable.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_sword_fighting_initiation_active",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Your unfinished objectives: {{currentObjectives}}",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_sword_fighting_initiation_completed",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "Sword Fighting Initiation is complete.",
+                    "allowBack": null,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        },
+        {
+            "id": "rookguard_sword_fighting_initiation_ready_to_turn_in",
+            "speakerName": "Melee Weapons Instructor",
+            "pages": [
+                {
+                    "text": "You completed {{questTitle}}. Complete the lesson to learn {{skillName}} and receive 25 experience.",
+                    "allowBack": false,
+                    "taskStatus": {
+                        "title": "Sword Fighting Initiation",
+                        "description": "Land 20 damaging hits and defeat 5 monsters with a sword, then return to the Melee Weapons Instructor."
+                    },
+                    "choices": [
+                        {
+                            "choiceId": "complete_rookguard_sword_fighting_initiation",
+                            "label": "Complete lesson",
+                            "action": {
+                                "type": "complete_quest",
+                                "questId": "rookguard_sword_fighting_initiation",
+                                "successPageIndex": null
+                            },
+                            "navigation": null
+                        }
+                    ]
+                },
+                {
+                    "text": "Sword Fighting Initiation is complete.",
+                    "allowBack": false,
+                    "taskStatus": null,
+                    "choices": []
+                }
+            ]
+        }
+    ],
+    "dialogueSets": [
+        {
+            "id": "rookguard_axe_fighting_initiation_dialogues",
+            "questId": "rookguard_axe_fighting_initiation",
+            "offerDialogueId": "rookguard_melee_weapons_instructor_offer",
+            "activeDialogueId": "rookguard_axe_fighting_initiation_active",
+            "readyDialogueId": "rookguard_axe_fighting_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_axe_fighting_initiation_completed"
+        },
+        {
+            "id": "rookguard_blocking_initiation_dialogues",
+            "questId": "rookguard_blocking_initiation",
+            "offerDialogueId": "rookguard_effective_combat_instructor_offer",
+            "activeDialogueId": "rookguard_blocking_initiation_active",
+            "readyDialogueId": "rookguard_blocking_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_blocking_initiation_completed"
+        },
+        {
+            "id": "rookguard_club_fighting_initiation_dialogues",
+            "questId": "rookguard_club_fighting_initiation",
+            "offerDialogueId": "rookguard_melee_weapons_instructor_offer",
+            "activeDialogueId": "rookguard_club_fighting_initiation_active",
+            "readyDialogueId": "rookguard_club_fighting_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_club_fighting_initiation_completed"
+        },
+        {
+            "id": "rookguard_distance_fighting_initiation_dialogues",
+            "questId": "rookguard_distance_fighting_initiation",
+            "offerDialogueId": "rookguard_distance_fighting_initiation_offer",
+            "activeDialogueId": "rookguard_distance_fighting_initiation_active",
+            "readyDialogueId": "rookguard_distance_fighting_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_distance_fighting_initiation_completed"
+        },
+        {
+            "id": "rookguard_dodging_initiation_dialogues",
+            "questId": "rookguard_dodging_initiation",
+            "offerDialogueId": "rookguard_effective_combat_instructor_offer",
+            "activeDialogueId": "rookguard_dodging_initiation_active",
+            "readyDialogueId": "rookguard_dodging_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_dodging_initiation_completed"
+        },
+        {
+            "id": "rookguard_dual_wielding_instructor_brother_dialogues",
+            "questId": "rookguard_brothers_errand",
+            "offerDialogueId": "rookguard_brothers_errand_offer",
+            "activeDialogueId": "rookguard_brothers_errand_active",
+            "readyDialogueId": "rookguard_brothers_errand_ready_to_turn_in",
+            "completedDialogueId": "rookguard_brothers_errand_completed"
+        },
+        {
+            "id": "rookguard_dual_wielding_instructor_dialogues",
+            "questId": "rookguard_dual_wielding_initiation",
+            "offerDialogueId": "rookguard_dual_wielding_initiation_offer",
+            "activeDialogueId": "rookguard_dual_wielding_initiation_active",
+            "readyDialogueId": "rookguard_dual_wielding_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_dual_wielding_initiation_completed"
+        },
+        {
+            "id": "rookguard_gateway_crystal_dialogues",
+            "questId": "rookguard_first_steps_beyond_stone",
+            "offerDialogueId": "rookguard_gateway_crystal_offer",
+            "activeDialogueId": "rookguard_gateway_crystal_active",
+            "readyDialogueId": "rookguard_gateway_crystal_ready_to_turn_in",
+            "completedDialogueId": "rookguard_gateway_crystal_completed"
+        },
+        {
+            "id": "rookguard_running_initiation_dialogues",
+            "questId": "rookguard_running_initiation",
+            "offerDialogueId": "rookguard_support_skills_instructor_offer",
+            "activeDialogueId": "rookguard_running_initiation_active",
+            "readyDialogueId": "rookguard_running_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_running_initiation_completed"
+        },
+        {
+            "id": "rookguard_shield_initiation_dialogues",
+            "questId": "rookguard_shield_initiation",
+            "offerDialogueId": "rookguard_support_skills_instructor_offer",
+            "activeDialogueId": "rookguard_shield_initiation_active",
+            "readyDialogueId": "rookguard_shield_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_shield_initiation_completed"
+        },
+        {
+            "id": "rookguard_sword_fighting_initiation_dialogues",
+            "questId": "rookguard_sword_fighting_initiation",
+            "offerDialogueId": "rookguard_melee_weapons_instructor_offer",
+            "activeDialogueId": "rookguard_sword_fighting_initiation_active",
+            "readyDialogueId": "rookguard_sword_fighting_initiation_ready_to_turn_in",
+            "completedDialogueId": "rookguard_sword_fighting_initiation_completed"
+        }
+    ],
+    "questDialogueGroups": [
+        {
+            "id": "rookguard_dual_wielding_instructor_brother_dialogues",
+            "questGiverId": "rookguard_dual_wielding_instructor_brother",
+            "lessonSetIds": [
+                "rookguard_dual_wielding_instructor_brother_dialogues"
+            ],
+            "offerDialogueId": "rookguard_brothers_errand_offer",
+            "allCompletedDialogueId": "rookguard_brothers_errand_completed",
+            "unavailableDialogueId": ""
+        },
+        {
+            "id": "rookguard_dual_wielding_instructor_dialogues",
+            "questGiverId": "rookguard_dual_wielding_instructor",
+            "lessonSetIds": [
+                "rookguard_dual_wielding_instructor_dialogues"
+            ],
+            "offerDialogueId": "rookguard_dual_wielding_initiation_offer",
+            "allCompletedDialogueId": "rookguard_dual_wielding_initiation_completed",
+            "unavailableDialogueId": "rookguard_dual_wielding_instructor_unavailable"
+        },
+        {
+            "id": "rookguard_effective_combat_instructor_dialogues",
+            "questGiverId": "rookguard_effective_combat_instructor",
+            "lessonSetIds": [
+                "rookguard_blocking_initiation_dialogues",
+                "rookguard_dodging_initiation_dialogues"
+            ],
+            "offerDialogueId": "rookguard_effective_combat_instructor_offer",
+            "allCompletedDialogueId": "rookguard_effective_combat_instructor_all_completed",
+            "unavailableDialogueId": ""
+        },
+        {
+            "id": "rookguard_gateway_crystal_dialogues",
+            "questGiverId": "rookguard_gateway_crystal",
+            "lessonSetIds": [
+                "rookguard_gateway_crystal_dialogues"
+            ],
+            "offerDialogueId": "rookguard_gateway_crystal_offer",
+            "allCompletedDialogueId": "rookguard_gateway_crystal_completed",
+            "unavailableDialogueId": ""
+        },
+        {
+            "id": "rookguard_melee_weapons_instructor_dialogues",
+            "questGiverId": "rookguard_melee_weapons_instructor",
+            "lessonSetIds": [
+                "rookguard_axe_fighting_initiation_dialogues",
+                "rookguard_sword_fighting_initiation_dialogues",
+                "rookguard_club_fighting_initiation_dialogues"
+            ],
+            "offerDialogueId": "rookguard_melee_weapons_instructor_offer",
+            "allCompletedDialogueId": "rookguard_melee_weapons_instructor_all_completed",
+            "unavailableDialogueId": ""
+        },
+        {
+            "id": "rookguard_ranged_weapons_instructor_dialogues",
+            "questGiverId": "rookguard_ranged_weapons_instructor",
+            "lessonSetIds": [
+                "rookguard_distance_fighting_initiation_dialogues"
+            ],
+            "offerDialogueId": "rookguard_distance_fighting_initiation_offer",
+            "allCompletedDialogueId": "rookguard_distance_fighting_initiation_completed",
+            "unavailableDialogueId": ""
+        },
+        {
+            "id": "rookguard_support_skills_instructor_dialogues",
+            "questGiverId": "rookguard_support_skills_instructor",
+            "lessonSetIds": [
+                "rookguard_running_initiation_dialogues",
+                "rookguard_shield_initiation_dialogues"
+            ],
+            "offerDialogueId": "rookguard_support_skills_instructor_offer",
+            "allCompletedDialogueId": "rookguard_support_skills_instructor_all_completed",
+            "unavailableDialogueId": ""
+        }
+    ],
+    "informationDialogues": [
+        {
+            "id": "rookguard_crys_information",
+            "title": "Crys, the Zone Guide",
+            "introduction": "I am Crys, a humanoid construct shaped by the RookGuard Gateway Crystal to represent the people you will meet beyond this trial. Ask me about this simulated world and the systems an adventurer must understand.",
+            "topics": [
+                {
+                    "topicId": "rookguard_gateway_crystal",
+                    "parentTopicId": "",
+                    "label": "The Gateway Crystal",
+                    "text": "The RookGuard Gateway Crystal creates this trial, gives you its main quests, records your readiness, and judges when you may advance. Return to the central Crystal whenever a quest asks you to report your progress."
+                },
+                {
+                    "topicId": "people_and_services",
+                    "parentTopicId": "",
+                    "label": "People and services",
+                    "text": "The village's instructors teach physical skills through quests, the Healer restores the health of living adventurers, and the Shop Keeper buys and sells equipment and potions for coins. Speak with each one to learn what service or lesson they provide. As the trial expands, the Crystal may simulate scouts and other people who represent roles found in the outside world."
+                },
+                {
+                    "topicId": "hunting_areas",
+                    "parentTopicId": "",
+                    "label": "Hunting areas",
+                    "text": "This chamber is only the beginning. The Crystal will reveal controlled hunting grounds as your trials advance. Those areas will let you practice targeting, combat, survival, and collecting loot without entering the outside world."
+                },
+                {
+                    "topicId": "skills",
+                    "parentTopicId": "",
+                    "label": "Skills",
+                    "text": "Skills must be learned before practice can improve them. Instructors teach physical skills through quests. Once learned, related actions grant skill experience. Quest progress is saved when you use save-and-leave."
+                },
+                {
+                    "topicId": "shops_and_equipment",
+                    "parentTopicId": "",
+                    "label": "Shops and items",
+                    "text": "The Shop Keeper in the north-east village hut buys and sells equipment and potions. Sell loot to earn coins, then spend those coins on any item in the current catalog. Open the Menu's Items tab to inspect your inventory and coin balance."
+                },
+                {
+                    "topicId": "learning_skills",
+                    "parentTopicId": "skills",
+                    "label": "Learning skills",
+                    "text": "Some skills are innate and do not need an instructor. Unarmed Combat is learned the first time an unarmed attack deals damage, and that hit also grants its first 5 skill experience. The skills taught by the current instructors remain unlearned until you complete the matching lesson."
+                },
+                {
+                    "topicId": "melee_weapons_instructor",
+                    "parentTopicId": "skills",
+                    "label": "Melee Weapons Instructor",
+                    "text": "Teaches Axe Fighting, Sword Fighting, and Club Fighting, one lesson at a time, and provides the matching basic weapon when a lesson is accepted."
+                },
+                {
+                    "topicId": "ranged_weapons_instructor",
+                    "parentTopicId": "skills",
+                    "label": "Ranged Weapons Instructor",
+                    "text": "Teaches Distance Fighting and provides a basic distance weapon when its lesson is accepted."
+                },
+                {
+                    "topicId": "support_skills_instructor",
+                    "parentTopicId": "skills",
+                    "label": "Essencial Skills Instructor",
+                    "text": "Teaches Running and Shield. Running improves through distance after learning. Once learned, Shield is passively active at all times to reduce connected-hit damage."
+                },
+                {
+                    "topicId": "effective_combat_instructor",
+                    "parentTopicId": "skills",
+                    "label": "Effective Combat Instructor",
+                    "text": "Teaches Blocking and Dodging. Blocking stops an attack; Dodging avoids it. Both differ from Shield, which reduces damage after connection."
+                }
+            ]
+        }
+    ],
+    "actionDialogues": [
+        {
+            "id": "rookguard_healer_dialogue",
+            "speakerName": "Healer",
+            "pages": [
+                {
+                    "text": "I am the village Healer. I can restore your health. Would you like to be healed?",
+                    "allowBack": null,
+                    "choices": [
+                        {
+                            "choiceId": "accept_healing",
+                            "label": "Yes, please!",
+                            "action": {
+                                "actionId": "heal",
+                                "successPageIndex": 1
+                            },
+                            "navigation": null,
+                            "closesConversation": false
+                        },
+                        {
+                            "choiceId": "decline_healing",
+                            "label": "No, thanks",
+                            "action": null,
+                            "navigation": null,
+                            "closesConversation": true
+                        }
+                    ]
+                },
+                {
+                    "text": "There, you are fully healed.",
+                    "allowBack": false,
+                    "choices": []
+                }
+            ]
+        }
+    ],
+    "merchants": [
+        {
+            "id": "rookguard_shop_keeper_merchant",
+            "greeting": "Buy what you need, or sell what you no longer need.",
+            "items": [
+                {
+                    "itemId": "cloth_hood",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "cloth_tunic",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "cloth_pants",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "cloth_boots",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "training_sword",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "training_axe",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "battle_axe",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "training_club",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "training_spear",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "wooden_shield",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                },
+                {
+                    "itemId": "weak_health_potion",
+                    "playerBuyPrice": 1,
+                    "playerSellPrice": 1
+                }
+            ]
+        }
+    ]
+}

@@ -39,7 +39,18 @@ export class MapDraftSession {
   }
 
   commitSavedMaps(savedMaps: readonly GameplayMap[]) {
-    const pairs = savedMaps.map((map) => {
+    const pairs = this.savedDraftPairs(savedMaps);
+    for (const { draft, map } of pairs) {
+      commitSavedMap(draft, map);
+    }
+  }
+
+  assertSavedMapsMatchDrafts(savedMaps: readonly GameplayMap[]) {
+    this.savedDraftPairs(savedMaps);
+  }
+
+  private savedDraftPairs(savedMaps: readonly GameplayMap[]) {
+    return savedMaps.map((map) => {
       const draft = this.drafts.get(map.zoneId);
       if (!draft) {
         throw new Error(
@@ -49,8 +60,5 @@ export class MapDraftSession {
       assertSavedMapMatchesDraft(draft, map);
       return { draft, map };
     });
-    for (const { draft, map } of pairs) {
-      commitSavedMap(draft, map);
-    }
   }
 }

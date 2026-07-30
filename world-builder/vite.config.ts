@@ -5,7 +5,10 @@ import { mapRepositoryPlugin } from "./src/repository/viteMapRepositoryPlugin";
 export default defineConfig({
   plugins: [
     mapRepositoryPlugin(
-      fileURLToPath(new URL("./src/maps/data", import.meta.url))
+      fileURLToPath(new URL("./src/maps/data", import.meta.url)),
+      fileURLToPath(
+        new URL("./src/registry/data/registry.json", import.meta.url)
+      )
     )
   ],
   server: {
@@ -13,7 +16,10 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     watch: {
-      ignored: ["**/src/maps/data/*.json"]
+      ignored: [
+        "**/src/maps/data/*.json",
+        "**/src/registry/data/registry.json"
+      ]
     }
   }
 });

@@ -24,7 +24,7 @@ import {
   DevelopmentMapRepository,
   EmbeddedMapSource,
   type MapSource,
-  type WritableMapRepository
+  type WritableContentRepository
 } from "../maps/mapSource";
 import {
   ERASE_MATERIAL,
@@ -36,10 +36,29 @@ import {
   MapViewport,
   type ViewportEditRequest
 } from "../renderer/MapViewport";
+import {
+  assertSavedRegistryMatchesDraft,
+  commitSavedRegistry,
+  createRegistryDraft,
+  isRegistryDraftDirty,
+  isRegistrySelectionDirty,
+  selectionValidationIssues,
+  serializeRegistryDraft,
+  type RegistryDraft
+} from "../registry/draft";
+import {
+  EmbeddedRegistrySource,
+  type RegistrySource
+} from "../registry/registrySource";
+import {
+  RegistryEditorView
+} from "../registry/RegistryEditorView";
+import type { RegistryCategory } from "../registry/types";
 
 type WorldBuilderDependencies = {
   mapSource: MapSource;
-  mapRepository?: WritableMapRepository;
+  registrySource: RegistrySource;
+  contentRepository?: WritableContentRepository;
   authoring: boolean;
   collectWorldMaps: typeof collectWorldMaps;
   createWorldBundle: typeof createWorldBundle;
@@ -51,7 +70,10 @@ const defaultDependencies: WorldBuilderDependencies = {
   mapSource: import.meta.env.DEV
     ? developmentRepository
     : new EmbeddedMapSource(MAP_CATALOG),
-  mapRepository: import.meta.env.DEV ? developmentRepository : undefined,
+  registrySource: import.meta.env.DEV
+    ? developmentRepository
+    : new EmbeddedRegistrySource(),
+  contentRepository: import.meta.env.DEV ? developmentRepository : undefined,
   authoring: import.meta.env.DEV,
   collectWorldMaps,
   createWorldBundle,
@@ -62,6 +84,9 @@ export class WorldBuilderApp {
   private readonly draftSession = new MapDraftSession();
   private readonly dependencies: WorldBuilderDependencies;
   private viewport?: MapViewport;
+  private registryView?: RegistryEditorView;
+  private registryDraft?: RegistryDraft;
+  private workspaceMode: "map" | "registry" = "map";
   private texturePromise?: Promise<TerrainTextures>;
   private currentTextures?: TerrainTextures;
   private selectedEntry?: MapCatalogEntry;
@@ -84,6 +109,16 @@ export class WorldBuilderApp {
 
   async start() {
     this.root.innerHTML = applicationMarkup(this.dependencies.authoring);
+    this.registryView = new RegistryEditorView(
+      this.requireElement<HTMLElement>("[data-registry-list-host]"),
+      this.requireElement<HTMLElement>("[data-registry-inspector-host]"),
+      this.dependencies.authoring,
+      {
+        onChange: () => this.registryDraftChanged(),
+        onMessage: (message, error) =>
+          this.showRegistryMessage(message, error)
+      }
+    );
     const viewportHost = this.requireElement<HTMLElement>("[data-viewport]");
     this.viewport = await MapViewport.create(viewportHost, {
       onZoomChange: (zoom) => this.updateZoom(zoom),
@@ -99,6 +134,7 @@ export class WorldBuilderApp {
           : "Selected map preview viewport"
       );
     this.bindControls();
+    this.switchWorkspace("map");
     this.setEditingControlsDisabled(true);
     this.updatePersistenceAvailability();
     window.addEventListener("beforeunload", this.handleBeforeUnload);
@@ -110,6 +146,20 @@ export class WorldBuilderApp {
         `[data-map-id="${entry.zoneId}"]`
       ).addEventListener("click", () => {
         void this.selectMap(entry);
+      });
+    }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-registry-category]"
+    )) {
+      button.addEventListener("click", () => {
+        const category = button.dataset.registryCategory;
+        if (
+          category === "npcs" ||
+          category === "items" ||
+          category === "monsters"
+        ) {
+          void this.selectRegistryCategory(category);
+        }
       });
     }
 
@@ -174,6 +224,7 @@ export class WorldBuilderApp {
     }
 
     const request = ++this.selectionRequest;
+    this.switchWorkspace("map");
     this.selectionInProgress = true;
     this.updatePersistenceAvailability();
     this.selectedEntry = undefined;
@@ -237,6 +288,53 @@ export class WorldBuilderApp {
       if (request === this.selectionRequest) {
         this.selectionInProgress = false;
         this.setEditingControlsDisabled(!this.selectedDraft);
+        this.updatePersistenceAvailability();
+      }
+    }
+  }
+
+  private async selectRegistryCategory(category: RegistryCategory) {
+    if (this.saveInProgress || this.exportInProgress) {
+      return;
+    }
+    const request = ++this.selectionRequest;
+    this.selectionInProgress = true;
+    this.switchWorkspace("registry");
+    this.markRegistryCategorySelected(category);
+    this.registryView?.showLoading(category);
+    this.updatePersistenceAvailability();
+
+    try {
+      if (!this.registryDraft) {
+        const registry = await this.dependencies.registrySource.loadRegistry();
+        if (request !== this.selectionRequest) {
+          return;
+        }
+        this.registryDraft = createRegistryDraft(registry);
+        this.registryView?.setDraft(this.registryDraft);
+      }
+      if (request !== this.selectionRequest) {
+        return;
+      }
+      this.registryView?.selectCategory(category);
+      this.showRegistryMessage(
+        this.dependencies.authoring
+          ? `Loaded the saved ${categoryLabel(category)} registry. Select an entry to edit.`
+          : `Loaded the ${categoryLabel(category)} snapshot in read-only preview.`
+      );
+    } catch (error) {
+      if (request !== this.selectionRequest) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.registryView?.showError(category, message);
+      this.showRegistryMessage(
+        `Could not load ${categoryLabel(category)}: ${message}`,
+        true
+      );
+    } finally {
+      if (request === this.selectionRequest) {
+        this.selectionInProgress = false;
         this.updatePersistenceAvailability();
       }
     }
@@ -411,7 +509,7 @@ export class WorldBuilderApp {
   }
 
   private async saveAllChanges() {
-    const repository = this.dependencies.mapRepository;
+    const repository = this.dependencies.contentRepository;
     if (
       !repository ||
       this.saveInProgress ||
@@ -422,22 +520,52 @@ export class WorldBuilderApp {
     }
 
     const dirtyMaps = this.draftSession.captureDirtyMaps();
-    if (dirtyMaps.length === 0) {
+    const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
+    if (
+      dirtyMaps.length === 0 &&
+      !dirtyRegistry
+    ) {
+      return;
+    }
+    if (dirtyRegistry && this.registryDraft!.issues.length > 0) {
+      this.showSaveError(
+        `Registry draft contains ${this.registryDraft!.issues.length} validation ${
+          this.registryDraft!.issues.length === 1 ? "issue" : "issues"
+        }.`
+      );
       return;
     }
 
     this.saveInProgress = true;
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
     this.setOperationLock(true);
-    this.showSaveProgress(dirtyMaps.length);
+    this.showSaveProgress(dirtyMaps.length, dirtyRegistry);
 
     try {
-      const savedMaps = await repository.saveAll(dirtyMaps);
-      this.draftSession.commitSavedMaps(savedMaps);
-      this.savedSourceChangedSinceExport = true;
+      const saved = await repository.saveAllChanges({
+        maps: dirtyMaps,
+        ...(dirtyRegistry
+          ? { registry: serializeRegistryDraft(this.registryDraft!) }
+          : {})
+      });
+      this.draftSession.assertSavedMapsMatchDrafts(saved.maps);
+      if (dirtyRegistry) {
+        if (!saved.registry) {
+          throw new Error("Content save response omitted the saved registry.");
+        }
+        assertSavedRegistryMatchesDraft(this.registryDraft!, saved.registry);
+      }
+      this.draftSession.commitSavedMaps(saved.maps);
+      if (dirtyRegistry) {
+        commitSavedRegistry(this.registryDraft!, saved.registry);
+      }
+      if (saved.maps.length > 0) {
+        this.savedSourceChangedSinceExport = true;
+      }
       this.updateDraftInterface();
       this.updateDirtyMarkers();
-      this.showSaveSuccess(savedMaps.length);
+      this.registryView?.refresh();
+      this.showSaveSuccess(saved.maps.length, dirtyRegistry);
       this.updateSavedSourceRelationship();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -492,6 +620,28 @@ export class WorldBuilderApp {
       button.classList.toggle("is-selected", selected);
       button.setAttribute("aria-pressed", String(selected));
     }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-registry-category]"
+    )) {
+      button.classList.remove("is-selected");
+      button.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  private markRegistryCategorySelected(category: RegistryCategory) {
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-map-id]"
+    )) {
+      button.classList.remove("is-selected");
+      button.setAttribute("aria-pressed", "false");
+    }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-registry-category]"
+    )) {
+      const selected = button.dataset.registryCategory === category;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
   }
 
   private updateDraftInterface() {
@@ -537,10 +687,38 @@ export class WorldBuilderApp {
         marker.hidden = !dirty;
       }
     }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-registry-category]"
+    )) {
+      const category = button.dataset.registryCategory as
+        | RegistryCategory
+        | undefined;
+      if (!category || !this.registryDraft) {
+        continue;
+      }
+      const dirty = registryCategoryDirty(this.registryDraft, category);
+      const invalid = registryCategoryInvalid(this.registryDraft, category);
+      button.classList.toggle("is-dirty", dirty);
+      button.classList.toggle("is-invalid", invalid);
+      const marker = button.querySelector<HTMLElement>(
+        "[data-registry-dirty]"
+      );
+      if (marker) {
+        marker.hidden = !dirty;
+      }
+      const error = button.querySelector<HTMLElement>(
+        "[data-registry-invalid]"
+      );
+      if (error) {
+        error.hidden = !invalid;
+      }
+    }
   }
 
   private updateSavedSourceRelationship() {
-    const dirty = this.draftSession.hasDirtyDrafts();
+    const dirtyMaps = this.draftSession.hasDirtyDrafts();
+    const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
+    const dirty = dirtyMaps || dirtyRegistry;
     const saveStatus = this.requireElement<HTMLElement>("[data-save-status]");
     if (this.dependencies.authoring && !this.saveInProgress) {
       if (dirty && saveStatus.dataset.state !== "error") {
@@ -549,19 +727,29 @@ export class WorldBuilderApp {
         saveStatus.removeAttribute("aria-busy");
         this.setText(
           "[data-save-summary]",
-          `${dirtyCount.toLocaleString()} ${pluralize(
-            dirtyCount,
-            "map"
-          )} must be saved to the repository.`
+          [
+            dirtyCount > 0
+              ? `${dirtyCount.toLocaleString()} dirty ${pluralize(
+                  dirtyCount,
+                  "map"
+                )}`
+              : "",
+            dirtyRegistry ? "registry changes" : ""
+          ]
+            .filter(Boolean)
+            .join(" and ") + " must be saved to the repository."
         );
       } else if (!dirty && saveStatus.dataset.state !== "success") {
         saveStatus.dataset.state = "idle";
         saveStatus.removeAttribute("aria-busy");
-        this.setText("[data-save-summary]", "No unsaved map changes.");
+        this.setText(
+          "[data-save-summary]",
+          "No unsaved repository changes."
+        );
       }
     }
     const status = this.requireElement<HTMLElement>("[data-export-status]");
-    if (dirty) {
+    if (dirtyMaps) {
       status.dataset.state = "unsaved";
       status.removeAttribute("aria-busy");
       this.setText(
@@ -579,18 +767,21 @@ export class WorldBuilderApp {
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
         !this.latestExport;
-    } else if (this.latestExport) {
+    } else if (this.latestExport && !dirtyRegistry) {
       this.showExportSuccess(this.latestExport);
     } else {
-      status.dataset.state = "idle";
+      status.dataset.state = dirtyRegistry ? "stale" : "idle";
       status.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        this.dependencies.authoring
-          ? "Exports all three saved repository maps."
-          : "Exports all three maps embedded by the latest build."
+        dirtyRegistry
+          ? "Map-only v1 remains exportable. Unsaved registry changes are not included."
+          : this.dependencies.authoring
+            ? "Exports all three saved repository maps. Registry content is not included in v1."
+            : "Exports all three embedded maps. Registry content is not included in v1."
       );
-      this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+      this.requireElement<HTMLElement>("[data-export-details]").hidden =
+        !this.latestExport;
     }
     this.updatePersistenceAvailability();
   }
@@ -662,6 +853,12 @@ export class WorldBuilderApp {
     )) {
       button.disabled = locked;
     }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-registry-category]"
+    )) {
+      button.disabled = locked;
+    }
+    this.registryView?.setLocked(locked);
     this.setEditingControlsDisabled(locked || !this.selectedDraft);
     this.updatePersistenceAvailability();
   }
@@ -674,17 +871,24 @@ export class WorldBuilderApp {
     if (!exportButton || !saveButton) {
       return;
     }
-    const dirty = this.draftSession.hasDirtyDrafts();
+    const dirtyMaps = this.draftSession.hasDirtyDrafts();
+    const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
+    const dirty = dirtyMaps || dirtyRegistry;
+    const invalidRegistry =
+      dirtyRegistry && (this.registryDraft?.issues.length ?? 0) > 0;
     const busy =
       this.saveInProgress ||
       this.exportInProgress ||
       this.selectionInProgress;
-    exportButton.disabled = busy || dirty;
+    exportButton.disabled = busy || dirtyMaps;
     exportButton.textContent = this.exportInProgress
       ? "Exporting…"
       : "Export world bundle";
     saveButton.disabled =
-      !this.dependencies.authoring || busy || !dirty;
+      !this.dependencies.authoring || busy || !dirty || invalidRegistry;
+    saveButton.title = invalidRegistry
+      ? "Fix registry validation issues before saving."
+      : "";
     saveButton.textContent = this.saveInProgress
       ? "Saving…"
       : this.dependencies.authoring
@@ -692,32 +896,44 @@ export class WorldBuilderApp {
         : "Save unavailable";
   }
 
-  private showSaveProgress(mapCount: number) {
+  private showSaveProgress(mapCount: number, registryIncluded: boolean) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "progress";
     status.setAttribute("aria-busy", "true");
     this.setText(
       "[data-save-summary]",
-      `Writing ${mapCount.toLocaleString()} dirty ${pluralize(
-        mapCount,
-        "map"
-      )} to the repository…`
+      `Writing ${
+        [
+          mapCount > 0
+            ? `${mapCount.toLocaleString()} dirty ${pluralize(mapCount, "map")}`
+            : "",
+          registryIncluded ? "the content registry" : ""
+        ]
+          .filter(Boolean)
+          .join(" and ")
+      } to the repository…`
     );
   }
 
-  private showSaveSuccess(mapCount: number) {
+  private showSaveSuccess(mapCount: number, registryIncluded: boolean) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "success";
     status.removeAttribute("aria-busy");
     this.setText(
       "[data-save-summary]",
-      `Saved ${mapCount.toLocaleString()} ${pluralize(
-        mapCount,
-        "map"
-      )}. Reset now restores this repository version.`
+      `Saved ${
+        [
+          mapCount > 0
+            ? `${mapCount.toLocaleString()} ${pluralize(mapCount, "map")}`
+            : "",
+          registryIncluded ? "the content registry" : ""
+        ]
+          .filter(Boolean)
+          .join(" and ")
+      }. Reset now restores this repository version.`
     );
     this.requireElement<HTMLElement>("[data-live-status]").textContent =
-      `Saved ${mapCount.toLocaleString()} ${pluralize(mapCount, "map")}.`;
+      "Repository changes saved.";
   }
 
   private showSaveError(message: string) {
@@ -729,7 +945,7 @@ export class WorldBuilderApp {
       `Save failed: ${message} Unsaved drafts were kept.`
     );
     this.requireElement<HTMLElement>("[data-live-status]").textContent =
-      `Map repository save failed: ${message}`;
+      `Content repository save failed: ${message}`;
   }
 
   private showExportProgress() {
@@ -755,7 +971,7 @@ export class WorldBuilderApp {
         this.dependencies.authoring
           ? "the saved repository maps"
           : "the maps embedded by this build"
-      }.`
+      }. Registry content is not included in World Bundle v1.`
     );
     this.setText("[data-export-revision]", artifact.bundle.revision);
     this.setText("[data-export-checksum]", artifact.bundle.checksum);
@@ -834,8 +1050,43 @@ export class WorldBuilderApp {
     element.textContent = "";
   }
 
+  private switchWorkspace(mode: "map" | "registry") {
+    this.workspaceMode = mode;
+    this.requireElement<HTMLElement>("[data-workspace]").dataset.workspaceMode =
+      mode;
+    this.requireElement<HTMLElement>("[data-map-workspace]").hidden =
+      mode !== "map";
+    this.requireElement<HTMLElement>("[data-map-inspector]").hidden =
+      mode !== "map";
+    this.requireElement<HTMLElement>("[data-registry-workspace]").hidden =
+      mode !== "registry";
+    this.requireElement<HTMLElement>("[data-registry-inspector]").hidden =
+      mode !== "registry";
+  }
+
+  private registryDraftChanged() {
+    this.updateDirtyMarkers();
+    this.updateSavedSourceRelationship();
+  }
+
+  private showRegistryMessage(message: string, isError = false) {
+    const element = this.requireElement<HTMLElement>(
+      "[data-registry-message]"
+    );
+    element.hidden = message === "";
+    element.textContent = message;
+    element.classList.toggle("is-error", isError);
+    if (message) {
+      this.requireElement<HTMLElement>("[data-live-status]").textContent =
+        message;
+    }
+  }
+
   private readonly handleBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (!this.draftSession.hasDirtyDrafts()) {
+    if (
+      !this.draftSession.hasDirtyDrafts() &&
+      !isRegistryDraftDirty(this.registryDraft)
+    ) {
       return;
     }
     event.preventDefault();
@@ -876,6 +1127,35 @@ function applicationMarkup(authoring: boolean) {
       </button>
     `
   ).join("");
+  const registryNavigation = (
+    [
+      ["npcs", "NPCs", "Definitions & interactions"],
+      ["items", "Items", "Equipment & inventory"],
+      ["monsters", "Monsters", "Combat stats & loot"]
+    ] as const
+  )
+    .map(
+      ([category, label, detail]) => `
+        <button
+          class="map-option registry-option"
+          type="button"
+          data-registry-category="${category}"
+          aria-pressed="false"
+        >
+          <span class="registry-option-icon" aria-hidden="true">${label.slice(0, 1)}</span>
+          <span class="map-option-copy">
+            <strong>${label}</strong>
+            <span>${detail}</span>
+          </span>
+          <span class="map-option-state">
+            <span class="registry-invalid-marker" data-registry-invalid hidden aria-label="Invalid draft">!</span>
+            <span class="map-dirty-marker" data-registry-dirty hidden aria-label="Unsaved changes"></span>
+            <span class="map-option-arrow" aria-hidden="true">→</span>
+          </span>
+        </button>
+      `
+    )
+    .join("");
 
   const materials = TERRAIN_DEFINITIONS.map(
     (definition) => `
@@ -919,7 +1199,7 @@ function applicationMarkup(authoring: boolean) {
         </div>
       </header>
 
-      <main class="workspace">
+      <main class="workspace" data-workspace data-workspace-mode="map">
         <aside class="panel map-panel" aria-labelledby="maps-title">
           <div class="panel-heading">
             <p class="eyebrow">World catalog</p>
@@ -931,6 +1211,11 @@ function applicationMarkup(authoring: boolean) {
             }</p>
           </div>
           <div class="map-list">${mapButtons}</div>
+          <div class="catalog-section-heading">
+            <p class="eyebrow">Registry</p>
+            <span>Saved content</span>
+          </div>
+          <div class="map-list registry-navigation">${registryNavigation}</div>
           <section
             class="repository-save"
             data-save-status
@@ -940,7 +1225,7 @@ function applicationMarkup(authoring: boolean) {
             <div class="bundle-export-heading">
               <div>
                 <p class="eyebrow">Authoring source</p>
-                <h3 id="repository-save-title">Map repository</h3>
+                <h3 id="repository-save-title">Content repository</h3>
               </div>
               <span>${authoring ? "Writable" : "Read only"}</span>
             </div>
@@ -950,8 +1235,8 @@ function applicationMarkup(authoring: boolean) {
             <p data-save-summary>
               ${
                 authoring
-                  ? "No unsaved map changes."
-                  : "Run pnpm dev to edit and save repository maps."
+                  ? "No unsaved repository changes."
+                  : "Run pnpm dev to edit and save repository content."
               }
             </p>
           </section>
@@ -974,8 +1259,8 @@ function applicationMarkup(authoring: boolean) {
             <p data-export-summary>
               ${
                 authoring
-                  ? "Exports all three saved repository maps."
-                  : "Exports all three maps embedded by the latest build."
+                  ? "Exports saved maps only. Registry content is not included in v1."
+                  : "Exports embedded maps only. Registry content is not included in v1."
               }
             </p>
             <dl class="bundle-export-details" data-export-details hidden>
@@ -1002,12 +1287,12 @@ function applicationMarkup(authoring: boolean) {
             </dl>
           </section>
           <div class="panel-footnote">
-            <span>3 maps</span>
+            <span>3 maps · 25 records</span>
             <span>${authoring ? "Repository source" : "Read-only build"}</span>
           </div>
         </aside>
 
-        <section class="map-workspace" aria-label="Map workspace">
+        <section class="map-workspace" data-map-workspace aria-label="Map workspace">
           <div class="map-toolbar">
             <div class="toolbar-copy">
               <p class="toolbar-title">${authoring ? "Map editor" : "Map preview"}</p>
@@ -1089,7 +1374,22 @@ function applicationMarkup(authoring: boolean) {
           </p>
         </section>
 
-        <aside class="panel inspector-panel" aria-labelledby="inspector-title">
+        <section
+          class="registry-workspace"
+          data-registry-workspace
+          aria-label="Content registry workspace"
+          hidden
+        >
+          <p
+            class="viewport-message registry-message"
+            data-registry-message
+            role="status"
+            hidden
+          ></p>
+          <div class="registry-list-host" data-registry-list-host></div>
+        </section>
+
+        <aside class="panel inspector-panel" data-map-inspector aria-labelledby="inspector-title">
           <div class="panel-heading">
             <p class="eyebrow">${authoring ? "Authoring" : "Preview"}</p>
             <h2 id="inspector-title">${authoring ? "Map tools" : "Map details"}</h2>
@@ -1215,6 +1515,13 @@ function applicationMarkup(authoring: boolean) {
             </div>
           </div>
         </aside>
+        <aside
+          class="panel inspector-panel registry-inspector-panel"
+          data-registry-inspector
+          data-registry-inspector-host
+          aria-label="Registry details"
+          hidden
+        ></aside>
       </main>
     </div>
   `;
@@ -1233,4 +1540,43 @@ function isDraftDirtyIfPresent(draft: EditableMapDraft | undefined) {
 
 function pluralize(count: number, singular: string) {
   return count === 1 ? singular : `${singular}s`;
+}
+
+function categoryLabel(category: RegistryCategory) {
+  return category === "npcs"
+    ? "NPC"
+    : category === "items"
+      ? "item"
+      : "monster";
+}
+
+function registryCategoryDirty(
+  draft: RegistryDraft,
+  category: RegistryCategory
+) {
+  const ids =
+    category === "npcs"
+      ? draft.working.npcs.map((entry) => entry.npcId)
+      : category === "items"
+        ? draft.working.items.map((entry) => entry.itemId)
+        : draft.working.monsters.map((entry) => entry.monsterId);
+  return ids.some((id) =>
+    isRegistrySelectionDirty(draft, { category, id } as never)
+  );
+}
+
+function registryCategoryInvalid(
+  draft: RegistryDraft,
+  category: RegistryCategory
+) {
+  const ids =
+    category === "npcs"
+      ? draft.working.npcs.map((entry) => entry.npcId)
+      : category === "items"
+        ? draft.working.items.map((entry) => entry.itemId)
+        : draft.working.monsters.map((entry) => entry.monsterId);
+  return ids.some(
+    (id) =>
+      selectionValidationIssues(draft, { category, id } as never).length > 0
+  );
 }

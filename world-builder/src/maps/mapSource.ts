@@ -1,8 +1,17 @@
 import type { MapCatalogEntry } from "./catalog";
 import type { GameplayMap } from "./types";
 import { validateGameplayMap } from "./validateMap";
+import type {
+  ContentRegistryV1
+} from "../registry/types";
+import {
+  validateAndCanonicalizeContentRegistry
+} from "../registry/validateRegistry";
+import type { RegistrySource } from "../registry/registrySource";
 
 const MAPS_ENDPOINT = "/__world-builder/maps";
+const REGISTRY_ENDPOINT = "/__world-builder/registry";
+const CONTENT_ENDPOINT = "/__world-builder/content";
 
 export type MapSource = {
   load: (zoneId: string) => Promise<GameplayMap>;
@@ -13,6 +22,23 @@ export type WritableMapRepository = MapSource & {
   saveAll: (maps: readonly GameplayMap[]) => Promise<GameplayMap[]>;
 };
 
+export type SaveRepositoryChangesRequest = {
+  maps: GameplayMap[];
+  registry?: ContentRegistryV1;
+};
+
+export type SaveRepositoryChangesResponse = {
+  maps: GameplayMap[];
+  registry?: ContentRegistryV1;
+};
+
+export type WritableContentRepository = MapSource &
+  RegistrySource & {
+    saveAllChanges(
+      changes: SaveRepositoryChangesRequest
+    ): Promise<SaveRepositoryChangesResponse>;
+  };
+
 export type SaveMapsRequest = {
   maps: GameplayMap[];
 };
@@ -21,7 +47,9 @@ export type SaveMapsResponse = {
   maps: GameplayMap[];
 };
 
-export class DevelopmentMapRepository implements WritableMapRepository {
+export class DevelopmentMapRepository
+  implements WritableMapRepository, WritableContentRepository
+{
   async load(zoneId: string) {
     const response = await requestJson<{ map: unknown }>(
       `${MAPS_ENDPOINT}/${encodeURIComponent(zoneId)}`
@@ -56,6 +84,50 @@ export class DevelopmentMapRepository implements WritableMapRepository {
       const zoneId = readZoneId(map, `saved map ${index}`);
       return validateGameplayMap(map, zoneId);
     });
+  }
+
+  async loadRegistry() {
+    const response = await requestJson<{ registry: unknown }>(
+      REGISTRY_ENDPOINT
+    );
+    return validateAndCanonicalizeContentRegistry(response.registry);
+  }
+
+  async saveAllChanges(changes: SaveRepositoryChangesRequest) {
+    const body: SaveRepositoryChangesRequest = {
+      maps: changes.maps.map(cloneGameplayMap),
+      ...(changes.registry
+        ? {
+            registry: validateAndCanonicalizeContentRegistry(
+              changes.registry
+            )
+          }
+        : {})
+    };
+    const response = await requestJson<SaveRepositoryChangesResponse>(
+      CONTENT_ENDPOINT,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }
+    );
+    if (!Array.isArray(response.maps)) {
+      throw new Error("Content save response must contain a maps array.");
+    }
+    return {
+      maps: response.maps.map((map, index) => {
+        const zoneId = readZoneId(map, `saved map ${index}`);
+        return validateGameplayMap(map, zoneId);
+      }),
+      ...(response.registry
+        ? {
+            registry: validateAndCanonicalizeContentRegistry(
+              response.registry
+            )
+          }
+        : {})
+    };
   }
 }
 
@@ -93,7 +165,7 @@ async function requestJson<T>(
       typeof body?.error === "string"
         ? body.error
         : `${response.status} ${response.statusText}`;
-    throw new Error(`Map repository request failed: ${detail}`);
+    throw new Error(`World Builder repository request failed: ${detail}`);
   }
   return body as T;
 }
