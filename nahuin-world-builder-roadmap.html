@@ -1,0 +1,1440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="High-level roadmap and architectural decision record for the standalone Nahuin World Builder.">
+  <title>Nahuin World Builder Roadmap</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #0e1412;
+      --surface: #151d19;
+      --surface-raised: #1b2620;
+      --surface-soft: #111915;
+      --text: #edf4ef;
+      --muted: #a8b8ae;
+      --border: #304138;
+      --green: #73d596;
+      --green-strong: #a2e7b9;
+      --gold: #e3b965;
+      --blue: #83c5e8;
+      --danger: #f09082;
+      --shadow: 0 18px 55px rgb(0 0 0 / 22%);
+      --radius: 18px;
+      --radius-small: 11px;
+      --content-width: 1180px;
+      font-family:
+        Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--background);
+    }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% -10%, rgb(55 111 72 / 24%), transparent 34rem),
+        radial-gradient(circle at 95% 10%, rgb(181 133 45 / 12%), transparent 28rem),
+        var(--background);
+      font-size: 16px;
+      line-height: 1.65;
+    }
+
+    a {
+      color: var(--green-strong);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    a:hover {
+      color: #c7f6d5;
+    }
+
+    code,
+    pre {
+      font-family:
+        "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    }
+
+    code {
+      padding: 0.12rem 0.35rem;
+      color: #d8f4e1;
+      background: rgb(115 213 150 / 10%);
+      border: 1px solid rgb(115 213 150 / 16%);
+      border-radius: 6px;
+      font-size: 0.9em;
+    }
+
+    pre {
+      margin: 1rem 0 0;
+      padding: 1rem 1.1rem;
+      overflow: auto;
+      color: #dbe9df;
+      background: #0b100e;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+
+    pre code {
+      padding: 0;
+      background: transparent;
+      border: 0;
+      font-size: inherit;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      max-width: 800px;
+      margin-bottom: 1rem;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(2.6rem, 6vw, 5.5rem);
+      font-weight: 500;
+      letter-spacing: -0.045em;
+      line-height: 0.98;
+    }
+
+    h2 {
+      margin-bottom: 1rem;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(1.8rem, 3vw, 2.75rem);
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+
+    h3 {
+      margin-bottom: 0.55rem;
+      font-size: 1.15rem;
+      line-height: 1.35;
+    }
+
+    h4 {
+      margin-bottom: 0.45rem;
+      color: var(--green-strong);
+      font-size: 0.9rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    p:last-child,
+    ul:last-child,
+    ol:last-child {
+      margin-bottom: 0;
+    }
+
+    ul,
+    ol {
+      padding-left: 1.25rem;
+    }
+
+    li + li {
+      margin-top: 0.35rem;
+    }
+
+    .page {
+      width: min(calc(100% - 2rem), var(--content-width));
+      margin: 0 auto;
+    }
+
+    .hero {
+      padding: 5.5rem 0 3.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 1.25rem;
+      color: var(--green-strong);
+      font-size: 0.78rem;
+      font-weight: 750;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      width: 1.6rem;
+      height: 1px;
+      background: currentColor;
+      content: "";
+    }
+
+    .hero-copy {
+      max-width: 780px;
+      margin-bottom: 1.75rem;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.2rem);
+    }
+
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      padding: 0.42rem 0.75rem;
+      color: var(--muted);
+      background: rgb(255 255 255 / 3%);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.82rem;
+    }
+
+    .pill strong {
+      margin-right: 0.35rem;
+      color: var(--text);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 3rem;
+      padding: 2.5rem 0 5rem;
+    }
+
+    nav {
+      position: sticky;
+      top: 1.25rem;
+      align-self: start;
+      padding: 1rem;
+      background: rgb(21 29 25 / 82%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+      backdrop-filter: blur(14px);
+    }
+
+    nav strong {
+      display: block;
+      margin-bottom: 0.7rem;
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    nav a {
+      display: block;
+      padding: 0.42rem 0.55rem;
+      color: var(--muted);
+      border-radius: 7px;
+      font-size: 0.86rem;
+      text-decoration: none;
+    }
+
+    nav a:hover {
+      color: var(--text);
+      background: rgb(255 255 255 / 4%);
+    }
+
+    main {
+      min-width: 0;
+    }
+
+    section {
+      scroll-margin-top: 1.5rem;
+      padding: 1.5rem 0 3.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: 0;
+    }
+
+    .section-intro {
+      max-width: 780px;
+      color: var(--muted);
+      font-size: 1.03rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 1.25rem;
+    }
+
+    .grid.three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .card {
+      padding: 1.2rem;
+      background:
+        linear-gradient(145deg, rgb(255 255 255 / 3%), transparent 55%),
+        var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+    }
+
+    .card p,
+    .card li {
+      color: var(--muted);
+    }
+
+    .callout {
+      margin-top: 1.25rem;
+      padding: 1.15rem 1.2rem;
+      color: #dbe8df;
+      background: rgb(115 213 150 / 8%);
+      border: 1px solid rgb(115 213 150 / 28%);
+      border-left: 4px solid var(--green);
+      border-radius: var(--radius-small);
+    }
+
+    .callout.warning {
+      background: rgb(227 185 101 / 8%);
+      border-color: rgb(227 185 101 / 26%);
+      border-left-color: var(--gold);
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.6rem;
+      align-items: stretch;
+      margin-top: 1.35rem;
+    }
+
+    .flow-step {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 96px;
+      padding: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+      font-size: 0.84rem;
+    }
+
+    .flow-step strong {
+      display: block;
+      margin-bottom: 0.2rem;
+      color: var(--text);
+    }
+
+    .flow-step:not(:last-child)::after {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      right: -0.55rem;
+      width: 0.55rem;
+      color: var(--green);
+      content: "›";
+      font-size: 1.4rem;
+      line-height: 1;
+      transform: translateY(-50%);
+    }
+
+    .roadmap {
+      display: grid;
+      gap: 1.2rem;
+      margin-top: 1.5rem;
+    }
+
+    .milestone {
+      display: grid;
+      grid-template-columns: 84px minmax(0, 1fr);
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .milestone-number {
+      display: grid;
+      place-items: start center;
+      padding-top: 1.25rem;
+      color: var(--background);
+      background: var(--green);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2.35rem;
+      line-height: 1;
+    }
+
+    .milestone:nth-child(2) .milestone-number {
+      background: #82cfb6;
+    }
+
+    .milestone:nth-child(3) .milestone-number {
+      background: var(--gold);
+    }
+
+    .milestone:nth-child(4) .milestone-number {
+      background: var(--blue);
+    }
+
+    .milestone:nth-child(5) .milestone-number {
+      background: #d6a5e3;
+    }
+
+    .milestone-content {
+      padding: 1.3rem 1.4rem 1.45rem;
+    }
+
+    .milestone-content > p {
+      color: var(--muted);
+    }
+
+    .scope {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+
+    .scope-box {
+      padding: 0.9rem 1rem;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+    }
+
+    .scope-box ul {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .scope-box.out h4 {
+      color: var(--gold);
+    }
+
+    .completion {
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .completion strong {
+      color: var(--green-strong);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      padding: 0.8rem 0.9rem;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--green-strong);
+      background: rgb(255 255 255 / 2%);
+      font-size: 0.75rem;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    td {
+      color: var(--muted);
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .decision-list {
+      display: grid;
+      gap: 0.75rem;
+      margin-top: 1.25rem;
+      padding: 0;
+      list-style: none;
+    }
+
+    .decision-list li {
+      padding: 0.95rem 1rem;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-small);
+    }
+
+    .decision-list strong {
+      color: var(--text);
+    }
+
+    .dependency {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: center;
+      margin-top: 1rem;
+    }
+
+    .dependency span {
+      padding: 0.55rem 0.75rem;
+      color: var(--text);
+      background: var(--surface-raised);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.86rem;
+    }
+
+    .dependency i {
+      color: var(--green);
+      font-style: normal;
+    }
+
+    footer {
+      padding: 2rem 0 4rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        position: static;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.2rem;
+      }
+
+      nav strong {
+        width: 100%;
+      }
+
+      .grid.three {
+        grid-template-columns: 1fr;
+      }
+
+      .flow {
+        grid-template-columns: 1fr;
+      }
+
+      .flow-step:not(:last-child)::after {
+        top: auto;
+        right: 50%;
+        bottom: -0.85rem;
+        transform: translateX(50%) rotate(90deg);
+      }
+    }
+
+    @media (max-width: 680px) {
+      .hero {
+        padding-top: 3.5rem;
+      }
+
+      .grid,
+      .scope {
+        grid-template-columns: 1fr;
+      }
+
+      .milestone {
+        grid-template-columns: 54px minmax(0, 1fr);
+      }
+
+      .milestone-number {
+        font-size: 1.8rem;
+      }
+
+      .milestone-content {
+        padding: 1.1rem;
+      }
+    }
+
+    @media print {
+      :root {
+        color-scheme: light;
+        --background: #fff;
+        --surface: #fff;
+        --surface-raised: #f6f8f6;
+        --surface-soft: #f8faf8;
+        --text: #152019;
+        --muted: #425147;
+        --border: #ccd5cf;
+        --green: #3a8754;
+        --green-strong: #256b3d;
+        --gold: #aa7a22;
+        --blue: #367d9f;
+        --shadow: none;
+      }
+
+      body {
+        background: white;
+      }
+
+      nav {
+        display: none;
+      }
+
+      .layout {
+        display: block;
+      }
+
+      section,
+      .milestone,
+      .card {
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="page">
+      <div class="eyebrow">Architecture decision record</div>
+      <h1>Nahuin World Builder Roadmap</h1>
+      <p class="hero-copy">
+        A staged plan for replacing hard-coded world content with a validated,
+        versioned World Bundle authored by a standalone offline tool. This document
+        records the decisions and boundaries agreed before implementation begins.
+      </p>
+      <div class="status-row">
+        <span class="pill"><strong>Status</strong> High-level roadmap</span>
+        <span class="pill"><strong>Recorded</strong> July 30, 2026</span>
+        <span class="pill"><strong>Implementation</strong> Not started</span>
+        <span class="pill"><strong>Planning</strong> One discussion and ExecPlan per stage</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="page layout">
+    <nav aria-label="Roadmap sections">
+      <strong>Contents</strong>
+      <a href="#north-star">North star</a>
+      <a href="#current-state">Current state</a>
+      <a href="#decisions">Agreed decisions</a>
+      <a href="#grid">Interest grid</a>
+      <a href="#workflow">Offline workflow</a>
+      <a href="#bundle">Bundle foundation</a>
+      <a href="#roadmap">Five-stage roadmap</a>
+      <a href="#ownership">Data ownership</a>
+      <a href="#runtime">Runtime contract</a>
+      <a href="#validation">Validation</a>
+      <a href="#planning">Planning protocol</a>
+      <a href="#deferred">Deferred decisions</a>
+    </nav>
+
+    <main>
+      <section id="north-star">
+        <div class="eyebrow">Purpose</div>
+        <h2>Grow the world without growing hard-coded initialization</h2>
+        <p class="section-intro">
+          The game already has substantial gameplay, but expanding its maps and
+          authored content requires source-code changes. The World Builder will make
+          world creation progressively data-driven while preserving the server's
+          authority, existing validation, and the ability to evolve safely.
+        </p>
+
+        <div class="grid three">
+          <article class="card">
+            <h3>Author offline</h3>
+            <p>
+              The tool is independent from the game client and game server. It opens
+              local content, edits it, validates it, and exports an artifact.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Adopt incrementally</h3>
+            <p>
+              Maps come first. NPC placement, combat content, and quest authoring
+              follow as separate stages with new definitions made only when needed.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Keep runtime authoritative</h3>
+            <p>
+              The bundle describes authored content. The server constructs and owns
+              runtime entities; clients render authoritative replicated state.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout">
+          <strong>Roadmap rule:</strong> this document establishes direction, not
+          detailed implementation. Before starting each stage, its schema, behaviors,
+          acceptance criteria, and compatibility risks will be discussed again and
+          captured in a dedicated ExecPlan.
+        </div>
+      </section>
+
+      <section id="current-state">
+        <div class="eyebrow">Baseline</div>
+        <h2>What exists today</h2>
+        <p class="section-intro">
+          The first implementation should preserve the parts that already work and
+          replace only the source of authored definitions.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Concern</th>
+                <th>Current source</th>
+                <th>Relevant code or data</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Gameplay maps</td>
+                <td>JSON files explicitly named during server startup</td>
+                <td><code>server/data/maps/*.json</code> and <code>server/cmd/game-server/main.go</code></td>
+              </tr>
+              <tr>
+                <td>Client maps</td>
+                <td>Separate static copies fetched by zone ID</td>
+                <td><code>client/public/maps/*.json</code> and <code>client/src/game-new/map/loadMap.ts</code></td>
+              </tr>
+              <tr>
+                <td>NPC placement</td>
+                <td>Hard-coded Go positions and placement list</td>
+                <td><code>server/internal/world/state_npcs.go</code></td>
+              </tr>
+              <tr>
+                <td>Monster lairs</td>
+                <td>Hard-coded Go definitions and generated spawn points</td>
+                <td><code>server/internal/world/monster_lairs.go</code></td>
+              </tr>
+              <tr>
+                <td>Items, NPCs, quests, dialogue, merchants</td>
+                <td>Go content definitions composed into registries</td>
+                <td><code>server/internal/content/registry.go</code></td>
+              </tr>
+              <tr>
+                <td>Monster stats and loot tables</td>
+                <td>Hard-coded Go maps</td>
+                <td><code>server/internal/content/monster.go</code> and <code>loot.go</code></td>
+              </tr>
+              <tr>
+                <td>Persistent character state</td>
+                <td>Supabase character loader and runtime saver</td>
+                <td><code>server/internal/persistence</code></td>
+              </tr>
+              <tr>
+                <td>Spatial interest</td>
+                <td>Sparse six-tile world-cell grid plus exact distance checks</td>
+                <td><code>server/internal/spatial/grid.go</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="decisions">
+        <div class="eyebrow">Decision record</div>
+        <h2>Agreed architectural boundaries</h2>
+
+        <ul class="decision-list">
+          <li>
+            <strong>Standalone offline tool.</strong> The World Builder does not need
+            to be part of either game application and does not require a running game.
+          </li>
+          <li>
+            <strong>File-first storage.</strong> Initial bundles are local,
+            versioned files. Supabase is not needed for the first roadmap stages.
+          </li>
+          <li>
+            <strong>Manual installation.</strong> The author exports a revision and
+            manually updates the server and client bundle files before rebuilding or
+            restarting the game.
+          </li>
+          <li>
+            <strong>One canonical authoring source.</strong> The tool performs one
+            validated export operation. It must not allow independently edited client
+            and server world definitions.
+          </li>
+          <li>
+            <strong>Server authority is unchanged.</strong> The server initializes and
+            owns runtime NPCs, monsters, loot, lairs, combat, and progression.
+          </li>
+          <li>
+            <strong>Data, not arbitrary scripts.</strong> Bundle definitions select
+            behavior types implemented by the game. They do not inject executable code.
+          </li>
+          <li>
+            <strong>Startup loading before live reload.</strong> The initial contract
+            is data-driven initialization when the game starts. Hot reload is deferred.
+          </li>
+          <li>
+            <strong>Stable identifiers.</strong> Zone, entity, item, monster, and quest
+            IDs are persistence contracts and must not be casually renamed or reused.
+          </li>
+          <li>
+            <strong>Category-by-category migration.</strong> Each content category has
+            one unambiguous owner during migration: either legacy Go or the bundle.
+          </li>
+        </ul>
+      </section>
+
+      <section id="grid">
+        <div class="eyebrow">Spatial compatibility</div>
+        <h2>Map dimensions do not need to be multiples of six</h2>
+        <p class="section-intro">
+          The interest system uses a sparse coordinate-derived grid, not a fixed array
+          allocated from map width and height. A world position is assigned with
+          <code>floor(position / 6)</code>. Edge cells can therefore contain only the
+          valid portion of the map.
+        </p>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Example: a 26-tile axis</h3>
+            <pre><code>Cell 0  [ 0,  6)  → tiles  0–5
+Cell 1  [ 6, 12)  → tiles  6–11
+Cell 2  [12, 18)  → tiles 12–17
+Cell 3  [18, 24)  → tiles 18–23
+Cell 4  [24, 30)  → map tiles 24–25 only</code></pre>
+          </article>
+          <article class="card">
+            <h3>Bounded-map interpretation</h3>
+            <pre><code>cellsWide = ceil(mapWidth / 6)
+cellsHigh = ceil(mapHeight / 6)</code></pre>
+            <p>
+              Queries may inspect conceptual cells beyond a map edge, but those sparse
+              buckets are empty. Exact distance checks remain authoritative after the
+              broad-phase candidate lookup.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout">
+          The editor must support arbitrary positive map width and height. It must not
+          force divisibility by six or add padding tiles solely for interest management.
+        </div>
+      </section>
+
+      <section id="workflow">
+        <div class="eyebrow">First delivery model</div>
+        <h2>Offline edit and manual installation</h2>
+
+        <div class="flow" aria-label="World bundle workflow">
+          <div class="flow-step">
+            <div><strong>1. Open</strong>Existing local bundle</div>
+          </div>
+          <div class="flow-step">
+            <div><strong>2. Edit</strong>Maps and supported content</div>
+          </div>
+          <div class="flow-step">
+            <div><strong>3. Validate</strong>Structure, geometry, references</div>
+          </div>
+          <div class="flow-step">
+            <div><strong>4. Export</strong>Immutable bundle revision</div>
+          </div>
+          <div class="flow-step">
+            <div><strong>5. Install</strong>Copy, rebuild, and restart</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <article class="card">
+            <h3>The tool owns</h3>
+            <ul>
+              <li>Opening and preserving local authored data.</li>
+              <li>Editing only features supported by the current stage.</li>
+              <li>Validation and actionable error reporting.</li>
+              <li>Deterministic export with revision metadata.</li>
+              <li>Warnings for unsaved changes and destructive edits.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>The tool does not initially own</h3>
+            <ul>
+              <li>Supabase, user accounts, or collaboration.</li>
+              <li>Deployment or publishing automation.</li>
+              <li>A connection to a running server.</li>
+              <li>Live world mutation or runtime-state persistence.</li>
+              <li>New executable gameplay behavior.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="callout warning">
+          Manual copying is acceptable at first, but the same exported revision must be
+          installed on both sides. A revision and checksum should exist from Stage 1 so
+          mismatches can be detected rather than causing confusing rendering, movement,
+          or collision behavior.
+        </div>
+      </section>
+
+      <section id="bundle">
+        <div class="eyebrow">Data contract</div>
+        <h2>World Bundle foundation</h2>
+        <p class="section-intro">
+          The exact schema will be designed during each stage. The following properties
+          are foundation-level requirements and should not depend on the eventual
+          editor technology.
+        </p>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Required from Stage 1</h3>
+            <ul>
+              <li><code>schemaVersion</code> for format compatibility.</li>
+              <li>An immutable logical <code>revision</code>.</li>
+              <li>A deterministic content checksum.</li>
+              <li>Stable zone and authored-object IDs.</li>
+              <li>A zone manifest rather than hard-coded startup filenames.</li>
+              <li>Deterministic export ordering for meaningful diffs.</li>
+              <li>Explicit errors for unsupported schema versions.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Migration behavior</h3>
+            <ul>
+              <li>Maps become bundle-owned first.</li>
+              <li>NPC definitions remain in Go during placement work.</li>
+              <li>NPC placements become bundle-owned in Stage 2.</li>
+              <li>Combat catalogs become bundle-owned in Stage 3.</li>
+              <li>Quest and dialogue catalogs become bundle-owned in Stage 4.</li>
+              <li>Duplicate definitions across sources fail validation.</li>
+            </ul>
+          </article>
+        </div>
+
+        <h3 style="margin-top: 1.5rem;">Illustrative initial shape</h3>
+        <pre><code>{
+  "schemaVersion": 1,
+  "revision": "world-0007",
+  "createdAt": "2026-07-30T18:00:00Z",
+  "checksum": "...",
+  "maps": [
+    {
+      "zoneId": "rookguard_zone1",
+      "width": 27,
+      "height": 26,
+      "originX": 0,
+      "originY": 0,
+      "tiles": []
+    }
+  ]
+}</code></pre>
+
+        <p class="section-intro" style="margin-top: 1rem;">
+          A single JSON file is reasonable for the map-only beginning. The logical
+          bundle may later be packaged as a directory or archive without changing its
+          role as the canonical exported revision.
+        </p>
+
+        <h3 style="margin-top: 1.5rem;">Possible later export package</h3>
+        <pre><code>world-0007/
+  manifest.json
+  shared/
+    maps/
+    presentation/
+  server/
+    content.json
+  client/
+    content.json</code></pre>
+
+        <div class="callout">
+          One authoring bundle may eventually produce client-safe and server-authoritative
+          projections in one atomic export. This avoids exposing hidden loot probabilities,
+          AI configuration, or quest conditions through <code>client/public</code> while
+          keeping every output on the same revision.
+        </div>
+      </section>
+
+      <section id="roadmap">
+        <div class="eyebrow">Delivery sequence</div>
+        <h2>Five-stage roadmap</h2>
+        <p class="section-intro">
+          Each stage ends with a usable improvement. Later stages build on the bundle,
+          validation, and export pipeline proven by earlier work.
+        </p>
+
+        <div class="roadmap">
+          <article class="milestone">
+            <div class="milestone-number">1</div>
+            <div class="milestone-content">
+              <h3>Standalone Tool Foundation</h3>
+              <p>
+                Establish the offline editor, map-only bundle, validation boundary,
+                and manual client/server installation workflow.
+              </p>
+
+              <div class="scope">
+                <div class="scope-box">
+                  <h4>In scope</h4>
+                  <ul>
+                    <li>Open and import existing maps.</li>
+                    <li>Create and select maps.</li>
+                    <li>Paint, erase, and replace tiles.</li>
+                    <li>Edit walkability.</li>
+                    <li>Resize maps safely.</li>
+                    <li>Validate and export a deterministic revision.</li>
+                    <li>Load server maps from the installed bundle.</li>
+                    <li>Load client maps from the installed bundle.</li>
+                  </ul>
+                </div>
+                <div class="scope-box out">
+                  <h4>Not required yet</h4>
+                  <ul>
+                    <li>NPCs, monsters, items, quests, or dialogue.</li>
+                    <li>Supabase or remote publishing.</li>
+                    <li>Live reload.</li>
+                    <li>Automatic deployment.</li>
+                    <li>Complete authoring of zone transitions.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <p class="completion">
+                <strong>Stage complete when:</strong> an existing map can be opened,
+                edited, exported, manually installed, and used to initialize the maps
+                rendered by the client and enforced by the server.
+              </p>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-number">2</div>
+            <div class="milestone-content">
+              <h3>NPC Placement</h3>
+              <p>
+                Move runtime NPC placement out of Go while continuing to use the
+                existing hard-coded NPC definition catalog and behavior types.
+              </p>
+
+              <div class="scope">
+                <div class="scope-box">
+                  <h4>In scope</h4>
+                  <ul>
+                    <li>Browse existing NPC definitions.</li>
+                    <li>Place, select, move, and remove NPC instances.</li>
+                    <li>Validate bounds, walkability, and overlap.</li>
+                    <li>Export placements as bundle content.</li>
+                    <li>Initialize authoritative server NPCs from the bundle.</li>
+                    <li>Render replicated NPCs with client presentation data.</li>
+                  </ul>
+                </div>
+                <div class="scope-box out">
+                  <h4>Not required yet</h4>
+                  <ul>
+                    <li>Create new NPC definitions.</li>
+                    <li>Create new interaction behavior types.</li>
+                    <li>Create or edit quests.</li>
+                    <li>Make the client authoritative for NPC instances.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <h4 style="margin-top: 1rem;">Identity contract</h4>
+              <pre><code>{
+  "instanceId": "rookguard_crys_01",
+  "npcDefinitionId": "rookguard_crys",
+  "position": { "x": 30, "y": 31 }
+}</code></pre>
+
+              <p class="completion">
+                <strong>Stage complete when:</strong> NPC placements can be authored
+                visually and the server no longer relies on hard-coded NPC coordinates.
+              </p>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-number">3</div>
+            <div class="milestone-content">
+              <h3>Items, Monsters, Loot, and Lairs</h3>
+              <p>
+                Move the combat-content catalogs and monster population layout into
+                validated authored data.
+              </p>
+
+              <div class="dependency" aria-label="Stage three dependency order">
+                <span>Items</span><i>→</i>
+                <span>Monsters</span><i>→</i>
+                <span>Loot tables</span><i>→</i>
+                <span>Lairs and spawn points</span>
+              </div>
+
+              <div class="scope">
+                <div class="scope-box">
+                  <h4>In scope</h4>
+                  <ul>
+                    <li>Create and edit item definitions.</li>
+                    <li>Create and edit monster definitions and stats.</li>
+                    <li>Create and edit loot tables.</li>
+                    <li>Create lairs and populations.</li>
+                    <li>Edit spawn locations and individual spawn points.</li>
+                    <li>Validate all cross-references and geometry.</li>
+                    <li>Initialize authoritative server content from the bundle.</li>
+                    <li>Export public client presentation definitions.</li>
+                  </ul>
+                </div>
+                <div class="scope-box out">
+                  <h4>Still server-owned</h4>
+                  <ul>
+                    <li>Runtime monster identity, HP, movement, and combat.</li>
+                    <li>Random loot results.</li>
+                    <li>Respawn timers and current population state.</li>
+                    <li>Gameplay algorithms and new behavior implementations.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <p class="completion">
+                <strong>Stage complete when:</strong> item, monster, loot, and lair
+                content can be created in the editor and initialized from the exported
+                bundle rather than hard-coded Go definitions.
+              </p>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-number">4</div>
+            <div class="milestone-content">
+              <h3>Quests and Dialogues</h3>
+              <p>
+                Migrate all existing quest content into the bundle and provide a
+                connected visual model for understanding and editing it.
+              </p>
+
+              <div class="scope">
+                <div class="scope-box">
+                  <h4>In scope</h4>
+                  <ul>
+                    <li>Quest definitions and requirements.</li>
+                    <li>Rewards and referenced content.</li>
+                    <li>Dialogue pages, choices, actions, and navigation.</li>
+                    <li>Dialogue sets and state variants.</li>
+                    <li>NPC interaction bindings.</li>
+                    <li>Graph visualization and reference validation.</li>
+                    <li>Edit all migrated existing content.</li>
+                  </ul>
+                </div>
+                <div class="scope-box out">
+                  <h4>Boundary</h4>
+                  <ul>
+                    <li>This stage proves full representation of existing content.</li>
+                    <li>Complete new-content authoring workflows arrive in Stage 5.</li>
+                    <li>Stable quest IDs must preserve player progress compatibility.</li>
+                    <li>New requirement/action types still require game code.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <p class="completion">
+                <strong>Stage complete when:</strong> every existing quest and dialogue
+                can be visualized, validated, edited, exported, and loaded without
+                relying on its previous hard-coded content definition.
+              </p>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-number">5</div>
+            <div class="milestone-content">
+              <h3>NPC and Quest Creation</h3>
+              <p>
+                Turn the migrated content model into a complete authoring workflow for
+                new NPC definitions, quests, dialogue graphs, and merchant content.
+              </p>
+
+              <div class="scope">
+                <div class="scope-box">
+                  <h4>In scope</h4>
+                  <ul>
+                    <li>Create NPC definitions using supported NPC types.</li>
+                    <li>Create, clone, and remove quests and dialogue graphs.</li>
+                    <li>Use existing requirements, rewards, and dialogue actions.</li>
+                    <li>Bind new content to NPC definitions.</li>
+                    <li>Edit merchant buy and sell inventories.</li>
+                    <li>Place newly created NPC definitions on maps.</li>
+                    <li>Show dependency impact before rename or removal.</li>
+                  </ul>
+                </div>
+                <div class="scope-box out">
+                  <h4>Requires code first</h4>
+                  <ul>
+                    <li>New NPC interaction categories.</li>
+                    <li>New quest requirement semantics.</li>
+                    <li>New dialogue action semantics.</li>
+                    <li>New executable AI or gameplay behavior.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <p class="completion">
+                <strong>Stage complete when:</strong> a designer can author and place a
+                new supported NPC, create its quests and dialogues, configure merchant
+                content where applicable, and export a valid playable revision.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="ownership">
+        <div class="eyebrow">State model</div>
+        <h2>Keep authored, runtime, and persistent state separate</h2>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Examples</th>
+                <th>Owner</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Authored world layout</td>
+                <td>Maps, tiles, walkability, zones, NPC placements, lairs, spawn points</td>
+                <td>World Bundle</td>
+              </tr>
+              <tr>
+                <td>Authored content catalog</td>
+                <td>NPC, item, monster, loot, quest, dialogue, and merchant definitions</td>
+                <td>World Bundle after its migration stage</td>
+              </tr>
+              <tr>
+                <td>Runtime world state</td>
+                <td>Current monster HP and position, ground loot, respawn timers, online players</td>
+                <td>Authoritative server memory</td>
+              </tr>
+              <tr>
+                <td>Persistent player state</td>
+                <td>Inventory, equipment, skills, quest progress, last position</td>
+                <td>Existing Supabase persistence</td>
+              </tr>
+              <tr>
+                <td>Future persistent world state</td>
+                <td>Global boss state, captured areas, shared opened containers</td>
+                <td>Separate persistence design, not the authored bundle</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          A lair definition belongs in the bundle. The monsters currently alive in
+          that lair do not. The bundle initializes runtime state; it is not a snapshot
+          of a running world.
+        </div>
+      </section>
+
+      <section id="runtime">
+        <div class="eyebrow">Integration contract</div>
+        <h2>Server and client consume one revision for different purposes</h2>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Server responsibilities</h3>
+            <ul>
+              <li>Load the installed authoritative bundle projection.</li>
+              <li>Reject invalid or incompatible content before accepting players.</li>
+              <li>Construct maps and registries.</li>
+              <li>Initialize NPCs, lairs, monsters, and spatial indexes.</li>
+              <li>Own runtime mutation, combat, loot, and progression.</li>
+              <li>Replicate visible runtime entities through interest management.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Client responsibilities</h3>
+            <ul>
+              <li>Load the matching client-safe revision.</li>
+              <li>Render maps and public presentation definitions.</li>
+              <li>Render authoritative entity snapshots and updates.</li>
+              <li>Never decide monster, loot, NPC, or quest outcomes.</li>
+              <li>Eventually report its bundle revision during connection bootstrap.</li>
+            </ul>
+          </article>
+        </div>
+
+        <h3 style="margin-top: 1.5rem;">Target startup sequence</h3>
+        <pre><code>Load exact installed bundle revision
+        ↓
+Decode and check schema version
+        ↓
+Validate structure, references, and geometry
+        ↓
+Construct content registries and gameplay maps
+        ↓
+Initialize authored runtime entities
+        ↓
+Build spatial and interest indexes
+        ↓
+Start accepting players</code></pre>
+
+        <div class="callout warning">
+          The client should not independently spawn runtime NPCs or monsters from
+          placement data while the server also replicates them. That would create two
+          authorities and duplicate or stale entities. Placement data initializes the
+          server; the client converges through authoritative replication.
+        </div>
+      </section>
+
+      <section id="validation">
+        <div class="eyebrow">Safety gate</div>
+        <h2>Exported does not mean trusted</h2>
+        <p class="section-intro">
+          The editor should prevent invalid exports, but the server must independently
+          validate every installed revision. Editor validation improves authoring;
+          server validation protects the game.
+        </p>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Structural validation</h3>
+            <ul>
+              <li>Supported schema version.</li>
+              <li>Required fields and valid value types.</li>
+              <li>Unique and well-formed identifiers.</li>
+              <li>Positive map dimensions and valid coordinate ranges.</li>
+              <li>Deterministic manifest membership.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Semantic validation</h3>
+            <ul>
+              <li>Every reference resolves to the expected definition type.</li>
+              <li>Entity and spawn positions are finite, in bounds, and walkable.</li>
+              <li>Authored bodies do not overlap illegally.</li>
+              <li>Lair population counts agree with spawn slots.</li>
+              <li>Loot, rewards, and merchant entries reference valid items.</li>
+              <li>Quest and dialogue graphs have valid navigation and bindings.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="callout">
+          Persistent IDs require additional compatibility checks. Removing a zone,
+          item, skill, NPC, or quest may invalidate saved characters. Later stages must
+          define deprecation, aliases, migrations, or safe fallback behavior before
+          destructive changes are permitted.
+        </div>
+      </section>
+
+      <section id="planning">
+        <div class="eyebrow">Execution discipline</div>
+        <h2>Deepen one stage at a time</h2>
+        <p class="section-intro">
+          No single ExecPlan should attempt to implement this entire roadmap. Each
+          stage begins with a fresh review of the system as it exists at that time.
+        </p>
+
+        <ol>
+          <li>Reinspect the current implementation and changes from previous stages.</li>
+          <li>Define the exact milestone boundary and explicit non-goals.</li>
+          <li>Specify bundle schema additions and compatibility behavior.</li>
+          <li>Specify authored, server-runtime, client, and persistent ownership.</li>
+          <li>Define validation rules and failure behavior.</li>
+          <li>Decide whether one artifact or scoped client/server projections are needed.</li>
+          <li>Define acceptance criteria, migration steps, and test evidence.</li>
+          <li>Create the dedicated ExecPlan before implementation.</li>
+        </ol>
+
+        <div class="callout warning">
+          Stage 3 is likely to require multiple ExecPlans because item definitions,
+          monster definitions, loot tables, lairs, and client presentation have
+          distinct migration and validation risks. It may remain one roadmap stage
+          while being delivered through several controlled implementation plans.
+        </div>
+      </section>
+
+      <section id="deferred">
+        <div class="eyebrow">Intentionally unresolved</div>
+        <h2>Decisions to make when their stage approaches</h2>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Editor technology</h3>
+            <p>
+              The tool may be a local browser application, desktop application, or an
+              importer/compiler around an established editor such as Tiled. The bundle
+              contract should remain independent from that choice.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Physical bundle packaging</h3>
+            <p>
+              A single JSON file is sufficient initially. Directory, archive, chunked
+              map, or revision-addressed packaging can be selected when size and client
+              loading behavior justify it.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Supabase publishing</h3>
+            <p>
+              Remote drafts, collaboration, immutable published versions, editor
+              authentication, and active-revision selection remain future options.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Hot reload</h3>
+            <p>
+              Live replacement must reconcile players, blocked tiles, NPCs, monsters,
+              loot, interest sets, and client revisions. Startup loading comes first.
+            </p>
+          </article>
+          <article class="card">
+            <h3>World topology</h3>
+            <p>
+              Authored zone transitions, portals, default player spawns, offline/online
+              zone rules, and safe fallback positions need a focused design when the
+              editor begins creating entirely new reachable zones.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Persistent shared world</h3>
+            <p>
+              Any future persistence for global bosses, shared containers, or changing
+              settlements must be designed separately from immutable authored content.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout">
+          <strong>Immediate next subject when implementation is requested:</strong>
+          Stage 1 only — its map bundle schema, import/export behavior, editor
+          interactions, client/server installation paths, validation rules, and
+          measurable completion criteria.
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <div class="page">
+      Nahuin World Builder Roadmap · High-level decision record · July 30, 2026
+    </div>
+  </footer>
+</body>
+</html>
