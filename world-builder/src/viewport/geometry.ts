@@ -18,10 +18,21 @@ export type ViewTransform = Point & {
 };
 
 export function mapPixelSize(width: number, height: number): Size {
-  return {
+  const size = {
     width: width * TILE_SIZE,
     height: height * TILE_SIZE
   };
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    !Number.isSafeInteger(size.width) ||
+    !Number.isSafeInteger(size.height)
+  ) {
+    throw new Error("Map dimensions must convert to safe 64-pixel sizes.");
+  }
+  return size;
 }
 
 export function fitTransform(
@@ -33,14 +44,10 @@ export function fitTransform(
 
   const availableWidth = Math.max(1, viewportSize.width - FIT_PADDING * 2);
   const availableHeight = Math.max(1, viewportSize.height - FIT_PADDING * 2);
-  const scale = clamp(
-    Math.min(
-      1,
-      availableWidth / mapSize.width,
-      availableHeight / mapSize.height
-    ),
-    MIN_ZOOM,
-    MAX_ZOOM
+  const scale = Math.min(
+    1,
+    availableWidth / mapSize.width,
+    availableHeight / mapSize.height
   );
 
   return {
@@ -55,9 +62,10 @@ export function zoomAt(
   requestedScale: number,
   anchor: Point,
   mapSize: Size,
-  viewportSize: Size
+  viewportSize: Size,
+  minimumScale = MIN_ZOOM
 ): ViewTransform {
-  const scale = clamp(requestedScale, MIN_ZOOM, MAX_ZOOM);
+  const scale = clamp(requestedScale, minimumScale, MAX_ZOOM);
   const worldX = (anchor.x - transform.x) / transform.scale;
   const worldY = (anchor.y - transform.y) / transform.scale;
 
@@ -68,7 +76,8 @@ export function zoomAt(
       y: anchor.y - worldY * scale
     },
     mapSize,
-    viewportSize
+    viewportSize,
+    minimumScale
   );
 }
 
@@ -76,7 +85,8 @@ export function panBy(
   transform: ViewTransform,
   delta: Point,
   mapSize: Size,
-  viewportSize: Size
+  viewportSize: Size,
+  minimumScale = MIN_ZOOM
 ): ViewTransform {
   return clampTransform(
     {
@@ -85,19 +95,21 @@ export function panBy(
       y: transform.y + delta.y
     },
     mapSize,
-    viewportSize
+    viewportSize,
+    minimumScale
   );
 }
 
 export function clampTransform(
   transform: ViewTransform,
   mapSize: Size,
-  viewportSize: Size
+  viewportSize: Size,
+  minimumScale = MIN_ZOOM
 ): ViewTransform {
   requirePositiveSize(mapSize, "map");
   requirePositiveSize(viewportSize, "viewport");
 
-  const scale = clamp(transform.scale, MIN_ZOOM, MAX_ZOOM);
+  const scale = clamp(transform.scale, minimumScale, MAX_ZOOM);
   return {
     scale,
     x: clampAxis(transform.x, mapSize.width * scale, viewportSize.width),
@@ -109,6 +121,42 @@ export function tilePixelPosition(mapHeight: number, tile: Point): Point {
   return {
     x: tile.x * TILE_SIZE,
     y: (mapHeight - 1 - tile.y) * TILE_SIZE
+  };
+}
+
+export function minimumZoomForMap(mapSize: Size, viewportSize: Size) {
+  return Math.min(MIN_ZOOM, fitTransform(mapSize, viewportSize).scale);
+}
+
+export function screenPointToMapCell(
+  screen: Point,
+  transform: ViewTransform,
+  mapWidth: number,
+  mapHeight: number,
+  clampToBounds = false
+): Point | undefined {
+  const mapSize = mapPixelSize(mapWidth, mapHeight);
+  const worldX = (screen.x - transform.x) / transform.scale;
+  const worldY = (screen.y - transform.y) / transform.scale;
+  if (
+    !clampToBounds &&
+    (worldX < 0 ||
+      worldX >= mapSize.width ||
+      worldY < 0 ||
+      worldY >= mapSize.height)
+  ) {
+    return undefined;
+  }
+
+  const x = clamp(Math.floor(worldX / TILE_SIZE), 0, mapWidth - 1);
+  const rowFromTop = clamp(
+    Math.floor(worldY / TILE_SIZE),
+    0,
+    mapHeight - 1
+  );
+  return {
+    x,
+    y: mapHeight - 1 - rowFromTop
   };
 }
 

@@ -13,7 +13,7 @@ worldBuilder.start().catch((error: unknown) => {
   root.innerHTML = `
     <main class="fatal-error">
       <p class="eyebrow">World Builder failed to start</p>
-      <h1>The map browser could not be initialized.</h1>
+      <h1>The map editor could not be initialized.</h1>
       <p>${escapeHtml(message)}</p>
     </main>
   `;

@@ -7,7 +7,9 @@ import {
   clampTransform,
   fitTransform,
   mapPixelSize,
+  minimumZoomForMap,
   panBy,
+  screenPointToMapCell,
   tilePixelPosition,
   zoomAt,
   type Size
@@ -38,6 +40,25 @@ describe("viewport geometry", () => {
       fitTransform({ width: 100, height: 100 }, { width: 1000, height: 800 })
         .scale
     ).toBe(1);
+  });
+
+  it("fits an extremely expanded map below the normal 10% floor", () => {
+    const mapSize = mapPixelSize(10_000, 8_000);
+    const viewportSize = { width: 1200, height: 760 };
+    const fit = fitTransform(mapSize, viewportSize);
+
+    expect(fit.scale).toBeLessThan(MIN_ZOOM);
+    expect(minimumZoomForMap(mapSize, viewportSize)).toBe(fit.scale);
+    expect(
+      zoomAt(
+        fit,
+        fit.scale / 2,
+        { x: 600, y: 380 },
+        mapSize,
+        viewportSize,
+        minimumZoomForMap(mapSize, viewportSize)
+      ).scale
+    ).toBe(fit.scale);
   });
 
   it("keeps the anchored world point stable while zooming", () => {
@@ -114,6 +135,36 @@ describe("viewport geometry", () => {
       x: 4 * TILE_SIZE,
       y: 0
     });
+  });
+
+  it("converts screen points through pan, zoom, and vertical inversion", () => {
+    const transform = { x: 100, y: 50, scale: 2 };
+
+    expect(
+      screenPointToMapCell(
+        {
+          x: 100 + (2 * TILE_SIZE + 1) * 2,
+          y: 50 + (1 * TILE_SIZE + 1) * 2
+        },
+        transform,
+        4,
+        3
+      )
+    ).toEqual({ x: 2, y: 1 });
+  });
+
+  it("rejects outside cells strictly and clamps an area drag to bounds", () => {
+    const transform = { x: 0, y: 0, scale: 1 };
+
+    expect(
+      screenPointToMapCell({ x: -1, y: 10 }, transform, 4, 3)
+    ).toBeUndefined();
+    expect(
+      screenPointToMapCell({ x: -1, y: -1 }, transform, 4, 3, true)
+    ).toEqual({ x: 0, y: 2 });
+    expect(
+      screenPointToMapCell({ x: 9999, y: 9999 }, transform, 4, 3, true)
+    ).toEqual({ x: 3, y: 0 });
   });
 });
 
