@@ -1295,7 +1295,7 @@ func (s *Server) handleCastSpell(ctx context.Context, client *Client, payloadByt
 		return
 	}
 
-	outcome, casted := combat.ProcessPreparedSpellCast(s.State, s.Content.Items(), playerID)
+	outcome, casted := combat.ProcessPreparedSpellCast(s.State, s.Content, playerID)
 	if !casted {
 		log.Printf("spell_cast ignored. player=%s", playerID)
 		return

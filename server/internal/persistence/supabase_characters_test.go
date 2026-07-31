@@ -330,7 +330,7 @@ func TestSaveRuntimePlayerPostsDurableRuntimeState(t *testing.T) {
 }
 
 func TestDualWieldingAcquisitionSurvivesTwoSaveAndReloadCheckpoints(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +781,7 @@ func newStatefulRuntimePersistenceServer(t *testing.T) *httptest.Server {
 
 func persistenceTestItems(t *testing.T) *content.ItemRegistry {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

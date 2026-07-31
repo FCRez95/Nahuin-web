@@ -7,9 +7,9 @@ import (
 
 func TestUpdateMonsterMovementReturnsDetachedGroupsPerChangedZone(t *testing.T) {
 	state := NewState()
-	zoneAMonsterOne := CreateMonsterInZone("zone_a", "a-1", "slime", Position{X: 1, Y: 1})
-	zoneAMonsterTwo := CreateMonsterInZone("zone_a", "a-2", "slime", Position{X: 4, Y: 1})
-	zoneBMonster := CreateMonsterInZone("zone_b", "b-1", "slime", Position{X: 1, Y: 1})
+	zoneAMonsterOne := CreateMonsterInZone("zone_a", "a-1", testMonster(t, "slime"), Position{X: 1, Y: 1})
+	zoneAMonsterTwo := CreateMonsterInZone("zone_a", "a-2", testMonster(t, "slime"), Position{X: 4, Y: 1})
+	zoneBMonster := CreateMonsterInZone("zone_b", "b-1", testMonster(t, "slime"), Position{X: 1, Y: 1})
 	state.Monsters[zoneAMonsterOne.MonsterID] = zoneAMonsterOne
 	state.Monsters[zoneAMonsterTwo.MonsterID] = zoneAMonsterTwo
 	state.Monsters[zoneBMonster.MonsterID] = zoneBMonster
@@ -57,6 +57,7 @@ func TestMonsterLairTransitionsRemainSeparateAndSameIDRespawnIsNewer(t *testing.
 	now := time.Date(2026, 7, 29, 8, 0, 0, 0, time.UTC)
 	if err := state.InitializeMonsterLairs(
 		[]MonsterLairDefinition{testMonsterLairDefinition()},
+		testMonsterRegistry(t),
 		now,
 	); err != nil {
 		t.Fatal(err)
@@ -105,6 +106,7 @@ func TestRespawnCanMoveInASeparateLaterGroupDuringTheSameOuterTick(t *testing.T)
 	now := time.Date(2026, 7, 29, 8, 0, 0, 0, time.UTC)
 	if err := state.InitializeMonsterLairs(
 		[]MonsterLairDefinition{testMonsterLairDefinition()},
+		testMonsterRegistry(t),
 		now,
 	); err != nil {
 		t.Fatal(err)

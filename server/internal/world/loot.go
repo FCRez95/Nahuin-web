@@ -2,7 +2,7 @@ package world
 
 import (
 	"fmt"
-	"math/rand"
+
 	"nahuin/server/internal/content"
 )
 
@@ -30,12 +30,7 @@ type LootPickupResult struct {
 	Removal            EntityTombstone
 }
 
-type LootTableEntry = content.LootTableEntry
 type LootRollResult = content.LootRollResult
-
-func RollLoot(monsterType string, rng *rand.Rand) []LootRollResult {
-	return content.RollLoot(monsterType, rng)
-}
 
 func NewLootContainer(
 	containerID string,

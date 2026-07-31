@@ -35,9 +35,10 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Client:** TypeScript, Vite, Pixi.js, Supabase JS, browser WebSocket API, PWA assets.
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
-- **Content:** One deterministic complete World Bundle as the private runtime
-  source; maps initialize from it today while Go content registries remain
-  transitional.
+- **Content:** One deterministic complete World Bundle is the private runtime
+  source for maps and the full immutable gameplay registry. NPC positions and
+  monster-lair topology remain transitional until their later migration
+  stages.
 - **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool with repository-backed map editing and deterministic map-bundle export.
 
 ## Architecture Summary

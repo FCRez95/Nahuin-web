@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nahuin/server/internal/content"
 	"nahuin/server/internal/world"
 )
 
@@ -27,7 +28,7 @@ const (
 var (
 	checksumPattern   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	revisionPattern   = regexp.MustCompile(`^world-[0-9a-f]{12}$`)
-	identifierPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	identifierPattern = regexp.MustCompile(`^[a-z0-9]+(?:_[a-z0-9]+)*$`)
 	expectedZoneIDs   = [...]string{
 		world.ZoneRookGuard1,
 		world.ZoneRookGuard2,
@@ -58,6 +59,7 @@ type LoadedBundle struct {
 	projectionJSON     []byte
 	projectionChecksum string
 	gameplayMaps       map[string]*world.GameplayMap
+	contentRegistry    *content.Registry
 }
 
 func ConfiguredPath() string {
@@ -166,6 +168,11 @@ func Parse(artifactJSON []byte) (*LoadedBundle, error) {
 		)
 	}
 
+	contentRegistry, err := buildContentRegistry(bundle.Registry)
+	if err != nil {
+		return nil, err
+	}
+
 	projectionJSON, projectionChecksum, err := buildClientProjection(
 		bundle.Revision,
 		bundle.Maps,
@@ -183,6 +190,7 @@ func Parse(artifactJSON []byte) (*LoadedBundle, error) {
 		projectionJSON:     projectionJSON,
 		projectionChecksum: projectionChecksum,
 		gameplayMaps:       gameplayMaps,
+		contentRegistry:    contentRegistry,
 	}, nil
 }
 
@@ -483,6 +491,13 @@ func (bundle *LoadedBundle) MapCount() int {
 		return 0
 	}
 	return len(bundle.gameplayMaps)
+}
+
+func (bundle *LoadedBundle) ContentRegistry() *content.Registry {
+	if bundle == nil {
+		return nil
+	}
+	return bundle.contentRegistry
 }
 
 func rejectTrailingJSON(decoder *json.Decoder) error {

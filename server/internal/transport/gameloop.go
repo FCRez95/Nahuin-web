@@ -29,7 +29,7 @@ func (s *Server) StartGameLoop(ctx context.Context) {
 			lastTick = now
 			s.routePublicationMu.RLock()
 
-			effectResult := combat.ProcessMonsterStatusEffects(s.State, s.Content.Items())
+			effectResult := combat.ProcessMonsterStatusEffects(s.State, s.Content)
 			for _, group := range effectResult.Groups {
 				for _, publication := range group.Players {
 					s.publishPlayerRealtimeAlreadyHeld(

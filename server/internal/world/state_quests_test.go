@@ -12,7 +12,7 @@ import (
 )
 
 func TestQuestOneMutatesOnlyRuntimeStateAndCompletesIdempotently(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestQuestAcceptanceInventoryFailureDoesNotGrantOrAppendProgress(t *testing.
 }
 
 func TestDualWieldingAcceptanceRequiresAndAtomicallyConsumesCoinByItemID(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestDualWieldingAcceptanceRequiresAndAtomicallyConsumesCoinByItemID(t *test
 }
 
 func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,9 @@ func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) 
 		t.Fatalf("completion replay duplicated item reward: %+v err=%v", replay, err)
 	}
 
-	incompleteRegistry, err := content.NewRegistry(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	incompleteRegistry, err := content.NewRegistry(
+		content.RegistryDefinitions{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +358,7 @@ func TestQuestCompletionItemRewardsMergeAsDeltasAndFailAtomically(t *testing.T) 
 }
 
 func TestDualWieldingAcquisitionFlowCompletesEndToEndWithoutReplayEffects(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +480,7 @@ func TestDualWieldingAcquisitionFlowCompletesEndToEndWithoutReplayEffects(t *tes
 }
 
 func TestPrivateOnlyQuestCompletionDoesNotRequireEntityRevisionCapacity(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,11 +558,16 @@ func worldQuestTestRegistry(t *testing.T) *content.Registry {
 		ID: "test_info", Title: "Test", Introduction: "Test.",
 		Topics: []content.InformationDialogueTopicDefinition{{TopicID: "test", Label: "Test", Text: "Test."}},
 	}
-	defaultRegistry, err := content.NewDefaultRegistry()
+	defaultRegistry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := content.NewRegistry(defaultRegistry.Items().All(), quests, npcs, nil, nil, nil, []content.InformationDialogueDefinition{information}, nil, nil)
+	registry, err := content.NewRegistry(content.RegistryDefinitions{
+		Items:                defaultRegistry.Items().All(),
+		Quests:               quests,
+		NPCs:                 npcs,
+		InformationDialogues: []content.InformationDialogueDefinition{information},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

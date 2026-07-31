@@ -9,7 +9,7 @@ import (
 )
 
 func TestLootMaterializationUsesSuppliedRegistryAndRejectsUnknownItems(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestLootMaterializationUsesSuppliedRegistryAndRejectsUnknownItems(t *testin
 }
 
 func TestLootPickupPreservesUnifiedStackAndInstanceSemantics(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestLootPickupPreservesUnifiedStackAndInstanceSemantics(t *testing.T) {
 }
 
 func TestLootPickupRollsBackInventoryAndContainerWhenAnyStackWouldOverflow(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

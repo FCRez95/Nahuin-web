@@ -248,247 +248,6 @@ func TestItemRegistryValidatesExactEquipmentRules(t *testing.T) {
 	}
 }
 
-func TestDefaultItemCatalogIsCanonicalAndRegistryBacked(t *testing.T) {
-	registry, err := NewDefaultRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	wantIDs := []string{
-		"battle_axe",
-		"cloth_boots",
-		"cloth_hood",
-		"cloth_pants",
-		"cloth_tunic",
-		"dual_coin",
-		"redvein_root",
-		"training_axe",
-		"training_club",
-		"training_spear",
-		"training_sword",
-		"weak_health_potion",
-		"wooden_shield",
-	}
-	if got := itemIDs(registry.Items().All()); !reflect.DeepEqual(got, wantIDs) {
-		t.Fatalf("default item IDs = %v, want %v", got, wantIDs)
-	}
-
-	want := map[string]struct {
-		name        string
-		description string
-		equipment   EquipmentDefinition
-	}{
-		"cloth_hood": {
-			name:        "Cloth Hood",
-			description: "A simple cloth hood that offers modest protection to a new adventurer.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeHelmet, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotHead}, DefenseBonus: 1,
-			},
-		},
-		"cloth_tunic": {
-			name:        "Cloth Tunic",
-			description: "A plain cloth tunic that cushions the wearer against light blows.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeChest, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotChest}, DefenseBonus: 2,
-			},
-		},
-		"cloth_pants": {
-			name:        "Cloth Pants",
-			description: "Sturdy cloth pants made for the first steps of an adventurer.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeLegs, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotLegs}, DefenseBonus: 1,
-			},
-		},
-		"cloth_boots": {
-			name:        "Cloth Boots",
-			description: "Simple cloth boots that protect the feet without hindering movement.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeBoots, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotFeet}, DefenseBonus: 1,
-			},
-		},
-		"training_sword": {
-			name:        "Training Sword",
-			description: "A balanced practice sword made for learning the fundamentals of sword fighting.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{
-					EquipmentSlotMainHand,
-					EquipmentSlotOffHand,
-				},
-				AttackPowerBonus: 5,
-				AttackInterval:   2.5, AttackRange: 1, WeaponSkillType: WeaponSkillSwordFighting,
-			},
-		},
-		"training_axe": {
-			name:        "Training Axe",
-			description: "A blunt-edged practice axe made for learning the fundamentals of axe fighting.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotMainHand}, AttackPowerBonus: 6,
-				AttackInterval: 2.7, AttackRange: 1, WeaponSkillType: WeaponSkillAxeFighting,
-			},
-		},
-		"battle_axe": {
-			name:        "Battle Axe",
-			description: "A heavy battle axe built to deliver powerful chopping blows.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotMainHand}, AttackPowerBonus: 10,
-				AttackInterval: 2.6, AttackRange: 1, WeaponSkillType: WeaponSkillAxeFighting,
-			},
-		},
-		"training_club": {
-			name:        "Training Club",
-			description: "A weighted practice club made for learning the fundamentals of club fighting.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotMainHand}, AttackPowerBonus: 7,
-				AttackInterval: 3, AttackRange: 1, WeaponSkillType: WeaponSkillClubFighting,
-			},
-		},
-		"training_spear": {
-			name:        "Training Spear",
-			description: "A long practice spear made for learning to strike from a distance.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeWeapon, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotMainHand}, AttackPowerBonus: 8,
-				AttackInterval: 3.5, AttackRange: 3, WeaponSkillType: WeaponSkillDistanceFighting,
-			},
-		},
-		"wooden_shield": {
-			name:        "Wooden Shield",
-			description: "A basic wooden shield that helps its bearer turn aside incoming attacks.",
-			equipment: EquipmentDefinition{
-				EquipmentType: EquipmentTypeShield, RequiredLevel: 1,
-				AllowedSlots: []EquipmentSlot{EquipmentSlotOffHand}, DefenseBonus: 3,
-				SkillBonuses: SkillBonuses{Shield: 1},
-			},
-		},
-	}
-
-	if weapon, ok := registry.Items().GetOffHandWeapon(PlayerEquipment{OffHand: "training_sword"}); !ok ||
-		weapon.ItemID != "training_sword" {
-		t.Fatalf("Training Sword did not resolve as off-hand weapon: %+v ok=%v", weapon, ok)
-	}
-	for name, equipment := range map[string]PlayerEquipment{
-		"empty":   {},
-		"shield":  {OffHand: "wooden_shield"},
-		"unknown": {OffHand: "missing"},
-	} {
-		if weapon, ok := registry.Items().GetOffHandWeapon(equipment); ok {
-			t.Fatalf("%s resolved as off-hand weapon: %+v", name, weapon)
-		}
-	}
-	for _, item := range registry.Items().All() {
-		expected, isEquipment := want[item.ItemID]
-		if isEquipment {
-			if item.ItemKind != ItemKindEquipment || item.Equipment == nil || item.Consumable != nil ||
-				item.Name != expected.name || item.Description != expected.description ||
-				!reflect.DeepEqual(*item.Equipment, expected.equipment) {
-				t.Fatalf("unexpected production equipment %q: %+v", item.ItemID, item)
-			}
-			continue
-		}
-		switch item.ItemID {
-		case "weak_health_potion":
-			if item.Name != "Weak Health Potion" ||
-				item.Description != "A small vial of crimson tonic that restores a modest amount of life." ||
-				item.ItemKind != ItemKindConsumable ||
-				item.Equipment != nil ||
-				item.Consumable == nil ||
-				item.Consumable.HealthRestoreAmount != 25 {
-				t.Fatalf("unexpected production consumable: %+v", item)
-			}
-		case "redvein_root":
-			if item.Name != "Redvein Root" ||
-				item.Description != "A tough root threaded with crimson veins and valued for alchemical study." ||
-				item.ItemKind != ItemKindIngredient ||
-				item.Equipment != nil ||
-				item.Consumable != nil {
-				t.Fatalf("unexpected production ingredient: %+v", item)
-			}
-		case ItemIDDualCoin:
-			if item.Name != "Dual Coin" ||
-				item.Description != "Mysterious coin" ||
-				item.ItemKind != ItemKindIngredient ||
-				item.Equipment != nil ||
-				item.Consumable != nil {
-				t.Fatalf("unexpected Dual Coin definition: %+v", item)
-			}
-		default:
-			t.Fatalf("unexpected production item %q: %+v", item.ItemID, item)
-		}
-	}
-
-	for _, itemID := range []string{
-		registry.Items().GetEquippedItemDefinitions(NewStarterEquipment())[0].ItemID,
-		NewStarterEquipment().Head,
-		NewStarterEquipment().Chest,
-		NewStarterEquipment().Legs,
-		NewStarterEquipment().Feet,
-		NewStarterEquipment().MainHand,
-		NewStarterEquipment().OffHand,
-	} {
-		item, ok := registry.Items().Get(itemID)
-		if !ok || item.ItemKind != ItemKindEquipment || item.Equipment == nil {
-			t.Fatalf("starter item %q did not resolve to equipment", itemID)
-		}
-	}
-	for _, quest := range registry.Quests().All() {
-		for _, itemID := range quest.AcceptanceItemIDs {
-			item, ok := registry.Items().Get(itemID)
-			if !ok || item.ItemKind != ItemKindEquipment {
-				t.Fatalf("quest %q item %q did not resolve to equipment", quest.QuestID, itemID)
-			}
-		}
-	}
-	merchant, _ := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
-	for _, entry := range merchant.Items {
-		item, ok := registry.Items().Get(entry.ItemID)
-		if !ok {
-			t.Fatalf("merchant item %q did not resolve", entry.ItemID)
-		}
-		if entry.ItemID == "weak_health_potion" {
-			if item.ItemKind != ItemKindConsumable {
-				t.Fatalf("merchant potion resolved to %q", item.ItemKind)
-			}
-		} else if item.ItemKind != ItemKindEquipment {
-			t.Fatalf("merchant item %q did not resolve to equipment", entry.ItemID)
-		}
-	}
-	for monsterType, table := range MonsterLootTables {
-		for _, entry := range table {
-			item, ok := registry.Items().Get(entry.ItemID)
-			if !ok {
-				t.Fatalf("monster %q item %q did not resolve", monsterType, entry.ItemID)
-			}
-			if entry.ItemID == "redvein_root" {
-				if monsterType != "wolf" || item.ItemKind != ItemKindIngredient {
-					t.Fatalf("root loot resolved incorrectly: monster=%q item=%+v", monsterType, item)
-				}
-			} else if item.ItemKind != ItemKindEquipment {
-				t.Fatalf("monster %q item %q did not resolve to equipment", monsterType, entry.ItemID)
-			}
-		}
-	}
-	if len(MonsterLootTables["slime"]) != 2 {
-		t.Fatalf("slime loot changed: %+v", MonsterLootTables["slime"])
-	}
-	wolfLoot := MonsterLootTables["wolf"]
-	if len(wolfLoot) != 3 {
-		t.Fatalf("wolf loot count = %d, want 3", len(wolfLoot))
-	}
-	rootLoot := wolfLoot[2]
-	if rootLoot.ItemID != "redvein_root" || rootLoot.DropChance != 0.25 ||
-		rootLoot.MinQuantity != 1 || rootLoot.MaxQuantity != 1 {
-		t.Fatalf("unexpected root loot entry: %+v", rootLoot)
-	}
-}
-
 func TestAggregateRegistryOwnsItemCrossReferences(t *testing.T) {
 	standaloneQuest := validQuest("quest", "giver")
 	standaloneQuest.AcceptanceItemIDs = []string{"missing"}
@@ -501,53 +260,55 @@ func TestAggregateRegistryOwnsItemCrossReferences(t *testing.T) {
 		t.Fatalf("standalone merchant registry consulted item content: %v", err)
 	}
 
-	definitions := defaultContentDefinitions()
-	for index := range definitions.quests {
-		if len(definitions.quests[index].AcceptanceItemIDs) > 0 {
-			definitions.quests[index].AcceptanceItemIDs[0] = "missing"
-			break
-		}
-	}
-	if _, err := registryFromDefinitions(definitions); err == nil ||
+	definitions := syntheticRegistryDefinitions()
+	definitions.Quests[0].AcceptanceItemIDs = []string{"missing"}
+	if _, err := NewRegistry(definitions); err == nil ||
 		!strings.Contains(err.Error(), "references missing acceptance item") {
 		t.Fatalf("missing quest item error = %v", err)
 	}
 
-	definitions = defaultContentDefinitions()
-	definitions.merchants[0].Items[0].ItemID = "missing"
-	if _, err := registryFromDefinitions(definitions); err == nil ||
+	definitions = syntheticRegistryDefinitions()
+	definitions.Merchants[0].Items[0].ItemID = "missing"
+	if _, err := NewRegistry(definitions); err == nil ||
 		!strings.Contains(err.Error(), "merchant") || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing merchant item error = %v", err)
 	}
 }
 
 func TestMonsterLootTableValidation(t *testing.T) {
-	items, err := NewItemRegistry(itemContent().items)
+	item := validEquipmentItem(
+		"cloth_hood",
+		EquipmentTypeHelmet,
+		EquipmentSlotHead,
+	)
+	items, err := NewItemRegistry([]ItemDefinition{item})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateMonsterLootTables(MonsterLootTables, items); err != nil {
-		t.Fatalf("default loot failed validation: %v", err)
+	monsters, err := NewMonsterRegistry([]MonsterDefinition{{
+		MonsterID: "slime",
+		Stats:     validMonsterStats(),
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	tests := map[string]map[string][]LootTableEntry{
-		"unknown monster": {"dragon": {{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 1, MaxQuantity: 1}}},
-		"unknown item":    {"slime": {{ItemID: "missing", DropChance: 1, MinQuantity: 1, MaxQuantity: 1}}},
-		"duplicate item": {"slime": {
+	tests := map[string][]MonsterLootTableDefinition{
+		"unknown monster": {{MonsterID: "dragon", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 1, MaxQuantity: 1}}}},
+		"unknown item":    {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "missing", DropChance: 1, MinQuantity: 1, MaxQuantity: 1}}}},
+		"duplicate item": {{MonsterID: "slime", Entries: []LootTableEntry{
 			{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 1, MaxQuantity: 1},
 			{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 1, MaxQuantity: 1},
-		}},
-		"zero chance":  {"slime": {{ItemID: "cloth_hood", DropChance: 0, MinQuantity: 1, MaxQuantity: 1}}},
-		"large chance": {"slime": {{ItemID: "cloth_hood", DropChance: 1.1, MinQuantity: 1, MaxQuantity: 1}}},
-		"NaN chance":   {"slime": {{ItemID: "cloth_hood", DropChance: math.NaN(), MinQuantity: 1, MaxQuantity: 1}}},
-		"zero minimum": {"slime": {{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 0, MaxQuantity: 1}}},
-		"maximum below minimum": {
-			"slime": {{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 2, MaxQuantity: 1}},
-		},
+		}}},
+		"zero chance":           {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: 0, MinQuantity: 1, MaxQuantity: 1}}}},
+		"large chance":          {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: 1.1, MinQuantity: 1, MaxQuantity: 1}}}},
+		"NaN chance":            {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: math.NaN(), MinQuantity: 1, MaxQuantity: 1}}}},
+		"zero minimum":          {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 0, MaxQuantity: 1}}}},
+		"maximum below minimum": {{MonsterID: "slime", Entries: []LootTableEntry{{ItemID: "cloth_hood", DropChance: 1, MinQuantity: 2, MaxQuantity: 1}}}},
 	}
 	for name, tables := range tests {
 		t.Run(name, func(t *testing.T) {
-			if err := validateMonsterLootTables(tables, items); err == nil {
+			if _, err := NewMonsterLootRegistry(tables, monsters, items); err == nil {
 				t.Fatal("expected validation to fail")
 			}
 		})
@@ -560,11 +321,15 @@ func TestIndependentRegistriesDoNotShareSameIDDefinitions(t *testing.T) {
 	secondDefinition := copyItemDefinition(firstDefinition)
 	secondDefinition.Name = "Second"
 
-	first, err := NewRegistry([]ItemDefinition{firstDefinition}, nil, nil, nil, nil, nil, nil, nil, nil)
+	first, err := NewRegistry(RegistryDefinitions{
+		Items: []ItemDefinition{firstDefinition},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := NewRegistry([]ItemDefinition{secondDefinition}, nil, nil, nil, nil, nil, nil, nil, nil)
+	second, err := NewRegistry(RegistryDefinitions{
+		Items: []ItemDefinition{secondDefinition},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,6 +338,41 @@ func TestIndependentRegistriesDoNotShareSameIDDefinitions(t *testing.T) {
 	secondItem, _ := second.Items().Get("shared")
 	if firstItem.Name != "First" || secondItem.Name != "Second" {
 		t.Fatalf("independent registries crossed definitions: first=%+v second=%+v", firstItem, secondItem)
+	}
+}
+
+func TestValidateStarterEquipmentRequiresEveryAssignedSlot(t *testing.T) {
+	definitions := syntheticRegistryDefinitions().Items
+	items, err := NewItemRegistry(definitions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStarterEquipment(items); err != nil {
+		t.Fatalf("synthetic starter equipment is incompatible: %v", err)
+	}
+
+	for index := range definitions {
+		if definitions[index].ItemID == "training_axe" {
+			definitions[index].Equipment.AllowedSlots =
+				[]EquipmentSlot{EquipmentSlotOffHand}
+		}
+	}
+	items, err = NewItemRegistry(definitions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStarterEquipment(items); err == nil ||
+		!strings.Contains(err.Error(), "main_hand") {
+		t.Fatalf("wrong starter slot error = %v", err)
+	}
+
+	missing, err := NewItemRegistry([]ItemDefinition{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStarterEquipment(missing); err == nil ||
+		!strings.Contains(err.Error(), "missing item") {
+		t.Fatalf("missing starter item error = %v", err)
 	}
 }
 
@@ -597,27 +397,21 @@ func validEquipmentItem(itemID string, equipmentType EquipmentType, slot Equipme
 	}
 }
 
-func defaultContentDefinitions() contentDefinitions {
-	return mergeContentDefinitions(
-		itemContent(),
-		gatewayCrystalContent(),
-		informationContent(),
-		instructorContent(),
-		actionContent(),
-		merchantContent(),
-	)
+func itemIDs(definitions []ItemDefinition) []string {
+	ids := make([]string, len(definitions))
+	for index, definition := range definitions {
+		ids[index] = definition.ItemID
+	}
+	return ids
 }
 
-func registryFromDefinitions(definitions contentDefinitions) (*Registry, error) {
-	return NewRegistry(
-		definitions.items,
-		definitions.quests,
-		definitions.npcs,
-		definitions.dialogues,
-		definitions.dialogueSets,
-		definitions.dialogueGroups,
-		definitions.informationDialogues,
-		definitions.actionDialogues,
-		definitions.merchants,
-	)
+func validMonsterStats() MonsterStats {
+	return MonsterStats{
+		MaxHP:          10,
+		AttackInterval: 1,
+		AttackRange:    1,
+		MovementSpeed:  1,
+		AggroRange:     1,
+		ChaseRange:     1,
+	}
 }

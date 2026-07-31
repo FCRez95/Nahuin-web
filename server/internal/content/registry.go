@@ -7,6 +7,8 @@ import (
 
 type Registry struct {
 	items                *ItemRegistry
+	monsters             *MonsterRegistry
+	monsterLoot          *MonsterLootRegistry
 	quests               *QuestRegistry
 	npcs                 *NPCRegistry
 	dialogues            *DialogueRegistry
@@ -15,76 +17,73 @@ type Registry struct {
 	merchants            *MerchantRegistry
 }
 
-type contentDefinitions struct {
-	items                []ItemDefinition
-	quests               []QuestDefinition
-	npcs                 []NPCDefinition
-	dialogues            []DialogueDefinition
-	dialogueSets         []DialogueSetDefinition
-	dialogueGroups       []QuestDialogueGroupDefinition
-	informationDialogues []InformationDialogueDefinition
-	actionDialogues      []ActionDialogueDefinition
-	merchants            []MerchantDefinition
+type RegistryDefinitions struct {
+	Items                []ItemDefinition
+	Monsters             []MonsterDefinition
+	MonsterLootTables    []MonsterLootTableDefinition
+	Quests               []QuestDefinition
+	NPCs                 []NPCDefinition
+	Dialogues            []DialogueDefinition
+	DialogueSets         []DialogueSetDefinition
+	DialogueGroups       []QuestDialogueGroupDefinition
+	InformationDialogues []InformationDialogueDefinition
+	ActionDialogues      []ActionDialogueDefinition
+	Merchants            []MerchantDefinition
 }
 
-func mergeContentDefinitions(sources ...contentDefinitions) contentDefinitions {
-	var merged contentDefinitions
-	for _, source := range sources {
-		merged.items = append(merged.items, source.items...)
-		merged.quests = append(merged.quests, source.quests...)
-		merged.npcs = append(merged.npcs, source.npcs...)
-		merged.dialogues = append(merged.dialogues, source.dialogues...)
-		merged.dialogueSets = append(merged.dialogueSets, source.dialogueSets...)
-		merged.dialogueGroups = append(merged.dialogueGroups, source.dialogueGroups...)
-		merged.informationDialogues = append(merged.informationDialogues, source.informationDialogues...)
-		merged.actionDialogues = append(merged.actionDialogues, source.actionDialogues...)
-		merged.merchants = append(merged.merchants, source.merchants...)
-	}
-	return merged
-}
-
-func NewRegistry(
-	itemDefinitions []ItemDefinition,
-	questDefinitions []QuestDefinition,
-	npcDefinitions []NPCDefinition,
-	dialogueDefinitions []DialogueDefinition,
-	dialogueSetDefinitions []DialogueSetDefinition,
-	dialogueGroupDefinitions []QuestDialogueGroupDefinition,
-	informationDialogueDefinitions []InformationDialogueDefinition,
-	actionDialogueDefinitions []ActionDialogueDefinition,
-	merchantDefinitions []MerchantDefinition,
-) (*Registry, error) {
-	items, err := NewItemRegistry(itemDefinitions)
+func NewRegistry(definitions RegistryDefinitions) (*Registry, error) {
+	items, err := NewItemRegistry(definitions.Items)
 	if err != nil {
 		return nil, fmt.Errorf("item registry: %w", err)
 	}
-	quests, err := NewQuestRegistry(questDefinitions)
+	monsters, err := NewMonsterRegistry(definitions.Monsters)
+	if err != nil {
+		return nil, fmt.Errorf("monster registry: %w", err)
+	}
+	monsterLoot, err := NewMonsterLootRegistry(
+		definitions.MonsterLootTables,
+		monsters,
+		items,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("monster loot registry: %w", err)
+	}
+	quests, err := NewQuestRegistry(definitions.Quests)
 	if err != nil {
 		return nil, fmt.Errorf("quest registry: %w", err)
 	}
-	npcs, err := NewNPCRegistry(npcDefinitions)
+	npcs, err := NewNPCRegistry(definitions.NPCs)
 	if err != nil {
 		return nil, fmt.Errorf("NPC registry: %w", err)
 	}
-	dialogues, err := NewDialogueRegistry(dialogueDefinitions, dialogueSetDefinitions, dialogueGroupDefinitions)
+	dialogues, err := NewDialogueRegistry(
+		definitions.Dialogues,
+		definitions.DialogueSets,
+		definitions.DialogueGroups,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("dialogue registry: %w", err)
 	}
-	informationDialogues, err := NewInformationDialogueRegistry(informationDialogueDefinitions)
+	informationDialogues, err := NewInformationDialogueRegistry(
+		definitions.InformationDialogues,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("information dialogue registry: %w", err)
 	}
-	actionDialogues, err := NewActionDialogueRegistry(actionDialogueDefinitions)
+	actionDialogues, err := NewActionDialogueRegistry(
+		definitions.ActionDialogues,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("action dialogue registry: %w", err)
 	}
-	merchants, err := NewMerchantRegistry(merchantDefinitions)
+	merchants, err := NewMerchantRegistry(definitions.Merchants)
 	if err != nil {
 		return nil, fmt.Errorf("merchant registry: %w", err)
 	}
 
 	registry := &Registry{
-		items: items, quests: quests, npcs: npcs, dialogues: dialogues,
+		items: items, monsters: monsters, monsterLoot: monsterLoot,
+		quests: quests, npcs: npcs, dialogues: dialogues,
 		informationDialogues: informationDialogues, actionDialogues: actionDialogues,
 		merchants: merchants,
 	}
@@ -94,41 +93,25 @@ func NewRegistry(
 	return registry, nil
 }
 
-func NewDefaultRegistry() (*Registry, error) {
-	definitions := mergeContentDefinitions(
-		itemContent(),
-		gatewayCrystalContent(),
-		informationContent(),
-		instructorContent(),
-		dualWieldingAcquisitionContent(),
-		actionContent(),
-		merchantContent(),
-	)
-	registry, err := NewRegistry(
-		definitions.items,
-		definitions.quests,
-		definitions.npcs,
-		definitions.dialogues,
-		definitions.dialogueSets,
-		definitions.dialogueGroups,
-		definitions.informationDialogues,
-		definitions.actionDialogues,
-		definitions.merchants,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateMonsterLootTables(MonsterLootTables, registry.Items()); err != nil {
-		return nil, fmt.Errorf("monster loot tables: %w", err)
-	}
-	return registry, nil
-}
-
 func (registry *Registry) Items() *ItemRegistry {
 	if registry == nil {
 		return nil
 	}
 	return registry.items
+}
+
+func (registry *Registry) Monsters() *MonsterRegistry {
+	if registry == nil {
+		return nil
+	}
+	return registry.monsters
+}
+
+func (registry *Registry) MonsterLoot() *MonsterLootRegistry {
+	if registry == nil {
+		return nil
+	}
+	return registry.monsterLoot
 }
 
 func (registry *Registry) Quests() *QuestRegistry {

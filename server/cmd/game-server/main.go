@@ -61,16 +61,19 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load active World Bundle: %v", err)
 	}
+	registry := activeWorld.ContentRegistry()
+	if err := content.ValidateStarterEquipment(registry.Items()); err != nil {
+		log.Fatalf("active World Bundle is incompatible with starter equipment: %v", err)
+	}
 	log.Printf(
-		"active World Bundle loaded: revision=%s maps=%d",
+		"active World Bundle loaded: revision=%s maps=%d items=%d monsters=%d quests=%d npcs=%d",
 		activeWorld.Revision,
 		activeWorld.MapCount(),
+		len(registry.Items().All()),
+		len(registry.Monsters().All()),
+		len(registry.Quests().All()),
+		len(registry.NPCs().All()),
 	)
-
-	registry, err := content.NewDefaultRegistry()
-	if err != nil {
-		log.Fatalf("failed to construct content registry: %v", err)
-	}
 
 	state, err := installWorldBundle(activeWorld)
 	if err != nil {
@@ -89,6 +92,7 @@ func main() {
 
 	if err := state.InitializeMonsterLairs(
 		world.DefaultRookGuardMonsterLairs(),
+		registry.Monsters(),
 		time.Now(),
 	); err != nil {
 		log.Fatalf("failed to initialize monster lairs: %v", err)

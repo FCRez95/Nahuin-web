@@ -539,7 +539,7 @@ func addInterestTestMonster(
 	monster := world.CreateMonsterInZone(
 		world.ZoneRookGuard2,
 		id,
-		"slime",
+		testMonster(t, "slime"),
 		position,
 	)
 	state.Lock()

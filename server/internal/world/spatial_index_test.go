@@ -16,7 +16,7 @@ func TestSpatialIndexTracksZoneTransitionRemovalBeforeUpsert(t *testing.T) {
 	monster := CreateMonsterInZone(
 		ZoneRookGuard1,
 		"shared",
-		"slime",
+		testMonster(t, "slime"),
 		Position{X: 2, Y: 1},
 	)
 	state.Lock()
@@ -120,7 +120,7 @@ func TestInterestSnapshotFiltersDynamicEntitiesButKeepsAllNPCs(t *testing.T) {
 		"near-monster": {X: 0, Y: 13},
 		"far-monster":  {X: 0, Y: 13.01},
 	} {
-		monster := CreateMonsterInZone("zone", id, "slime", position)
+		monster := CreateMonsterInZone("zone", id, testMonster(t, "slime"), position)
 		state.Lock()
 		state.EnsureEntityRevisionAvailableLocked()
 		state.CommitEntityMutationLocked(time.Now(), EntityMutationSet{

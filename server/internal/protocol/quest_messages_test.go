@@ -47,7 +47,7 @@ func TestQuestResultMessagesEncodeCanonicalEffectsAndNonNullCollections(t *testi
 }
 
 func TestQuestRewardSummariesAndCompletionDeltasUseCanonicalItemNames(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

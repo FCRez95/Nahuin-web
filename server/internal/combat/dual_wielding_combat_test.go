@@ -63,9 +63,9 @@ func TestDualWieldingResolvesBothDueHandsInOrderWithIndependentProgress(t *testi
 
 func TestDualWieldingUsesIndependentDefensiveRollsCooldownsAndRanges(t *testing.T) {
 	t.Run("defensive rolls", func(t *testing.T) {
-		setSlimeDefensiveChances(t, 0.5, 0.5)
 		registry := defaultCombatRegistry(t)
 		state, player, monster := combatState()
+		setMonsterDefensiveChances(monster, 0.5, 0.5)
 		monster.Stats.MaxHP = 1_000
 		monster.CurrentHP = 1_000
 		player.Equipment = content.PlayerEquipment{
@@ -191,17 +191,18 @@ func TestDualWieldingMainOutcomesDoNotIncorrectlySuppressOffHand(t *testing.T) {
 		{
 			name:  "block",
 			rolls: []float64{0.99, 0, 0.99, 0.99, 0.99},
-			configureMain: func(t *testing.T, _ *world.RuntimePlayer, _ *world.RuntimeMonster) {
-				setSlimeDefensiveChances(t, 0.01, 0.5)
+			configureMain: func(_ *testing.T, _ *world.RuntimePlayer, monster *world.RuntimeMonster) {
+				setMonsterDefensiveChances(monster, 0.01, 0.5)
 			},
 			wantMain: protocol.CombatResultBlocked,
 		},
 		{
 			name:  "post-penalty zero",
 			rolls: []float64{0.99, 0.99, 0, 0.99, 0.99, 0.99},
-			configureMain: func(_ *testing.T, player *world.RuntimePlayer, _ *world.RuntimeMonster) {
+			configureMain: func(_ *testing.T, player *world.RuntimePlayer, monster *world.RuntimeMonster) {
 				player.Equipment.MainHand = ""
 				player.Stats.BaseAttackPower = 3
+				monster.Stats.Defense = 1
 			},
 			wantMain: protocol.CombatResultNoDamage,
 		},
@@ -307,7 +308,7 @@ func TestDualWieldingDamageUsesSnapshottedMultiplierAndStats(t *testing.T) {
 				registry.Items(),
 				time.Now().UnixMilli(),
 			)
-			monsterStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
+			monsterStats := CalculateMonsterFinalBattleStats(monster.Stats)
 			normalDamage := calculateRolledDamage(
 				stats.AttackPower,
 				monsterStats,
@@ -441,7 +442,7 @@ func TestDualWieldingAppliesOneNativeQuestFactPerDamagingHand(t *testing.T) {
 	stats := world.PlayerFinalBattleStats(player, registry.Items(), time.Now().UnixMilli())
 	normalDamage := calculateRolledDamage(
 		stats.AttackPower,
-		CalculateMonsterFinalBattleStats(monster.MonsterType),
+		CalculateMonsterFinalBattleStats(monster.Stats),
 		&sequenceRolls{values: []float64{0.99}},
 	)
 	handDamage := int(float64(normalDamage) * stats.DualWieldDamageMultiplier)
@@ -512,31 +513,20 @@ func combatRegistryWithTrainingSwordRange(t *testing.T, attackRange float64) *co
 			definitions[index].Equipment.AttackRange = attackRange
 		}
 	}
-	registry, err := content.NewRegistry(
-		definitions,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+	registry, err := content.NewRegistry(content.RegistryDefinitions{
+		Items: definitions,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return registry
 }
 
-func setSlimeDefensiveChances(t *testing.T, dodgeChance, blockChance float64) {
-	t.Helper()
-	original := content.MonsterTypes["slime"]
-	updated := original
-	updated.DodgeChance = dodgeChance
-	updated.BlockChance = blockChance
-	content.MonsterTypes["slime"] = updated
-	t.Cleanup(func() {
-		content.MonsterTypes["slime"] = original
-	})
+func setMonsterDefensiveChances(
+	monster *world.RuntimeMonster,
+	dodgeChance,
+	blockChance float64,
+) {
+	monster.Stats.DodgeChance = dodgeChance
+	monster.Stats.BlockChance = blockChance
 }

@@ -226,7 +226,7 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 }
 
 func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *testing.T) {
-	defaultRegistry, err := content.NewDefaultRegistry()
+	defaultRegistry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,17 +240,19 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 			TargetID: content.NPCIDRookGuardHealer, RequiredCount: 1, Text: "Speak with the Healer.",
 		}},
 	})
-	registry, err := content.NewRegistry(
-		defaultRegistry.Items().All(),
-		quests,
-		defaultRegistry.NPCs().All(),
-		defaultRegistry.Dialogues().All(),
-		defaultRegistry.Dialogues().Sets(),
-		defaultRegistry.Dialogues().Groups(),
-		defaultRegistry.InformationDialogues().All(),
-		defaultRegistry.ActionDialogues().All(),
-		defaultRegistry.Merchants().All(),
-	)
+	registry, err := content.NewRegistry(content.RegistryDefinitions{
+		Items:                defaultRegistry.Items().All(),
+		Monsters:             defaultRegistry.Monsters().All(),
+		MonsterLootTables:    defaultRegistry.MonsterLoot().All(),
+		Quests:               quests,
+		NPCs:                 defaultRegistry.NPCs().All(),
+		Dialogues:            defaultRegistry.Dialogues().All(),
+		DialogueSets:         defaultRegistry.Dialogues().Sets(),
+		DialogueGroups:       defaultRegistry.Dialogues().Groups(),
+		InformationDialogues: defaultRegistry.InformationDialogues().All(),
+		ActionDialogues:      defaultRegistry.ActionDialogues().All(),
+		Merchants:            defaultRegistry.Merchants().All(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

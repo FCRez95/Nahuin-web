@@ -111,6 +111,13 @@ missing, corrupt, or incompatible source bundle prevents server startup; a
 browser/server revision mismatch returns the player to character selection
 without automatic reconnect.
 
+The validated bundle is authoritative for gameplay maps and the full content
+registry: items, monsters, loot tables, quests, NPC definitions, dialogues,
+and merchants. Authored NPC placements and monster-lair documents are retained
+but remain inactive. During this transition the engine still supplies NPC
+positions and lair locations/populations, while resolving every referenced NPC
+and monster through the bundle registry before listening.
+
 ## Publish World Builder world changes
 
 Editable maps, registry definitions, NPC placements, and monster lairs live
@@ -342,7 +349,8 @@ The committed frontend tests cover one-shot connection termination, destroy-befo
 - `server/internal/transport/` - HTTP, WebSocket, game loop, message handlers.
 - `server/internal/world/` - runtime world state, movement validation, maps, zones, loot.
 - `server/internal/worldbundle/` - strict private schema-v2 parsing, checksum
-  validation, public map-projection generation, and indexed map construction.
+  validation, immutable content-registry construction, public map-projection
+  generation, and indexed map construction.
 - `server/data/world/nahuin-world.json` - the installed private runtime
   artifact.
 - `server/internal/combat/` - attacks, spells in combat, status effects, magic progression rewards.

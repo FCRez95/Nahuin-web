@@ -35,8 +35,11 @@ type MonsterStatusEffectsResult struct {
 
 func ProcessMonsterStatusEffects(
 	state *world.State,
-	items *content.ItemRegistry,
+	registry *content.Registry,
 ) MonsterStatusEffectsResult {
+	if registry == nil {
+		return MonsterStatusEffectsResult{}
+	}
 	state.Lock()
 	defer state.Unlock()
 
@@ -56,7 +59,7 @@ func ProcessMonsterStatusEffects(
 			state,
 			monster,
 			now,
-			items,
+			registry,
 		)
 		if changed {
 			mutation := world.EntityMutationSet{
@@ -97,7 +100,7 @@ func ProcessMonsterStatusEffects(
 						group.Players = append(group.Players, PlayerPublication{
 							Facts: world.PlayerRealtimeFactsAt(
 								*player,
-								items,
+								registry.Items(),
 								player.ReplicationVersion.ChangedAtUnix,
 							),
 							PublishToSelf:   true,
@@ -203,7 +206,7 @@ func processSingleMonsterStatusEffectsLocked(
 	state *world.State,
 	monster *world.RuntimeMonster,
 	now int64,
-	items *content.ItemRegistry,
+	registry *content.Registry,
 ) (bool, []MonsterStatusEffectOutcome, []protocol.SpellResultPayload, *world.LootContainer) {
 	if len(monster.ActiveEffects) == 0 {
 		return false, nil, nil, nil
@@ -264,7 +267,12 @@ func processSingleMonsterStatusEffectsLocked(
 					&player.CharacterLevel,
 					monster.Stats.ExperienceReward,
 				)
-				createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, items)
+				createdLootContainer = createLootContainerForMonsterLocked(
+					state,
+					player,
+					monster,
+					registry,
+				)
 				outcome := outcomeForPlayer(&outcomes, killPlayerID)
 				outcome.PrivateRefresh = outcome.PrivateRefresh ||
 					monster.Stats.ExperienceReward > 0

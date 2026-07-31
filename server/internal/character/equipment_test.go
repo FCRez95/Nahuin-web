@@ -8,7 +8,7 @@ import (
 )
 
 func TestEquipItemTransfersSelectedAndDisplacedItemsAtomically(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestEquipItemTransfersSelectedAndDisplacedItemsAtomically(t *testing.T) {
 }
 
 func TestEquipItemFailuresDoNotMutateInventoryOrEquipment(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestEquipItemFailuresDoNotMutateInventoryOrEquipment(t *testing.T) {
 }
 
 func TestEquipItemRequiresDualWieldingForOffHandWeapon(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func inventoryQuantityForEquipmentTest(inventory []InventoryItem, itemID string)
 }
 
 func TestUnequipItemIsAtomicAtInventoryLimit(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

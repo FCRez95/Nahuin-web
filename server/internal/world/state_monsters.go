@@ -1,7 +1,6 @@
 package world
 
 import (
-	"log"
 	"sort"
 
 	"nahuin/server/internal/content"
@@ -29,21 +28,29 @@ type RuntimeMonster struct {
 	ReplicationVersion EntityVersion         `json:"-"`
 }
 
-func CreateMonster(monsterID string, monsterType string, position Position) *RuntimeMonster {
-	return CreateMonsterInZone("zone_1", monsterID, monsterType, position)
+func CreateMonster(
+	monsterID string,
+	definition content.MonsterDefinition,
+	position Position,
+) *RuntimeMonster {
+	return CreateMonsterInZone("zone_1", monsterID, definition, position)
 }
 
-func CreateMonsterInZone(zoneID string, monsterID string, monsterType string, position Position) *RuntimeMonster {
-	stats, ok := content.GetMonsterStats(monsterType)
-	if !ok {
-		log.Printf("unknown monster type: %s", monsterType)
+func CreateMonsterInZone(
+	zoneID string,
+	monsterID string,
+	definition content.MonsterDefinition,
+	position Position,
+) *RuntimeMonster {
+	if content.ValidateMonsterDefinition(definition) != nil {
 		return nil
 	}
+	stats := copyMonsterStats(definition.Stats)
 
 	return &RuntimeMonster{
 		MonsterID:     monsterID,
 		ZoneID:        zoneID,
-		MonsterType:   monsterType,
+		MonsterType:   definition.MonsterID,
 		Position:      position,
 		SpawnPosition: position,
 		CurrentHP:     stats.MaxHP,
@@ -100,11 +107,25 @@ func DetachRuntimeMonster(monster *RuntimeMonster) RuntimeMonster {
 	}
 	monsterCopy := *monster
 	monsterCopy.ActiveEffects = append([]MonsterStatusEffect(nil), monster.ActiveEffects...)
+	monsterCopy.Stats = copyMonsterStats(monster.Stats)
 	if monster.WanderTarget != nil {
 		wanderTarget := *monster.WanderTarget
 		monsterCopy.WanderTarget = &wanderTarget
 	}
 	return monsterCopy
+}
+
+func copyMonsterStats(stats MonsterStats) MonsterStats {
+	copied := stats
+	copied.ElementalResistances = append(
+		[]string(nil),
+		stats.ElementalResistances...,
+	)
+	copied.ElementalWeaknesses = append(
+		[]string(nil),
+		stats.ElementalWeaknesses...,
+	)
+	return copied
 }
 
 func (s *State) MonsterZoneIDs() []string {

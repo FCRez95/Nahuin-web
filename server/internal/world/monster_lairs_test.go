@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"nahuin/server/internal/content"
 )
 
 func TestInitializeMonsterLairsCreatesStableOwnedMonstersAndDetachedCopies(t *testing.T) {
@@ -15,7 +13,7 @@ func TestInitializeMonsterLairsCreatesStableOwnedMonstersAndDetachedCopies(t *te
 	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
 	definition := testMonsterLairDefinition()
 
-	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, now); err != nil {
+	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), now); err != nil {
 		t.Fatal(err)
 	}
 	if len(state.Monsters) != 2 {
@@ -229,7 +227,7 @@ func TestInitializeMonsterLairsRejectsInvalidDefinitionsAtomically(t *testing.T)
 				monster := CreateMonsterInZone(
 					"test_zone",
 					"existing",
-					"wolf",
+					testMonster(t, "wolf"),
 					definition.Locations[0].Populations[0].SpawnPositions[0],
 				)
 				state.Monsters[monster.MonsterID] = monster
@@ -252,7 +250,7 @@ func TestInitializeMonsterLairsRejectsInvalidDefinitionsAtomically(t *testing.T)
 				state.Monsters["test_lair/test_location/slime/1"] = CreateMonsterInZone(
 					"test_zone",
 					"test_lair/test_location/slime/1",
-					"wolf",
+					testMonster(t, "wolf"),
 					Position{X: 7, Y: 7},
 				)
 			},
@@ -273,7 +271,7 @@ func TestInitializeMonsterLairsRejectsInvalidDefinitionsAtomically(t *testing.T)
 				definitions = test.definitions(definition)
 			}
 
-			err := state.InitializeMonsterLairs(definitions, time.UnixMilli(1))
+			err := state.InitializeMonsterLairs(definitions, testMonsterRegistry(t), time.UnixMilli(1))
 			if err == nil {
 				t.Fatal("expected invalid monster lair definition to fail")
 			}
@@ -290,12 +288,12 @@ func TestInitializeMonsterLairsRejectsInvalidDefinitionsAtomically(t *testing.T)
 func TestInitializeMonsterLairsRejectsRepeatedInitialization(t *testing.T) {
 	state := newMonsterLairTestState()
 	definition := testMonsterLairDefinition()
-	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, time.UnixMilli(1)); err != nil {
+	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), time.UnixMilli(1)); err != nil {
 		t.Fatal(err)
 	}
 	beforeLairs := state.MonsterLairCopies()
 	beforeMonsters := cloneRuntimeMonsterMap(state.Monsters)
-	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, time.UnixMilli(2)); err == nil {
+	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), time.UnixMilli(2)); err == nil {
 		t.Fatal("repeated initialization must fail")
 	}
 	if !reflect.DeepEqual(state.MonsterLairCopies(), beforeLairs) ||
@@ -308,7 +306,7 @@ func TestUpdateMonsterLairsUsesIndependentDeadlinesAndStableSlots(t *testing.T) 
 	state := newMonsterLairTestState()
 	definition := testMonsterLairDefinition()
 	t0 := time.Date(2026, 7, 24, 15, 0, 0, 0, time.UTC)
-	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, t0); err != nil {
+	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), t0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -400,7 +398,7 @@ func TestUpdateMonsterLairsRecoversUnexpectedRemovalAfterDelay(t *testing.T) {
 	definition.Locations[0].Populations[0].SpawnPositions =
 		definition.Locations[0].Populations[0].SpawnPositions[:1]
 	now := time.UnixMilli(1000)
-	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, now); err != nil {
+	if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), now); err != nil {
 		t.Fatal(err)
 	}
 	monsterID := "test_lair/test_location/slime/1"
@@ -459,7 +457,7 @@ func TestUpdateMonsterLairsRespawnsDespiteRuntimeOccupancy(t *testing.T) {
 		{
 			name: "monster",
 			occupy: func(state *State, position Position) {
-				other := CreateMonsterInZone("test_zone", "other", "wolf", Position{X: 7, Y: 7})
+				other := CreateMonsterInZone("test_zone", "other", testMonster(t, "wolf"), Position{X: 7, Y: 7})
 				other.Position = position
 				state.Monsters[other.MonsterID] = other
 			},
@@ -505,7 +503,7 @@ func TestUpdateMonsterLairsRespawnsDespiteRuntimeOccupancy(t *testing.T) {
 			definition.Locations[0].Populations[0].SpawnPositions =
 				definition.Locations[0].Populations[0].SpawnPositions[:1]
 			t0 := time.UnixMilli(1000)
-			if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, t0); err != nil {
+			if err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), t0); err != nil {
 				t.Fatal(err)
 			}
 			monsterID := "test_lair/test_location/slime/1"
@@ -537,8 +535,8 @@ func TestUpdateMonsterLairsRespawnsDespiteRuntimeOccupancy(t *testing.T) {
 
 func TestMonsterZoneIDsIncludesDeadMonstersAndEmptyLairZones(t *testing.T) {
 	state := NewState()
-	state.Monsters["living"] = CreateMonsterInZone("zone_b", "living", "slime", Position{})
-	dead := CreateMonsterInZone("zone_a", "dead", "wolf", Position{})
+	state.Monsters["living"] = CreateMonsterInZone("zone_b", "living", testMonster(t, "slime"), Position{})
+	dead := CreateMonsterInZone("zone_a", "dead", testMonster(t, "wolf"), Position{})
 	dead.CurrentHP = 0
 	dead.State = MonsterStateDead
 	state.Monsters["dead"] = dead
@@ -621,14 +619,14 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testing.T) {
 	state := NewState()
 	installRealRookGuardStageTwoMap(t, state)
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := state.InitializeNPCs(registry); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.InitializeMonsterLairs(DefaultRookGuardMonsterLairs(), time.UnixMilli(1000)); err != nil {
+	if err := state.InitializeMonsterLairs(DefaultRookGuardMonsterLairs(), registry.Monsters(), time.UnixMilli(1000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -644,6 +642,15 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 	for index, monster := range monsters {
 		typeCounts[monster.MonsterType]++
 		locationCounts[monster.RespawnLocationID]++
+		definition, ok := registry.Monsters().Get(monster.MonsterType)
+		if !ok || !reflect.DeepEqual(monster.Stats, definition.Stats) {
+			t.Fatalf(
+				"runtime monster %q does not use authored stats: got=%+v want=%+v",
+				monster.MonsterID,
+				monster.Stats,
+				definition.Stats,
+			)
+		}
 		if monster.LairID == "" ||
 			monster.RespawnLocationID == "" ||
 			monster.RespawnSlotID != monster.MonsterID ||
@@ -701,6 +708,41 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 				wantSlots,
 			)
 		}
+	}
+}
+
+func TestMonsterRespawnRetainsInstalledSlotStats(t *testing.T) {
+	state := newMonsterLairTestState()
+	registry, err := testRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.UnixMilli(1_000)
+	definition := testMonsterLairDefinition()
+	if err := state.InitializeMonsterLairs(
+		[]MonsterLairDefinition{definition},
+		registry.Monsters(),
+		now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	monsterID := "test_lair/test_location/slime/1"
+	installed, _ := registry.Monsters().Get("slime")
+	live := state.Monsters[monsterID]
+	live.Stats.MaxHP = 999
+	live.CurrentHP = 0
+	live.State = MonsterStateDead
+
+	state.UpdateMonsterLairsWithChanges(now)
+	state.UpdateMonsterLairsWithChanges(now.Add(10 * time.Second))
+	respawned := state.Monsters[monsterID]
+	if respawned == nil ||
+		!reflect.DeepEqual(respawned.Stats, installed.Stats) ||
+		respawned.CurrentHP != installed.Stats.MaxHP {
+		t.Fatalf(
+			"respawn did not retain installed slot stats: %+v",
+			respawned,
+		)
 	}
 }
 
@@ -789,7 +831,7 @@ func TestMonsterLairValidationErrorsNameTheirContext(t *testing.T) {
 	state := newMonsterLairTestState()
 	definition := testMonsterLairDefinition()
 	definition.Locations[0].Populations[0].Maximum = 0
-	err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, time.Time{})
+	err := state.InitializeMonsterLairs([]MonsterLairDefinition{definition}, testMonsterRegistry(t), time.Time{})
 	if err == nil ||
 		!strings.Contains(err.Error(), "test_lair") ||
 		!strings.Contains(err.Error(), "test_location") ||

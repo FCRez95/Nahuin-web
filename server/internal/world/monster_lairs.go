@@ -45,6 +45,7 @@ type RuntimeMonsterSpawnSlot struct {
 	SlotID             string
 	MonsterID          string
 	MonsterType        string
+	MonsterStats       MonsterStats
 	SpawnPosition      Position
 	RespawnDelay       time.Duration
 	RespawnAtUnixMilli int64
@@ -106,7 +107,14 @@ func monsterLairDefinition(
 	}
 }
 
-func (s *State) InitializeMonsterLairs(definitions []MonsterLairDefinition, now time.Time) error {
+func (s *State) InitializeMonsterLairs(
+	definitions []MonsterLairDefinition,
+	monsterRegistry *content.MonsterRegistry,
+	now time.Time,
+) error {
+	if monsterRegistry == nil {
+		return fmt.Errorf("monster registry is required to initialize monster lairs")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -174,7 +182,8 @@ func (s *State) InitializeMonsterLairs(definitions []MonsterLairDefinition, now 
 					)
 				}
 				monsterTypes[population.MonsterType] = true
-				if _, ok := content.GetMonsterStats(population.MonsterType); !ok {
+				monsterDefinition, ok := monsterRegistry.Get(population.MonsterType)
+				if !ok {
 					return fmt.Errorf(
 						"monster lair %q location %q references unknown monster type %q",
 						definition.LairID,
@@ -262,7 +271,12 @@ func (s *State) InitializeMonsterLairs(definitions []MonsterLairDefinition, now 
 						return fmt.Errorf("monster spawn %q overlaps an NPC", slotID)
 					}
 
-					monster := CreateMonsterInZone(definition.ZoneID, slotID, population.MonsterType, position)
+					monster := CreateMonsterInZone(
+						definition.ZoneID,
+						slotID,
+						monsterDefinition,
+						position,
+					)
 					if monster == nil {
 						return fmt.Errorf("create initial monster %q", slotID)
 					}
@@ -275,6 +289,7 @@ func (s *State) InitializeMonsterLairs(definitions []MonsterLairDefinition, now 
 						SlotID:        slotID,
 						MonsterID:     slotID,
 						MonsterType:   population.MonsterType,
+						MonsterStats:  copyMonsterStats(monsterDefinition.Stats),
 						SpawnPosition: position,
 						RespawnDelay:  population.RespawnDelay,
 					})
@@ -441,7 +456,15 @@ func (s *State) UpdateMonsterLairsWithChanges(now time.Time) MonsterLairUpdateRe
 					continue
 				}
 
-				respawned := CreateMonsterInZone(lair.ZoneID, slot.MonsterID, slot.MonsterType, slot.SpawnPosition)
+				respawned := CreateMonsterInZone(
+					lair.ZoneID,
+					slot.MonsterID,
+					content.MonsterDefinition{
+						MonsterID: slot.MonsterType,
+						Stats:     copyMonsterStats(slot.MonsterStats),
+					},
+					slot.SpawnPosition,
+				)
 				if respawned == nil {
 					continue
 				}
@@ -485,12 +508,24 @@ func (s *State) MonsterLairCopies() []RuntimeMonsterLair {
 		for locationIndex, location := range lair.Locations {
 			lairCopy.Locations[locationIndex] = RuntimeMonsterRespawnLocation{
 				LocationID: location.LocationID,
-				Slots:      append([]RuntimeMonsterSpawnSlot(nil), location.Slots...),
+				Slots:      copyRuntimeMonsterSpawnSlots(location.Slots),
 			}
 		}
 		lairs = append(lairs, lairCopy)
 	}
 	return lairs
+}
+
+func copyRuntimeMonsterSpawnSlots(
+	slots []RuntimeMonsterSpawnSlot,
+) []RuntimeMonsterSpawnSlot {
+	copied := append([]RuntimeMonsterSpawnSlot(nil), slots...)
+	for index := range copied {
+		copied[index].MonsterStats = copyMonsterStats(
+			copied[index].MonsterStats,
+		)
+	}
+	return copied
 }
 
 func sortedMonsterLairIDs(lairs map[string]*RuntimeMonsterLair) []string {

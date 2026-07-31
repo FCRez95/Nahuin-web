@@ -81,7 +81,7 @@ func TestEntityRevisionNoOpsDoNotAllocateAndCopiesRetainVersions(t *testing.T) {
 	state := NewState()
 	player := testRuntimePlayer("player", Position{X: 1, Y: 1})
 	state.AddOrUpdatePlayer(player)
-	monster := CreateMonsterInZone("zone", "monster", "slime", Position{X: 2, Y: 2})
+	monster := CreateMonsterInZone("zone", "monster", testMonster(t, "slime"), Position{X: 2, Y: 2})
 	loot := &LootContainer{ContainerID: "loot", ZoneID: "zone"}
 
 	state.Lock()

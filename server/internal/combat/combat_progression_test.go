@@ -329,7 +329,7 @@ func TestEveryWeaponLessonCanReachCompletionThroughCombatFacts(t *testing.T) {
 
 			for action := 0; action < 20; action++ {
 				if action <= 5 {
-					monster = world.CreateMonster("monster", "slime", world.Position{X: 1, Y: 1})
+					monster = world.CreateMonster("monster", testMonster(t, "slime"), world.Position{X: 1, Y: 1})
 					state.Monsters[monster.MonsterID] = monster
 				}
 				if action < 5 {
@@ -386,6 +386,7 @@ func TestEveryDefensiveLessonCanReachCompletionThroughCombatFacts(t *testing.T) 
 			registry := defaultCombatRegistry(t)
 			state, player, monster := combatState()
 			player.SelectedTargetID = ""
+			player.CurrentHP = 10_000
 			player.Quests = []character.QuestProgress{
 				combatQuestProgress(t, registry, test.questID),
 			}
@@ -431,14 +432,14 @@ func combatState() (*world.State, *world.RuntimePlayer, *world.RuntimeMonster) {
 		Stats:          stats, SelectedTargetID: "monster",
 	}
 	state.AddOrUpdatePlayer(player)
-	monster := world.CreateMonster("monster", "slime", world.Position{X: 1, Y: 1})
+	monster := world.CreateMonster("monster", requiredTestMonster("slime"), world.Position{X: 1, Y: 1})
 	state.Monsters[monster.MonsterID] = monster
 	return state, player, monster
 }
 
 func defaultCombatRegistry(t *testing.T) *content.Registry {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

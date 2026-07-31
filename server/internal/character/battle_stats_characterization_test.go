@@ -269,7 +269,7 @@ func TestApplyStatBuffModifiersCopiesAndSpeedsBothHands(t *testing.T) {
 func mustDefaultItemRegistry(t *testing.T) *content.ItemRegistry {
 	t.Helper()
 
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

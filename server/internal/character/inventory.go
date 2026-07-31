@@ -7,7 +7,7 @@ import (
 	"nahuin/server/internal/content"
 )
 
-const MaxInventoryItemQuantity = 2_147_483_647
+const MaxInventoryItemQuantity = content.MaxLootQuantity
 
 var (
 	ErrInvalidInventoryMutation = errors.New("inventory mutation is invalid")

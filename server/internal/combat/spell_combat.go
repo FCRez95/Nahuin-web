@@ -30,9 +30,13 @@ type SpellCastOutcome struct {
 
 func ProcessPreparedSpellCast(
 	state *world.State,
-	items *content.ItemRegistry,
+	registry *content.Registry,
 	playerID string,
 ) (SpellCastOutcome, bool) {
+	if registry == nil {
+		return SpellCastOutcome{}, false
+	}
+	items := registry.Items()
 	state.Lock()
 	defer state.Unlock()
 
@@ -142,7 +146,12 @@ func ProcessPreparedSpellCast(
 		xpReward := monster.Stats.ExperienceReward
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
 
-		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, items)
+		createdLootContainer = createLootContainerForMonsterLocked(
+			state,
+			player,
+			monster,
+			registry,
+		)
 	}
 	if (damage > 0 && character.HasLearnedSkill(&player.Stats.Skills, content.SkillIDMagic)) ||
 		(monster.State == world.MonsterStateDead && monster.Stats.ExperienceReward > 0) {

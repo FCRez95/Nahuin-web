@@ -57,7 +57,7 @@ func processSingleMonsterAttack(
 	if monster.CurrentHP <= 0 || monster.State == world.MonsterStateDead {
 		return MonsterAttackOutcome{}, false
 	}
-	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
+	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.Stats)
 
 	target, distance, found := findNearestAttackablePlayer(
 		monster,
@@ -262,12 +262,9 @@ func findNearestAttackablePlayer(
 	return nearestPlayer, nearestDistance, true
 }
 
-func CalculateMonsterFinalBattleStats(monsterType string) character.FinalBattleStats {
-	monster, ok := content.GetMonsterStats(monsterType)
-	if !ok {
-		return character.FinalBattleStats{}
-	}
-
+func CalculateMonsterFinalBattleStats(
+	monster content.MonsterStats,
+) character.FinalBattleStats {
 	return character.FinalBattleStats{
 		MaxHP:          monster.MaxHP,
 		MaxMana:        0,

@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"sort"
 )
+
+const MaxLootQuantity = 2_147_483_647
 
 type LootTableEntry struct {
 	ItemID      string
@@ -13,120 +16,205 @@ type LootTableEntry struct {
 	MaxQuantity int
 }
 
+type MonsterLootTableDefinition struct {
+	MonsterID string
+	Entries   []LootTableEntry
+}
+
 type LootRollResult struct {
 	ItemID   string
 	Quantity int
 }
 
-var MonsterLootTables = map[string][]LootTableEntry{
-	"slime": {
-		{
-			ItemID:      "cloth_boots",
-			DropChance:  0.99,
-			MinQuantity: 1,
-			MaxQuantity: 1,
-		},
-		{
-			ItemID:      "cloth_pants",
-			DropChance:  0.99,
-			MinQuantity: 1,
-			MaxQuantity: 1,
-		},
-	},
-	"wolf": {
-		{
-			ItemID:      "training_axe",
-			DropChance:  0.20,
-			MinQuantity: 1,
-			MaxQuantity: 1,
-		},
-		{
-			ItemID:      "wooden_shield",
-			DropChance:  0.12,
-			MinQuantity: 1,
-			MaxQuantity: 1,
-		},
-		{
-			ItemID:      "redvein_root",
-			DropChance:  0.25,
-			MinQuantity: 1,
-			MaxQuantity: 1,
-		},
-	},
+type MonsterLootRegistry struct {
+	tables     map[string]MonsterLootTableDefinition
+	monsterIDs []string
 }
 
-func RollLoot(monsterType string, rng *rand.Rand) []LootRollResult {
-	table, ok := MonsterLootTables[monsterType]
+func NewMonsterLootRegistry(
+	definitions []MonsterLootTableDefinition,
+	monsters *MonsterRegistry,
+	items *ItemRegistry,
+) (*MonsterLootRegistry, error) {
+	if monsters == nil {
+		return nil, fmt.Errorf("monster registry is unavailable")
+	}
+	if items == nil {
+		return nil, fmt.Errorf("item registry is unavailable")
+	}
+	registry := &MonsterLootRegistry{
+		tables:     make(map[string]MonsterLootTableDefinition, len(definitions)),
+		monsterIDs: make([]string, 0, len(definitions)),
+	}
+	for _, definition := range definitions {
+		if err := validateIdentifier(
+			"monster loot table monster ID",
+			definition.MonsterID,
+		); err != nil {
+			return nil, err
+		}
+		if _, ok := monsters.Get(definition.MonsterID); !ok {
+			return nil, fmt.Errorf(
+				"monster loot table references missing monster %q",
+				definition.MonsterID,
+			)
+		}
+		if _, duplicate := registry.tables[definition.MonsterID]; duplicate {
+			return nil, fmt.Errorf(
+				"duplicate monster loot table %q",
+				definition.MonsterID,
+			)
+		}
+		if err := validateLootEntries(
+			definition.MonsterID,
+			definition.Entries,
+			items,
+		); err != nil {
+			return nil, err
+		}
+		copied := copyMonsterLootTableDefinition(definition)
+		registry.tables[copied.MonsterID] = copied
+		registry.monsterIDs = append(
+			registry.monsterIDs,
+			copied.MonsterID,
+		)
+	}
+	for _, monster := range monsters.All() {
+		if _, ok := registry.tables[monster.MonsterID]; !ok {
+			return nil, fmt.Errorf(
+				"monster %q has no loot table",
+				monster.MonsterID,
+			)
+		}
+	}
+	sort.Strings(registry.monsterIDs)
+	return registry, nil
+}
+
+func (registry *MonsterLootRegistry) Table(
+	monsterID string,
+) (MonsterLootTableDefinition, bool) {
+	if registry == nil {
+		return MonsterLootTableDefinition{}, false
+	}
+	definition, ok := registry.tables[monsterID]
+	if !ok {
+		return MonsterLootTableDefinition{}, false
+	}
+	return copyMonsterLootTableDefinition(definition), true
+}
+
+func (registry *MonsterLootRegistry) All() []MonsterLootTableDefinition {
+	if registry == nil {
+		return []MonsterLootTableDefinition{}
+	}
+	result := make(
+		[]MonsterLootTableDefinition,
+		0,
+		len(registry.monsterIDs),
+	)
+	for _, monsterID := range registry.monsterIDs {
+		definition, _ := registry.Table(monsterID)
+		result = append(result, definition)
+	}
+	return result
+}
+
+func (registry *MonsterLootRegistry) Roll(
+	monsterID string,
+	rng *rand.Rand,
+) []LootRollResult {
+	if registry == nil || rng == nil {
+		return nil
+	}
+	table, ok := registry.tables[monsterID]
 	if !ok {
 		return nil
 	}
-
-	results := []LootRollResult{}
-
-	for _, entry := range table {
+	results := make([]LootRollResult, 0, len(table.Entries))
+	for _, entry := range table.Entries {
 		if rng.Float64() > entry.DropChance {
 			continue
 		}
-
 		quantity := rollQuantity(entry, rng)
 		if quantity <= 0 {
 			continue
 		}
-
 		results = append(results, LootRollResult{
 			ItemID:   entry.ItemID,
 			Quantity: quantity,
 		})
 	}
-
 	return results
 }
 
 func rollQuantity(entry LootTableEntry, rng *rand.Rand) int {
-	minQuantity := entry.MinQuantity
-	maxQuantity := entry.MaxQuantity
-
-	if minQuantity <= 0 {
-		minQuantity = 1
+	if entry.MaxQuantity == entry.MinQuantity {
+		return entry.MinQuantity
 	}
-
-	if maxQuantity < minQuantity {
-		maxQuantity = minQuantity
-	}
-
-	if maxQuantity == minQuantity {
-		return minQuantity
-	}
-
-	return rng.Intn(maxQuantity-minQuantity+1) + minQuantity
+	return rng.Intn(entry.MaxQuantity-entry.MinQuantity+1) +
+		entry.MinQuantity
 }
 
-func validateMonsterLootTables(tables map[string][]LootTableEntry, items *ItemRegistry) error {
-	for monsterType, table := range tables {
-		if _, ok := MonsterTypes[monsterType]; !ok {
-			return fmt.Errorf("monster %q does not exist", monsterType)
+func validateLootEntries(
+	monsterID string,
+	entries []LootTableEntry,
+	items *ItemRegistry,
+) error {
+	itemIDs := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		if err := validateIdentifier("loot item ID", entry.ItemID); err != nil {
+			return fmt.Errorf("monster %q: %w", monsterID, err)
 		}
-
-		itemIDs := make(map[string]struct{}, len(table))
-		for _, entry := range table {
-			if _, ok := items.Get(entry.ItemID); !ok {
-				return fmt.Errorf("monster %q references missing item %q", monsterType, entry.ItemID)
-			}
-			if _, exists := itemIDs[entry.ItemID]; exists {
-				return fmt.Errorf("monster %q contains duplicate item %q", monsterType, entry.ItemID)
-			}
-			itemIDs[entry.ItemID] = struct{}{}
-			if math.IsNaN(entry.DropChance) || math.IsInf(entry.DropChance, 0) ||
-				entry.DropChance <= 0 || entry.DropChance > 1 {
-				return fmt.Errorf("monster %q item %q has invalid drop chance", monsterType, entry.ItemID)
-			}
-			if entry.MinQuantity <= 0 {
-				return fmt.Errorf("monster %q item %q has invalid minimum quantity", monsterType, entry.ItemID)
-			}
-			if entry.MaxQuantity < entry.MinQuantity {
-				return fmt.Errorf("monster %q item %q has invalid maximum quantity", monsterType, entry.ItemID)
-			}
+		if _, ok := items.Get(entry.ItemID); !ok {
+			return fmt.Errorf(
+				"monster %q references missing item %q",
+				monsterID,
+				entry.ItemID,
+			)
+		}
+		if _, duplicate := itemIDs[entry.ItemID]; duplicate {
+			return fmt.Errorf(
+				"monster %q contains duplicate item %q",
+				monsterID,
+				entry.ItemID,
+			)
+		}
+		itemIDs[entry.ItemID] = struct{}{}
+		if math.IsNaN(entry.DropChance) ||
+			math.IsInf(entry.DropChance, 0) ||
+			entry.DropChance <= 0 ||
+			entry.DropChance > 1 {
+			return fmt.Errorf(
+				"monster %q item %q has invalid drop chance",
+				monsterID,
+				entry.ItemID,
+			)
+		}
+		if entry.MinQuantity <= 0 ||
+			entry.MinQuantity > MaxLootQuantity {
+			return fmt.Errorf(
+				"monster %q item %q has invalid minimum quantity",
+				monsterID,
+				entry.ItemID,
+			)
+		}
+		if entry.MaxQuantity < entry.MinQuantity ||
+			entry.MaxQuantity > MaxLootQuantity {
+			return fmt.Errorf(
+				"monster %q item %q has invalid maximum quantity",
+				monsterID,
+				entry.ItemID,
+			)
 		}
 	}
 	return nil
+}
+
+func copyMonsterLootTableDefinition(
+	definition MonsterLootTableDefinition,
+) MonsterLootTableDefinition {
+	copied := definition
+	copied.Entries = append([]LootTableEntry(nil), definition.Entries...)
+	return copied
 }

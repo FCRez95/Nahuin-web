@@ -11,7 +11,7 @@ import (
 )
 
 func TestPerformItemActionUsesCanonicalPotionAmountAndCapsHealing(t *testing.T) {
-	defaultRegistry, err := content.NewDefaultRegistry()
+	defaultRegistry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPerformItemActionUsesCanonicalPotionAmountAndCapsHealing(t *testing.T) 
 }
 
 func TestPerformItemActionUseFailuresDoNotMutatePlayer(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestPerformItemActionUseFailuresDoNotMutatePlayer(t *testing.T) {
 }
 
 func TestPerformItemActionEquipsUnequipsAndDisplacesAtomically(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestPerformItemActionEquipsUnequipsAndDisplacesAtomically(t *testing.T) {
 }
 
 func TestPerformItemActionEquipmentFailuresRollBack(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestPerformItemActionEquipmentFailuresRollBack(t *testing.T) {
 }
 
 func TestPerformItemActionEquipsTwoTrainingSwordsWhenDualWieldingIsLearned(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

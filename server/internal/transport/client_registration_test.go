@@ -27,6 +27,7 @@ func TestClientRegistrationInitializesConfiguredDeliveryAndStartsWriter(
 	server, err := NewServerWithDeliveryConfig(
 		newTestWorldState(t),
 		config,
+		installedTestRegistry(t),
 	)
 	if err != nil {
 		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)
@@ -199,7 +200,7 @@ func TestClientRegistrationInitializesConfiguredDeliveryAndStartsWriter(
 }
 
 func TestClientRegistrationRemovesVisibilityBeforeWriterClose(t *testing.T) {
-	server := NewServer(newTestWorldState(t))
+	server := NewServer(newTestWorldState(t), installedTestRegistry(t))
 
 	var client *Client
 	removedBeforeClose := make(chan bool, 1)
@@ -276,6 +277,7 @@ func TestClientRegistrationConcurrentLifecycleStartsExactlyOneWriterPerClient(
 	server, err := NewServerWithDeliveryConfig(
 		newTestWorldState(t),
 		config,
+		installedTestRegistry(t),
 	)
 	if err != nil {
 		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)

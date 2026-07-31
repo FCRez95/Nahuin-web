@@ -289,8 +289,9 @@ pnpm run build
 
 The maps, terrain images, registry, NPC placements, and monster-lair snapshots
 under this directory are editor-owned. Saving changes only World Builder
-source files. Complete export downloads the future schema-v2 runtime
-candidate; legacy export downloads the maps-only artifact that can currently
-be installed at `server/data/world/nahuin-world.json`. The game does not yet
-consume the editor registry, NPC placements, or monster lairs. Runtime
-initialization for that content remains hard-coded until the later migration.
+source files. Complete export downloads the schema-v2 artifact installed at
+`server/data/world/nahuin-world.json`; legacy export exists only for older game
+builds. The game consumes the exported maps and complete registry. Authored NPC
+placements and monster-lair layouts remain inactive until their later
+migration stages, so only those two runtime sections still use transitional
+engine definitions.

@@ -2,8 +2,13 @@ package content
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
+)
+
+var contentIdentifierPattern = regexp.MustCompile(
+	`^[a-z0-9]+(?:_[a-z0-9]+)*$`,
 )
 
 type QuestRequirementType string
@@ -259,7 +264,17 @@ func isTrainableWeaponSkill(skillID SkillID) bool {
 }
 
 func validateIdentifier(fieldName, value string) error {
-	return validateRequiredText(fieldName, value, maxShortContentBytes)
+	if err := validateRequiredText(
+		fieldName,
+		value,
+		maxShortContentBytes,
+	); err != nil {
+		return err
+	}
+	if !contentIdentifierPattern.MatchString(value) {
+		return fmt.Errorf("%s has invalid identifier format", fieldName)
+	}
+	return nil
 }
 
 func validateRequiredText(fieldName, value string, maximumBytes int) error {

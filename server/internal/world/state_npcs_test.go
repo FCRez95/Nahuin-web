@@ -7,7 +7,7 @@ import (
 )
 
 func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
 	if err := state.InitializeNPCs(nil); err == nil {
 		t.Fatal("nil registry must fail")
 	}
-	empty, err := content.NewRegistry(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	empty, err := content.NewRegistry(content.RegistryDefinitions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
 }
 
 func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestMovePlayerToZoneDoesNotApplyMovingApartRecoveryAcrossZones(t *testing.T
 }
 
 func TestReturningMonsterDoesNotSnapIntoNPC(t *testing.T) {
-	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 2, Y: 2})
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", testMonster(t, "slime"), Position{X: 2, Y: 2})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
@@ -258,7 +258,7 @@ func TestReturningMonsterDoesNotSnapIntoNPC(t *testing.T) {
 }
 
 func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
-	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 0, Y: 0})
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", testMonster(t, "slime"), Position{X: 0, Y: 0})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
@@ -285,7 +285,7 @@ func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 }
 
 func TestPushMonsterAwayRejectsNPCCollision(t *testing.T) {
-	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", "slime", Position{X: 1, Y: 1})
+	monster := CreateMonsterInZone(ZoneRookGuard2, "monster", testMonster(t, "slime"), Position{X: 1, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}

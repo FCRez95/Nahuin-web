@@ -35,7 +35,7 @@ func TestMonsterMovementSpeedMultiplierAppliesSlowAndRoot(t *testing.T) {
 }
 
 func TestPushMonsterAwayMovesAwayFromSource(t *testing.T) {
-	monster := CreateMonster("monster-1", "slime", Position{X: 2, Y: 1})
+	monster := CreateMonster("monster-1", testMonster(t, "slime"), Position{X: 2, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
@@ -62,7 +62,7 @@ func TestPushMonsterAwayMovesAwayFromSource(t *testing.T) {
 }
 
 func TestPushMonsterAwayFailsClosedWithoutAMap(t *testing.T) {
-	monster := CreateMonster("monster-1", "slime", Position{X: 2, Y: 1})
+	monster := CreateMonster("monster-1", testMonster(t, "slime"), Position{X: 2, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}

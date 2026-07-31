@@ -102,6 +102,7 @@ func TestShutdownClientsRacesBroadcastWithoutClosingWakeChannels(
 	server, err := NewServerWithDeliveryConfig(
 		newTestWorldState(t),
 		config,
+		installedTestRegistry(t),
 	)
 	if err != nil {
 		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)

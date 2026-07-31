@@ -106,16 +106,16 @@ type Server struct {
 	mutationWG          sync.WaitGroup
 }
 
-// NewServer preserves the existing convenient constructor used throughout
-// tests. It always uses the validated default delivery configuration.
+// NewServer constructs a server with the validated default delivery
+// configuration and the caller's immutable content registry.
 func NewServer(
 	state *world.State,
-	registries ...*content.Registry,
+	registry *content.Registry,
 ) *Server {
 	server, err := NewServerWithDeliveryConfig(
 		state,
 		DefaultDeliveryConfig(),
-		registries...,
+		registry,
 	)
 	if err != nil {
 		panic("construct server: " + err.Error())
@@ -130,7 +130,7 @@ func NewServer(
 func NewServerWithDeliveryConfig(
 	state *world.State,
 	deliveryConfig DeliveryConfig,
-	registries ...*content.Registry,
+	registry *content.Registry,
 ) (*Server, error) {
 	deliveryConfig = normalizeDeliveryConfig(deliveryConfig)
 	if err := validateDeliveryConfig(deliveryConfig); err != nil {
@@ -140,9 +140,8 @@ func NewServerWithDeliveryConfig(
 		)
 	}
 
-	registry, err := resolveServerRegistry(registries...)
-	if err != nil {
-		return nil, err
+	if registry == nil {
+		return nil, fmt.Errorf("content registry is required")
 	}
 
 	if state == nil {
@@ -174,24 +173,6 @@ func NewServerWithDeliveryConfig(
 		return nil, fmt.Errorf("initialize interest: %w", err)
 	}
 	return server, nil
-}
-
-func resolveServerRegistry(
-	registries ...*content.Registry,
-) (*content.Registry, error) {
-	if len(registries) > 0 && registries[0] != nil {
-		return registries[0], nil
-	}
-
-	registry, err := content.NewDefaultRegistry()
-	if err != nil {
-		return nil, fmt.Errorf(
-			"construct default content registry: %w",
-			err,
-		)
-	}
-
-	return registry, nil
 }
 
 func envBool(name string, defaultValue bool) bool {

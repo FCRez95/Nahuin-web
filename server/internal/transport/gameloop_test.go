@@ -11,9 +11,13 @@ import (
 
 func TestMonsterLairRosterRemovalAndRespawnRemainBroadcastable(t *testing.T) {
 	state := newTestWorldState(t)
-	server := NewServer(state)
+	server := NewServer(state, installedTestRegistry(t))
 	t0 := time.Date(2026, 7, 24, 18, 0, 0, 0, time.UTC)
-	if err := state.InitializeMonsterLairs(world.DefaultRookGuardMonsterLairs(), t0); err != nil {
+	if err := state.InitializeMonsterLairs(
+		world.DefaultRookGuardMonsterLairs(),
+		server.Content.Monsters(),
+		t0,
+	); err != nil {
 		t.Fatal(err)
 	}
 

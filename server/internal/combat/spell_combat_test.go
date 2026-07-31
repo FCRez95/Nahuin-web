@@ -38,14 +38,14 @@ func TestProcessPreparedSpellCastConsumesPreparedSpellWithoutSpendingMana(t *tes
 	}
 	state.AddOrUpdatePlayer(player)
 
-	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 1, Y: 1})
+	monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 1, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
 	state.Monsters[monster.MonsterID] = monster
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
@@ -103,13 +103,13 @@ func TestProcessPreparedSpellCastRejectsPlayerSpellCooldownWithoutConsumingSpell
 	}
 	state.AddOrUpdatePlayer(player)
 
-	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 1, Y: 1})
+	monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 1, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
 	state.Monsters[monster.MonsterID] = monster
 
-	_, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	_, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if casted {
 		t.Fatal("expected cast to be rejected during player spell cooldown")
 	}
@@ -152,7 +152,7 @@ func TestProcessPreparedSpellCastAppliesSelfHealWithoutSelectedTarget(t *testing
 	state.AddOrUpdatePlayer(player)
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected heal spell to cast")
 	}
@@ -213,7 +213,7 @@ func TestFullHealthHealChangesOnlyTransientSpellState(t *testing.T) {
 	}
 	state.AddOrUpdatePlayer(player)
 
-	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if !casted || len(outcome.Presentations) != 1 ||
 		outcome.Presentations[0].Amount != 0 {
 		t.Fatalf("full-health cast = (%t, %+v)", casted, outcome.Presentations)
@@ -253,7 +253,7 @@ func TestProcessPreparedSpellCastAppliesSelfBuffWithoutSelectedTarget(t *testing
 	state.AddOrUpdatePlayer(player)
 
 	beforeCastUnix := time.Now().UnixMilli()
-	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected buff spell to cast")
 	}
@@ -341,7 +341,7 @@ func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
 			}
 			state.AddOrUpdatePlayer(player)
 
-			monster := world.CreateMonster("monster-1", "slime", world.Position{X: 1, Y: 1})
+			monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 1, Y: 1})
 			if monster == nil {
 				t.Fatal("expected monster")
 			}
@@ -351,7 +351,7 @@ func TestProcessPreparedSpellCastAppliesElementalDamageModifiers(t *testing.T) {
 			monster.Stats.ElementalWeaknesses = test.elementalWeaknesses
 			state.Monsters[monster.MonsterID] = monster
 
-			outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+			outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 			if !casted {
 				t.Fatal("expected spell to cast")
 			}
@@ -440,13 +440,13 @@ func TestProcessPreparedSpellCastAppliesElementalStatusEffects(t *testing.T) {
 			}
 			state.AddOrUpdatePlayer(player)
 
-			monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+			monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 2, Y: 1})
 			if monster == nil {
 				t.Fatal("expected monster")
 			}
 			state.Monsters[monster.MonsterID] = monster
 
-			outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+			outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 			if !casted {
 				t.Fatal("expected spell to cast")
 			}
@@ -507,13 +507,13 @@ func TestProcessPreparedSpellCastAppliesAirPushImmediately(t *testing.T) {
 	}
 	state.AddOrUpdatePlayer(player)
 
-	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 2, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
 	state.Monsters[monster.MonsterID] = monster
 
-	outcome, casted := ProcessPreparedSpellCast(state, combatTestItems(t), player.PlayerID)
+	outcome, casted := ProcessPreparedSpellCast(state, combatTestRegistry(t), player.PlayerID)
 	if !casted {
 		t.Fatal("expected spell to cast")
 	}
@@ -545,7 +545,7 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	state.AddOrUpdatePlayer(player)
 
 	now := time.Now().UnixMilli()
-	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 2, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
@@ -558,7 +558,7 @@ func TestProcessMonsterStatusEffectsAppliesBurnDamageOverTime(t *testing.T) {
 	}}
 	state.Monsters[monster.MonsterID] = monster
 
-	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
+	result := ProcessMonsterStatusEffects(state, combatTestRegistry(t))
 	if len(result.Groups) != 1 {
 		t.Fatalf("expected one changed-monster group, got %+v", result.Groups)
 	}
@@ -597,7 +597,7 @@ func TestProcessMonsterStatusEffectsAppliesElementalDamageModifiersToBurn(t *tes
 	state.AddOrUpdatePlayer(player)
 
 	now := time.Now().UnixMilli()
-	monster := world.CreateMonster("monster-1", "slime", world.Position{X: 2, Y: 1})
+	monster := world.CreateMonster("monster-1", testMonster(t, "slime"), world.Position{X: 2, Y: 1})
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
@@ -614,7 +614,7 @@ func TestProcessMonsterStatusEffectsAppliesElementalDamageModifiersToBurn(t *tes
 	}}
 	state.Monsters[monster.MonsterID] = monster
 
-	result := ProcessMonsterStatusEffects(state, combatTestItems(t))
+	result := ProcessMonsterStatusEffects(state, combatTestRegistry(t))
 	if len(result.Groups) != 1 {
 		t.Fatalf("expected one changed-monster group, got %+v", result.Groups)
 	}

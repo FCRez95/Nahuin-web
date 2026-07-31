@@ -11,7 +11,7 @@ import (
 )
 
 func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestMerchantInteractionAndTradePayloadsAreCanonical(t *testing.T) {
 }
 
 func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
 }
 
 func TestMerchantInteractionPropagatesInventoryProjectionFailure(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

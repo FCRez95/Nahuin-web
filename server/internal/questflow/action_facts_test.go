@@ -269,7 +269,11 @@ func actionTestRegistry(t *testing.T) *content.Registry {
 		ID: "test_information", Title: "Test", Introduction: "Test information.",
 		Topics: []content.InformationDialogueTopicDefinition{{TopicID: "test", Label: "Test", Text: "Test."}},
 	}
-	registry, err := content.NewRegistry(nil, quests, npcs, nil, nil, nil, []content.InformationDialogueDefinition{information}, nil, nil)
+	registry, err := content.NewRegistry(content.RegistryDefinitions{
+		Quests:               quests,
+		NPCs:                 npcs,
+		InformationDialogues: []content.InformationDialogueDefinition{information},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

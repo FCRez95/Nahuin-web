@@ -299,7 +299,7 @@ func TestCompletePlayerSpellCreationStoresPreparedSpellWithoutChangingMana(t *te
 }
 
 func TestRunningRemainderAndDistanceQuestContinueFromSavedState(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestMovementDoesNotBankUnlearnedRunningAndReportsFinalLevel(t *testing.T) {
 }
 
 func TestMovementQuestFailureKeepsJournalButNotResolvedMovementOrRunning(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,7 @@ func TestMonsterStateDoesNotExposeLairOwnership(t *testing.T) {
 	monster := world.CreateMonsterInZone(
 		world.ZoneRookGuard2,
 		"lair/location/slime/1",
-		"slime",
+		testMonster(t, "slime"),
 		world.Position{X: 3, Y: 17},
 	)
 	if monster == nil {
@@ -454,7 +454,7 @@ func TestInventoryProjectionUsesSuppliedItemRegistry(t *testing.T) {
 
 func testContentRegistry(t *testing.T) *content.Registry {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

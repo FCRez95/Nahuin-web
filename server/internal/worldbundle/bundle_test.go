@@ -46,6 +46,66 @@ func TestLoadInstalledWorldBundle(t *testing.T) {
 		len(bundle.source.MonsterLairs.Lairs) != 7 {
 		t.Fatal("complete dormant content was not retained")
 	}
+	registry := bundle.ContentRegistry()
+	if registry == nil ||
+		len(registry.Items().All()) != 15 ||
+		len(registry.Monsters().All()) != 5 ||
+		len(registry.MonsterLoot().All()) != 5 ||
+		len(registry.Quests().All()) != 11 ||
+		len(registry.NPCs().All()) != 10 ||
+		len(registry.Dialogues().All()) != 44 ||
+		len(registry.Dialogues().Sets()) != 11 ||
+		len(registry.Dialogues().Groups()) != 7 ||
+		len(registry.InformationDialogues().All()) != 1 ||
+		len(registry.ActionDialogues().All()) != 1 ||
+		len(registry.Merchants().All()) != 1 {
+		t.Fatal("installed registry was not fully constructed")
+	}
+	slime, ok := registry.Monsters().Get("slime")
+	if !ok ||
+		slime.Stats.MaxHP != 70 ||
+		slime.Stats.AttackPower != 15 ||
+		slime.Stats.Defense != 10 ||
+		slime.Stats.AttackInterval != 3.1 ||
+		slime.Stats.AggroRange != 5 ||
+		slime.Stats.ChaseRange != 7 {
+		t.Fatalf("unexpected authored slime: %+v", slime)
+	}
+	wolf, ok := registry.Monsters().Get("wolf")
+	if !ok ||
+		wolf.Stats.MaxHP != 100 ||
+		wolf.Stats.AttackPower != 20 ||
+		wolf.Stats.Defense != 12 ||
+		wolf.Stats.AttackInterval != 2.5 ||
+		wolf.Stats.AggroRange != 6 ||
+		wolf.Stats.ChaseRange != 7 {
+		t.Fatalf("unexpected authored wolf: %+v", wolf)
+	}
+	for _, monsterID := range []string{"orc", "rat", "troll"} {
+		if _, ok := registry.Monsters().Get(monsterID); !ok {
+			t.Fatalf("installed registry is missing dormant monster %q", monsterID)
+		}
+	}
+	for _, itemID := range []string{
+		"dripping_vines",
+		"support_training_sword",
+	} {
+		if _, ok := registry.Items().Get(itemID); !ok {
+			t.Fatalf("installed registry is missing authored item %q", itemID)
+		}
+	}
+	quest, ok := registry.Quests().Get("rookguard_first_steps_beyond_stone")
+	if !ok ||
+		len(quest.Requirements) != 2 ||
+		quest.Requirements[0].RequirementID != "speak_with_crys" ||
+		quest.Requirements[1].RequirementID != "return_to_gateway_crystal" {
+		t.Fatalf("authored quest child order changed: %+v", quest)
+	}
+	quest.Requirements[0].RequirementID = "mutated"
+	again, _ := registry.Quests().Get(quest.QuestID)
+	if again.Requirements[0].RequirementID == "mutated" {
+		t.Fatal("ContentRegistry lookup leaked nested mutable state")
+	}
 	if bundle.ProjectionChecksum() !=
 		"sha256:c548a1062383c562f8f4111b517c8fbc729b811b09e0b19305b4635de60c01a9" {
 		t.Fatalf("projection checksum = %q", bundle.ProjectionChecksum())
@@ -80,6 +140,83 @@ func TestLoadInstalledWorldBundle(t *testing.T) {
 	projection[0] = 'x'
 	if bundle.PublicProjectionJSON()[0] == 'x' {
 		t.Fatal("returned projection bytes alias caller data")
+	}
+}
+
+func TestParseRejectsSemanticRegistryErrorsAfterIdentityVerification(
+	t *testing.T,
+) {
+	tests := []struct {
+		name   string
+		mutate func(*bundleDTO)
+		want   string
+	}{
+		{
+			name: "conditional item payload",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.Items[0].Consumable =
+					&consumableDefinitionDTO{
+						HealthRestoreAmount: "1",
+					}
+			},
+			want: "requires only an equipment definition",
+		},
+		{
+			name: "unsupported NPC visual identifier",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.NPCs[0].VisualID = "BadVisual"
+			},
+			want: "invalid identifier format",
+		},
+		{
+			name: "monster chase range",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.Monsters[3].ChaseRange = "1"
+			},
+			want: "chase range is smaller than aggro range",
+		},
+		{
+			name: "missing monster loot table",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.MonsterLootTables =
+					bundle.Registry.MonsterLootTables[1:]
+			},
+			want: "has no loot table",
+		},
+		{
+			name: "loot quantity storage overflow",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.MonsterLootTables[3].
+					Entries[0].MaxQuantity = "2147483648"
+			},
+			want: "invalid maximum quantity",
+		},
+		{
+			name: "missing quest giver",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.Quests[0].QuestGiverID = "missing_npc"
+			},
+			want: "references missing giver",
+		},
+		{
+			name: "attack interval duration overflow",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.Monsters[3].AttackInterval =
+					"10000000000000000"
+			},
+			want: "attack interval overflows milliseconds",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := installedBundleDTO(t)
+			test.mutate(&candidate)
+			if _, err := Parse(validArtifact(t, candidate)); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want substring %q", err, test.want)
+			}
+		})
 	}
 }
 
@@ -543,6 +680,19 @@ func installedBundlePath(t *testing.T) string {
 		"world",
 		"nahuin-world.json",
 	)
+}
+
+func installedBundleDTO(t *testing.T) bundleDTO {
+	t.Helper()
+	artifact, err := os.ReadFile(installedBundlePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bundle bundleDTO
+	if err := json.Unmarshal(artifact, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	return bundle
 }
 
 func fixtureBundle() bundleDTO {

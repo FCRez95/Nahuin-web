@@ -109,7 +109,11 @@ func TestBroadcastJSONToZoneDoesNotWaitForSlowWriter(t *testing.T) {
 	state.AddOrUpdatePlayer(
 		testRuntimePlayer("healthy-player", world.Position{X: 2, Y: 1}),
 	)
-	server, err := NewServerWithDeliveryConfig(state, config)
+	server, err := NewServerWithDeliveryConfig(
+		state,
+		config,
+		installedTestRegistry(t),
+	)
 	if err != nil {
 		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)
 	}
@@ -314,7 +318,11 @@ func TestSemanticMonsterBroadcastCoalescesBeforeBlockedWriterBandwidth(
 ) {
 	config := DefaultDeliveryConfig()
 	config.Writer.WriteTimeout = 5 * time.Second
-	server, err := NewServerWithDeliveryConfig(newTestWorldState(t), config)
+	server, err := NewServerWithDeliveryConfig(
+		newTestWorldState(t),
+		config,
+		installedTestRegistry(t),
+	)
 	if err != nil {
 		t.Fatalf("NewServerWithDeliveryConfig() returned error: %v", err)
 	}

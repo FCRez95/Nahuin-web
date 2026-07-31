@@ -391,7 +391,7 @@ func TestInteractValidatesZoneIdentityAndSixUnitRange(t *testing.T) {
 
 func testService(t *testing.T) Service {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,14 +42,31 @@ func prepareTestWorldState(t *testing.T, state *world.State) *world.State {
 
 func newTestServer(t *testing.T, registries ...*content.Registry) *Server {
 	t.Helper()
-	server := NewServer(newTestWorldState(t), registries...)
+	registry := installedTestRegistry(t, registries...)
+	server := NewServer(newTestWorldState(t), registry)
 	server.WorldRevision = testWorldRevision
 	return server
 }
 
 func newTestServerWithState(t *testing.T, state *world.State, registries ...*content.Registry) *Server {
 	t.Helper()
-	server := NewServer(prepareTestWorldState(t, state), registries...)
+	registry := installedTestRegistry(t, registries...)
+	server := NewServer(prepareTestWorldState(t, state), registry)
 	server.WorldRevision = testWorldRevision
 	return server
+}
+
+func installedTestRegistry(
+	t testing.TB,
+	registries ...*content.Registry,
+) *content.Registry {
+	t.Helper()
+	if len(registries) > 0 {
+		return registries[0]
+	}
+	registry, err := testRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
 }

@@ -9,7 +9,7 @@ import (
 )
 
 func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *testing.T) {
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,16 +90,15 @@ func TestValidateRuntimePlayerSnapshotRequiresRegistryCompatibleDurableState(t *
 }
 
 func TestValidateRuntimePlayerSnapshotUsesSuppliedItemRegistry(t *testing.T) {
-	defaultRegistry, err := content.NewDefaultRegistry()
+	defaultRegistry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	customItem, _ := defaultRegistry.Items().Get("cloth_boots")
 	customItem.ItemID = "custom_boots"
-	customRegistry, err := content.NewRegistry(
-		[]content.ItemDefinition{customItem},
-		nil, nil, nil, nil, nil, nil, nil, nil,
-	)
+	customRegistry, err := content.NewRegistry(content.RegistryDefinitions{
+		Items: []content.ItemDefinition{customItem},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

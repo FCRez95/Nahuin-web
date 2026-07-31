@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"nahuin/server/internal/content"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 )
@@ -16,7 +15,7 @@ func TestNewServerUsesDefaultDeliveryConfigWithoutReadingEnvironment(t *testing.
 	t.Setenv(envOutboxMaxEntries, "not-a-number")
 	t.Setenv(envWriteTimeout, "not-a-duration")
 
-	server := NewServer(newTestWorldState(t))
+	server := NewServer(newTestWorldState(t), installedTestRegistry(t))
 
 	want := DefaultDeliveryConfig()
 	if server.deliveryConfig != want {
@@ -30,7 +29,7 @@ func TestNewServerUsesDefaultDeliveryConfigWithoutReadingEnvironment(t *testing.
 
 func TestNewServerWithDeliveryConfigStoresExplicitConfigurationAndDependencies(t *testing.T) {
 	state := newTestWorldState(t)
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatalf("construct test content registry: %v", err)
 	}
@@ -73,6 +72,21 @@ func TestNewServerWithDeliveryConfigStoresExplicitConfigurationAndDependencies(t
 	}
 }
 
+func TestNewServerWithDeliveryConfigRejectsNilRegistry(t *testing.T) {
+	state := world.NewState()
+	server, err := NewServerWithDeliveryConfig(
+		state,
+		DefaultDeliveryConfig(),
+		nil,
+	)
+	if err == nil || server != nil {
+		t.Fatalf("nil registry returned server=%#v error=%v", server, err)
+	}
+	if len(state.NPCCopies()) != 0 {
+		t.Fatal("nil registry mutated the supplied world state")
+	}
+}
+
 func TestNewServerWithDeliveryConfigRejectsInvalidConfigurationBeforeStateMutation(
 	t *testing.T,
 ) {
@@ -104,7 +118,11 @@ func TestNewServerWithDeliveryConfigRejectsInvalidConfigurationBeforeStateMutati
 			config := DefaultDeliveryConfig()
 			test.change(&config)
 
-			server, err := NewServerWithDeliveryConfig(state, config)
+			server, err := NewServerWithDeliveryConfig(
+				state,
+				config,
+				installedTestRegistry(t),
+			)
 			if server != nil {
 				t.Fatalf(
 					"NewServerWithDeliveryConfig() = %#v, want nil after validation failure",

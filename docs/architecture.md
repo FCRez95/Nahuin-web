@@ -15,7 +15,8 @@ flowchart TD
   Server -->|"service role\nfull save-and-leave snapshot"| Supabase
   Server --> Bundle["Private complete World Bundle v2"]
   Server -->|"GET /world-bundle\npublic map projection"| Client
-  Server --> Content["Go content registries"]
+  Bundle -->|"construct immutable definitions"| Content["Go content registries"]
+  Content --> Server
   Client --> Assets["sprites and terrain textures"]
 ```
 
@@ -52,12 +53,15 @@ Responsibilities:
 - Accept WebSocket connections on `/ws`.
 - Accept exactly one `enter_world` attempt per connection and bind a successful connection to one character.
 - Load and validate the private complete World Bundle before listening,
-  generate the public map projection served at `/world-bundle`, and require
-  the authoritative full-world revision on normal object-form entry.
+  construct every gameplay map and content registry, generate the public map
+  projection served at `/world-bundle`, and require the authoritative
+  full-world revision on normal object-form entry.
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
-- Initialize canonical NPCs and the two RookGuard Stage 2 monster lairs after all gameplay maps load.
+- Initialize the transitional hard-coded NPC positions and two RookGuard Stage
+  2 lair layouts only after their NPC and monster definitions resolve from the
+  bundle registry.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
 - Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
@@ -366,10 +370,12 @@ fail closed rather than borrowing another zone's terrain.
 The active artifact is `server/data/world/nahuin-world.json` by default, with
 `NAHUIN_WORLD_BUNDLE_PATH` available for deployment-specific installation.
 The server recomputes the complete artifact's SHA-256 content identity before
-creating the HTTP listener. In this migration slice it activates only maps;
-registry, placement, and lair documents are wire-validated and retained for
-later initialization stages. The browser never receives those private
-sections. It independently validates a projection whose checksum covers
+creating the HTTP listener. Maps and the complete registry are active runtime
+authorities. Authored placement and lair documents are still wire-validated
+and retained for their later initialization stages; transitional hard-coded
+positions and lair topology remain active until then. The browser never
+receives any private registry, placement, or lair section. It independently
+validates a projection whose checksum covers
 `schemaVersion`, the authoritative `worldRevision`, and maps, sends that
 revision in `enter_world`, and treats a mismatch as a terminal incompatibility
 that requires a fresh client from character selection. `zone_1` remains a

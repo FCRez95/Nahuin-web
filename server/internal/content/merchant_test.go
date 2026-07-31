@@ -23,9 +23,9 @@ func validMerchant(id string) MerchantDefinition {
 }
 
 func TestMerchantRegistryValidatesAndCopiesDefinitions(t *testing.T) {
-	buyOnly := validMerchant("merchant-z")
+	buyOnly := validMerchant("merchant_z")
 	buyOnly.Items[0].PlayerSellPrice = nil
-	sellOnly := validMerchant("merchant-a")
+	sellOnly := validMerchant("merchant_a")
 	sellOnly.Items[0].ItemID = "cloth_tunic"
 	sellOnly.Items[0].PlayerBuyPrice = nil
 	registry, err := NewMerchantRegistry([]MerchantDefinition{buyOnly, sellOnly})
@@ -33,18 +33,18 @@ func TestMerchantRegistryValidatesAndCopiesDefinitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := registry.All()
-	if got := []string{all[0].ID, all[1].ID}; !reflect.DeepEqual(got, []string{"merchant-a", "merchant-z"}) {
+	if got := []string{all[0].ID, all[1].ID}; !reflect.DeepEqual(got, []string{"merchant_a", "merchant_z"}) {
 		t.Fatalf("merchant order = %v", got)
 	}
 	*buyOnly.Items[0].PlayerBuyPrice = 99
 	buyOnly.Items[0].ItemID = "mutated"
-	got, ok := registry.Get("merchant-z")
+	got, ok := registry.Get("merchant_z")
 	if !ok || got.Items[0].ItemID != "cloth_hood" || *got.Items[0].PlayerBuyPrice != 2 {
 		t.Fatalf("registry retained caller state: %+v", got)
 	}
 	*got.Items[0].PlayerBuyPrice = 88
 	got.Items[0].ItemID = "mutated_again"
-	again, _ := registry.Get("merchant-z")
+	again, _ := registry.Get("merchant_z")
 	if again.Items[0].ItemID != "cloth_hood" || *again.Items[0].PlayerBuyPrice != 2 {
 		t.Fatalf("lookup leaked registry state: %+v", again)
 	}
@@ -85,52 +85,42 @@ func TestMerchantRegistryRejectsInvalidDefinitions(t *testing.T) {
 	}
 }
 
-func TestDefaultShopKeeperMerchantContentIsCanonical(t *testing.T) {
-	registry, err := NewDefaultRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	npc, ok := registry.NPCs().Get(NPCIDRookGuardShopKeeper)
-	if !ok || npc.Name != "Shop Keeper" || npc.BodyRadius != .35 || npc.InteractionDistance != 1 ||
-		npc.VisualID != NPCIDRookGuardShopKeeper || npc.InteractionType != NPCInteractionTypeMerchant ||
-		npc.InteractionContentID != MerchantIDRookGuardShopKeeper {
-		t.Fatalf("unexpected Shop Keeper: %+v", npc)
-	}
-	merchant, ok := registry.Merchants().Get(MerchantIDRookGuardShopKeeper)
-	if !ok || merchant.Greeting != "Buy what you need, or sell what you no longer need." {
-		t.Fatalf("unexpected merchant: %+v", merchant)
-	}
-	want := []string{
-		"cloth_hood", "cloth_tunic", "cloth_pants", "cloth_boots", "training_sword",
-		"training_axe", "battle_axe", "training_club", "training_spear", "wooden_shield",
-		"weak_health_potion",
-	}
-	if len(merchant.Items) != len(want) {
-		t.Fatalf("catalog size = %d", len(merchant.Items))
-	}
-	for index, item := range merchant.Items {
-		if item.ItemID != want[index] || item.PlayerBuyPrice == nil || *item.PlayerBuyPrice != 1 ||
-			item.PlayerSellPrice == nil || *item.PlayerSellPrice != 1 {
-			t.Fatalf("catalog item %d = %+v", index, item)
-		}
-		if item.PlayerBuyPrice == item.PlayerSellPrice {
-			t.Fatalf("catalog item %d shares buy and sell pointers", index)
-		}
-	}
-}
-
 func TestRegistryRequiresMerchantCrossReference(t *testing.T) {
-	definitions := merchantContent()
-	items := itemContent().items
-	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err != nil {
+	item := validEquipmentItem(
+		"cloth_hood",
+		EquipmentTypeHelmet,
+		EquipmentSlotHead,
+	)
+	npc := NPCDefinition{
+		NPCID:                "shopkeeper",
+		Name:                 "Shopkeeper",
+		BodyRadius:           .35,
+		InteractionDistance:  1,
+		VisualID:             "shopkeeper",
+		InteractionType:      NPCInteractionTypeMerchant,
+		InteractionContentID: "merchant",
+	}
+	merchant := validMerchant("merchant")
+	if _, err := NewRegistry(RegistryDefinitions{
+		Items:     []ItemDefinition{item},
+		NPCs:      []NPCDefinition{npc},
+		Merchants: []MerchantDefinition{merchant},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, nil); err == nil ||
+	if _, err := NewRegistry(RegistryDefinitions{
+		Items: []ItemDefinition{item},
+		NPCs:  []NPCDefinition{npc},
+	}); err == nil ||
 		!strings.Contains(err.Error(), "references missing merchant") {
 		t.Fatalf("missing merchant error = %v", err)
 	}
-	definitions.npcs[0].InteractionContentID = "missing"
-	if _, err := NewRegistry(items, nil, definitions.npcs, nil, nil, nil, nil, nil, definitions.merchants); err == nil ||
+	npc.InteractionContentID = "missing"
+	if _, err := NewRegistry(RegistryDefinitions{
+		Items:     []ItemDefinition{item},
+		NPCs:      []NPCDefinition{npc},
+		Merchants: []MerchantDefinition{merchant},
+	}); err == nil ||
 		!strings.Contains(err.Error(), "references missing merchant") {
 		t.Fatalf("wrong merchant error = %v", err)
 	}

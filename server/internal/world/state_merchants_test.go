@@ -109,7 +109,7 @@ func TestTradeWithMerchantFailuresLeavePlayerUnchanged(t *testing.T) {
 }
 
 func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
-	defaultRegistry, err := content.NewDefaultRegistry()
+	defaultRegistry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,22 +117,20 @@ func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
 	customItem.ItemID = "custom_hood"
 	customItem.Name = "Custom Hood"
 	price := 1
-	registry, err := content.NewRegistry(
-		[]content.ItemDefinition{customItem},
-		nil,
-		[]content.NPCDefinition{{
+	registry, err := content.NewRegistry(content.RegistryDefinitions{
+		Items: []content.ItemDefinition{customItem},
+		NPCs: []content.NPCDefinition{{
 			NPCID: "custom_shopkeeper", Name: "Custom Shopkeeper",
 			BodyRadius: .35, InteractionDistance: 1, VisualID: "custom_shopkeeper",
 			InteractionType: content.NPCInteractionTypeMerchant, InteractionContentID: "custom_merchant",
 		}},
-		nil, nil, nil, nil, nil,
-		[]content.MerchantDefinition{{
+		Merchants: []content.MerchantDefinition{{
 			ID: "custom_merchant", Greeting: "Welcome.",
 			Items: []content.MerchantItemDefinition{{
 				ItemID: "custom_hood", PlayerBuyPrice: &price, PlayerSellPrice: &price,
 			}},
 		}},
-	)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +161,7 @@ func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
 
 func merchantTestState(t *testing.T) (*State, *content.Registry, *RuntimePlayer) {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

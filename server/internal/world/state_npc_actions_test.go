@@ -202,7 +202,7 @@ func npcActionTestPlayer() *RuntimePlayer {
 
 func npcActionTestState(t *testing.T, player *RuntimePlayer) (*State, *content.Registry) {
 	t.Helper()
-	registry, err := content.NewDefaultRegistry()
+	registry, err := testRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -118,7 +118,7 @@ func processPlayerAttacksLocked(
 
 	now := time.Now().UnixMilli()
 	playerFinalStats := world.PlayerFinalBattleStats(player, registry.Items(), now)
-	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.MonsterType)
+	monsterFinalStats := CalculateMonsterFinalBattleStats(monster.Stats)
 	mainHandWeapon, hasMainHandWeapon := registry.Items().GetMainHandWeapon(player.Equipment)
 	mainWeaponSkillType := content.WeaponSkillUnarmedCombat
 	if hasMainHandWeapon {
@@ -299,7 +299,12 @@ func resolvePlayerHandAttackLocked(
 		characterLeveledUp = character.AwardCharacterXP(&player.CharacterLevel, xpReward)
 		playerDurableChanged = playerDurableChanged || xpReward > 0
 
-		createdLootContainer = createLootContainerForMonsterLocked(state, player, monster, registry.Items())
+		createdLootContainer = createLootContainerForMonsterLocked(
+			state,
+			player,
+			monster,
+			registry,
+		)
 	}
 
 	var questApplications []questflow.EventApplication
@@ -389,10 +394,10 @@ func createLootContainerForMonsterLocked(
 	state *world.State,
 	player *world.RuntimePlayer,
 	monster *world.RuntimeMonster,
-	items *content.ItemRegistry,
+	registry *content.Registry,
 ) *world.LootContainer {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	rolls := world.RollLoot(monster.MonsterType, rng)
+	rolls := registry.MonsterLoot().Roll(monster.MonsterType, rng)
 
 	if len(rolls) == 0 {
 		return nil
@@ -406,7 +411,7 @@ func createLootContainerForMonsterLocked(
 		monster.MonsterID,
 		monster.Position,
 		rolls,
-		items,
+		registry.Items(),
 	)
 
 	if container == nil || container.IsEmpty() {

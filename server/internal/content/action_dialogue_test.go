@@ -115,34 +115,56 @@ func TestActionDialogueRegistryReturnsStableDefensiveCopies(t *testing.T) {
 }
 
 func TestRegistryRequiresDirectActionDialogueWithAnAction(t *testing.T) {
-	definitions := actionContent()
-	if _, err := NewRegistry(nil, nil, definitions.npcs, nil, nil, nil, nil, definitions.actionDialogues, nil); err != nil {
+	dialogue := validActionDialogue()
+	npc := NPCDefinition{
+		NPCID:                "action_npc",
+		Name:                 "Action NPC",
+		BodyRadius:           .35,
+		InteractionDistance:  1,
+		VisualID:             "action_npc",
+		InteractionType:      NPCInteractionTypeActionDialogue,
+		InteractionContentID: dialogue.ID,
+	}
+	if _, err := NewRegistry(RegistryDefinitions{
+		NPCs:            []NPCDefinition{npc},
+		ActionDialogues: []ActionDialogueDefinition{dialogue},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	missing := actionContent()
-	missing.actionDialogues = nil
-	if _, err := NewRegistry(nil, nil, missing.npcs, nil, nil, nil, nil, missing.actionDialogues, nil); err == nil ||
+	if _, err := NewRegistry(RegistryDefinitions{
+		NPCs: []NPCDefinition{npc},
+	}); err == nil ||
 		!strings.Contains(err.Error(), "references missing action dialogue") {
 		t.Fatalf("missing action dialogue error = %v", err)
 	}
 
-	noAction := actionContent()
-	noAction.actionDialogues[0].Pages[0].Choices = noAction.actionDialogues[0].Pages[0].Choices[1:]
-	if _, err := NewRegistry(nil, nil, noAction.npcs, nil, nil, nil, nil, noAction.actionDialogues, nil); err == nil ||
+	noAction := copyActionDialogueDefinition(dialogue)
+	noAction.Pages[0].Choices = noAction.Pages[0].Choices[1:]
+	if _, err := NewRegistry(RegistryDefinitions{
+		NPCs:            []NPCDefinition{npc},
+		ActionDialogues: []ActionDialogueDefinition{noAction},
+	}); err == nil ||
 		!strings.Contains(err.Error(), "contains no actions") {
 		t.Fatalf("no-action error = %v", err)
 	}
 
-	registry, err := NewDefaultRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
+	registry := mustSyntheticRegistry(t)
 	if !registry.NPCOffersAction(NPCIDRookGuardHealer, NPCActionIDHeal) ||
-		registry.NPCOffersAction(NPCIDRookGuardCrys, NPCActionIDHeal) ||
+		registry.NPCOffersAction("missing", NPCActionIDHeal) ||
 		registry.NPCOffersAction(NPCIDRookGuardHealer, "unknown") {
 		t.Fatal("NPC action ownership was not enforced")
 	}
+}
+
+func actionDialogueIDs(
+	definitions []ActionDialogueDefinition,
+) []string {
+	ids := make([]string, len(definitions))
+	for index, definition := range definitions {
+		ids[index] = definition.ID
+	}
+	return ids
 }
 
 func validActionDialogue() ActionDialogueDefinition {

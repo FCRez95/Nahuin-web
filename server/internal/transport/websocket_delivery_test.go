@@ -21,7 +21,7 @@ func TestWebsocketDeliveryWelcomeSnapshotSubsequentMessageAndWriterClose(
 	state.AddOrUpdatePlayer(
 		testRuntimePlayer("player-1", world.Position{X: 4, Y: 4}),
 	)
-	server := NewServer(state)
+	server := NewServer(state, installedTestRegistry(t))
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 

@@ -1629,7 +1629,7 @@
             "speakerName": "RookGuard Gateway Crystal",
             "pages": [
                 {
-                    "text": "Your current objective: {{currentObjective}}",
+                    "text": "Your current objective: {{currentObjective}}. Stick to the main path if you want to arrive safely in the Village. You are not ready to fight monsters yet...",
                     "allowBack": null,
                     "taskStatus": null,
                     "choices": []
@@ -1653,29 +1653,29 @@
             "speakerName": "RookGuard Gateway Crystal",
             "pages": [
                 {
-                    "text": "Welcome, adventurer. You have entered Stage 2 of the RookGuard Gateway Crystal.",
+                    "text": "So—you have endured the first trials. Good. Beyond this threshold begins the second stage of your preparation.",
                     "allowBack": null,
                     "taskStatus": null,
                     "choices": []
                 },
                 {
-                    "text": "This chamber is a controlled echo of the world beyond. Here, you will learn the main mechanics needed to survive outside the Crystal.",
+                    "text": "This chamber is no mere imitation. It is an echo of the world beyond my stone walls—shaped to teach, yet merciful enough to forgive what the real world will not. Here, you will learn the disciplines upon which your survival depends.",
                     "allowBack": null,
                     "taskStatus": null,
                     "choices": []
                 },
                 {
-                    "text": "Your first lesson is quests. A quest gives you an objective, records your progress, and asks you to return when the work is done.",
+                    "text": "We begin with quests. Beyond these walls, purpose is rarely placed neatly at your feet. Learn to recognize it. A quest binds you to an objective, keeps account of your progress, and calls you back when the deed is done.",
                     "allowBack": null,
                     "taskStatus": null,
                     "choices": []
                 },
                 {
-                    "text": "First Steps Beyond Stone asks you to speak with Crys, the guide for this new stage of the Crystal trials. He can teach you more about this zone. Then return to me for your reward.",
+                    "text": "Your first Quest is called First Steps Beyond Stone. Seek Crys, the guide entrusted with this stage of the trials, in the entrance of the nearby Village. Hear what he has to teach you of this place, then return to me. I shall judge the lesson complete—and grant what you have earned. Stick to the main dirt path and you shall arrive safely in the Village",
                     "allowBack": false,
                     "taskStatus": {
                         "title": "First Steps Beyond Stone",
-                        "description": "Speak with Crys, the guide for this new stage of the Crystal trials, to learn more about this zone, then return to the RookGuard Gateway Crystal."
+                        "description": "Speak with Crys, the guide for this new stage of the Crystal trials, then return to the RookGuard Gateway Crystal."
                     },
                     "choices": [
                         {
@@ -1691,7 +1691,7 @@
                     ]
                 },
                 {
-                    "text": "Quest accepted. Open the Menu button, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed.",
+                    "text": "Quest accepted. To view your quest log, click the Menu button on the top right of the screen, then choose the Quests tab. Active Quests shows what you are doing now; Quest History records quests you have completed.",
                     "allowBack": false,
                     "taskStatus": null,
                     "choices": []
