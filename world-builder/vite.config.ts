@@ -11,6 +11,9 @@ export default defineConfig({
       ),
       fileURLToPath(
         new URL("./src/world/data/npc-placements.json", import.meta.url)
+      ),
+      fileURLToPath(
+        new URL("./src/world/data/monster-lairs.json", import.meta.url)
       )
     )
   ],
@@ -22,7 +25,8 @@ export default defineConfig({
       ignored: [
         "**/src/maps/data/*.json",
         "**/src/registry/data/registry.json",
-        "**/src/world/data/npc-placements.json"
+        "**/src/world/data/npc-placements.json",
+        "**/src/world/data/monster-lairs.json"
       ]
     }
   }

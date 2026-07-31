@@ -9,6 +9,7 @@ import {
 } from "../registry/validateRegistry";
 import type { RegistrySource } from "../registry/registrySource";
 import type {
+  MonsterLairSnapshotV1,
   NPCPlacementSnapshotV1
 } from "../world/types";
 import type {
@@ -17,10 +18,17 @@ import type {
 import {
   parseNPCPlacementSnapshot
 } from "../world/validateNPCPlacements";
+import type {
+  MonsterLairSource
+} from "../world/monsterLairSource";
+import {
+  parseMonsterLairSnapshot
+} from "../world/validateMonsterLairs";
 
 const MAPS_ENDPOINT = "/__world-builder/maps";
 const REGISTRY_ENDPOINT = "/__world-builder/registry";
 const NPC_PLACEMENTS_ENDPOINT = "/__world-builder/npc-placements";
+const MONSTER_LAIRS_ENDPOINT = "/__world-builder/monster-lairs";
 const CONTENT_ENDPOINT = "/__world-builder/content";
 
 export type MapSource = {
@@ -36,17 +44,20 @@ export type SaveRepositoryChangesRequest = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
   npcPlacements?: NPCPlacementSnapshotV1;
+  monsterLairs?: MonsterLairSnapshotV1;
 };
 
 export type SaveRepositoryChangesResponse = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
   npcPlacements?: NPCPlacementSnapshotV1;
+  monsterLairs?: MonsterLairSnapshotV1;
 };
 
 export type WritableContentRepository = MapSource &
   RegistrySource &
-  NPCPlacementSource & {
+  NPCPlacementSource &
+  MonsterLairSource & {
     saveAllChanges(
       changes: SaveRepositoryChangesRequest
     ): Promise<SaveRepositoryChangesResponse>;
@@ -64,7 +75,8 @@ export class DevelopmentMapRepository
   implements
     WritableMapRepository,
     WritableContentRepository,
-    NPCPlacementSource
+    NPCPlacementSource,
+    MonsterLairSource
 {
   async load(zoneId: string) {
     const response = await requestJson<{ map: unknown }>(
@@ -116,6 +128,13 @@ export class DevelopmentMapRepository
     return parseNPCPlacementSnapshot(response.npcPlacements);
   }
 
+  async loadMonsterLairs() {
+    const response = await requestJson<{ monsterLairs: unknown }>(
+      MONSTER_LAIRS_ENDPOINT
+    );
+    return parseMonsterLairSnapshot(response.monsterLairs);
+  }
+
   async saveAllChanges(changes: SaveRepositoryChangesRequest) {
     const body: SaveRepositoryChangesRequest = {
       maps: changes.maps.map(cloneGameplayMap),
@@ -130,6 +149,13 @@ export class DevelopmentMapRepository
         ? {
             npcPlacements: parseNPCPlacementSnapshot(
               changes.npcPlacements
+            )
+          }
+        : {}),
+      ...(changes.monsterLairs
+        ? {
+            monsterLairs: parseMonsterLairSnapshot(
+              changes.monsterLairs
             )
           }
         : {})
@@ -161,6 +187,13 @@ export class DevelopmentMapRepository
         ? {
             npcPlacements: parseNPCPlacementSnapshot(
               response.npcPlacements
+            )
+          }
+        : {}),
+      ...(response.monsterLairs
+        ? {
+            monsterLairs: parseMonsterLairSnapshot(
+              response.monsterLairs
             )
           }
         : {})

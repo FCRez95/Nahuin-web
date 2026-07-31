@@ -19,7 +19,11 @@ import {
 import {
   serializeNPCPlacementSnapshot
 } from "../world/canonicalizeNPCPlacements";
+import {
+  serializeMonsterLairSnapshot
+} from "../world/canonicalizeMonsterLairs";
 import type {
+  MonsterLairSnapshotV1,
   NPCPlacementSnapshotV1
 } from "../world/types";
 import type { GameplayMap } from "../maps/types";
@@ -45,7 +49,8 @@ describe("FileContentRepository", () => {
     const repository = new FileContentRepository(
       fixture.mapDirectory,
       fixture.registryPath,
-      fixture.npcPlacementsPath
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
     );
     const loaded = await repository.loadRegistry();
     expect(loaded.npcs).toHaveLength(10);
@@ -70,7 +75,8 @@ describe("FileContentRepository", () => {
     const repository = new FileContentRepository(
       fixture.mapDirectory,
       fixture.registryPath,
-      fixture.npcPlacementsPath
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
     );
     const registry = await repository.loadRegistry();
     registry.items.pop();
@@ -103,6 +109,7 @@ describe("FileContentRepository", () => {
       fixture.mapDirectory,
       fixture.registryPath,
       fixture.npcPlacementsPath,
+      fixture.monsterLairsPath,
       operations
     );
     const registry = await repository.loadRegistry();
@@ -136,12 +143,13 @@ describe("FileContentRepository", () => {
       fixture.mapDirectory,
       fixture.registryPath,
       fixture.npcPlacementsPath,
+      fixture.monsterLairsPath,
       operations
     );
     const registry = await repository.loadRegistry();
     registry.npcs[0]!.name = "Would have changed";
     const placements = await repository.loadNPCPlacements();
-    placements.placements[0]!.position = { x: 2, y: 2 };
+    placements.placements[0]!.position = { x: 1, y: 2 };
 
     await expect(
       repository.saveAllChanges(
@@ -154,12 +162,56 @@ describe("FileContentRepository", () => {
     expect(await snapshotRepository(fixture)).toEqual(before);
   });
 
+  it("rolls back maps, registry, placements, and lairs when lair replacement fails", async () => {
+    const fixture = await createRepository();
+    const before = await snapshotRepository(fixture);
+    const operations: RepositoryFileOperations = {
+      readFile,
+      writeFile,
+      rm,
+      rename: vi.fn(async (source, destination) => {
+        if (
+          String(source).includes("monster-lairs.json.save-") &&
+          String(source).endsWith(".tmp")
+        ) {
+          throw new Error("injected lair replacement failure");
+        }
+        await rename(source, destination);
+      }) as typeof rename
+    };
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath,
+      operations
+    );
+    const registry = await repository.loadRegistry();
+    registry.npcs[0]!.name = "Would have changed";
+    const placements = await repository.loadNPCPlacements();
+    placements.placements[0]!.position = { x: 1, y: 2 };
+    const lairs = await repository.loadMonsterLairs();
+    lairs.lairs[0]!.position = { x: 3, y: 3 };
+
+    await expect(
+      repository.saveAllChanges(
+        [map("rookguard_zone1", "water")],
+        registry,
+        placements,
+        lairs
+      )
+    ).rejects.toThrow("injected lair replacement failure");
+
+    expect(await snapshotRepository(fixture)).toEqual(before);
+  });
+
   it("allows registry-only saves and rejects an empty change request", async () => {
     const fixture = await createRepository();
     const repository = new FileContentRepository(
       fixture.mapDirectory,
       fixture.registryPath,
-      fixture.npcPlacementsPath
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
     );
     const registry = await repository.loadRegistry();
     registry.items[0]!.description = "Changed description";
@@ -169,7 +221,7 @@ describe("FileContentRepository", () => {
     expect(result.maps).toEqual([]);
     expect(result.registry?.items[0]!.description).toBe("Changed description");
     await expect(repository.saveAllChanges([])).rejects.toThrow(
-      /requires a dirty map, registry, or NPC placement draft/
+      /requires a dirty map, registry, NPC placement, or monster lair draft/
     );
   });
 
@@ -178,14 +230,15 @@ describe("FileContentRepository", () => {
     const repository = new FileContentRepository(
       fixture.mapDirectory,
       fixture.registryPath,
-      fixture.npcPlacementsPath
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
     );
     const placements = await repository.loadNPCPlacements();
     placements.placements.push({
       placementId: "rookguard_crys_2",
       npcId: "rookguard_crys",
       zoneId: "rookguard_zone2",
-      position: { x: 2, y: 2 }
+      position: { x: 3, y: 3 }
     });
 
     const saved = await repository.saveAllChanges(
@@ -201,13 +254,39 @@ describe("FileContentRepository", () => {
     );
   });
 
+  it("loads and writes monster-lair-only changes deterministically", async () => {
+    const fixture = await createRepository();
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
+    );
+    const lairs = await repository.loadMonsterLairs();
+    lairs.lairs[0]!.position = { x: 3, y: 3 };
+
+    const saved = await repository.saveAllChanges(
+      [],
+      undefined,
+      undefined,
+      lairs
+    );
+
+    expect(saved.maps).toEqual([]);
+    expect(saved.monsterLairs?.lairs[0]!.position).toEqual({ x: 3, y: 3 });
+    expect(await readFile(fixture.monsterLairsPath, "utf8")).toBe(
+      serializeMonsterLairSnapshot(lairs)
+    );
+  });
+
   it("rejects a prospective map change that invalidates saved placements", async () => {
     const fixture = await createRepository();
     const before = await snapshotRepository(fixture);
     const repository = new FileContentRepository(
       fixture.mapDirectory,
       fixture.registryPath,
-      fixture.npcPlacementsPath
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
     );
 
     await expect(
@@ -218,6 +297,30 @@ describe("FileContentRepository", () => {
 
     expect(await snapshotRepository(fixture)).toEqual(before);
   });
+
+  it("rejects prospective NPC and lair collisions before replacing files", async () => {
+    const fixture = await createRepository();
+    const before = await snapshotRepository(fixture);
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
+    );
+    const placements = await repository.loadNPCPlacements();
+    placements.placements[0]!.position = { x: 2, y: 2 };
+    await expect(
+      repository.saveAllChanges([], undefined, placements)
+    ).rejects.toThrow(/Overlaps (monster spawn|NPC placement)/);
+
+    const lairs = await repository.loadMonsterLairs();
+    lairs.lairs[0]!.locations[0]!.populations[0]!.spawnPoints[0]!.position =
+      { x: 1, y: 1 };
+    await expect(
+      repository.saveAllChanges([], undefined, undefined, lairs)
+    ).rejects.toThrow(/Overlaps NPC placement/);
+    expect(await snapshotRepository(fixture)).toEqual(before);
+  });
 });
 
 async function createRepository() {
@@ -226,6 +329,7 @@ async function createRepository() {
   const mapDirectory = join(directory, "maps");
   const registryPath = join(directory, "registry.json");
   const npcPlacementsPath = join(directory, "npc-placements.json");
+  const monsterLairsPath = join(directory, "monster-lairs.json");
   await mkdir(mapDirectory);
   for (const zoneId of [
     "rookguard_zone1",
@@ -248,11 +352,17 @@ async function createRepository() {
     serializeNPCPlacementSnapshot(fixturePlacements()),
     "utf8"
   );
+  await writeFile(
+    monsterLairsPath,
+    serializeMonsterLairSnapshot(fixtureMonsterLairs()),
+    "utf8"
+  );
   return {
     directory,
     mapDirectory,
     registryPath,
-    npcPlacementsPath
+    npcPlacementsPath,
+    monsterLairsPath
   };
 }
 
@@ -262,7 +372,8 @@ async function snapshotRepository(fixture: Awaited<ReturnType<typeof createRepos
     readFile(join(fixture.mapDirectory, "rookguard_zone2.json"), "utf8"),
     readFile(join(fixture.mapDirectory, "zone_1.json"), "utf8"),
     readFile(fixture.registryPath, "utf8"),
-    readFile(fixture.npcPlacementsPath, "utf8")
+    readFile(fixture.npcPlacementsPath, "utf8"),
+    readFile(fixture.monsterLairsPath, "utf8")
   ]);
 }
 
@@ -293,5 +404,29 @@ function fixturePlacements(): NPCPlacementSnapshotV1 {
         position: { x: 1, y: 1 }
       }
     ]
+  };
+}
+
+function fixtureMonsterLairs(): MonsterLairSnapshotV1 {
+  return {
+    schemaVersion: 1,
+    lairs: [{
+      lairId: "test_lair",
+      zoneId: "rookguard_zone2",
+      position: { x: 2, y: 2 },
+      locations: [{
+        locationId: "test_location",
+        position: { x: 2, y: 2 },
+        populations: [{
+          populationId: "slime_population",
+          monsterId: "slime",
+          respawnDelayMs: 10_000,
+          spawnPoints: [{
+            spawnPointId: "spawn_1",
+            position: { x: 2, y: 2 }
+          }]
+        }]
+      }]
+    }]
   };
 }

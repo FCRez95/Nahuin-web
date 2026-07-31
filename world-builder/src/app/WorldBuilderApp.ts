@@ -61,6 +61,9 @@ import {
   NPCPlacementEditorView
 } from "../world/NPCPlacementEditorView";
 import {
+  MonsterLairEditorView
+} from "../world/MonsterLairEditorView";
+import {
   addNPCPlacement,
   assertSavedNPCPlacementsMatchDraft,
   commitSavedNPCPlacements,
@@ -81,16 +84,57 @@ import {
   EmbeddedNPCPlacementSource,
   type NPCPlacementSource
 } from "../world/npcPlacementSource";
-import type { MapEditorMode } from "../world/types";
+import {
+  addMonsterLair,
+  addMonsterPopulation,
+  addMonsterSpawnPoint,
+  addRespawnLocation,
+  assertSavedMonsterLairsMatchDraft,
+  commitSavedMonsterLairs,
+  createMonsterLairDraft,
+  isMonsterLairDirty,
+  isMonsterLairDraftDirty,
+  isMonsterLairZoneDirty,
+  isPersistedMonsterLairSelection,
+  moveMonsterLairAnchor,
+  moveMonsterSpawnPoint,
+  moveRespawnLocationAnchor,
+  refreshMonsterLairDraft,
+  removeMonsterLairEntry,
+  renameUnsavedMonsterLair,
+  renameUnsavedMonsterSpawnPoint,
+  renameUnsavedRespawnLocation,
+  reorderMonsterLairEntry,
+  resetMonsterLair,
+  resetMonsterLairsForZone,
+  serializeMonsterLairDraft,
+  updateMonsterPopulation,
+  type MonsterLairDraft
+} from "../world/monsterLairDraft";
+import {
+  EmbeddedMonsterLairSource,
+  type MonsterLairSource
+} from "../world/monsterLairSource";
+import type {
+  MapEditorMode,
+  MonsterLair,
+  MonsterLairMapAction,
+  MonsterLairSelection
+} from "../world/types";
 import {
   validateNPCPlacementSnapshot,
   type NPCPlacementValidationContext
 } from "../world/validateNPCPlacements";
+import {
+  validateMonsterLairSnapshot,
+  type MonsterLairValidationContext
+} from "../world/validateMonsterLairs";
 
 type WorldBuilderDependencies = {
   mapSource: MapSource;
   registrySource: RegistrySource;
   placementSource: NPCPlacementSource;
+  monsterLairSource: MonsterLairSource;
   contentRepository?: WritableContentRepository;
   authoring: boolean;
   collectWorldMaps: typeof collectWorldMaps;
@@ -109,6 +153,9 @@ const defaultDependencies: WorldBuilderDependencies = {
   placementSource: import.meta.env.DEV
     ? developmentRepository
     : new EmbeddedNPCPlacementSource(),
+  monsterLairSource: import.meta.env.DEV
+    ? developmentRepository
+    : new EmbeddedMonsterLairSource(),
   contentRepository: import.meta.env.DEV ? developmentRepository : undefined,
   authoring: import.meta.env.DEV,
   collectWorldMaps,
@@ -122,10 +169,14 @@ export class WorldBuilderApp {
   private viewport?: MapViewport;
   private registryView?: RegistryEditorView;
   private placementView?: NPCPlacementEditorView;
+  private monsterLairView?: MonsterLairEditorView;
   private registryDraft?: RegistryDraft;
   private placementDraft?: NPCPlacementDraft;
+  private monsterLairDraft?: MonsterLairDraft;
   private registryLoadPromise?: Promise<RegistryDraft>;
   private placementLoadPromise?: Promise<NPCPlacementDraft>;
+  private worldContentLoading = false;
+  private worldContentLoadError?: string;
   private savedMaps = new Map<string, ReturnType<typeof serializeMapDraft>>();
   private workspaceMode: "map" | "registry" = "map";
   private mapEditorMode: MapEditorMode = "terrain";
@@ -137,6 +188,8 @@ export class WorldBuilderApp {
   private selectedMaterial?: PaintMaterial;
   private selectedPlacementId?: string;
   private armedNpcId?: string;
+  private selectedMonsterLair?: MonsterLairSelection;
+  private armedMonsterLairAction?: MonsterLairMapAction;
   private selectionRequest = 0;
   private selectionInProgress = false;
   private saveInProgress = false;
@@ -177,6 +230,36 @@ export class WorldBuilderApp {
         onResetZone: () => this.resetNPCPlacementsOnCurrentMap()
       }
     );
+    this.monsterLairView = new MonsterLairEditorView(
+      this.requireElement<HTMLElement>("[data-monster-lair-host]"),
+      this.dependencies.authoring,
+      {
+        onSelect: (selection) => this.selectMonsterLair(selection),
+        onArmAction: (action) => this.armMonsterLairAction(action),
+        onCreateLair: (lair) => this.createMonsterLair(lair),
+        onRenameLair: (lairId, nextLairId) =>
+          this.renameMonsterLair(lairId, nextLairId),
+        onRenameLocation: (lairId, locationId, nextLocationId) =>
+          this.renameMonsterLairLocation(
+            lairId,
+            locationId,
+            nextLocationId
+          ),
+        onAddPopulation: (lairId, locationId) =>
+          this.createMonsterPopulation(lairId, locationId),
+        onUpdatePopulation: (selection, change) =>
+          this.changeMonsterPopulation(selection, change),
+        onRenameSpawnPoint: (selection, nextSpawnPointId) =>
+          this.renameMonsterSpawn(selection, nextSpawnPointId),
+        onRemove: (selection) => this.removeMonsterLair(selection),
+        onReorder: (selection, direction) =>
+          this.reorderMonsterLair(selection, direction),
+        onResetLair: (lairId) => this.resetSelectedMonsterLair(lairId),
+        onResetZone: () => this.resetMonsterLairsOnCurrentMap(),
+        onComposerChange: () => this.refreshMonsterLairInterface(),
+        validateComposer: (lair) => this.validateMonsterLairComposer(lair)
+      }
+    );
     const viewportHost = this.requireElement<HTMLElement>("[data-viewport]");
     this.viewport = await MapViewport.create(viewportHost, {
       onZoomChange: (zoom) => this.updateZoom(zoom),
@@ -190,7 +273,16 @@ export class WorldBuilderApp {
         this.selectNPCPlacement(placementId),
       onNPCCancel: () => this.cancelNPCPlacement(),
       validateNPCTarget: (request) =>
-        this.validateNPCTarget(request)
+        this.validateNPCTarget(request),
+      onMonsterLairMapPoint: (action, cell) =>
+        this.applyMonsterLairMapPoint(action, cell),
+      onMonsterLairMoveRequest: (selection, cell) =>
+        this.moveMonsterLairEntry(selection, cell),
+      onMonsterLairSelectionChange: (selection) =>
+        this.selectMonsterLair(selection),
+      onMonsterLairCancel: () => this.cancelMonsterLairAction(),
+      validateMonsterLairTarget: (request) =>
+        this.validateMonsterLairTarget(request)
     });
     viewportHost
       .querySelector("canvas")
@@ -235,7 +327,11 @@ export class WorldBuilderApp {
     )) {
       button.addEventListener("click", () => {
         const mode = button.dataset.mapEditorMode;
-        if (mode === "terrain" || mode === "npc") {
+        if (
+          mode === "terrain" ||
+          mode === "npc" ||
+          mode === "monster-lair"
+        ) {
           this.switchMapEditorMode(mode);
         }
       });
@@ -308,6 +404,8 @@ export class WorldBuilderApp {
     this.selectedEntry = undefined;
     this.selectedDraft = undefined;
     this.cancelNPCPlacement();
+    this.cancelMonsterLairAction();
+    this.selectedMonsterLair = undefined;
     this.selectedMaterial = undefined;
     this.updateMaterialButtons();
     this.viewport?.setEditingMode(this.selectedTool, undefined);
@@ -436,38 +534,69 @@ export class WorldBuilderApp {
   }
 
   private ensureNPCPlacementDataLoaded() {
-    if (this.placementDraft) {
+    if (this.placementDraft && this.monsterLairDraft) {
       this.refreshNPCPlacementInterface();
+      this.refreshMonsterLairInterface();
       return Promise.resolve(this.placementDraft);
     }
     if (!this.placementLoadPromise) {
+      this.worldContentLoading = true;
+      this.worldContentLoadError = undefined;
+      this.updatePersistenceAvailability();
       this.placementView?.showLoading();
+      this.monsterLairView?.showLoading();
       this.placementLoadPromise = Promise.all([
         this.ensureRegistryDraftLoaded(),
         this.dependencies.mapSource.loadAll(),
-        this.dependencies.placementSource.loadNPCPlacements()
+        this.dependencies.placementSource.loadNPCPlacements(),
+        this.dependencies.monsterLairSource.loadMonsterLairs()
       ])
-        .then(([registryDraft, maps, snapshot]) => {
+        .then(([registryDraft, maps, placementSnapshot, lairSnapshot]) => {
           this.savedMaps = new Map(
             maps.map((map) => [map.zoneId, map])
           );
-          const context = this.createNPCPlacementContext(
-            registryDraft.working
+          const placementDraft = createNPCPlacementDraft(
+            placementSnapshot,
+            this.createNPCPlacementContext(
+              registryDraft.working,
+              null
+            )
           );
-          const draft = createNPCPlacementDraft(snapshot, context);
-          this.placementDraft = draft;
+          this.placementDraft = placementDraft;
+          const monsterLairDraft = createMonsterLairDraft(
+            lairSnapshot,
+            this.createMonsterLairContext(registryDraft.working)
+          );
+          this.monsterLairDraft = monsterLairDraft;
+          this.worldContentLoading = false;
+          this.worldContentLoadError = undefined;
+          refreshNPCPlacementDraft(
+            placementDraft,
+            this.createNPCPlacementContext(
+              registryDraft.working,
+              monsterLairDraft.working
+            )
+          );
           this.refreshNPCPlacementInterface();
+          this.refreshMonsterLairInterface();
           this.updateDirtyMarkers();
           this.updateSavedSourceRelationship();
-          return draft;
+          return placementDraft;
         })
         .catch((error) => {
           this.placementLoadPromise = undefined;
           const message = error instanceof Error ? error.message : String(error);
+          this.worldContentLoading = false;
+          this.worldContentLoadError = message;
           this.placementView?.showError(
             `${message} Terrain editing remains available.`
           );
+          this.monsterLairView?.showError(
+            `${message} Terrain editing remains available.`
+          );
           this.viewport?.setNPCPlacementState(emptyNPCPlacementRenderState());
+          this.viewport?.setMonsterLairState(emptyMonsterLairRenderState());
+          this.updatePersistenceAvailability();
           throw error;
         });
       void this.placementLoadPromise.catch(() => undefined);
@@ -477,7 +606,9 @@ export class WorldBuilderApp {
 
   private createNPCPlacementContext(
     registry: ContentRegistryV1 | undefined =
-      this.registryDraft?.working
+      this.registryDraft?.working,
+    monsterLairs: MonsterLairDraft["working"] | null | undefined =
+      this.monsterLairDraft?.working
   ): NPCPlacementValidationContext {
     if (!registry) {
       throw new Error("The content registry must be loaded first.");
@@ -494,7 +625,29 @@ export class WorldBuilderApp {
     }
     return {
       maps: [...maps.values()],
-      registry
+      registry,
+      ...(monsterLairs ? { monsterLairs } : {})
+    };
+  }
+
+  private createMonsterLairContext(
+    registry: ContentRegistryV1 | undefined =
+      this.registryDraft?.working,
+    npcPlacements = this.placementDraft?.working
+  ): MonsterLairValidationContext {
+    if (!registry || !npcPlacements) {
+      throw new Error(
+        "The content registry and NPC placements must be loaded first."
+      );
+    }
+    const placementContext = this.createNPCPlacementContext(
+      registry,
+      null
+    );
+    return {
+      maps: placementContext.maps,
+      registry,
+      npcPlacements
     };
   }
 
@@ -667,6 +820,7 @@ export class WorldBuilderApp {
   private switchMapEditorMode(mode: MapEditorMode) {
     this.mapEditorMode = mode;
     this.cancelNPCPlacement();
+    this.cancelMonsterLairAction();
     this.viewport?.setEditorMode(mode);
     for (const button of this.root.querySelectorAll<HTMLButtonElement>(
       "[data-map-editor-mode]"
@@ -679,20 +833,31 @@ export class WorldBuilderApp {
       mode !== "terrain";
     this.requireElement<HTMLElement>("[data-npc-tools-panel]").hidden =
       mode !== "npc";
-    if (mode === "npc" && this.selectedDraft && !this.placementDraft) {
+    this.requireElement<HTMLElement>("[data-monster-lair-panel]").hidden =
+      mode !== "monster-lair";
+    if (
+      (mode === "npc" || mode === "monster-lair") &&
+      this.selectedDraft &&
+      (!this.placementDraft || !this.monsterLairDraft)
+    ) {
       void this.ensureNPCPlacementDataLoaded();
     }
     this.setEditingControlsDisabled(!this.selectedDraft);
     this.refreshNPCPlacementInterface();
+    this.refreshMonsterLairInterface();
     if (this.selectedDraft) {
       this.showEditMessage(
         mode === "terrain"
           ? this.selectedMaterial
             ? "Map tools active. The previous paint selection was restored."
             : "Map tools active. Choose a terrain or Erase to begin painting."
-          : this.placementDraft
-            ? "NPC tools active. Choose a definition or drag an existing marker."
-            : "NPC tools active. Loading saved placement content…"
+          : mode === "npc"
+            ? this.placementDraft
+              ? "NPC tools active. Choose a definition or drag an existing marker."
+              : "NPC tools active. Loading saved placement content…"
+            : this.monsterLairDraft
+              ? "Monster Lairs active. Create a lair or select an existing marker."
+              : "Monster Lairs active. Loading saved lair content…"
       );
     }
   }
@@ -909,19 +1074,26 @@ export class WorldBuilderApp {
   }
 
   private refreshNPCPlacementValidation() {
-    if (!this.placementDraft) {
-      return;
-    }
     try {
-      refreshNPCPlacementDraft(
-        this.placementDraft,
-        this.createNPCPlacementContext()
-      );
+      if (this.monsterLairDraft) {
+        refreshMonsterLairDraft(
+          this.monsterLairDraft,
+          this.createMonsterLairContext()
+        );
+      }
+      if (this.placementDraft) {
+        refreshNPCPlacementDraft(
+          this.placementDraft,
+          this.createNPCPlacementContext()
+        );
+      }
     } catch {
       // Loading errors are surfaced by the placement workspace.
     }
     this.refreshNPCPlacementInterface();
-    this.placementDraftChanged();
+    this.refreshMonsterLairInterface();
+    this.updateDirtyMarkers();
+    this.updateSavedSourceRelationship();
   }
 
   private refreshNPCPlacementInterface() {
@@ -965,9 +1137,561 @@ export class WorldBuilderApp {
     });
   }
 
+  private selectMonsterLair(selection: MonsterLairSelection | undefined) {
+    this.selectedMonsterLair = selection
+      ? { ...selection }
+      : undefined;
+    this.armedMonsterLairAction = undefined;
+    this.refreshMonsterLairInterface();
+  }
+
+  private armMonsterLairAction(
+    action: MonsterLairMapAction | undefined
+  ) {
+    if (
+      this.mapEditorMode !== "monster-lair" ||
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
+    this.armedMonsterLairAction = action
+      ? structuredClone(action)
+      : undefined;
+    this.refreshMonsterLairInterface();
+  }
+
+  private cancelMonsterLairAction() {
+    this.armedMonsterLairAction = undefined;
+    this.refreshMonsterLairInterface();
+  }
+
+  private validateMonsterLairComposer(lair: MonsterLair | undefined) {
+    if (!lair) {
+      return ["Choose a lair ID and select its anchor on the map."];
+    }
+    if (!this.monsterLairDraft) {
+      return ["Saved monster lairs are still loading."];
+    }
+    try {
+      const candidate = structuredClone(this.monsterLairDraft.working);
+      candidate.lairs.push(structuredClone(lair));
+      return [
+        ...new Set(
+          validateMonsterLairSnapshot(
+            candidate,
+            this.createMonsterLairContext()
+          )
+            .filter((issue) => issue.lairId === lair.lairId)
+            .map(({ message }) => message)
+        )
+      ];
+    } catch (error) {
+      return [errorMessage(error)];
+    }
+  }
+
+  private createMonsterLair(lair: MonsterLair) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    try {
+      addMonsterLair(draft, lair, this.createMonsterLairContext());
+      this.monsterLairView?.clearComposer(lair.zoneId);
+      this.selectedMonsterLair = { lairId: lair.lairId };
+      this.armedMonsterLairAction = undefined;
+      this.monsterLairDraftChanged();
+      this.showEditMessage(`Created monster lair ${lair.lairId}.`);
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private renameMonsterLair(lairId: string, nextLairId: string) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    try {
+      renameUnsavedMonsterLair(
+        draft,
+        lairId,
+        nextLairId,
+        this.createMonsterLairContext()
+      );
+      this.selectedMonsterLair = {
+        ...this.selectedMonsterLair,
+        lairId: nextLairId
+      };
+      this.monsterLairDraftChanged();
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private renameMonsterLairLocation(
+    lairId: string,
+    locationId: string,
+    nextLocationId: string
+  ) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    try {
+      renameUnsavedRespawnLocation(
+        draft,
+        lairId,
+        locationId,
+        nextLocationId,
+        this.createMonsterLairContext()
+      );
+      this.selectedMonsterLair = {
+        lairId,
+        locationId: nextLocationId
+      };
+      this.monsterLairDraftChanged();
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private createMonsterPopulation(lairId: string, locationId: string) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    const population = addMonsterPopulation(
+      draft,
+      lairId,
+      locationId,
+      this.createMonsterLairContext()
+    );
+    this.selectedMonsterLair = {
+      lairId,
+      locationId,
+      populationId: population.populationId
+    };
+    this.monsterLairDraftChanged();
+  }
+
+  private changeMonsterPopulation(
+    selection: MonsterLairSelection,
+    change: Parameters<typeof updateMonsterPopulation>[2]
+  ) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    try {
+      const previousPopulationId = selection.populationId;
+      updateMonsterPopulation(
+        draft,
+        selection,
+        change,
+        this.createMonsterLairContext()
+      );
+      this.selectedMonsterLair = {
+        ...selection,
+        ...(change.populationId
+          ? { populationId: change.populationId }
+          : {})
+      };
+      if (
+        previousPopulationId &&
+        change.populationId &&
+        this.armedMonsterLairAction?.selection?.populationId ===
+          previousPopulationId
+      ) {
+        this.armedMonsterLairAction!.selection!.populationId =
+          change.populationId;
+      }
+      this.monsterLairDraftChanged();
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private renameMonsterSpawn(
+    selection: MonsterLairSelection,
+    nextSpawnPointId: string
+  ) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    try {
+      renameUnsavedMonsterSpawnPoint(
+        draft,
+        selection,
+        nextSpawnPointId,
+        this.createMonsterLairContext()
+      );
+      this.selectedMonsterLair = {
+        ...selection,
+        spawnPointId: nextSpawnPointId
+      };
+      this.monsterLairDraftChanged();
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private removeMonsterLair(selection: MonsterLairSelection) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    if (
+      isPersistedMonsterLairSelection(draft, selection) &&
+      !window.confirm(
+        `Remove saved ${monsterLairSelectionLabel(selection)}? This remains reversible until Save all changes.`
+      )
+    ) {
+      return;
+    }
+    removeMonsterLairEntry(
+      draft,
+      selection,
+      this.createMonsterLairContext()
+    );
+    this.selectedMonsterLair = selection.locationId
+      ? { lairId: selection.lairId }
+      : undefined;
+    this.monsterLairDraftChanged();
+  }
+
+  private reorderMonsterLair(
+    selection: MonsterLairSelection,
+    direction: -1 | 1
+  ) {
+    const draft = this.monsterLairDraft;
+    if (!draft || !this.dependencies.authoring) return;
+    reorderMonsterLairEntry(
+      draft,
+      selection,
+      direction,
+      this.createMonsterLairContext()
+    );
+    this.selectedMonsterLair = { ...selection };
+    this.monsterLairDraftChanged();
+  }
+
+  private resetSelectedMonsterLair(lairId: string) {
+    const draft = this.monsterLairDraft;
+    if (
+      !draft ||
+      !this.dependencies.authoring ||
+      !isMonsterLairDirty(draft, lairId) ||
+      !window.confirm(
+        `Reset monster lair ${lairId} to its last saved repository version?`
+      )
+    ) {
+      return;
+    }
+    resetMonsterLair(
+      draft,
+      lairId,
+      this.createMonsterLairContext()
+    );
+    this.selectedMonsterLair = draft.working.lairs.some(
+      (lair) => lair.lairId === lairId
+    )
+      ? { lairId }
+      : undefined;
+    this.monsterLairDraftChanged();
+  }
+
+  private resetMonsterLairsOnCurrentMap() {
+    const draft = this.monsterLairDraft;
+    const entry = this.selectedEntry;
+    if (
+      !draft ||
+      !entry ||
+      !this.dependencies.authoring ||
+      !isMonsterLairZoneDirty(draft, entry.zoneId) ||
+      !window.confirm(
+        `Reset all Monster Lairs on ${entry.displayName} to their last saved repository version?`
+      )
+    ) {
+      return;
+    }
+    resetMonsterLairsForZone(
+      draft,
+      entry.zoneId,
+      this.createMonsterLairContext()
+    );
+    this.selectedMonsterLair = undefined;
+    this.armedMonsterLairAction = undefined;
+    this.monsterLairDraftChanged();
+  }
+
+  private applyMonsterLairMapPoint(
+    action: MonsterLairMapAction,
+    cell: { x: number; y: number }
+  ) {
+    if (
+      !this.dependencies.authoring ||
+      this.mapEditorMode !== "monster-lair" ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
+    try {
+      if (action.target === "composer") {
+        this.monsterLairView?.applyComposerMapPoint(action, cell);
+      } else {
+        this.applyDraftMonsterLairMapPoint(action, cell);
+      }
+      if (action.kind !== "add-spawn") {
+        this.armedMonsterLairAction = undefined;
+      }
+      this.refreshMonsterLairInterface();
+      this.showEditMessage(
+        `${actionLabelForMessage(action)} at (${cell.x}, ${cell.y}).`
+      );
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshMonsterLairInterface();
+    }
+  }
+
+  private applyDraftMonsterLairMapPoint(
+    action: MonsterLairMapAction,
+    cell: { x: number; y: number }
+  ) {
+    const draft = this.monsterLairDraft;
+    const selection = action.selection;
+    if (!draft || !selection) {
+      throw new Error("Select a saved monster lair entry first.");
+    }
+    const context = this.createMonsterLairContext();
+    if (action.kind === "set-lair-anchor") {
+      moveMonsterLairAnchor(draft, selection.lairId, cell, context);
+      this.selectedMonsterLair = { lairId: selection.lairId };
+    } else if (action.kind === "add-location") {
+      const location = addRespawnLocation(
+        draft,
+        selection.lairId,
+        cell,
+        context
+      );
+      this.selectedMonsterLair = {
+        lairId: selection.lairId,
+        locationId: location.locationId
+      };
+    } else if (action.kind === "set-location-anchor") {
+      moveRespawnLocationAnchor(draft, selection, cell, context);
+      this.selectedMonsterLair = { ...selection };
+    } else if (action.kind === "add-spawn") {
+      this.selectedMonsterLair = addMonsterSpawnPoint(
+        draft,
+        selection,
+        cell,
+        context
+      );
+    } else {
+      moveMonsterSpawnPoint(draft, selection, cell, context);
+      this.selectedMonsterLair = { ...selection };
+    }
+    this.monsterLairDraftChanged();
+  }
+
+  private moveMonsterLairEntry(
+    selection: MonsterLairSelection,
+    cell: { x: number; y: number }
+  ) {
+    const action: MonsterLairMapAction = selection.spawnPointId
+      ? {
+          kind: "set-spawn-position",
+          target: "draft",
+          selection
+        }
+      : selection.locationId
+        ? {
+            kind: "set-location-anchor",
+            target: "draft",
+            selection
+          }
+        : {
+            kind: "set-lair-anchor",
+            target: "draft",
+            selection
+          };
+    this.applyMonsterLairMapPoint(action, cell);
+  }
+
+  private validateMonsterLairTarget(
+    request:
+      | {
+          kind: "action";
+          action: MonsterLairMapAction;
+          cell: { x: number; y: number };
+        }
+      | {
+          kind: "move";
+          selection: MonsterLairSelection;
+          cell: { x: number; y: number };
+        }
+  ) {
+    const draft = this.monsterLairDraft;
+    if (!draft) {
+      return { valid: false, message: "Monster lairs are still loading." };
+    }
+    try {
+      if (request.kind === "move") {
+        const temporary = structuredClone(draft);
+        const action: MonsterLairMapAction =
+          request.selection.spawnPointId
+            ? {
+                kind: "set-spawn-position",
+                target: "draft",
+                selection: request.selection
+              }
+            : request.selection.locationId
+              ? {
+                  kind: "set-location-anchor",
+                  target: "draft",
+                  selection: request.selection
+                }
+              : {
+                  kind: "set-lair-anchor",
+                  target: "draft",
+                  selection: request.selection
+                };
+        this.applyMonsterLairPointToTemporary(
+          temporary,
+          action,
+          request.cell
+        );
+      } else if (request.action.target === "composer") {
+        const preview = this.monsterLairView?.previewComposerMapPoint(
+          request.action,
+          request.cell
+        );
+        if (
+          preview &&
+          (request.action.kind === "add-spawn" ||
+            request.action.kind === "set-spawn-position")
+        ) {
+          const candidate = structuredClone(draft.working);
+          candidate.lairs.push(preview);
+          const target = request.action.selection;
+          const targetPopulation = preview.locations
+            .find(({ locationId }) => locationId === target.locationId)
+            ?.populations.find(
+              ({ populationId }) =>
+                populationId === target.populationId
+            );
+          const targetSpawnPointId =
+            request.action.kind === "add-spawn"
+              ? targetPopulation?.spawnPoints.at(-1)?.spawnPointId
+              : target.spawnPointId;
+          const issues = validateMonsterLairSnapshot(
+            candidate,
+            this.createMonsterLairContext()
+          ).filter(
+            (issue) =>
+              issue.locationId === target.locationId &&
+              issue.populationId === target.populationId &&
+              issue.spawnPointId === targetSpawnPointId &&
+              issue.path.includes(".position")
+          );
+          if (issues.length > 0) {
+            return { valid: false, message: issues[0]!.message };
+          }
+        }
+      } else {
+        const temporary = structuredClone(draft);
+        this.applyMonsterLairPointToTemporary(
+          temporary,
+          request.action,
+          request.cell
+        );
+      }
+      return { valid: true };
+    } catch (error) {
+      return { valid: false, message: errorMessage(error) };
+    }
+  }
+
+  private applyMonsterLairPointToTemporary(
+    draft: MonsterLairDraft,
+    action: MonsterLairMapAction,
+    cell: { x: number; y: number }
+  ) {
+    const selection = action.selection;
+    if (!selection) return;
+    const context = this.createMonsterLairContext(
+      this.registryDraft?.working,
+      this.placementDraft?.working
+    );
+    if (action.kind === "set-lair-anchor") {
+      moveMonsterLairAnchor(draft, selection.lairId, cell, context);
+    } else if (action.kind === "add-location") {
+      addRespawnLocation(draft, selection.lairId, cell, context);
+    } else if (action.kind === "set-location-anchor") {
+      moveRespawnLocationAnchor(draft, selection, cell, context);
+    } else if (action.kind === "add-spawn") {
+      addMonsterSpawnPoint(draft, selection, cell, context);
+    } else {
+      moveMonsterSpawnPoint(draft, selection, cell, context);
+    }
+  }
+
+  private refreshMonsterLairInterface() {
+    const draft = this.monsterLairDraft;
+    const registry = this.registryDraft?.working;
+    const zoneId = this.selectedEntry?.zoneId;
+    this.monsterLairView?.setState({
+      draft,
+      registry,
+      zoneId,
+      selected: this.selectedMonsterLair,
+      armedAction: this.armedMonsterLairAction
+    });
+    if (!draft || !registry || !zoneId) {
+      this.viewport?.setMonsterLairState(emptyMonsterLairRenderState());
+      return;
+    }
+    const invalidReferences = new Set<string>();
+    for (const issue of draft.issues) {
+      if (!issue.lairId) continue;
+      invalidReferences.add(issue.lairId);
+      if (!issue.locationId) continue;
+      invalidReferences.add(`${issue.lairId}/${issue.locationId}`);
+      if (!issue.populationId) continue;
+      invalidReferences.add(
+        `${issue.lairId}/${issue.locationId}/${issue.populationId}`
+      );
+      if (issue.spawnPointId) {
+        invalidReferences.add(
+          `${issue.lairId}/${issue.locationId}/${issue.populationId}/${issue.spawnPointId}`
+        );
+      }
+    }
+    const composer = !this.selectedMonsterLair
+      ? this.monsterLairView?.getRenderableComposer(zoneId)
+      : undefined;
+    this.viewport?.setMonsterLairState({
+      lairs: composer
+        ? [...draft.working.lairs, composer]
+        : draft.working.lairs,
+      dirtyLairIds: new Set(
+        draft.working.lairs
+          .filter((lair) => isMonsterLairDirty(draft, lair.lairId))
+          .map(({ lairId }) => lairId)
+      ),
+      invalidReferences,
+      selected: this.selectedMonsterLair,
+      armedAction: this.armedMonsterLairAction,
+      editable:
+        this.dependencies.authoring &&
+        !this.saveInProgress &&
+        !this.exportInProgress
+    });
+  }
+
+  private monsterLairDraftChanged() {
+    this.refreshNPCPlacementValidation();
+  }
+
   private placementDraftChanged() {
-    this.updateDirtyMarkers();
-    this.updateSavedSourceRelationship();
+    this.refreshNPCPlacementValidation();
   }
 
   private loadTextures() {
@@ -994,10 +1718,14 @@ export class WorldBuilderApp {
     const dirtyMaps = this.draftSession.captureDirtyMaps();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
     const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
+    const dirtyMonsterLairs = isMonsterLairDraftDirty(
+      this.monsterLairDraft
+    );
     if (
       dirtyMaps.length === 0 &&
       !dirtyRegistry &&
-      !dirtyPlacements
+      !dirtyPlacements &&
+      !dirtyMonsterLairs
     ) {
       return;
     }
@@ -1017,6 +1745,17 @@ export class WorldBuilderApp {
       );
       return;
     }
+    if (
+      this.monsterLairDraft &&
+      this.monsterLairDraft.issues.length > 0
+    ) {
+      this.showSaveError(
+        `Monster lairs contain ${this.monsterLairDraft.issues.length} validation ${
+          this.monsterLairDraft.issues.length === 1 ? "issue" : "issues"
+        }.`
+      );
+      return;
+    }
 
     this.saveInProgress = true;
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
@@ -1025,12 +1764,16 @@ export class WorldBuilderApp {
     this.showSaveProgress(
       dirtyMaps.length,
       dirtyRegistry,
-      dirtyPlacements
+      dirtyPlacements,
+      dirtyMonsterLairs
     );
 
     try {
       const placementContext = this.placementDraft
         ? this.createNPCPlacementContext()
+        : undefined;
+      const monsterLairContext = this.monsterLairDraft
+        ? this.createMonsterLairContext()
         : undefined;
       const saved = await repository.saveAllChanges({
         maps: dirtyMaps,
@@ -1042,6 +1785,14 @@ export class WorldBuilderApp {
               npcPlacements: serializeNPCPlacementDraft(
                 this.placementDraft!,
                 placementContext!
+              )
+            }
+          : {}),
+        ...(dirtyMonsterLairs
+          ? {
+              monsterLairs: serializeMonsterLairDraft(
+                this.monsterLairDraft!,
+                monsterLairContext!
               )
             }
           : {})
@@ -1065,6 +1816,18 @@ export class WorldBuilderApp {
           placementContext!
         );
       }
+      if (dirtyMonsterLairs) {
+        if (!saved.monsterLairs) {
+          throw new Error(
+            "Content save response omitted the saved monster lairs."
+          );
+        }
+        assertSavedMonsterLairsMatchDraft(
+          this.monsterLairDraft!,
+          saved.monsterLairs,
+          monsterLairContext!
+        );
+      }
       this.draftSession.commitSavedMaps(saved.maps);
       for (const map of saved.maps) {
         this.savedMaps.set(map.zoneId, map);
@@ -1079,6 +1842,13 @@ export class WorldBuilderApp {
           this.createNPCPlacementContext()
         );
       }
+      if (dirtyMonsterLairs) {
+        commitSavedMonsterLairs(
+          this.monsterLairDraft!,
+          saved.monsterLairs,
+          this.createMonsterLairContext()
+        );
+      }
       if (saved.maps.length > 0) {
         this.savedSourceChangedSinceExport = true;
       }
@@ -1086,10 +1856,12 @@ export class WorldBuilderApp {
       this.updateDirtyMarkers();
       this.registryView?.refresh();
       this.refreshNPCPlacementInterface();
+      this.refreshMonsterLairInterface();
       this.showSaveSuccess(
         saved.maps.length,
         dirtyRegistry,
-        dirtyPlacements
+        dirtyPlacements,
+        dirtyMonsterLairs
       );
       this.updateSavedSourceRelationship();
     } catch (error) {
@@ -1208,7 +1980,8 @@ export class WorldBuilderApp {
       const zoneId = button.dataset.mapId ?? "";
       const dirty =
         isDraftDirtyIfPresent(this.draftSession.get(zoneId)) ||
-        isNPCPlacementZoneDirty(this.placementDraft, zoneId);
+        isNPCPlacementZoneDirty(this.placementDraft, zoneId) ||
+        isMonsterLairZoneDirty(this.monsterLairDraft, zoneId);
       button.classList.toggle("is-dirty", dirty);
       const marker = button.querySelector<HTMLElement>("[data-map-dirty]");
       if (marker) {
@@ -1247,7 +2020,11 @@ export class WorldBuilderApp {
     const dirtyMaps = this.draftSession.hasDirtyDrafts();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
     const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
-    const dirty = dirtyMaps || dirtyRegistry || dirtyPlacements;
+    const dirtyMonsterLairs = isMonsterLairDraftDirty(
+      this.monsterLairDraft
+    );
+    const dirty =
+      dirtyMaps || dirtyRegistry || dirtyPlacements || dirtyMonsterLairs;
     const saveStatus = this.requireElement<HTMLElement>("[data-save-status]");
     if (this.dependencies.authoring && !this.saveInProgress) {
       if (dirty && saveStatus.dataset.state !== "error") {
@@ -1266,6 +2043,8 @@ export class WorldBuilderApp {
             dirtyRegistry ? "registry changes" : ""
             ,
             dirtyPlacements ? "NPC placement changes" : ""
+            ,
+            dirtyMonsterLairs ? "monster lair changes" : ""
           ]
             .filter(Boolean)
             .join(" and ") + " must be saved to the repository."
@@ -1298,26 +2077,34 @@ export class WorldBuilderApp {
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
         !this.latestExport;
-    } else if (this.latestExport && !dirtyRegistry && !dirtyPlacements) {
+    } else if (
+      this.latestExport &&
+      !dirtyRegistry &&
+      !dirtyPlacements &&
+      !dirtyMonsterLairs
+    ) {
       this.showExportSuccess(this.latestExport);
     } else {
       status.dataset.state =
-        dirtyRegistry || dirtyPlacements ? "stale" : "idle";
+        dirtyRegistry || dirtyPlacements || dirtyMonsterLairs
+          ? "stale"
+          : "idle";
       status.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        dirtyRegistry || dirtyPlacements
+        dirtyRegistry || dirtyPlacements || dirtyMonsterLairs
           ? `Map-only v1 remains exportable. Unsaved ${
               [
                 dirtyRegistry ? "registry" : "",
-                dirtyPlacements ? "NPC placement" : ""
+                dirtyPlacements ? "NPC placement" : "",
+                dirtyMonsterLairs ? "monster lair" : ""
               ]
                 .filter(Boolean)
                 .join(" and ")
             } changes are not included.`
           : this.dependencies.authoring
-            ? "Exports all three saved repository maps. Registry and NPC placement content are not included in v1."
-            : "Exports all three embedded maps. Registry and NPC placement content are not included in v1."
+            ? "Exports all three saved repository maps. Registry, NPC placement, and monster lair content are not included in v1."
+            : "Exports all three embedded maps. Registry, NPC placement, and monster lair content are not included in v1."
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
         !this.latestExport;
@@ -1407,6 +2194,7 @@ export class WorldBuilderApp {
     }
     this.registryView?.setLocked(locked);
     this.placementView?.setLocked(locked);
+    this.monsterLairView?.setLocked(locked);
     this.setEditingControlsDisabled(locked || !this.selectedDraft);
     this.refreshNPCPlacementInterface();
     this.updatePersistenceAvailability();
@@ -1423,15 +2211,22 @@ export class WorldBuilderApp {
     const dirtyMaps = this.draftSession.hasDirtyDrafts();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
     const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
-    const dirty = dirtyMaps || dirtyRegistry || dirtyPlacements;
+    const dirtyMonsterLairs = isMonsterLairDraftDirty(
+      this.monsterLairDraft
+    );
+    const dirty =
+      dirtyMaps || dirtyRegistry || dirtyPlacements || dirtyMonsterLairs;
     const invalidRegistry =
       dirtyRegistry && (this.registryDraft?.issues.length ?? 0) > 0;
     const invalidPlacements =
       (this.placementDraft?.issues.length ?? 0) > 0;
+    const invalidMonsterLairs =
+      (this.monsterLairDraft?.issues.length ?? 0) > 0;
     const busy =
       this.saveInProgress ||
       this.exportInProgress ||
-      this.selectionInProgress;
+      this.selectionInProgress ||
+      this.worldContentLoading;
     exportButton.disabled = busy || dirtyMaps;
     exportButton.textContent = this.exportInProgress
       ? "Exporting…"
@@ -1441,11 +2236,17 @@ export class WorldBuilderApp {
       busy ||
       !dirty ||
       invalidRegistry ||
-      invalidPlacements;
+      invalidPlacements ||
+      invalidMonsterLairs ||
+      Boolean(this.worldContentLoadError);
     saveButton.title = invalidRegistry
       ? "Fix registry validation issues before saving."
       : invalidPlacements
         ? "Fix NPC placement validation issues before saving."
+        : invalidMonsterLairs
+          ? "Fix monster lair validation issues before saving."
+          : this.worldContentLoadError
+            ? "Reload world placement content before saving."
       : "";
     saveButton.textContent = this.saveInProgress
       ? "Saving…"
@@ -1457,7 +2258,8 @@ export class WorldBuilderApp {
   private showSaveProgress(
     mapCount: number,
     registryIncluded: boolean,
-    placementsIncluded: boolean
+    placementsIncluded: boolean,
+    monsterLairsIncluded: boolean
   ) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "progress";
@@ -1470,7 +2272,8 @@ export class WorldBuilderApp {
             ? `${mapCount.toLocaleString()} dirty ${pluralize(mapCount, "map")}`
             : "",
           registryIncluded ? "the content registry" : "",
-          placementsIncluded ? "NPC placements" : ""
+          placementsIncluded ? "NPC placements" : "",
+          monsterLairsIncluded ? "monster lairs" : ""
         ]
           .filter(Boolean)
           .join(" and ")
@@ -1481,7 +2284,8 @@ export class WorldBuilderApp {
   private showSaveSuccess(
     mapCount: number,
     registryIncluded: boolean,
-    placementsIncluded: boolean
+    placementsIncluded: boolean,
+    monsterLairsIncluded: boolean
   ) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "success";
@@ -1494,7 +2298,8 @@ export class WorldBuilderApp {
             ? `${mapCount.toLocaleString()} ${pluralize(mapCount, "map")}`
             : "",
           registryIncluded ? "the content registry" : "",
-          placementsIncluded ? "NPC placements" : ""
+          placementsIncluded ? "NPC placements" : "",
+          monsterLairsIncluded ? "monster lairs" : ""
         ]
           .filter(Boolean)
           .join(" and ")
@@ -1539,7 +2344,7 @@ export class WorldBuilderApp {
         this.dependencies.authoring
           ? "the saved repository maps"
           : "the maps embedded by this build"
-      }. Registry and NPC placement content are not included in World Bundle v1.`
+      }. Registry, NPC placement, and monster lair content are not included in World Bundle v1.`
     );
     this.setText("[data-export-revision]", artifact.bundle.revision);
     this.setText("[data-export-checksum]", artifact.bundle.checksum);
@@ -1621,6 +2426,7 @@ export class WorldBuilderApp {
   private switchWorkspace(mode: "map" | "registry") {
     if (mode !== "map") {
       this.cancelNPCPlacement();
+      this.cancelMonsterLairAction();
     }
     this.workspaceMode = mode;
     this.requireElement<HTMLElement>("[data-workspace]").dataset.workspaceMode =
@@ -1658,7 +2464,8 @@ export class WorldBuilderApp {
     if (
       !this.draftSession.hasDirtyDrafts() &&
       !isRegistryDraftDirty(this.registryDraft) &&
-      !isNPCPlacementDraftDirty(this.placementDraft)
+      !isNPCPlacementDraftDirty(this.placementDraft) &&
+      !isMonsterLairDraftDirty(this.monsterLairDraft)
     ) {
       return;
     }
@@ -1832,8 +2639,8 @@ function applicationMarkup(authoring: boolean) {
             <p data-export-summary>
               ${
                 authoring
-                  ? "Exports saved maps only. Registry and NPC placement content are not included in v1."
-                  : "Exports embedded maps only. Registry and NPC placement content are not included in v1."
+                  ? "Exports saved maps only. Registry, NPC placement, and monster lair content are not included in v1."
+                  : "Exports embedded maps only. Registry, NPC placement, and monster lair content are not included in v1."
               }
             </p>
             <dl class="bundle-export-details" data-export-details hidden>
@@ -2117,6 +2924,24 @@ function applicationMarkup(authoring: boolean) {
           >
             <div data-npc-placement-host></div>
           </div>
+          <button
+            class="inspector-accordion-trigger"
+            type="button"
+            data-map-editor-mode="monster-lair"
+            aria-expanded="false"
+            aria-controls="monster-lair-panel"
+          >
+            <span><small>World content</small>Monster Lairs</span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+          <div
+            id="monster-lair-panel"
+            class="inspector-accordion-panel monster-lair-panel"
+            data-monster-lair-panel
+            hidden
+          >
+            <div data-monster-lair-host></div>
+          </div>
         </aside>
         <aside
           class="panel inspector-panel registry-inspector-panel"
@@ -2153,6 +2978,43 @@ function emptyNPCPlacementRenderState() {
     invalidPlacementIds: new Set<string>(),
     editable: false
   };
+}
+
+function emptyMonsterLairRenderState() {
+  return {
+    lairs: [],
+    dirtyLairIds: new Set<string>(),
+    invalidReferences: new Set<string>(),
+    editable: false
+  };
+}
+
+function monsterLairSelectionLabel(selection: MonsterLairSelection) {
+  if (selection.spawnPointId) {
+    return `spawn point ${selection.spawnPointId}`;
+  }
+  if (selection.populationId) {
+    return `population ${selection.populationId}`;
+  }
+  if (selection.locationId) {
+    return `respawn location ${selection.locationId}`;
+  }
+  return `monster lair ${selection.lairId}`;
+}
+
+function actionLabelForMessage(action: MonsterLairMapAction) {
+  switch (action.kind) {
+    case "set-lair-anchor":
+      return "Set lair anchor";
+    case "add-location":
+      return "Created respawn location";
+    case "set-location-anchor":
+      return "Moved respawn location";
+    case "add-spawn":
+      return "Created monster spawn point";
+    case "set-spawn-position":
+      return "Moved monster spawn point";
+  }
 }
 
 function errorMessage(error: unknown) {

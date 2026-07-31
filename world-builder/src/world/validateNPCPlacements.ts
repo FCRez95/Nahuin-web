@@ -6,7 +6,8 @@ import {
 import type {
   NPCPlacement,
   NPCPlacementSnapshotV1,
-  NPCPlacementValidationIssue
+  NPCPlacementValidationIssue,
+  MonsterLairSnapshotV1
 } from "./types";
 
 const IDENTIFIER = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
@@ -14,6 +15,7 @@ const IDENTIFIER = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 export type NPCPlacementValidationContext = {
   maps: readonly GameplayMap[];
   registry: ContentRegistryV1;
+  monsterLairs?: MonsterLairSnapshotV1;
 };
 
 export function parseNPCPlacementSnapshot(
@@ -256,6 +258,33 @@ export function validateNPCPlacementSnapshot(
         `Overlaps placement "${left.placement.placementId}".`,
         right.placement.placementId
       );
+    }
+  }
+  if (context.monsterLairs) {
+    for (const placement of validPlacements) {
+      for (const lair of context.monsterLairs.lairs) {
+        if (lair.zoneId !== placement.placement.zoneId) continue;
+        for (const location of lair.locations) {
+          for (const population of location.populations) {
+            for (const spawn of population.spawnPoints) {
+              if (
+                Math.hypot(
+                  placement.placement.position.x - spawn.position.x,
+                  placement.placement.position.y - spawn.position.y
+                ) >= placement.bodyRadius + 0.35
+              ) {
+                continue;
+              }
+              issue(
+                issues,
+                `placements[${placement.index}].position`,
+                `Overlaps monster spawn "${lair.lairId}/${location.locationId}/${population.populationId}/${spawn.spawnPointId}".`,
+                placement.placement.placementId
+              );
+            }
+          }
+        }
+      }
     }
   }
   return issues;

@@ -1,0 +1,289 @@
+{
+    "schemaVersion": 1,
+    "lairs": [
+        {
+            "lairId": "rookguard_slime_lair",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 6,
+                "y": 36
+            },
+            "locations": [
+                {
+                    "locationId": "slime_west",
+                    "position": {
+                        "x": 3,
+                        "y": 34
+                    },
+                    "populations": [
+                        {
+                            "populationId": "slime_population",
+                            "monsterId": "slime",
+                            "respawnDelayMs": 10000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 3,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 2,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 4,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "south",
+                                    "position": {
+                                        "x": 3,
+                                        "y": 33
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "north",
+                                    "position": {
+                                        "x": 3,
+                                        "y": 35
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "locationId": "slime_east",
+                    "position": {
+                        "x": 10,
+                        "y": 34
+                    },
+                    "populations": [
+                        {
+                            "populationId": "slime_population",
+                            "monsterId": "slime",
+                            "respawnDelayMs": 10000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 10,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 9,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 11,
+                                        "y": 34
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "south",
+                                    "position": {
+                                        "x": 10,
+                                        "y": 33
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "north",
+                                    "position": {
+                                        "x": 10,
+                                        "y": 35
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "locationId": "slime_north",
+                    "position": {
+                        "x": 6,
+                        "y": 38
+                    },
+                    "populations": [
+                        {
+                            "populationId": "slime_population",
+                            "monsterId": "slime",
+                            "respawnDelayMs": 10000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 6,
+                                        "y": 38
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 5,
+                                        "y": 38
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 7,
+                                        "y": 38
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "south",
+                                    "position": {
+                                        "x": 6,
+                                        "y": 37
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "north",
+                                    "position": {
+                                        "x": 6,
+                                        "y": 39
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "lairId": "rookguard_wolf_lair",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 27,
+                "y": 7
+            },
+            "locations": [
+                {
+                    "locationId": "wolf_west",
+                    "position": {
+                        "x": 18,
+                        "y": 7
+                    },
+                    "populations": [
+                        {
+                            "populationId": "wolf_population",
+                            "monsterId": "wolf",
+                            "respawnDelayMs": 20000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 16,
+                                        "y": 8
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 18,
+                                        "y": 5
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 21,
+                                        "y": 6
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "locationId": "wolf_east",
+                    "position": {
+                        "x": 31,
+                        "y": 3
+                    },
+                    "populations": [
+                        {
+                            "populationId": "wolf_population",
+                            "monsterId": "wolf",
+                            "respawnDelayMs": 20000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 29,
+                                        "y": 4
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 32,
+                                        "y": 2
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 33,
+                                        "y": 4
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "locationId": "wolf_north",
+                    "position": {
+                        "x": 39,
+                        "y": 10
+                    },
+                    "populations": [
+                        {
+                            "populationId": "wolf_population",
+                            "monsterId": "wolf",
+                            "respawnDelayMs": 10000,
+                            "spawnPoints": [
+                                {
+                                    "spawnPointId": "center",
+                                    "position": {
+                                        "x": 38,
+                                        "y": 8
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "west",
+                                    "position": {
+                                        "x": 42,
+                                        "y": 12
+                                    }
+                                },
+                                {
+                                    "spawnPointId": "east",
+                                    "position": {
+                                        "x": 42,
+                                        "y": 9
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -5,7 +5,10 @@ import {
   EmbeddedMapSource
 } from "./mapSource";
 import type { GameplayMap } from "./types";
-import type { NPCPlacementSnapshotV1 } from "../world/types";
+import type {
+  MonsterLairSnapshotV1,
+  NPCPlacementSnapshotV1
+} from "../world/types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -104,6 +107,35 @@ describe("DevelopmentMapRepository", () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/__world-builder/content");
   });
 
+  it("loads and saves monster lairs through the content bridge", async () => {
+    const monsterLairs = exampleMonsterLairs();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/__world-builder/monster-lairs") {
+        return Response.json({ monsterLairs });
+      }
+      const request = JSON.parse(String(init?.body));
+      return Response.json({
+        maps: request.maps,
+        monsterLairs: request.monsterLairs
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const repository = new DevelopmentMapRepository();
+
+    expect(await repository.loadMonsterLairs()).toEqual(monsterLairs);
+    const saved = await repository.saveAllChanges({
+      maps: [],
+      monsterLairs
+    });
+
+    expect(saved.monsterLairs).toEqual(monsterLairs);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/__world-builder/monster-lairs",
+      { cache: "no-store" }
+    ]);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/__world-builder/content");
+  });
+
   it("surfaces actionable repository errors", async () => {
     vi.stubGlobal(
       "fetch",
@@ -173,5 +205,29 @@ function examplePlacements(): NPCPlacementSnapshotV1 {
         position: { x: 10, y: 1 }
       }
     ]
+  };
+}
+
+function exampleMonsterLairs(): MonsterLairSnapshotV1 {
+  return {
+    schemaVersion: 1,
+    lairs: [{
+      lairId: "test_lair",
+      zoneId: "rookguard_zone2",
+      position: { x: 1, y: 1 },
+      locations: [{
+        locationId: "location_1",
+        position: { x: 1, y: 1 },
+        populations: [{
+          populationId: "population_1",
+          monsterId: "slime",
+          respawnDelayMs: 10_000,
+          spawnPoints: [{
+            spawnPointId: "spawn_1",
+            position: { x: 1, y: 1 }
+          }]
+        }]
+      }]
+    }]
   };
 }

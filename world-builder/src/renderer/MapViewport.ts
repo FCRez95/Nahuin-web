@@ -26,8 +26,12 @@ import type { GameplayMap, MapTile } from "../maps/types";
 import type { NPCDefinition } from "../registry/types";
 import type {
   MapEditorMode,
+  MonsterLair,
+  MonsterLairMapAction,
+  MonsterLairSelection,
   NPCPlacement
 } from "../world/types";
+import { MONSTER_BODY_RADIUS } from "../world/validateMonsterLairs";
 import {
   TILE_SIZE,
   cellCenterPixelPosition,
@@ -62,6 +66,31 @@ export type MapViewportCallbacks = {
       | { kind: "place"; npcId: string; cell: MapCell }
       | { kind: "move"; placementId: string; cell: MapCell }
   ) => { valid: boolean; message?: string };
+  onMonsterLairMapPoint: (
+    action: MonsterLairMapAction,
+    cell: MapCell
+  ) => void;
+  onMonsterLairMoveRequest: (
+    selection: MonsterLairSelection,
+    cell: MapCell
+  ) => void;
+  onMonsterLairSelectionChange: (
+    selection: MonsterLairSelection | undefined
+  ) => void;
+  onMonsterLairCancel: () => void;
+  validateMonsterLairTarget: (
+    request:
+      | {
+          kind: "action";
+          action: MonsterLairMapAction;
+          cell: MapCell;
+        }
+      | {
+          kind: "move";
+          selection: MonsterLairSelection;
+          cell: MapCell;
+        }
+  ) => { valid: boolean; message?: string };
 };
 
 export type NPCPlacementRenderState = {
@@ -71,6 +100,15 @@ export type NPCPlacementRenderState = {
   invalidPlacementIds: ReadonlySet<string>;
   selectedPlacementId?: string;
   armedNpcId?: string;
+  editable: boolean;
+};
+
+export type MonsterLairRenderState = {
+  lairs: readonly MonsterLair[];
+  dirtyLairIds: ReadonlySet<string>;
+  invalidReferences: ReadonlySet<string>;
+  selected?: MonsterLairSelection;
+  armedAction?: MonsterLairMapAction;
   editable: boolean;
 };
 
@@ -86,6 +124,8 @@ export class MapViewport {
   private gridLayer?: Graphics;
   private placementLayer?: Container;
   private npcPreviewLayer?: Container;
+  private monsterLairLayer?: Container;
+  private monsterLairPreviewLayer?: Container;
   private previewLayer?: Graphics;
   private fitMode = false;
   private editTool: EditTool = "brush";
@@ -110,6 +150,17 @@ export class MapViewport {
   private npcPreviewCell?: MapCell;
   private npcPreviewValid = false;
   private npcPreviewMessage?: string;
+  private monsterLairs: MonsterLair[] = [];
+  private dirtyLairIds = new Set<string>();
+  private invalidLairReferences = new Set<string>();
+  private selectedMonsterLair?: MonsterLairSelection;
+  private armedMonsterLairAction?: MonsterLairMapAction;
+  private monsterLairEditable = false;
+  private monsterLairPointerId?: number;
+  private draggedMonsterLairSelection?: MonsterLairSelection;
+  private monsterLairPreviewCell?: MapCell;
+  private monsterLairPreviewValid = false;
+  private monsterLairPreviewMessage?: string;
 
   private constructor(
     private readonly host: HTMLElement,
@@ -161,6 +212,7 @@ export class MapViewport {
       this.upsertTileSprite(tile);
     }
     this.drawMapBounds();
+    this.renderMonsterLairs();
     this.renderNPCPlacements();
     this.updateEditingCursor();
     this.fit();
@@ -187,6 +239,7 @@ export class MapViewport {
     this.currentMap = map;
     this.drawMapBounds();
     this.repositionAllTiles();
+    this.renderMonsterLairs();
     this.renderNPCPlacements();
     this.fit();
   }
@@ -201,7 +254,9 @@ export class MapViewport {
   setEditorMode(mode: MapEditorMode) {
     this.cancelEditGesture();
     this.cancelNPCGesture();
+    this.cancelMonsterLairGesture();
     this.editorMode = mode;
+    this.renderMonsterLairs();
     this.renderNPCPlacements();
     this.updateEditingCursor();
   }
@@ -226,9 +281,25 @@ export class MapViewport {
     this.updateEditingCursor();
   }
 
+  setMonsterLairState(state: MonsterLairRenderState) {
+    this.monsterLairs = state.lairs.map((lair) => structuredClone(lair));
+    this.dirtyLairIds = new Set(state.dirtyLairIds);
+    this.invalidLairReferences = new Set(state.invalidReferences);
+    this.selectedMonsterLair = state.selected
+      ? { ...state.selected }
+      : undefined;
+    this.armedMonsterLairAction = state.armedAction
+      ? structuredClone(state.armedAction)
+      : undefined;
+    this.monsterLairEditable = state.editable;
+    this.renderMonsterLairs();
+    this.updateEditingCursor();
+  }
+
   clear() {
     this.cancelEditGesture();
     this.cancelNPCGesture();
+    this.cancelMonsterLairGesture();
     this.destroyMapChildren();
     this.currentMap = undefined;
     this.currentTextures = undefined;
@@ -290,6 +361,10 @@ export class MapViewport {
     this.gridLayer.label = "map-grid";
     this.world.addChild(this.gridLayer);
 
+    this.monsterLairLayer = new Container();
+    this.monsterLairLayer.label = "monster-lairs";
+    this.world.addChild(this.monsterLairLayer);
+
     this.placementLayer = new Container();
     this.placementLayer.label = "npc-placements";
     this.world.addChild(this.placementLayer);
@@ -297,6 +372,10 @@ export class MapViewport {
     this.npcPreviewLayer = new Container();
     this.npcPreviewLayer.label = "npc-placement-preview";
     this.world.addChild(this.npcPreviewLayer);
+
+    this.monsterLairPreviewLayer = new Container();
+    this.monsterLairPreviewLayer.label = "monster-lair-preview";
+    this.world.addChild(this.monsterLairPreviewLayer);
 
     this.previewLayer = new Graphics();
     this.previewLayer.label = "paint-preview";
@@ -415,6 +494,160 @@ export class MapViewport {
       const position = tilePixelPosition(this.currentMap.height, { x, y });
       sprite.position.set(position.x, position.y);
     }
+  }
+
+  private renderMonsterLairs() {
+    const layer = this.monsterLairLayer;
+    const map = this.currentMap;
+    if (!layer || !map) return;
+    destroyContainerChildren(layer);
+
+    for (const lair of this.monsterLairs) {
+      if (lair.zoneId !== map.zoneId) continue;
+      const selectedLair =
+        this.selectedMonsterLair?.lairId === lair.lairId;
+      const dimmed =
+        this.editorMode !== "monster-lair" ||
+        Boolean(this.selectedMonsterLair && !selectedLair);
+      const dirty = this.dirtyLairIds.has(lair.lairId);
+      const lairPosition = cellCenterPixelPosition(map.height, lair.position);
+      const connections = new Graphics();
+      for (const location of lair.locations) {
+        const locationPosition = cellCenterPixelPosition(
+          map.height,
+          location.position
+        );
+        connections
+          .moveTo(lairPosition.x, lairPosition.y)
+          .lineTo(locationPosition.x, locationPosition.y);
+        for (const population of location.populations) {
+          for (const spawn of population.spawnPoints) {
+            const spawnPosition = cellCenterPixelPosition(
+              map.height,
+              spawn.position
+            );
+            connections
+              .moveTo(locationPosition.x, locationPosition.y)
+              .lineTo(spawnPosition.x, spawnPosition.y);
+          }
+        }
+      }
+      connections.stroke({
+        color: dirty ? 0xe1ad55 : 0x6ea99a,
+        width: 2,
+        alpha: dimmed ? 0.12 : 0.34
+      });
+      layer.addChild(connections);
+
+      const lairSelection: MonsterLairSelection = { lairId: lair.lairId };
+      const lairMarker = createMonsterLairMarker({
+        kind: "lair",
+        label: "L",
+        selected: selectionsEqual(
+          this.selectedMonsterLair,
+          lairSelection
+        ),
+        dirty,
+        invalid: this.invalidLairReferences.has(lair.lairId),
+        dimmed
+      });
+      lairMarker.position.set(lairPosition.x, lairPosition.y);
+      lairMarker.label = `monster-lair:${lair.lairId}`;
+      layer.addChild(lairMarker);
+
+      for (const location of lair.locations) {
+        const locationSelection: MonsterLairSelection = {
+          lairId: lair.lairId,
+          locationId: location.locationId
+        };
+        const locationRef = selectionReference(locationSelection);
+        const locationMarker = createMonsterLairMarker({
+          kind: "location",
+          label: "R",
+          selected: selectionsEqual(
+            this.selectedMonsterLair,
+            locationSelection
+          ),
+          dirty,
+          invalid: this.invalidLairReferences.has(locationRef),
+          dimmed
+        });
+        const locationPosition = cellCenterPixelPosition(
+          map.height,
+          location.position
+        );
+        locationMarker.position.set(
+          locationPosition.x,
+          locationPosition.y
+        );
+        locationMarker.label = `monster-location:${locationRef}`;
+        layer.addChild(locationMarker);
+
+        for (const population of location.populations) {
+          for (const spawn of population.spawnPoints) {
+            const selection: MonsterLairSelection = {
+              ...locationSelection,
+              populationId: population.populationId,
+              spawnPointId: spawn.spawnPointId
+            };
+            const reference = selectionReference(selection);
+            const marker = createMonsterLairMarker({
+              kind: "spawn",
+              label: monsterInitials(population.monsterId),
+              selected: selectionsEqual(
+                this.selectedMonsterLair,
+                selection
+              ),
+              dirty,
+              invalid: this.invalidLairReferences.has(reference),
+              dimmed
+            });
+            const position = cellCenterPixelPosition(
+              map.height,
+              spawn.position
+            );
+            marker.position.set(position.x, position.y);
+            marker.label = `monster-spawn:${reference}`;
+            layer.addChild(marker);
+          }
+        }
+      }
+    }
+    this.renderMonsterLairPreview();
+  }
+
+  private renderMonsterLairPreview() {
+    const layer = this.monsterLairPreviewLayer;
+    const map = this.currentMap;
+    if (!layer) return;
+    destroyContainerChildren(layer);
+    if (
+      this.editorMode !== "monster-lair" ||
+      !map ||
+      !this.monsterLairPreviewCell
+    ) {
+      return;
+    }
+    const action = this.armedMonsterLairAction;
+    const dragged = this.draggedMonsterLairSelection;
+    if (!action && !dragged) return;
+    const kind = dragged
+      ? markerKindForSelection(dragged)
+      : markerKindForAction(action!);
+    const marker = createMonsterLairMarker({
+      kind,
+      label: kind === "lair" ? "L" : kind === "location" ? "R" : "M",
+      selected: true,
+      dirty: true,
+      invalid: !this.monsterLairPreviewValid,
+      ghost: true
+    });
+    const position = cellCenterPixelPosition(
+      map.height,
+      this.monsterLairPreviewCell
+    );
+    marker.position.set(position.x, position.y);
+    layer.addChild(marker);
   }
 
   private renderNPCPlacements() {
@@ -641,6 +874,23 @@ export class MapViewport {
     destroyContainerChildren(this.npcPreviewLayer);
   }
 
+  private cancelMonsterLairGesture(event?: PointerEvent) {
+    const pointerId = event?.pointerId ?? this.monsterLairPointerId;
+    if (
+      pointerId !== undefined &&
+      this.app.canvas.hasPointerCapture(pointerId)
+    ) {
+      this.app.canvas.releasePointerCapture(pointerId);
+    }
+    this.monsterLairPointerId = undefined;
+    this.draggedMonsterLairSelection = undefined;
+    this.monsterLairPreviewCell = undefined;
+    this.monsterLairPreviewValid = false;
+    this.monsterLairPreviewMessage = undefined;
+    this.app.canvas.classList.remove("is-monster-lair-dragging");
+    destroyContainerChildren(this.monsterLairPreviewLayer);
+  }
+
   private finishPan(event?: PointerEvent) {
     if (
       event &&
@@ -661,8 +911,10 @@ export class MapViewport {
     this.voidLayer = undefined;
     this.tileLayer = undefined;
     this.gridLayer = undefined;
+    this.monsterLairLayer = undefined;
     this.placementLayer = undefined;
     this.npcPreviewLayer = undefined;
+    this.monsterLairPreviewLayer = undefined;
     this.previewLayer = undefined;
   }
 
@@ -690,6 +942,15 @@ export class MapViewport {
           this.npcEditable
       )
     );
+    this.app.canvas.classList.toggle(
+      "is-monster-lair-ready",
+      Boolean(
+        this.editorMode === "monster-lair" &&
+          this.currentMap &&
+          this.armedMonsterLairAction &&
+          this.monsterLairEditable
+      )
+    );
   }
 
   private readonly handleWheel = (event: WheelEvent) => {
@@ -708,6 +969,7 @@ export class MapViewport {
       event.preventDefault();
       this.cancelEditGesture();
       this.cancelNPCGesture();
+      this.cancelMonsterLairGesture();
       this.panPointerId = event.pointerId;
       this.previousPointer = { x: event.clientX, y: event.clientY };
       this.app.canvas.setPointerCapture(event.pointerId);
@@ -721,6 +983,10 @@ export class MapViewport {
     }
     if (this.editorMode === "npc") {
       this.handleNPCPointerDown(event);
+      return;
+    }
+    if (this.editorMode === "monster-lair") {
+      this.handleMonsterLairPointerDown(event);
       return;
     }
     if (!this.paintMaterial) {
@@ -781,6 +1047,10 @@ export class MapViewport {
 
     if (this.editorMode === "npc") {
       this.handleNPCPointerMove(event);
+      return;
+    }
+    if (this.editorMode === "monster-lair") {
+      this.handleMonsterLairPointerMove(event);
       return;
     }
 
@@ -851,6 +1121,19 @@ export class MapViewport {
       }
       return;
     }
+    if (event.pointerId === this.monsterLairPointerId) {
+      const selection = this.draggedMonsterLairSelection;
+      const cell = this.monsterLairPreviewCell;
+      const valid = this.monsterLairPreviewValid;
+      const message = this.monsterLairPreviewMessage;
+      this.cancelMonsterLairGesture(event);
+      if (selection && cell && valid) {
+        this.callbacks.onMonsterLairMoveRequest(selection, cell);
+      } else if (selection && message) {
+        this.callbacks.onEditMessage(message);
+      }
+      return;
+    }
     if (event.pointerId !== this.editPointerId) {
       return;
     }
@@ -882,6 +1165,12 @@ export class MapViewport {
         "NPC movement cancelled; the placement was not changed."
       );
     }
+    if (event.pointerId === this.monsterLairPointerId) {
+      this.cancelMonsterLairGesture(event);
+      this.callbacks.onEditMessage(
+        "Monster lair movement cancelled; no position changed."
+      );
+    }
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent) => {
@@ -894,6 +1183,18 @@ export class MapViewport {
       this.cancelNPCGesture();
       this.callbacks.onNPCCancel();
       this.callbacks.onEditMessage("NPC placement cancelled.");
+      return;
+    }
+    if (
+      event.code === "Escape" &&
+      this.editorMode === "monster-lair" &&
+      (this.monsterLairPointerId !== undefined ||
+        this.armedMonsterLairAction)
+    ) {
+      event.preventDefault();
+      this.cancelMonsterLairGesture();
+      this.callbacks.onMonsterLairCancel();
+      this.callbacks.onEditMessage("Monster lair map tool cancelled.");
       return;
     }
     if (event.code === "Escape" && this.editPointerId !== undefined) {
@@ -927,6 +1228,13 @@ export class MapViewport {
     ) {
       this.npcPreviewCell = undefined;
       this.renderNPCPreview();
+    }
+    if (
+      this.editorMode === "monster-lair" &&
+      this.monsterLairPointerId === undefined
+    ) {
+      this.monsterLairPreviewCell = undefined;
+      this.renderMonsterLairPreview();
     }
   };
 
@@ -1028,6 +1336,137 @@ export class MapViewport {
     this.renderNPCPreview();
   }
 
+  private handleMonsterLairPointerDown(event: PointerEvent) {
+    const cell = this.cellAtPointer(event);
+    if (!cell || !this.currentMap) return;
+    event.preventDefault();
+    this.app.canvas.focus({ preventScroll: true });
+
+    if (this.armedMonsterLairAction) {
+      if (!this.monsterLairEditable) return;
+      const validation = this.callbacks.validateMonsterLairTarget({
+        kind: "action",
+        action: this.armedMonsterLairAction,
+        cell
+      });
+      if (!validation.valid) {
+        this.callbacks.onEditMessage(
+          validation.message ?? "That lair entry cannot use this cell."
+        );
+        return;
+      }
+      this.callbacks.onMonsterLairMapPoint(
+        this.armedMonsterLairAction,
+        cell
+      );
+      return;
+    }
+
+    const selection = this.monsterLairSelectionAtCell(cell);
+    this.callbacks.onMonsterLairSelectionChange(selection);
+    if (!selection || !this.monsterLairEditable) {
+      if (!selection) {
+        this.callbacks.onEditMessage(
+          this.monsterLairEditable
+            ? "Choose a lair map tool or select an existing marker."
+            : "Select a monster lair marker to inspect it."
+        );
+      }
+      return;
+    }
+    this.monsterLairPointerId = event.pointerId;
+    this.draggedMonsterLairSelection = selection;
+    const validation = this.callbacks.validateMonsterLairTarget({
+      kind: "move",
+      selection,
+      cell
+    });
+    this.monsterLairPreviewCell = cell;
+    this.monsterLairPreviewValid = validation.valid;
+    this.monsterLairPreviewMessage = validation.message;
+    this.app.canvas.setPointerCapture(event.pointerId);
+    this.app.canvas.classList.add("is-monster-lair-dragging");
+    this.renderMonsterLairPreview();
+  }
+
+  private handleMonsterLairPointerMove(event: PointerEvent) {
+    const dragging =
+      event.pointerId === this.monsterLairPointerId &&
+      this.draggedMonsterLairSelection;
+    if (!dragging && !this.armedMonsterLairAction) return;
+    const cell = this.cellAtPointer(event);
+    if (!cell) {
+      this.monsterLairPreviewCell = undefined;
+      this.renderMonsterLairPreview();
+      return;
+    }
+    if (
+      this.monsterLairPreviewCell?.x === cell.x &&
+      this.monsterLairPreviewCell.y === cell.y
+    ) {
+      return;
+    }
+    const request = dragging
+      ? {
+          kind: "move" as const,
+          selection: this.draggedMonsterLairSelection!,
+          cell
+        }
+      : {
+          kind: "action" as const,
+          action: this.armedMonsterLairAction!,
+          cell
+        };
+    const validation = this.callbacks.validateMonsterLairTarget(request);
+    this.monsterLairPreviewCell = cell;
+    this.monsterLairPreviewValid = validation.valid;
+    this.monsterLairPreviewMessage = validation.message;
+    this.renderMonsterLairPreview();
+  }
+
+  private monsterLairSelectionAtCell(cell: MapCell) {
+    const map = this.currentMap;
+    if (!map) return undefined;
+    for (const lair of this.monsterLairs) {
+      if (lair.zoneId !== map.zoneId) continue;
+      for (const location of lair.locations) {
+        for (const population of location.populations) {
+          for (const spawn of population.spawnPoints) {
+            if (
+              spawn.position.x === cell.x &&
+              spawn.position.y === cell.y
+            ) {
+              return {
+                lairId: lair.lairId,
+                locationId: location.locationId,
+                populationId: population.populationId,
+                spawnPointId: spawn.spawnPointId
+              };
+            }
+          }
+        }
+      }
+      for (const location of lair.locations) {
+        if (
+          location.position.x === cell.x &&
+          location.position.y === cell.y
+        ) {
+          return {
+            lairId: lair.lairId,
+            locationId: location.locationId
+          };
+        }
+      }
+      if (
+        lair.position.x === cell.x &&
+        lair.position.y === cell.y
+      ) {
+        return { lairId: lair.lairId };
+      }
+    }
+    return undefined;
+  }
+
   private installInputHandlers() {
     this.app.canvas.addEventListener("wheel", this.handleWheel, {
       passive: false
@@ -1119,6 +1558,125 @@ function createNPCMarker(options: {
   marker.addChild(label);
   marker.alpha = options.dimmed ? 0.38 : 1;
   return marker;
+}
+
+function createMonsterLairMarker(options: {
+  kind: "lair" | "location" | "spawn";
+  label: string;
+  selected?: boolean;
+  dirty?: boolean;
+  invalid?: boolean;
+  dimmed?: boolean;
+  ghost?: boolean;
+}) {
+  const marker = new Container();
+  const radius =
+    options.kind === "lair" ? 24 : options.kind === "location" ? 17 : 13;
+  if (
+    options.kind === "spawn" &&
+    (options.selected || options.ghost)
+  ) {
+    marker.addChild(
+      new Graphics()
+        .circle(0, 0, MONSTER_BODY_RADIUS * TILE_SIZE)
+        .stroke({
+          color: options.invalid ? 0xf3695f : 0xe9c96f,
+          width: 2,
+          alpha: options.ghost ? 0.95 : 0.72
+        })
+    );
+  }
+  const color =
+    options.kind === "lair"
+      ? 0x8b4f34
+      : options.kind === "location"
+        ? 0x39796f
+        : 0x735a99;
+  const badge = new Graphics()
+    .circle(0, 0, radius)
+    .fill({
+      color: options.invalid ? 0xa33331 : color,
+      alpha: options.ghost ? 0.65 : 0.96
+    })
+    .stroke({
+      color: options.selected
+        ? 0xffe29a
+        : options.dirty
+          ? 0xe7aa4f
+          : 0xe1ebe5,
+      width: options.selected ? 4 : 2,
+      alpha: 0.96
+    });
+  marker.addChild(badge);
+  const label = new Text({
+    text: options.label || "M",
+    style: {
+      fill: 0xffffff,
+      fontFamily: "Inter, system-ui, sans-serif",
+      fontSize: options.kind === "spawn" ? 10 : 12,
+      fontWeight: "700"
+    }
+  });
+  label.anchor.set(0.5);
+  marker.addChild(label);
+  marker.alpha = options.dimmed ? 0.34 : 1;
+  return marker;
+}
+
+function selectionsEqual(
+  left: MonsterLairSelection | undefined,
+  right: MonsterLairSelection
+) {
+  return Boolean(
+    left &&
+      left.lairId === right.lairId &&
+      left.locationId === right.locationId &&
+      left.populationId === right.populationId &&
+      left.spawnPointId === right.spawnPointId
+  );
+}
+
+function selectionReference(selection: MonsterLairSelection) {
+  return [
+    selection.lairId,
+    selection.locationId,
+    selection.populationId,
+    selection.spawnPointId
+  ].filter(Boolean).join("/");
+}
+
+function markerKindForSelection(
+  selection: MonsterLairSelection
+): "lair" | "location" | "spawn" {
+  return selection.spawnPointId
+    ? "spawn"
+    : selection.locationId
+      ? "location"
+      : "lair";
+}
+
+function markerKindForAction(
+  action: MonsterLairMapAction
+): "lair" | "location" | "spawn" {
+  switch (action.kind) {
+    case "set-lair-anchor":
+      return "lair";
+    case "add-location":
+    case "set-location-anchor":
+      return "location";
+    case "add-spawn":
+    case "set-spawn-position":
+      return "spawn";
+  }
+}
+
+function monsterInitials(monsterId: string) {
+  return monsterId
+    .split("_")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "M";
 }
 
 function npcInteractionColor(interactionType: NPCDefinition["interactionType"]) {

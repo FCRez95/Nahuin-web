@@ -603,6 +603,14 @@ button:focus-visible {
   cursor: grabbing;
 }
 
+.map-canvas.is-monster-lair-ready {
+  cursor: crosshair;
+}
+
+.map-canvas.is-monster-lair-dragging {
+  cursor: grabbing;
+}
+
 .viewport-message {
   position: absolute;
   z-index: 3;
@@ -1625,6 +1633,10 @@ button:focus-visible {
   order: 2;
 }
 
+.map-inspector-panel [data-map-editor-mode="monster-lair"] {
+  order: 3;
+}
+
 .inspector-accordion-trigger {
   display: flex;
   width: 100%;
@@ -1684,7 +1696,7 @@ button:focus-visible {
 }
 
 .inspector-accordion-panel {
-  order: 3;
+  order: 4;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -1986,6 +1998,252 @@ button:focus-visible {
 .npc-remove-placement:disabled {
   cursor: default;
   opacity: 0.42;
+}
+
+.monster-lair-panel {
+  padding-bottom: 20px;
+}
+
+.monster-lair-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 0;
+}
+
+.monster-lair-toolbar h3 {
+  margin: 2px 0 0;
+  color: #e7ede9;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.monster-lair-toolbar > span {
+  border: 1px solid rgba(145, 170, 154, 0.16);
+  border-radius: 999px;
+  padding: 5px 8px;
+  color: #82948a;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.monster-lair-help {
+  margin: 9px 20px 16px;
+}
+
+.monster-lair-editor,
+.monster-lair-list {
+  margin: 0 14px;
+  border-top: 1px solid rgba(197, 215, 202, 0.09);
+  padding: 17px 6px 0;
+}
+
+.monster-lair-list {
+  margin-top: 22px;
+}
+
+.compact-action,
+.monster-lair-editor button,
+.monster-lair-list button {
+  border: 1px solid rgba(145, 170, 154, 0.19);
+  border-radius: 3px;
+  background: rgba(145, 170, 154, 0.07);
+  padding: 6px 8px;
+  color: #9aac9f;
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.monster-lair-editor button:hover:not(:disabled),
+.monster-lair-list button:hover:not(:disabled) {
+  border-color: rgba(215, 184, 104, 0.4);
+  color: #dfc77f;
+}
+
+.monster-lair-editor button:disabled,
+.monster-lair-list button:disabled {
+  cursor: default;
+  opacity: 0.32;
+}
+
+.monster-lair-composer,
+.monster-lair-existing {
+  min-width: 0;
+}
+
+.monster-lair-position-row,
+.monster-entry-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.monster-lair-position-row > span,
+.monster-entry-heading > span {
+  color: #74867b;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.monster-lair-position-row strong {
+  margin-left: auto;
+  color: #aab9b0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.monster-lair-hierarchy {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.monster-location-card {
+  min-width: 0;
+  border: 1px solid rgba(197, 215, 202, 0.1);
+  border-radius: 5px;
+  background: rgba(12, 21, 18, 0.62);
+  padding: 9px;
+}
+
+.monster-location-card.is-selected,
+.monster-population-card.is-selected,
+.monster-spawn-row.is-selected {
+  border-color: rgba(215, 184, 104, 0.48);
+  background-color: rgba(215, 184, 104, 0.06);
+}
+
+.monster-entry-heading {
+  margin-top: 0;
+}
+
+.monster-entry-heading > strong,
+.monster-entry-heading .entry-select {
+  margin-right: auto;
+  color: #b7c5bc;
+  font-size: 9px;
+}
+
+.monster-entry-heading .entry-select {
+  border-color: transparent;
+  background: transparent;
+  padding-left: 0;
+  text-align: left;
+}
+
+.monster-population-card {
+  min-width: 0;
+  margin-top: 10px;
+  border: 1px solid rgba(116, 88, 151, 0.25);
+  border-radius: 4px;
+  background: rgba(21, 15, 29, 0.2);
+  padding: 8px;
+}
+
+.monster-spawn-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(58px, 1fr) auto auto auto auto;
+  gap: 4px;
+  align-items: center;
+  margin-top: 5px;
+  border: 1px solid rgba(197, 215, 202, 0.07);
+  border-radius: 3px;
+  padding: 5px;
+}
+
+.monster-spawn-row input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid rgba(197, 215, 202, 0.12);
+  border-radius: 3px;
+  background: rgba(8, 14, 12, 0.7);
+  padding: 5px;
+  color: #c9d5cd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+}
+
+.monster-spawn-row > span {
+  color: #77897e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+}
+
+.primary-lair-action {
+  width: 100%;
+  min-height: 34px;
+  margin-top: 12px;
+  border-color: rgba(215, 184, 104, 0.36) !important;
+  background: rgba(215, 184, 104, 0.1) !important;
+  color: #dec77e !important;
+}
+
+.monster-lair-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.monster-lair-actions .reset-button,
+.monster-lair-actions .npc-remove-placement {
+  margin-top: 0;
+}
+
+.monster-lair-list-card {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  margin-top: 6px;
+  text-align: left;
+}
+
+.monster-lair-list-card > span {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
+  color: #718279;
+  font-size: 7px;
+}
+
+.monster-lair-list-card strong {
+  overflow: hidden;
+  color: #c8d4cc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  text-overflow: ellipsis;
+}
+
+.monster-lair-list-card small,
+.monster-lair-list-card em {
+  color: #7c8e82;
+  font-size: 7px;
+  font-style: normal;
+}
+
+.monster-lair-list-card.is-selected {
+  border-color: rgba(215, 184, 104, 0.48);
+  background: rgba(215, 184, 104, 0.07);
+}
+
+.monster-lair-list-card.is-invalid {
+  border-color: rgba(218, 102, 82, 0.38);
+}
+
+.monster-lair-reset-zone,
+.monster-lair-panel > div > .session-note {
+  width: calc(100% - 40px);
+  margin-right: 20px;
+  margin-left: 20px;
 }
 
 .desktop-notice {

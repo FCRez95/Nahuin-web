@@ -40,7 +40,7 @@ is grow-only: width adds void columns to the east, height adds void rows to the
 north, and origin remains `(0,0)`. Painting never expands the map and cannot
 write negative or out-of-bounds coordinates.
 
-The right inspector has two mutually exclusive sections. **Map tools** owns
+The right inspector has three mutually exclusive sections. **Map tools** owns
 terrain painting and expansion. **NPCs** disables terrain input and displays
 the saved NPC definitions grouped as Quest Givers, Information, Actions, and
 Merchants. Choose a definition and click a valid map cell to create a
@@ -55,7 +55,49 @@ NPC body circle. Remove placement deletes one instance, while **Reset NPC
 placements on this map** restores only the selected zone's saved placement
 baseline. Returning to Map tools dims the markers and restores the remembered
 terrain tool and material. Middle-button and Space-plus-left-button panning
-work in both modes.
+work in every mode.
+
+## Author monster lairs
+
+Open **Monster Lairs** in the map inspector to create and edit the future
+runtime spawn hierarchy:
+
+```text
+Monster lair
+└── Respawn location
+    └── Monster population
+        └── Spawn point
+```
+
+Lair and respawn-location positions are organizational anchors. They make the
+hierarchy visible and selectable on the map, but only population spawn points
+represent future monster positions. Each population references a saved
+monster definition, stores a positive respawn delay in milliseconds, and
+derives its runtime maximum from its number of spawn points.
+
+Choose **New lair** to open the per-map composer. Set a lair ID and anchor,
+add at least one respawn location, add at least one population with a monster
+selection, and place at least one spawn point. Composer work is transient and
+does not activate the unload warning until **Create lair draft** commits the
+complete valid hierarchy.
+
+Selecting a saved or drafted lair exposes its complete hierarchy. Structured
+controls add, remove, and reorder locations, populations, and spawn points.
+Map buttons arm one operation at a time for setting anchors or placing spawn
+points. Existing anchor and spawn markers can also be dragged. Escape, map or
+section changes, and pointer cancellation cancel the active gesture.
+
+Spawn points require serialized walkable terrain for the fixed `0.35` monster
+body radius. Monster spawn circles may touch but cannot overlap one another or
+NPC body circles. Lair and location anchors require only an in-bounds cell.
+Terrain, map expansion, registry, NPC-placement, and lair changes recompute
+these validations immediately. Invalid existing content stays editable for
+repair, while an invalid map drop returns to its original position.
+
+Saved lair and child IDs are immutable. New IDs may be adjusted until their
+first successful save. **Reset selected lair** restores one hierarchy;
+**Reset Monster Lairs on this map** restores every lair on the selected zone
+without changing terrain, NPCs, registry drafts, or other maps.
 
 Use the mouse wheel or toolbar buttons to zoom. Pan with the middle mouse
 button, or hold Space while dragging with the left mouse button. Choose Fit to
@@ -92,13 +134,15 @@ left unchanged.
 Choose **Save all changes** to atomically overwrite every dirty map under
 `src/maps/data/` and, when changed, the complete normalized registry at
 `src/registry/data/registry.json`, plus the complete placement snapshot at
-`src/world/data/npc-placements.json` when placements changed. All affected
-files are validated and staged before replacement; a failed transaction
-leaves every draft and saved file unchanged. A successful save clears the
-affected dirty indicators and makes the returned content the new Reset
-baseline. Reloading or closing discards only unsaved draft changes, and the
-browser warns first when any map, registry, or placement draft is dirty. Save
-is available only under `pnpm dev`.
+`src/world/data/npc-placements.json` and monster-lair snapshot at
+`src/world/data/monster-lairs.json` when those records changed. The prospective
+maps, registry, NPC placements, and lairs are cross-validated before any file
+is replaced. All affected files are staged in one transaction; a failure
+restores every replaced file and leaves all drafts and baselines unchanged. A
+successful save clears the affected dirty indicators and makes the returned
+content the new Reset baseline. Reloading or closing discards only unsaved
+draft changes, and the browser warns first when any authoring draft is dirty.
+Save is available only under `pnpm dev`.
 
 ## Export a World Bundle
 
@@ -111,11 +155,12 @@ selecting a map and always includes exactly:
 
 Export is disabled while any map draft is dirty. Once map changes are saved,
 the exporter re-reads all three repository files rather than using drafts.
-Registry and NPC placement drafts do not block export because World Bundle
-schema v1 remains maps-only; the export panel makes those exclusions visible.
-Registry and placement changes never enter the checksum payload or alter its
-revision. The browser downloads `nahuin-world-<12 checksum characters>.json`;
-export does not modify repository maps, registry content, or placements.
+Registry, NPC-placement, and monster-lair drafts do not block export because
+World Bundle schema v1 remains maps-only; the export panel makes those
+exclusions visible. Registry, placement, and lair changes never enter the
+checksum payload or alter its revision. The browser downloads
+`nahuin-world-<12 checksum characters>.json`; export does not modify repository
+maps or any other saved authoring content.
 
 The version-one JSON contract is:
 
@@ -162,10 +207,11 @@ After `pnpm run build`, run:
 pnpm run preview
 ```
 
-The preview at `http://127.0.0.1:5174` browses the maps, registry, and NPC
-placements embedded by the latest build and can export those embedded maps.
-Painting, expansion, registry editing, placement mutation, Reset, and Save are
-disabled. Run `pnpm dev` for repository-backed authoring.
+The preview at `http://127.0.0.1:5174` browses the maps, registry, NPC
+placements, and monster lairs embedded by the latest build and can export
+those embedded maps. Painting, expansion, registry editing, placement and
+lair mutation, Reset, and Save are disabled. Run `pnpm dev` for
+repository-backed authoring.
 
 ## Verify
 
@@ -174,10 +220,10 @@ pnpm test
 pnpm run build
 ```
 
-The maps, terrain images, registry snapshot, and NPC placement snapshot under
-this directory are editor-owned. Saving changes only World Builder source
-files; exporting downloads a map-only candidate, and installing that candidate at
-`server/data/world/nahuin-world.json` is the explicit runtime publication
-step. The game does not consume `src/registry/data/registry.json` yet.
-It also does not consume `src/world/data/npc-placements.json`; runtime NPC
-initialization remains hard-coded until a later World Bundle migration.
+The maps, terrain images, registry, NPC placements, and monster-lair snapshots
+under this directory are editor-owned. Saving changes only World Builder
+source files; exporting downloads a map-only candidate, and installing that
+candidate at `server/data/world/nahuin-world.json` is the explicit runtime
+publication step. The game does not consume the editor registry, NPC
+placements, or monster lairs yet. Runtime initialization for that content
+remains hard-coded until a later complete World Bundle migration.

@@ -20,12 +20,19 @@ import {
 import {
   serializeNPCPlacementSnapshot
 } from "../world/canonicalizeNPCPlacements";
+import {
+  serializeMonsterLairSnapshot
+} from "../world/canonicalizeMonsterLairs";
 import type {
+  MonsterLairSnapshotV1,
   NPCPlacementSnapshotV1
 } from "../world/types";
 import {
   validateAndCanonicalizeNPCPlacementSnapshot
 } from "../world/validateNPCPlacements";
+import {
+  validateAndCanonicalizeMonsterLairSnapshot
+} from "../world/validateMonsterLairs";
 
 export type RepositoryFileOperations = {
   readFile: typeof readFile;
@@ -45,6 +52,7 @@ export type SaveRepositoryChangesResult = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
   npcPlacements?: NPCPlacementSnapshotV1;
+  monsterLairs?: MonsterLairSnapshotV1;
 };
 
 export class FileContentRepository {
@@ -54,6 +62,7 @@ export class FileContentRepository {
     private readonly mapDirectory: string,
     private readonly registryPath: string,
     private readonly npcPlacementsPath: string,
+    private readonly monsterLairsPath: string,
     private readonly fileOperations: RepositoryFileOperations =
       defaultFileOperations
   ) {}
@@ -75,7 +84,8 @@ export class FileContentRepository {
 
   async loadNPCPlacements(
     maps?: readonly GameplayMap[],
-    registry?: ContentRegistryV1
+    registry?: ContentRegistryV1,
+    monsterLairs?: MonsterLairSnapshotV1
   ) {
     const contents = await this.fileOperations.readFile(
       this.npcPlacementsPath,
@@ -92,22 +102,54 @@ export class FileContentRepository {
     }
     return validateAndCanonicalizeNPCPlacementSnapshot(input, {
       maps: maps ?? (await this.loadAllMaps()),
-      registry: registry ?? (await this.loadRegistry())
+      registry: registry ?? (await this.loadRegistry()),
+      ...(monsterLairs ? { monsterLairs } : {})
+    });
+  }
+
+  async loadMonsterLairs(
+    maps?: readonly GameplayMap[],
+    registry?: ContentRegistryV1,
+    npcPlacements?: NPCPlacementSnapshotV1
+  ) {
+    const contents = await this.fileOperations.readFile(
+      this.monsterLairsPath,
+      "utf8"
+    );
+    let input: unknown;
+    try {
+      input = JSON.parse(contents);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Monster lair snapshot contains invalid JSON: ${message}`
+      );
+    }
+    const prospectiveMaps = maps ?? (await this.loadAllMaps());
+    const prospectiveRegistry = registry ?? (await this.loadRegistry());
+    const prospectiveNPCPlacements = npcPlacements ??
+      (await this.loadNPCPlacements(prospectiveMaps, prospectiveRegistry));
+    return validateAndCanonicalizeMonsterLairSnapshot(input, {
+      maps: prospectiveMaps,
+      registry: prospectiveRegistry,
+      npcPlacements: prospectiveNPCPlacements
     });
   }
 
   async saveAllChanges(
     inputMaps: readonly unknown[],
     inputRegistry?: unknown,
-    inputNPCPlacements?: unknown
+    inputNPCPlacements?: unknown,
+    inputMonsterLairs?: unknown
   ): Promise<SaveRepositoryChangesResult> {
     if (
       inputMaps.length === 0 &&
       inputRegistry === undefined &&
-      inputNPCPlacements === undefined
+      inputNPCPlacements === undefined &&
+      inputMonsterLairs === undefined
     ) {
       throw new Error(
-        "Save all changes requires a dirty map, registry, or NPC placement draft."
+        "Save all changes requires a dirty map, registry, NPC placement, or monster lair draft."
       );
     }
 
@@ -131,6 +173,7 @@ export class FileContentRepository {
       (left, right) => left.zoneId.localeCompare(right.zoneId)
     );
     let npcPlacements: NPCPlacementSnapshotV1 | undefined;
+    let prospectiveNPCPlacements: NPCPlacementSnapshotV1;
     if (inputNPCPlacements !== undefined) {
       npcPlacements = validateAndCanonicalizeNPCPlacementSnapshot(
         inputNPCPlacements,
@@ -139,12 +182,41 @@ export class FileContentRepository {
           registry: prospectiveRegistry
         }
       );
+      prospectiveNPCPlacements = npcPlacements;
     } else {
-      await this.loadNPCPlacements(
+      prospectiveNPCPlacements = await this.loadNPCPlacements(
         prospectiveMapList,
         prospectiveRegistry
       );
     }
+    let monsterLairs: MonsterLairSnapshotV1 | undefined;
+    let prospectiveMonsterLairs: MonsterLairSnapshotV1;
+    if (inputMonsterLairs !== undefined) {
+      monsterLairs = validateAndCanonicalizeMonsterLairSnapshot(
+        inputMonsterLairs,
+        {
+          maps: prospectiveMapList,
+          registry: prospectiveRegistry,
+          npcPlacements: prospectiveNPCPlacements
+        }
+      );
+      prospectiveMonsterLairs = monsterLairs;
+    } else {
+      prospectiveMonsterLairs = await this.loadMonsterLairs(
+        prospectiveMapList,
+        prospectiveRegistry,
+        prospectiveNPCPlacements
+      );
+    }
+    prospectiveNPCPlacements =
+      validateAndCanonicalizeNPCPlacementSnapshot(
+        prospectiveNPCPlacements,
+        {
+          maps: prospectiveMapList,
+          registry: prospectiveRegistry,
+          monsterLairs: prospectiveMonsterLairs
+        }
+      );
 
     const transactionId = `${Date.now()}-${this.transactionSequence++}`;
     const entries: StagedEntry[] = maps.map((map) => {
@@ -170,6 +242,14 @@ export class FileContentRepository {
         temporary: `${this.npcPlacementsPath}.save-${transactionId}.tmp`,
         backup: `${this.npcPlacementsPath}.save-${transactionId}.bak`,
         contents: serializeNPCPlacementSnapshot(npcPlacements)
+      });
+    }
+    if (monsterLairs) {
+      entries.push({
+        target: this.monsterLairsPath,
+        temporary: `${this.monsterLairsPath}.save-${transactionId}.tmp`,
+        backup: `${this.monsterLairsPath}.save-${transactionId}.bak`,
+        contents: serializeMonsterLairSnapshot(monsterLairs)
       });
     }
 
@@ -243,6 +323,9 @@ export class FileContentRepository {
       ...(registry ? { registry: structuredClone(registry) } : {}),
       ...(npcPlacements
         ? { npcPlacements: structuredClone(npcPlacements) }
+        : {}),
+      ...(monsterLairs
+        ? { monsterLairs: structuredClone(monsterLairs) }
         : {})
     };
   }
