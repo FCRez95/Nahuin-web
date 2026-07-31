@@ -53,11 +53,44 @@ import {
 import {
   RegistryEditorView
 } from "../registry/RegistryEditorView";
-import type { RegistryCategory } from "../registry/types";
+import type {
+  ContentRegistryV1,
+  RegistryCategory
+} from "../registry/types";
+import {
+  NPCPlacementEditorView
+} from "../world/NPCPlacementEditorView";
+import {
+  addNPCPlacement,
+  assertSavedNPCPlacementsMatchDraft,
+  commitSavedNPCPlacements,
+  createNPCPlacementDraft,
+  isNPCPlacementDraftDirty,
+  isNPCPlacementDirty,
+  isNPCPlacementZoneDirty,
+  moveNPCPlacement,
+  refreshNPCPlacementDraft,
+  removeNPCPlacement,
+  renameUnsavedNPCPlacement,
+  resetNPCPlacementsForZone,
+  serializeNPCPlacementDraft,
+  suggestNPCPlacementId,
+  type NPCPlacementDraft
+} from "../world/npcPlacementDraft";
+import {
+  EmbeddedNPCPlacementSource,
+  type NPCPlacementSource
+} from "../world/npcPlacementSource";
+import type { MapEditorMode } from "../world/types";
+import {
+  validateNPCPlacementSnapshot,
+  type NPCPlacementValidationContext
+} from "../world/validateNPCPlacements";
 
 type WorldBuilderDependencies = {
   mapSource: MapSource;
   registrySource: RegistrySource;
+  placementSource: NPCPlacementSource;
   contentRepository?: WritableContentRepository;
   authoring: boolean;
   collectWorldMaps: typeof collectWorldMaps;
@@ -73,6 +106,9 @@ const defaultDependencies: WorldBuilderDependencies = {
   registrySource: import.meta.env.DEV
     ? developmentRepository
     : new EmbeddedRegistrySource(),
+  placementSource: import.meta.env.DEV
+    ? developmentRepository
+    : new EmbeddedNPCPlacementSource(),
   contentRepository: import.meta.env.DEV ? developmentRepository : undefined,
   authoring: import.meta.env.DEV,
   collectWorldMaps,
@@ -85,14 +121,22 @@ export class WorldBuilderApp {
   private readonly dependencies: WorldBuilderDependencies;
   private viewport?: MapViewport;
   private registryView?: RegistryEditorView;
+  private placementView?: NPCPlacementEditorView;
   private registryDraft?: RegistryDraft;
+  private placementDraft?: NPCPlacementDraft;
+  private registryLoadPromise?: Promise<RegistryDraft>;
+  private placementLoadPromise?: Promise<NPCPlacementDraft>;
+  private savedMaps = new Map<string, ReturnType<typeof serializeMapDraft>>();
   private workspaceMode: "map" | "registry" = "map";
+  private mapEditorMode: MapEditorMode = "terrain";
   private texturePromise?: Promise<TerrainTextures>;
   private currentTextures?: TerrainTextures;
   private selectedEntry?: MapCatalogEntry;
   private selectedDraft?: EditableMapDraft;
   private selectedTool: EditTool = "brush";
   private selectedMaterial?: PaintMaterial;
+  private selectedPlacementId?: string;
+  private armedNpcId?: string;
   private selectionRequest = 0;
   private selectionInProgress = false;
   private saveInProgress = false;
@@ -119,11 +163,34 @@ export class WorldBuilderApp {
           this.showRegistryMessage(message, error)
       }
     );
+    this.placementView = new NPCPlacementEditorView(
+      this.requireElement<HTMLElement>("[data-npc-placement-host]"),
+      this.dependencies.authoring,
+      {
+        onArmNPC: (npcId) => this.armNPC(npcId),
+        onSelectPlacement: (placementId) =>
+          this.selectNPCPlacement(placementId),
+        onRenamePlacement: (placementId, nextPlacementId) =>
+          this.renameNPCPlacement(placementId, nextPlacementId),
+        onRemovePlacement: (placementId) =>
+          this.removeNPCPlacement(placementId),
+        onResetZone: () => this.resetNPCPlacementsOnCurrentMap()
+      }
+    );
     const viewportHost = this.requireElement<HTMLElement>("[data-viewport]");
     this.viewport = await MapViewport.create(viewportHost, {
       onZoomChange: (zoom) => this.updateZoom(zoom),
       onEditRequest: (request) => this.applyEditRequest(request),
-      onEditMessage: (message) => this.showEditMessage(message)
+      onEditMessage: (message) => this.showEditMessage(message),
+      onNPCPlaceRequest: (npcId, cell) =>
+        this.placeNPC(npcId, cell),
+      onNPCMoveRequest: (placementId, cell) =>
+        this.moveNPC(placementId, cell),
+      onNPCSelectionChange: (placementId) =>
+        this.selectNPCPlacement(placementId),
+      onNPCCancel: () => this.cancelNPCPlacement(),
+      validateNPCTarget: (request) =>
+        this.validateNPCTarget(request)
     });
     viewportHost
       .querySelector("canvas")
@@ -135,6 +202,7 @@ export class WorldBuilderApp {
       );
     this.bindControls();
     this.switchWorkspace("map");
+    this.switchMapEditorMode("terrain");
     this.setEditingControlsDisabled(true);
     this.updatePersistenceAvailability();
     window.addEventListener("beforeunload", this.handleBeforeUnload);
@@ -159,6 +227,16 @@ export class WorldBuilderApp {
           category === "monsters"
         ) {
           void this.selectRegistryCategory(category);
+        }
+      });
+    }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-map-editor-mode]"
+    )) {
+      button.addEventListener("click", () => {
+        const mode = button.dataset.mapEditorMode;
+        if (mode === "terrain" || mode === "npc") {
+          this.switchMapEditorMode(mode);
         }
       });
     }
@@ -229,6 +307,7 @@ export class WorldBuilderApp {
     this.updatePersistenceAvailability();
     this.selectedEntry = undefined;
     this.selectedDraft = undefined;
+    this.cancelNPCPlacement();
     this.selectedMaterial = undefined;
     this.updateMaterialButtons();
     this.viewport?.setEditingMode(this.selectedTool, undefined);
@@ -261,6 +340,7 @@ export class WorldBuilderApp {
       this.currentTextures = textures;
       this.viewport?.setMap(serializeMapDraft(draft), textures);
       this.viewport?.setEditingMode(this.selectedTool, undefined);
+      this.viewport?.setEditorMode(this.mapEditorMode);
       this.updateDraftInterface();
       this.syncExpansionInputs();
       this.setEditingControlsDisabled(false);
@@ -270,6 +350,7 @@ export class WorldBuilderApp {
           ? "Choose a terrain or Erase to begin painting."
           : "Read-only preview. Use the navigation controls to browse this map."
       );
+      void this.ensureNPCPlacementDataLoaded();
     } catch (error) {
       if (request !== this.selectionRequest) {
         return;
@@ -305,14 +386,7 @@ export class WorldBuilderApp {
     this.updatePersistenceAvailability();
 
     try {
-      if (!this.registryDraft) {
-        const registry = await this.dependencies.registrySource.loadRegistry();
-        if (request !== this.selectionRequest) {
-          return;
-        }
-        this.registryDraft = createRegistryDraft(registry);
-        this.registryView?.setDraft(this.registryDraft);
-      }
+      await this.ensureRegistryDraftLoaded();
       if (request !== this.selectionRequest) {
         return;
       }
@@ -340,11 +414,96 @@ export class WorldBuilderApp {
     }
   }
 
+  private ensureRegistryDraftLoaded() {
+    if (this.registryDraft) {
+      return Promise.resolve(this.registryDraft);
+    }
+    if (!this.registryLoadPromise) {
+      this.registryLoadPromise = this.dependencies.registrySource
+        .loadRegistry()
+        .then((registry) => {
+          const draft = createRegistryDraft(registry);
+          this.registryDraft = draft;
+          this.registryView?.setDraft(draft);
+          return draft;
+        })
+        .catch((error) => {
+          this.registryLoadPromise = undefined;
+          throw error;
+        });
+    }
+    return this.registryLoadPromise;
+  }
+
+  private ensureNPCPlacementDataLoaded() {
+    if (this.placementDraft) {
+      this.refreshNPCPlacementInterface();
+      return Promise.resolve(this.placementDraft);
+    }
+    if (!this.placementLoadPromise) {
+      this.placementView?.showLoading();
+      this.placementLoadPromise = Promise.all([
+        this.ensureRegistryDraftLoaded(),
+        this.dependencies.mapSource.loadAll(),
+        this.dependencies.placementSource.loadNPCPlacements()
+      ])
+        .then(([registryDraft, maps, snapshot]) => {
+          this.savedMaps = new Map(
+            maps.map((map) => [map.zoneId, map])
+          );
+          const context = this.createNPCPlacementContext(
+            registryDraft.working
+          );
+          const draft = createNPCPlacementDraft(snapshot, context);
+          this.placementDraft = draft;
+          this.refreshNPCPlacementInterface();
+          this.updateDirtyMarkers();
+          this.updateSavedSourceRelationship();
+          return draft;
+        })
+        .catch((error) => {
+          this.placementLoadPromise = undefined;
+          const message = error instanceof Error ? error.message : String(error);
+          this.placementView?.showError(
+            `${message} Terrain editing remains available.`
+          );
+          this.viewport?.setNPCPlacementState(emptyNPCPlacementRenderState());
+          throw error;
+        });
+      void this.placementLoadPromise.catch(() => undefined);
+    }
+    return this.placementLoadPromise;
+  }
+
+  private createNPCPlacementContext(
+    registry: ContentRegistryV1 | undefined =
+      this.registryDraft?.working
+  ): NPCPlacementValidationContext {
+    if (!registry) {
+      throw new Error("The content registry must be loaded first.");
+    }
+    const maps = new Map(this.savedMaps);
+    for (const entry of MAP_CATALOG) {
+      const draft = this.draftSession.get(entry.zoneId);
+      if (draft) {
+        maps.set(entry.zoneId, serializeMapDraft(draft));
+      }
+    }
+    if (maps.size !== MAP_CATALOG.length) {
+      throw new Error("All saved maps must be loaded before editing NPC placements.");
+    }
+    return {
+      maps: [...maps.values()],
+      registry
+    };
+  }
+
   private applyEditRequest(request: ViewportEditRequest) {
     if (
       !this.dependencies.authoring ||
       this.saveInProgress ||
-      this.exportInProgress
+      this.exportInProgress ||
+      this.mapEditorMode !== "terrain"
     ) {
       return;
     }
@@ -367,6 +526,7 @@ export class WorldBuilderApp {
       }
 
       this.viewport?.applyTileUpdates(result.updates);
+      this.refreshNPCPlacementValidation();
       this.updateDraftInterface();
       this.updateSavedSourceRelationship();
       const action = material === ERASE_MATERIAL ? "Erased" : "Painted";
@@ -387,7 +547,8 @@ export class WorldBuilderApp {
     if (
       !this.dependencies.authoring ||
       this.saveInProgress ||
-      this.exportInProgress
+      this.exportInProgress ||
+      this.mapEditorMode !== "terrain"
     ) {
       return;
     }
@@ -404,6 +565,7 @@ export class WorldBuilderApp {
       expandMapDraft(draft, widthInput.valueAsNumber, heightInput.valueAsNumber);
       this.clearExpansionError();
       this.viewport?.expandMap(serializeMapDraft(draft));
+      this.refreshNPCPlacementValidation();
       this.updateDraftInterface();
       this.updateSavedSourceRelationship();
       this.syncExpansionInputs();
@@ -442,6 +604,8 @@ export class WorldBuilderApp {
     resetMapDraft(draft);
     this.viewport?.setMap(serializeMapDraft(draft), textures);
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.viewport?.setEditorMode(this.mapEditorMode);
+    this.refreshNPCPlacementValidation();
     this.clearExpansionError();
     this.syncExpansionInputs();
     this.updateDraftInterface();
@@ -457,6 +621,7 @@ export class WorldBuilderApp {
       this.saveInProgress ||
       !this.dependencies.authoring ||
       !this.selectedDraft ||
+      this.mapEditorMode !== "terrain" ||
       tool === this.selectedTool
     ) {
       return;
@@ -482,7 +647,8 @@ export class WorldBuilderApp {
       this.exportInProgress ||
       this.saveInProgress ||
       !this.dependencies.authoring ||
-      !this.selectedDraft
+      !this.selectedDraft ||
+      this.mapEditorMode !== "terrain"
     ) {
       return;
     }
@@ -496,6 +662,312 @@ export class WorldBuilderApp {
             (definition) => definition.tileId === material
           )?.displayName ?? material;
     this.showEditMessage(`${label} selected.`);
+  }
+
+  private switchMapEditorMode(mode: MapEditorMode) {
+    this.mapEditorMode = mode;
+    this.cancelNPCPlacement();
+    this.viewport?.setEditorMode(mode);
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-map-editor-mode]"
+    )) {
+      const selected = button.dataset.mapEditorMode === mode;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-expanded", String(selected));
+    }
+    this.requireElement<HTMLElement>("[data-map-tools-panel]").hidden =
+      mode !== "terrain";
+    this.requireElement<HTMLElement>("[data-npc-tools-panel]").hidden =
+      mode !== "npc";
+    if (mode === "npc" && this.selectedDraft && !this.placementDraft) {
+      void this.ensureNPCPlacementDataLoaded();
+    }
+    this.setEditingControlsDisabled(!this.selectedDraft);
+    this.refreshNPCPlacementInterface();
+    if (this.selectedDraft) {
+      this.showEditMessage(
+        mode === "terrain"
+          ? this.selectedMaterial
+            ? "Map tools active. The previous paint selection was restored."
+            : "Map tools active. Choose a terrain or Erase to begin painting."
+          : this.placementDraft
+            ? "NPC tools active. Choose a definition or drag an existing marker."
+            : "NPC tools active. Loading saved placement content…"
+      );
+    }
+  }
+
+  private armNPC(npcId: string | undefined) {
+    if (
+      this.mapEditorMode !== "npc" ||
+      !this.dependencies.authoring ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
+    this.armedNpcId = npcId;
+    this.selectedPlacementId = undefined;
+    this.refreshNPCPlacementInterface();
+  }
+
+  private selectNPCPlacement(placementId: string | undefined) {
+    this.selectedPlacementId = placementId;
+    this.armedNpcId = undefined;
+    this.refreshNPCPlacementInterface();
+  }
+
+  private cancelNPCPlacement() {
+    this.armedNpcId = undefined;
+    this.selectedPlacementId = undefined;
+    this.refreshNPCPlacementInterface();
+  }
+
+  private placeNPC(npcId: string, cell: { x: number; y: number }) {
+    const draft = this.placementDraft;
+    if (
+      !draft ||
+      !this.selectedEntry ||
+      !this.dependencies.authoring ||
+      this.mapEditorMode !== "npc" ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
+    try {
+      const placement = addNPCPlacement(
+        draft,
+        npcId,
+        this.selectedEntry.zoneId,
+        cell,
+        this.createNPCPlacementContext()
+      );
+      this.selectedPlacementId = placement.placementId;
+      this.refreshNPCPlacementInterface();
+      this.placementDraftChanged();
+      this.showEditMessage(
+        `Placed ${placement.npcId} as ${placement.placementId} at (${cell.x}, ${cell.y}).`
+      );
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+    }
+  }
+
+  private moveNPC(placementId: string, cell: { x: number; y: number }) {
+    const draft = this.placementDraft;
+    if (
+      !draft ||
+      !this.dependencies.authoring ||
+      this.mapEditorMode !== "npc" ||
+      this.saveInProgress ||
+      this.exportInProgress
+    ) {
+      return;
+    }
+    try {
+      moveNPCPlacement(
+        draft,
+        placementId,
+        cell,
+        this.createNPCPlacementContext()
+      );
+      this.selectedPlacementId = placementId;
+      this.refreshNPCPlacementInterface();
+      this.placementDraftChanged();
+      this.showEditMessage(
+        `Moved ${placementId} to (${cell.x}, ${cell.y}).`
+      );
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshNPCPlacementInterface();
+    }
+  }
+
+  private renameNPCPlacement(
+    placementId: string,
+    nextPlacementId: string
+  ) {
+    const draft = this.placementDraft;
+    if (!draft || !this.dependencies.authoring) {
+      return;
+    }
+    try {
+      renameUnsavedNPCPlacement(
+        draft,
+        placementId,
+        nextPlacementId,
+        this.createNPCPlacementContext()
+      );
+      this.selectedPlacementId = nextPlacementId;
+      this.refreshNPCPlacementInterface();
+      this.placementDraftChanged();
+      this.showEditMessage(
+        `Provisional placement ID changed to ${nextPlacementId}.`
+      );
+    } catch (error) {
+      this.showEditMessage(errorMessage(error), true);
+      this.refreshNPCPlacementInterface();
+    }
+  }
+
+  private removeNPCPlacement(placementId: string) {
+    const draft = this.placementDraft;
+    if (!draft || !this.dependencies.authoring) {
+      return;
+    }
+    if (
+      draft.persistedIds.has(placementId) &&
+      !window.confirm(
+        `Remove saved NPC placement ${placementId}? This remains reversible until Save all changes.`
+      )
+    ) {
+      return;
+    }
+    removeNPCPlacement(
+      draft,
+      placementId,
+      this.createNPCPlacementContext()
+    );
+    this.selectedPlacementId = undefined;
+    this.refreshNPCPlacementInterface();
+    this.placementDraftChanged();
+    this.showEditMessage(`Removed NPC placement ${placementId}.`);
+  }
+
+  private resetNPCPlacementsOnCurrentMap() {
+    const draft = this.placementDraft;
+    const entry = this.selectedEntry;
+    if (
+      !draft ||
+      !entry ||
+      !this.dependencies.authoring ||
+      !isNPCPlacementZoneDirty(draft, entry.zoneId) ||
+      !window.confirm(
+        `Reset all NPC placements on ${entry.displayName} to their last saved repository version?`
+      )
+    ) {
+      return;
+    }
+    resetNPCPlacementsForZone(
+      draft,
+      entry.zoneId,
+      this.createNPCPlacementContext()
+    );
+    this.cancelNPCPlacement();
+    this.refreshNPCPlacementInterface();
+    this.placementDraftChanged();
+    this.showEditMessage(
+      `${entry.displayName}'s NPC placements were reset to their saved baseline.`
+    );
+  }
+
+  private validateNPCTarget(
+    request:
+      | { kind: "place"; npcId: string; cell: { x: number; y: number } }
+      | {
+          kind: "move";
+          placementId: string;
+          cell: { x: number; y: number };
+        }
+  ) {
+    const draft = this.placementDraft;
+    const zoneId = this.selectedEntry?.zoneId;
+    if (!draft || !zoneId) {
+      return {
+        valid: false,
+        message: "NPC placements are still loading."
+      };
+    }
+    const candidate = structuredClone(draft.working);
+    let placementId: string;
+    if (request.kind === "place") {
+      placementId = suggestNPCPlacementId(draft, request.npcId);
+      candidate.placements.push({
+        placementId,
+        npcId: request.npcId,
+        zoneId,
+        position: { ...request.cell }
+      });
+    } else {
+      placementId = request.placementId;
+      const placement = candidate.placements.find(
+        (entry) => entry.placementId === placementId
+      );
+      if (!placement) {
+        return { valid: false, message: "That NPC placement no longer exists." };
+      }
+      placement.position = { ...request.cell };
+    }
+    const issue = validateNPCPlacementSnapshot(
+      candidate,
+      this.createNPCPlacementContext()
+    ).find((entry) => entry.placementId === placementId);
+    return issue
+      ? { valid: false, message: issue.message }
+      : { valid: true };
+  }
+
+  private refreshNPCPlacementValidation() {
+    if (!this.placementDraft) {
+      return;
+    }
+    try {
+      refreshNPCPlacementDraft(
+        this.placementDraft,
+        this.createNPCPlacementContext()
+      );
+    } catch {
+      // Loading errors are surfaced by the placement workspace.
+    }
+    this.refreshNPCPlacementInterface();
+    this.placementDraftChanged();
+  }
+
+  private refreshNPCPlacementInterface() {
+    const draft = this.placementDraft;
+    const registry = this.registryDraft?.working;
+    const zoneId = this.selectedEntry?.zoneId;
+    this.placementView?.setState({
+      draft,
+      registry,
+      zoneId,
+      selectedPlacementId: this.selectedPlacementId,
+      armedNpcId: this.armedNpcId
+    });
+    if (!draft || !registry || !zoneId) {
+      this.viewport?.setNPCPlacementState(emptyNPCPlacementRenderState());
+      return;
+    }
+    const invalidPlacementIds = new Set(
+      draft.issues.flatMap((issue) =>
+        issue.placementId ? [issue.placementId] : []
+      )
+    );
+    const dirtyPlacementIds = new Set(
+      draft.working.placements
+        .filter((placement) =>
+          isNPCPlacementDirty(draft, placement.placementId)
+        )
+        .map(({ placementId }) => placementId)
+    );
+    this.viewport?.setNPCPlacementState({
+      placements: draft.working.placements,
+      definitions: registry.npcs,
+      dirtyPlacementIds,
+      invalidPlacementIds,
+      selectedPlacementId: this.selectedPlacementId,
+      armedNpcId: this.armedNpcId,
+      editable:
+        this.dependencies.authoring &&
+        !this.saveInProgress &&
+        !this.exportInProgress
+    });
+  }
+
+  private placementDraftChanged() {
+    this.updateDirtyMarkers();
+    this.updateSavedSourceRelationship();
   }
 
   private loadTextures() {
@@ -521,9 +993,11 @@ export class WorldBuilderApp {
 
     const dirtyMaps = this.draftSession.captureDirtyMaps();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
+    const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
     if (
       dirtyMaps.length === 0 &&
-      !dirtyRegistry
+      !dirtyRegistry &&
+      !dirtyPlacements
     ) {
       return;
     }
@@ -535,17 +1009,41 @@ export class WorldBuilderApp {
       );
       return;
     }
+    if (this.placementDraft && this.placementDraft.issues.length > 0) {
+      this.showSaveError(
+        `NPC placements contain ${this.placementDraft.issues.length} validation ${
+          this.placementDraft.issues.length === 1 ? "issue" : "issues"
+        }.`
+      );
+      return;
+    }
 
     this.saveInProgress = true;
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.viewport?.setEditorMode(this.mapEditorMode);
     this.setOperationLock(true);
-    this.showSaveProgress(dirtyMaps.length, dirtyRegistry);
+    this.showSaveProgress(
+      dirtyMaps.length,
+      dirtyRegistry,
+      dirtyPlacements
+    );
 
     try {
+      const placementContext = this.placementDraft
+        ? this.createNPCPlacementContext()
+        : undefined;
       const saved = await repository.saveAllChanges({
         maps: dirtyMaps,
         ...(dirtyRegistry
           ? { registry: serializeRegistryDraft(this.registryDraft!) }
+          : {}),
+        ...(dirtyPlacements
+          ? {
+              npcPlacements: serializeNPCPlacementDraft(
+                this.placementDraft!,
+                placementContext!
+              )
+            }
           : {})
       });
       this.draftSession.assertSavedMapsMatchDrafts(saved.maps);
@@ -555,9 +1053,31 @@ export class WorldBuilderApp {
         }
         assertSavedRegistryMatchesDraft(this.registryDraft!, saved.registry);
       }
+      if (dirtyPlacements) {
+        if (!saved.npcPlacements) {
+          throw new Error(
+            "Content save response omitted the saved NPC placements."
+          );
+        }
+        assertSavedNPCPlacementsMatchDraft(
+          this.placementDraft!,
+          saved.npcPlacements,
+          placementContext!
+        );
+      }
       this.draftSession.commitSavedMaps(saved.maps);
+      for (const map of saved.maps) {
+        this.savedMaps.set(map.zoneId, map);
+      }
       if (dirtyRegistry) {
         commitSavedRegistry(this.registryDraft!, saved.registry);
+      }
+      if (dirtyPlacements) {
+        commitSavedNPCPlacements(
+          this.placementDraft!,
+          saved.npcPlacements,
+          this.createNPCPlacementContext()
+        );
       }
       if (saved.maps.length > 0) {
         this.savedSourceChangedSinceExport = true;
@@ -565,7 +1085,12 @@ export class WorldBuilderApp {
       this.updateDraftInterface();
       this.updateDirtyMarkers();
       this.registryView?.refresh();
-      this.showSaveSuccess(saved.maps.length, dirtyRegistry);
+      this.refreshNPCPlacementInterface();
+      this.showSaveSuccess(
+        saved.maps.length,
+        dirtyRegistry,
+        dirtyPlacements
+      );
       this.updateSavedSourceRelationship();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -592,6 +1117,7 @@ export class WorldBuilderApp {
 
     this.exportInProgress = true;
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.viewport?.setEditorMode(this.mapEditorMode);
     this.setOperationLock(true);
     this.showExportProgress();
 
@@ -680,7 +1206,9 @@ export class WorldBuilderApp {
       "[data-map-id]"
     )) {
       const zoneId = button.dataset.mapId ?? "";
-      const dirty = isDraftDirtyIfPresent(this.draftSession.get(zoneId));
+      const dirty =
+        isDraftDirtyIfPresent(this.draftSession.get(zoneId)) ||
+        isNPCPlacementZoneDirty(this.placementDraft, zoneId);
       button.classList.toggle("is-dirty", dirty);
       const marker = button.querySelector<HTMLElement>("[data-map-dirty]");
       if (marker) {
@@ -718,7 +1246,8 @@ export class WorldBuilderApp {
   private updateSavedSourceRelationship() {
     const dirtyMaps = this.draftSession.hasDirtyDrafts();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
-    const dirty = dirtyMaps || dirtyRegistry;
+    const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
+    const dirty = dirtyMaps || dirtyRegistry || dirtyPlacements;
     const saveStatus = this.requireElement<HTMLElement>("[data-save-status]");
     if (this.dependencies.authoring && !this.saveInProgress) {
       if (dirty && saveStatus.dataset.state !== "error") {
@@ -735,6 +1264,8 @@ export class WorldBuilderApp {
                 )}`
               : "",
             dirtyRegistry ? "registry changes" : ""
+            ,
+            dirtyPlacements ? "NPC placement changes" : ""
           ]
             .filter(Boolean)
             .join(" and ") + " must be saved to the repository."
@@ -767,18 +1298,26 @@ export class WorldBuilderApp {
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
         !this.latestExport;
-    } else if (this.latestExport && !dirtyRegistry) {
+    } else if (this.latestExport && !dirtyRegistry && !dirtyPlacements) {
       this.showExportSuccess(this.latestExport);
     } else {
-      status.dataset.state = dirtyRegistry ? "stale" : "idle";
+      status.dataset.state =
+        dirtyRegistry || dirtyPlacements ? "stale" : "idle";
       status.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        dirtyRegistry
-          ? "Map-only v1 remains exportable. Unsaved registry changes are not included."
+        dirtyRegistry || dirtyPlacements
+          ? `Map-only v1 remains exportable. Unsaved ${
+              [
+                dirtyRegistry ? "registry" : "",
+                dirtyPlacements ? "NPC placement" : ""
+              ]
+                .filter(Boolean)
+                .join(" and ")
+            } changes are not included.`
           : this.dependencies.authoring
-            ? "Exports all three saved repository maps. Registry content is not included in v1."
-            : "Exports all three embedded maps. Registry content is not included in v1."
+            ? "Exports all three saved repository maps. Registry and NPC placement content are not included in v1."
+            : "Exports all three embedded maps. Registry and NPC placement content are not included in v1."
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
         !this.latestExport;
@@ -837,7 +1376,10 @@ export class WorldBuilderApp {
     for (const control of this.root.querySelectorAll<
       HTMLButtonElement | HTMLInputElement
     >("[data-edit-control]")) {
-      control.disabled = disabled || !this.dependencies.authoring;
+      control.disabled =
+        disabled ||
+        !this.dependencies.authoring ||
+        this.mapEditorMode !== "terrain";
     }
     const reset = this.requireElement<HTMLButtonElement>("[data-reset-map]");
     reset.disabled =
@@ -858,8 +1400,15 @@ export class WorldBuilderApp {
     )) {
       button.disabled = locked;
     }
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-map-editor-mode]"
+    )) {
+      button.disabled = locked;
+    }
     this.registryView?.setLocked(locked);
+    this.placementView?.setLocked(locked);
     this.setEditingControlsDisabled(locked || !this.selectedDraft);
+    this.refreshNPCPlacementInterface();
     this.updatePersistenceAvailability();
   }
 
@@ -873,9 +1422,12 @@ export class WorldBuilderApp {
     }
     const dirtyMaps = this.draftSession.hasDirtyDrafts();
     const dirtyRegistry = isRegistryDraftDirty(this.registryDraft);
-    const dirty = dirtyMaps || dirtyRegistry;
+    const dirtyPlacements = isNPCPlacementDraftDirty(this.placementDraft);
+    const dirty = dirtyMaps || dirtyRegistry || dirtyPlacements;
     const invalidRegistry =
       dirtyRegistry && (this.registryDraft?.issues.length ?? 0) > 0;
+    const invalidPlacements =
+      (this.placementDraft?.issues.length ?? 0) > 0;
     const busy =
       this.saveInProgress ||
       this.exportInProgress ||
@@ -885,9 +1437,15 @@ export class WorldBuilderApp {
       ? "Exporting…"
       : "Export world bundle";
     saveButton.disabled =
-      !this.dependencies.authoring || busy || !dirty || invalidRegistry;
+      !this.dependencies.authoring ||
+      busy ||
+      !dirty ||
+      invalidRegistry ||
+      invalidPlacements;
     saveButton.title = invalidRegistry
       ? "Fix registry validation issues before saving."
+      : invalidPlacements
+        ? "Fix NPC placement validation issues before saving."
       : "";
     saveButton.textContent = this.saveInProgress
       ? "Saving…"
@@ -896,7 +1454,11 @@ export class WorldBuilderApp {
         : "Save unavailable";
   }
 
-  private showSaveProgress(mapCount: number, registryIncluded: boolean) {
+  private showSaveProgress(
+    mapCount: number,
+    registryIncluded: boolean,
+    placementsIncluded: boolean
+  ) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "progress";
     status.setAttribute("aria-busy", "true");
@@ -907,7 +1469,8 @@ export class WorldBuilderApp {
           mapCount > 0
             ? `${mapCount.toLocaleString()} dirty ${pluralize(mapCount, "map")}`
             : "",
-          registryIncluded ? "the content registry" : ""
+          registryIncluded ? "the content registry" : "",
+          placementsIncluded ? "NPC placements" : ""
         ]
           .filter(Boolean)
           .join(" and ")
@@ -915,7 +1478,11 @@ export class WorldBuilderApp {
     );
   }
 
-  private showSaveSuccess(mapCount: number, registryIncluded: boolean) {
+  private showSaveSuccess(
+    mapCount: number,
+    registryIncluded: boolean,
+    placementsIncluded: boolean
+  ) {
     const status = this.requireElement<HTMLElement>("[data-save-status]");
     status.dataset.state = "success";
     status.removeAttribute("aria-busy");
@@ -926,11 +1493,12 @@ export class WorldBuilderApp {
           mapCount > 0
             ? `${mapCount.toLocaleString()} ${pluralize(mapCount, "map")}`
             : "",
-          registryIncluded ? "the content registry" : ""
+          registryIncluded ? "the content registry" : "",
+          placementsIncluded ? "NPC placements" : ""
         ]
           .filter(Boolean)
           .join(" and ")
-      }. Reset now restores this repository version.`
+      }. Reset controls now restore this repository version.`
     );
     this.requireElement<HTMLElement>("[data-live-status]").textContent =
       "Repository changes saved.";
@@ -971,7 +1539,7 @@ export class WorldBuilderApp {
         this.dependencies.authoring
           ? "the saved repository maps"
           : "the maps embedded by this build"
-      }. Registry content is not included in World Bundle v1.`
+      }. Registry and NPC placement content are not included in World Bundle v1.`
     );
     this.setText("[data-export-revision]", artifact.bundle.revision);
     this.setText("[data-export-checksum]", artifact.bundle.checksum);
@@ -1051,6 +1619,9 @@ export class WorldBuilderApp {
   }
 
   private switchWorkspace(mode: "map" | "registry") {
+    if (mode !== "map") {
+      this.cancelNPCPlacement();
+    }
     this.workspaceMode = mode;
     this.requireElement<HTMLElement>("[data-workspace]").dataset.workspaceMode =
       mode;
@@ -1065,6 +1636,7 @@ export class WorldBuilderApp {
   }
 
   private registryDraftChanged() {
+    this.refreshNPCPlacementValidation();
     this.updateDirtyMarkers();
     this.updateSavedSourceRelationship();
   }
@@ -1085,7 +1657,8 @@ export class WorldBuilderApp {
   private readonly handleBeforeUnload = (event: BeforeUnloadEvent) => {
     if (
       !this.draftSession.hasDirtyDrafts() &&
-      !isRegistryDraftDirty(this.registryDraft)
+      !isRegistryDraftDirty(this.registryDraft) &&
+      !isNPCPlacementDraftDirty(this.placementDraft)
     ) {
       return;
     }
@@ -1259,8 +1832,8 @@ function applicationMarkup(authoring: boolean) {
             <p data-export-summary>
               ${
                 authoring
-                  ? "Exports saved maps only. Registry content is not included in v1."
-                  : "Exports embedded maps only. Registry content is not included in v1."
+                  ? "Exports saved maps only. Registry and NPC placement content are not included in v1."
+                  : "Exports embedded maps only. Registry and NPC placement content are not included in v1."
               }
             </p>
             <dl class="bundle-export-details" data-export-details hidden>
@@ -1389,21 +1962,32 @@ function applicationMarkup(authoring: boolean) {
           <div class="registry-list-host" data-registry-list-host></div>
         </section>
 
-        <aside class="panel inspector-panel" data-map-inspector aria-labelledby="inspector-title">
-          <div class="panel-heading">
-            <p class="eyebrow">${authoring ? "Authoring" : "Preview"}</p>
-            <h2 id="inspector-title">${authoring ? "Map tools" : "Map details"}</h2>
-          </div>
-          <div class="inspector-empty" data-meta-empty>
+        <aside class="panel inspector-panel map-inspector-panel" data-map-inspector aria-label="Map authoring tools">
+          <button
+            class="inspector-accordion-trigger is-selected"
+            type="button"
+            data-map-editor-mode="terrain"
+            aria-expanded="true"
+            aria-controls="map-tools-panel"
+          >
+            <span><small>${authoring ? "Authoring" : "Preview"}</small>Map tools</span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+          <div id="map-tools-panel" class="inspector-accordion-panel" data-map-tools-panel>
+            <div class="panel-heading compact-panel-heading">
+              <p class="eyebrow">${authoring ? "Terrain editing" : "Map details"}</p>
+              <h2 id="inspector-title">${authoring ? "Paint & expand" : "Saved map"}</h2>
+            </div>
+            <div class="inspector-empty" data-meta-empty>
             <div class="inspector-line"></div>
             <div class="inspector-line short"></div>
             <p>${
               authoring
                 ? "Paint materials and map controls appear here after selection."
                 : "Map metadata appears here after selection. Editing is disabled."
-            }</p>
-          </div>
-          <div class="inspector-details" data-meta-details hidden>
+	            }</p>
+	          </div>
+	            <div class="inspector-details" data-meta-details hidden>
             <div class="map-identity">
               <span>Selected map</span>
               <strong data-meta-name></strong>
@@ -1513,6 +2097,25 @@ function applicationMarkup(authoring: boolean) {
                   : "<strong>Read-only preview.</strong> Run pnpm dev to edit repository maps. Export uses this build's embedded maps."
               }</p>
             </div>
+            </div>
+          </div>
+          <button
+            class="inspector-accordion-trigger"
+            type="button"
+            data-map-editor-mode="npc"
+            aria-expanded="false"
+            aria-controls="npc-tools-panel"
+          >
+            <span><small>World content</small>NPCs</span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+          <div
+            id="npc-tools-panel"
+            class="inspector-accordion-panel npc-tools-panel"
+            data-npc-tools-panel
+            hidden
+          >
+            <div data-npc-placement-host></div>
           </div>
         </aside>
         <aside
@@ -1540,6 +2143,20 @@ function isDraftDirtyIfPresent(draft: EditableMapDraft | undefined) {
 
 function pluralize(count: number, singular: string) {
   return count === 1 ? singular : `${singular}s`;
+}
+
+function emptyNPCPlacementRenderState() {
+  return {
+    placements: [],
+    definitions: [],
+    dirtyPlacementIds: new Set<string>(),
+    invalidPlacementIds: new Set<string>(),
+    editable: false
+  };
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function categoryLabel(category: RegistryCategory) {

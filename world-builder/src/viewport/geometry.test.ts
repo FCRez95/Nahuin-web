@@ -4,6 +4,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   TILE_SIZE,
+  cellCenterPixelPosition,
   clampTransform,
   fitTransform,
   mapPixelSize,
@@ -134,6 +135,17 @@ describe("viewport geometry", () => {
     expect(tilePixelPosition(26, { x: 4, y: 25 })).toEqual({
       x: 4 * TILE_SIZE,
       y: 0
+    });
+  });
+
+  it("places cell-centered content through vertical inversion", () => {
+    expect(cellCenterPixelPosition(26, { x: 4, y: 25 })).toEqual({
+      x: 4 * TILE_SIZE + TILE_SIZE / 2,
+      y: TILE_SIZE / 2
+    });
+    expect(cellCenterPixelPosition(26, { x: 0, y: 0 })).toEqual({
+      x: TILE_SIZE / 2,
+      y: 25 * TILE_SIZE + TILE_SIZE / 2
     });
   });
 

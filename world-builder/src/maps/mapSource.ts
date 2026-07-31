@@ -8,9 +8,19 @@ import {
   validateAndCanonicalizeContentRegistry
 } from "../registry/validateRegistry";
 import type { RegistrySource } from "../registry/registrySource";
+import type {
+  NPCPlacementSnapshotV1
+} from "../world/types";
+import type {
+  NPCPlacementSource
+} from "../world/npcPlacementSource";
+import {
+  parseNPCPlacementSnapshot
+} from "../world/validateNPCPlacements";
 
 const MAPS_ENDPOINT = "/__world-builder/maps";
 const REGISTRY_ENDPOINT = "/__world-builder/registry";
+const NPC_PLACEMENTS_ENDPOINT = "/__world-builder/npc-placements";
 const CONTENT_ENDPOINT = "/__world-builder/content";
 
 export type MapSource = {
@@ -25,15 +35,18 @@ export type WritableMapRepository = MapSource & {
 export type SaveRepositoryChangesRequest = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
+  npcPlacements?: NPCPlacementSnapshotV1;
 };
 
 export type SaveRepositoryChangesResponse = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
+  npcPlacements?: NPCPlacementSnapshotV1;
 };
 
 export type WritableContentRepository = MapSource &
-  RegistrySource & {
+  RegistrySource &
+  NPCPlacementSource & {
     saveAllChanges(
       changes: SaveRepositoryChangesRequest
     ): Promise<SaveRepositoryChangesResponse>;
@@ -48,7 +61,10 @@ export type SaveMapsResponse = {
 };
 
 export class DevelopmentMapRepository
-  implements WritableMapRepository, WritableContentRepository
+  implements
+    WritableMapRepository,
+    WritableContentRepository,
+    NPCPlacementSource
 {
   async load(zoneId: string) {
     const response = await requestJson<{ map: unknown }>(
@@ -93,6 +109,13 @@ export class DevelopmentMapRepository
     return validateAndCanonicalizeContentRegistry(response.registry);
   }
 
+  async loadNPCPlacements() {
+    const response = await requestJson<{ npcPlacements: unknown }>(
+      NPC_PLACEMENTS_ENDPOINT
+    );
+    return parseNPCPlacementSnapshot(response.npcPlacements);
+  }
+
   async saveAllChanges(changes: SaveRepositoryChangesRequest) {
     const body: SaveRepositoryChangesRequest = {
       maps: changes.maps.map(cloneGameplayMap),
@@ -100,6 +123,13 @@ export class DevelopmentMapRepository
         ? {
             registry: validateAndCanonicalizeContentRegistry(
               changes.registry
+            )
+          }
+        : {}),
+      ...(changes.npcPlacements
+        ? {
+            npcPlacements: parseNPCPlacementSnapshot(
+              changes.npcPlacements
             )
           }
         : {})
@@ -124,6 +154,13 @@ export class DevelopmentMapRepository
         ? {
             registry: validateAndCanonicalizeContentRegistry(
               response.registry
+            )
+          }
+        : {}),
+      ...(response.npcPlacements
+        ? {
+            npcPlacements: parseNPCPlacementSnapshot(
+              response.npcPlacements
             )
           }
         : {})

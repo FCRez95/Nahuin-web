@@ -8,16 +8,19 @@ import { FileContentRepository } from "./contentRepository";
 
 const MAPS_ENDPOINT = "/__world-builder/maps";
 const REGISTRY_ENDPOINT = "/__world-builder/registry";
+const NPC_PLACEMENTS_ENDPOINT = "/__world-builder/npc-placements";
 const CONTENT_ENDPOINT = "/__world-builder/content";
 
 export function mapRepositoryPlugin(
   mapDirectory: string,
-  registryPath: string
+  registryPath: string,
+  npcPlacementsPath: string
 ): Plugin {
   const repository = new FileMapRepository(mapDirectory);
   const contentRepository = new FileContentRepository(
     mapDirectory,
-    registryPath
+    registryPath,
+    npcPlacementsPath
   );
   return {
     name: "nahuin-world-builder-map-repository",
@@ -69,6 +72,17 @@ export function mapRepositoryPlugin(
           return;
         }
 
+        if (pathname === NPC_PLACEMENTS_ENDPOINT) {
+          if (request.method !== "GET") {
+            sendJson(response, 405, { error: "Method not allowed." });
+            return;
+          }
+          await handle(response, async () => ({
+            npcPlacements: await contentRepository.loadNPCPlacements()
+          }));
+          return;
+        }
+
         if (pathname === CONTENT_ENDPOINT) {
           if (request.method !== "PUT") {
             sendJson(response, 405, { error: "Method not allowed." });
@@ -88,7 +102,8 @@ export function mapRepositoryPlugin(
             const record = body as Record<string, unknown>;
             return contentRepository.saveAllChanges(
               record.maps as unknown[],
-              record.registry
+              record.registry,
+              record.npcPlacements
             );
           });
           return;

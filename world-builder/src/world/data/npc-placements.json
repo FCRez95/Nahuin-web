@@ -1,0 +1,95 @@
+{
+    "schemaVersion": 1,
+    "placements": [
+        {
+            "placementId": "rookguard_crys_1",
+            "npcId": "rookguard_crys",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 30,
+                "y": 31
+            }
+        },
+        {
+            "placementId": "rookguard_dual_wielding_instructor_1",
+            "npcId": "rookguard_dual_wielding_instructor",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 31,
+                "y": 31
+            }
+        },
+        {
+            "placementId": "rookguard_dual_wielding_instructor_brother_1",
+            "npcId": "rookguard_dual_wielding_instructor_brother",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 2,
+                "y": 47
+            }
+        },
+        {
+            "placementId": "rookguard_effective_combat_instructor_1",
+            "npcId": "rookguard_effective_combat_instructor",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 38,
+                "y": 34
+            }
+        },
+        {
+            "placementId": "rookguard_gateway_crystal_1",
+            "npcId": "rookguard_gateway_crystal",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 6,
+                "y": 6
+            }
+        },
+        {
+            "placementId": "rookguard_healer_1",
+            "npcId": "rookguard_healer",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 28,
+                "y": 41
+            }
+        },
+        {
+            "placementId": "rookguard_melee_weapons_instructor_1",
+            "npcId": "rookguard_melee_weapons_instructor",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 25,
+                "y": 27
+            }
+        },
+        {
+            "placementId": "rookguard_ranged_weapons_instructor_1",
+            "npcId": "rookguard_ranged_weapons_instructor",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 38,
+                "y": 27
+            }
+        },
+        {
+            "placementId": "rookguard_shop_keeper_1",
+            "npcId": "rookguard_shop_keeper",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 35,
+                "y": 41
+            }
+        },
+        {
+            "placementId": "rookguard_support_skills_instructor_1",
+            "npcId": "rookguard_support_skills_instructor",
+            "zoneId": "rookguard_zone2",
+            "position": {
+                "x": 25,
+                "y": 34
+            }
+        }
+    ]
+}

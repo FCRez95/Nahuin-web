@@ -124,6 +124,17 @@ export function tilePixelPosition(mapHeight: number, tile: Point): Point {
   };
 }
 
+export function cellCenterPixelPosition(
+  mapHeight: number,
+  cell: Point
+): Point {
+  const topLeft = tilePixelPosition(mapHeight, cell);
+  return {
+    x: topLeft.x + TILE_SIZE / 2,
+    y: topLeft.y + TILE_SIZE / 2
+  };
+}
+
 export function minimumZoomForMap(mapSize: Size, viewportSize: Size) {
   return Math.min(MIN_ZOOM, fitTransform(mapSize, viewportSize).scale);
 }

@@ -17,6 +17,15 @@ import type { ContentRegistryV1 } from "../registry/types";
 import {
   validateAndCanonicalizeContentRegistry
 } from "../registry/validateRegistry";
+import {
+  serializeNPCPlacementSnapshot
+} from "../world/canonicalizeNPCPlacements";
+import type {
+  NPCPlacementSnapshotV1
+} from "../world/types";
+import {
+  validateAndCanonicalizeNPCPlacementSnapshot
+} from "../world/validateNPCPlacements";
 
 export type RepositoryFileOperations = {
   readFile: typeof readFile;
@@ -35,6 +44,7 @@ const defaultFileOperations: RepositoryFileOperations = {
 export type SaveRepositoryChangesResult = {
   maps: GameplayMap[];
   registry?: ContentRegistryV1;
+  npcPlacements?: NPCPlacementSnapshotV1;
 };
 
 export class FileContentRepository {
@@ -43,6 +53,7 @@ export class FileContentRepository {
   constructor(
     private readonly mapDirectory: string,
     private readonly registryPath: string,
+    private readonly npcPlacementsPath: string,
     private readonly fileOperations: RepositoryFileOperations =
       defaultFileOperations
   ) {}
@@ -62,23 +73,76 @@ export class FileContentRepository {
     return validateAndCanonicalizeContentRegistry(input);
   }
 
+  async loadNPCPlacements(
+    maps?: readonly GameplayMap[],
+    registry?: ContentRegistryV1
+  ) {
+    const contents = await this.fileOperations.readFile(
+      this.npcPlacementsPath,
+      "utf8"
+    );
+    let input: unknown;
+    try {
+      input = JSON.parse(contents);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `NPC placement snapshot contains invalid JSON: ${message}`
+      );
+    }
+    return validateAndCanonicalizeNPCPlacementSnapshot(input, {
+      maps: maps ?? (await this.loadAllMaps()),
+      registry: registry ?? (await this.loadRegistry())
+    });
+  }
+
   async saveAllChanges(
     inputMaps: readonly unknown[],
-    inputRegistry?: unknown
+    inputRegistry?: unknown,
+    inputNPCPlacements?: unknown
   ): Promise<SaveRepositoryChangesResult> {
-    if (inputMaps.length === 0 && inputRegistry === undefined) {
+    if (
+      inputMaps.length === 0 &&
+      inputRegistry === undefined &&
+      inputNPCPlacements === undefined
+    ) {
       throw new Error(
-        "Save all changes requires a dirty map or registry draft."
+        "Save all changes requires a dirty map, registry, or NPC placement draft."
       );
     }
 
     const maps = validateMaps(inputMaps);
+    const prospectiveMaps = await this.loadAllMaps();
+    const prospectiveByZone = new Map(
+      prospectiveMaps.map((map) => [map.zoneId, map])
+    );
+    maps.forEach((map) => prospectiveByZone.set(map.zoneId, map));
+
+    const baselineRegistry = await this.loadRegistry();
     let registry: ContentRegistryV1 | undefined;
     if (inputRegistry !== undefined) {
-      const baseline = await this.loadRegistry();
       registry = validateAndCanonicalizeContentRegistry(
         inputRegistry,
-        baseline
+        baselineRegistry
+      );
+    }
+    const prospectiveRegistry = registry ?? baselineRegistry;
+    const prospectiveMapList = [...prospectiveByZone.values()].sort(
+      (left, right) => left.zoneId.localeCompare(right.zoneId)
+    );
+    let npcPlacements: NPCPlacementSnapshotV1 | undefined;
+    if (inputNPCPlacements !== undefined) {
+      npcPlacements = validateAndCanonicalizeNPCPlacementSnapshot(
+        inputNPCPlacements,
+        {
+          maps: prospectiveMapList,
+          registry: prospectiveRegistry
+        }
+      );
+    } else {
+      await this.loadNPCPlacements(
+        prospectiveMapList,
+        prospectiveRegistry
       );
     }
 
@@ -98,6 +162,14 @@ export class FileContentRepository {
         temporary: `${this.registryPath}.save-${transactionId}.tmp`,
         backup: `${this.registryPath}.save-${transactionId}.bak`,
         contents: serializeContentRegistry(registry)
+      });
+    }
+    if (npcPlacements) {
+      entries.push({
+        target: this.npcPlacementsPath,
+        temporary: `${this.npcPlacementsPath}.save-${transactionId}.tmp`,
+        backup: `${this.npcPlacementsPath}.save-${transactionId}.bak`,
+        contents: serializeNPCPlacementSnapshot(npcPlacements)
       });
     }
 
@@ -168,8 +240,33 @@ export class FileContentRepository {
     );
     return {
       maps: maps.map((map) => structuredClone(map)),
-      ...(registry ? { registry: structuredClone(registry) } : {})
+      ...(registry ? { registry: structuredClone(registry) } : {}),
+      ...(npcPlacements
+        ? { npcPlacements: structuredClone(npcPlacements) }
+        : {})
     };
+  }
+
+  private async loadAllMaps() {
+    return Promise.all(
+      MAP_REPOSITORY_ZONE_IDS.map(async (zoneId) => {
+        const contents = await this.fileOperations.readFile(
+          join(this.mapDirectory, `${zoneId}.json`),
+          "utf8"
+        );
+        let input: unknown;
+        try {
+          input = JSON.parse(contents);
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `Repository map "${zoneId}" contains invalid JSON: ${message}`
+          );
+        }
+        return JSON.parse(serializeRepositoryMap(input)) as GameplayMap;
+      })
+    );
   }
 
   private async removeTransactionFiles(entries: readonly StagedEntry[]) {

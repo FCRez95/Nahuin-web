@@ -40,6 +40,23 @@ is grow-only: width adds void columns to the east, height adds void rows to the
 north, and origin remains `(0,0)`. Painting never expands the map and cannot
 write negative or out-of-bounds coordinates.
 
+The right inspector has two mutually exclusive sections. **Map tools** owns
+terrain painting and expansion. **NPCs** disables terrain input and displays
+the saved NPC definitions grouped as Quest Givers, Information, Actions, and
+Merchants. Choose a definition and click a valid map cell to create a
+cell-centered instance. Multiple placements may reference the same NPC
+definition, each with its own placement ID. A new ID can be adjusted until its
+first successful save; saved placement IDs are immutable.
+
+In NPC mode, click a marker to inspect it and drag it to move it. Invalid drop
+targets leave the original placement unchanged. Markers require serialized
+walkable support for the NPC's complete body radius and cannot overlap another
+NPC body circle. Remove placement deletes one instance, while **Reset NPC
+placements on this map** restores only the selected zone's saved placement
+baseline. Returning to Map tools dims the markers and restores the remembered
+terrain tool and material. Middle-button and Space-plus-left-button panning
+work in both modes.
+
 Use the mouse wheel or toolbar buttons to zoom. Pan with the middle mouse
 button, or hold Space while dragging with the left mouse button. Choose Fit to
 restore the complete declared map view. Reset current map restores only the
@@ -74,12 +91,14 @@ left unchanged.
 
 Choose **Save all changes** to atomically overwrite every dirty map under
 `src/maps/data/` and, when changed, the complete normalized registry at
-`src/registry/data/registry.json`. All affected files are validated and
-staged before replacement; a failed transaction leaves every draft and saved
-file unchanged. A successful save clears the affected dirty indicators and
-makes the returned content the new Reset baseline. Reloading or closing
-discards only unsaved draft changes, and the browser warns first when any map
-or registry draft is dirty. Save is available only under `pnpm dev`.
+`src/registry/data/registry.json`, plus the complete placement snapshot at
+`src/world/data/npc-placements.json` when placements changed. All affected
+files are validated and staged before replacement; a failed transaction
+leaves every draft and saved file unchanged. A successful save clears the
+affected dirty indicators and makes the returned content the new Reset
+baseline. Reloading or closing discards only unsaved draft changes, and the
+browser warns first when any map, registry, or placement draft is dirty. Save
+is available only under `pnpm dev`.
 
 ## Export a World Bundle
 
@@ -92,11 +111,11 @@ selecting a map and always includes exactly:
 
 Export is disabled while any map draft is dirty. Once map changes are saved,
 the exporter re-reads all three repository files rather than using drafts.
-Registry drafts do not block export because World Bundle schema v1 remains
-maps-only; the export panel makes that exclusion visible. Registry changes
-never enter the checksum payload or alter its revision. The browser downloads
-`nahuin-world-<12 checksum characters>.json`; export does not modify the
-repository maps or registry.
+Registry and NPC placement drafts do not block export because World Bundle
+schema v1 remains maps-only; the export panel makes those exclusions visible.
+Registry and placement changes never enter the checksum payload or alter its
+revision. The browser downloads `nahuin-world-<12 checksum characters>.json`;
+export does not modify repository maps, registry content, or placements.
 
 The version-one JSON contract is:
 
@@ -143,10 +162,10 @@ After `pnpm run build`, run:
 pnpm run preview
 ```
 
-The preview at `http://127.0.0.1:5174` browses the maps and registry snapshot
-embedded by the latest build and can export those embedded maps. Painting,
-expansion, registry editing, Reset, and Save are disabled. Run `pnpm dev` for
-repository-backed authoring.
+The preview at `http://127.0.0.1:5174` browses the maps, registry, and NPC
+placements embedded by the latest build and can export those embedded maps.
+Painting, expansion, registry editing, placement mutation, Reset, and Save are
+disabled. Run `pnpm dev` for repository-backed authoring.
 
 ## Verify
 
@@ -155,8 +174,10 @@ pnpm test
 pnpm run build
 ```
 
-The maps, terrain images, and registry snapshot under this directory are
-editor-owned. Saving changes only World Builder source files; exporting
-downloads a map-only candidate, and installing that candidate at
+The maps, terrain images, registry snapshot, and NPC placement snapshot under
+this directory are editor-owned. Saving changes only World Builder source
+files; exporting downloads a map-only candidate, and installing that candidate at
 `server/data/world/nahuin-world.json` is the explicit runtime publication
 step. The game does not consume `src/registry/data/registry.json` yet.
+It also does not consume `src/world/data/npc-placements.json`; runtime NPC
+initialization remains hard-coded until a later World Bundle migration.

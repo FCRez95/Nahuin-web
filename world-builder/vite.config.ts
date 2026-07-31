@@ -8,6 +8,9 @@ export default defineConfig({
       fileURLToPath(new URL("./src/maps/data", import.meta.url)),
       fileURLToPath(
         new URL("./src/registry/data/registry.json", import.meta.url)
+      ),
+      fileURLToPath(
+        new URL("./src/world/data/npc-placements.json", import.meta.url)
       )
     )
   ],
@@ -18,7 +21,8 @@ export default defineConfig({
     watch: {
       ignored: [
         "**/src/maps/data/*.json",
-        "**/src/registry/data/registry.json"
+        "**/src/registry/data/registry.json",
+        "**/src/world/data/npc-placements.json"
       ]
     }
   }

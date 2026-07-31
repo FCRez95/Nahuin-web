@@ -5,6 +5,7 @@ import {
   EmbeddedMapSource
 } from "./mapSource";
 import type { GameplayMap } from "./types";
+import type { NPCPlacementSnapshotV1 } from "../world/types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,6 +75,35 @@ describe("DevelopmentMapRepository", () => {
     expect(input[0]!.tiles[0]!.tileId).toBe("grass");
   });
 
+  it("loads and saves NPC placements through the content bridge", async () => {
+    const placements = examplePlacements();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/__world-builder/npc-placements") {
+        return Response.json({ npcPlacements: placements });
+      }
+      const request = JSON.parse(String(init?.body));
+      return Response.json({
+        maps: request.maps,
+        npcPlacements: request.npcPlacements
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const repository = new DevelopmentMapRepository();
+
+    expect(await repository.loadNPCPlacements()).toEqual(placements);
+    const saved = await repository.saveAllChanges({
+      maps: [],
+      npcPlacements: placements
+    });
+
+    expect(saved.npcPlacements).toEqual(placements);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/__world-builder/npc-placements",
+      { cache: "no-store" }
+    ]);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/__world-builder/content");
+  });
+
   it("surfaces actionable repository errors", async () => {
     vi.stubGlobal(
       "fetch",
@@ -129,5 +159,19 @@ function exampleMap(zoneId: string): GameplayMap {
     originX: 0,
     originY: 0,
     tiles: [{ x: 0, y: 0, tileId: "grass", walkable: true }]
+  };
+}
+
+function examplePlacements(): NPCPlacementSnapshotV1 {
+  return {
+    schemaVersion: 1,
+    placements: [
+      {
+        placementId: "rookguard_crys_1",
+        npcId: "rookguard_crys",
+        zoneId: "rookguard_zone2",
+        position: { x: 10, y: 1 }
+      }
+    ]
   };
 }
