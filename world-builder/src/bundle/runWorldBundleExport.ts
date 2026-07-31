@@ -27,3 +27,5 @@ export async function runWorldBundleExport(
   dependencies.downloadWorldBundle(artifact);
   return artifact;
 }
+
+export const runLegacyWorldBundleExport = runWorldBundleExport;

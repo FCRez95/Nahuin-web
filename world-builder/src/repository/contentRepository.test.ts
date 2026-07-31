@@ -48,6 +48,27 @@ afterEach(async () => {
 });
 
 describe("FileContentRepository", () => {
+  it("loads one canonical, cross-validated complete world", async () => {
+    const fixture = await createRepository();
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
+    );
+
+    const content = await repository.loadAllContent();
+
+    expect(content.maps.map(({ zoneId }) => zoneId)).toEqual([
+      "rookguard_zone1",
+      "rookguard_zone2",
+      "zone_1"
+    ]);
+    expect(content.registry.npcs).toHaveLength(10);
+    expect(content.npcPlacements.placements).toHaveLength(1);
+    expect(content.monsterLairs.lairs).toHaveLength(1);
+  });
+
   it("loads the current saved registry and writes maps plus registry atomically", async () => {
     const fixture = await createRepository();
     const repository = new FileContentRepository(

@@ -98,6 +98,10 @@ export function mapRepositoryPlugin(
         }
 
         if (pathname === CONTENT_ENDPOINT) {
+          if (request.method === "GET") {
+            await handle(response, () => contentRepository.loadAllContent());
+            return;
+          }
           if (request.method !== "PUT") {
             sendJson(response, 405, { error: "Method not allowed." });
             return;

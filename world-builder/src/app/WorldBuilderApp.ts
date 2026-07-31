@@ -3,8 +3,26 @@ import {
   type TerrainTextures
 } from "../assets/loadTerrainTextures";
 import { collectWorldMaps } from "../bundle/collectWorldMaps";
+import {
+  createCompleteWorldBundle,
+  type CompleteWorldBundleArtifact
+} from "../bundle/completeWorldBundle";
+import {
+  downloadCompleteWorldBundle
+} from "../bundle/downloadCompleteWorldBundle";
+import {
+  bundleExportAvailability
+} from "../bundle/exportAvailability";
 import { downloadWorldBundle } from "../bundle/downloadWorldBundle";
+import {
+  runCompleteWorldBundleExport
+} from "../bundle/runCompleteWorldBundleExport";
 import { runWorldBundleExport } from "../bundle/runWorldBundleExport";
+import type { WorldContentSource } from "../bundle/savedWorldContent";
+import {
+  DevelopmentWorldContentSource,
+  EmbeddedWorldContentSource
+} from "../bundle/worldContentSource";
 import {
   createWorldBundle,
   type WorldBundleArtifact
@@ -133,6 +151,7 @@ import {
 
 type WorldBuilderDependencies = {
   mapSource: MapSource;
+  worldContentSource: WorldContentSource;
   registrySource: RegistrySource;
   placementSource: NPCPlacementSource;
   monsterLairSource: MonsterLairSource;
@@ -141,13 +160,19 @@ type WorldBuilderDependencies = {
   collectWorldMaps: typeof collectWorldMaps;
   createWorldBundle: typeof createWorldBundle;
   downloadWorldBundle: typeof downloadWorldBundle;
+  createCompleteWorldBundle: typeof createCompleteWorldBundle;
+  downloadCompleteWorldBundle: typeof downloadCompleteWorldBundle;
 };
 
 const developmentRepository = new DevelopmentMapRepository();
+const embeddedMapSource = new EmbeddedMapSource(MAP_CATALOG);
 const defaultDependencies: WorldBuilderDependencies = {
   mapSource: import.meta.env.DEV
     ? developmentRepository
-    : new EmbeddedMapSource(MAP_CATALOG),
+    : embeddedMapSource,
+  worldContentSource: import.meta.env.DEV
+    ? new DevelopmentWorldContentSource()
+    : new EmbeddedWorldContentSource(embeddedMapSource),
   registrySource: import.meta.env.DEV
     ? developmentRepository
     : new EmbeddedRegistrySource(),
@@ -161,7 +186,9 @@ const defaultDependencies: WorldBuilderDependencies = {
   authoring: import.meta.env.DEV,
   collectWorldMaps,
   createWorldBundle,
-  downloadWorldBundle
+  downloadWorldBundle,
+  createCompleteWorldBundle,
+  downloadCompleteWorldBundle
 };
 
 export class WorldBuilderApp {
@@ -195,8 +222,11 @@ export class WorldBuilderApp {
   private selectionInProgress = false;
   private saveInProgress = false;
   private exportInProgress = false;
-  private latestExport?: WorldBundleArtifact;
-  private savedSourceChangedSinceExport = false;
+  private exportKind?: "complete" | "legacy";
+  private latestCompleteExport?: CompleteWorldBundleArtifact;
+  private latestLegacyExport?: WorldBundleArtifact;
+  private completeSourceChangedSinceExport = false;
+  private legacyMapsChangedSinceExport = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -387,6 +417,11 @@ export class WorldBuilderApp {
       "[data-export-bundle]"
     ).addEventListener("click", () => {
       void this.exportWorldBundle();
+    });
+    this.requireElement<HTMLButtonElement>(
+      "[data-export-legacy-bundle]"
+    ).addEventListener("click", () => {
+      void this.exportLegacyWorldBundle();
     });
     this.requireElement<HTMLButtonElement>(
       "[data-save-maps]"
@@ -1908,8 +1943,9 @@ export class WorldBuilderApp {
           this.createMonsterLairContext()
         );
       }
+      this.completeSourceChangedSinceExport = true;
       if (saved.maps.length > 0) {
-        this.savedSourceChangedSinceExport = true;
+        this.legacyMapsChangedSinceExport = true;
       }
       this.updateDraftInterface();
       this.updateDirtyMarkers();
@@ -1934,37 +1970,83 @@ export class WorldBuilderApp {
   }
 
   private async exportWorldBundle() {
+    const dirty =
+      this.draftSession.hasDirtyDrafts() ||
+      isRegistryDraftDirty(this.registryDraft) ||
+      isNPCPlacementDraftDirty(this.placementDraft) ||
+      isMonsterLairDraftDirty(this.monsterLairDraft);
     if (
       this.saveInProgress ||
       this.exportInProgress ||
       this.selectionInProgress ||
-      this.draftSession.hasDirtyDrafts()
+      dirty
     ) {
-      if (this.draftSession.hasDirtyDrafts()) {
+      if (dirty) {
         this.updateSavedSourceRelationship();
       }
       return;
     }
 
     this.exportInProgress = true;
+    this.exportKind = "complete";
     this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
     this.viewport?.setEditorMode(this.mapEditorMode);
     this.setOperationLock(true);
-    this.showExportProgress();
+    this.showCompleteExportProgress();
+
+    try {
+      const artifact = await runCompleteWorldBundleExport(
+        this.dependencies.worldContentSource,
+        this.dependencies
+      );
+      this.latestCompleteExport = artifact;
+      this.completeSourceChangedSinceExport = false;
+      this.showCompleteExportSuccess(artifact);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showCompleteExportError(message);
+    } finally {
+      this.exportInProgress = false;
+      this.exportKind = undefined;
+      this.setOperationLock(false);
+    }
+  }
+
+  private async exportLegacyWorldBundle() {
+    const dirtyMaps = this.draftSession.hasDirtyDrafts();
+    if (
+      this.saveInProgress ||
+      this.exportInProgress ||
+      this.selectionInProgress ||
+      dirtyMaps
+    ) {
+      if (dirtyMaps) {
+        this.updateSavedSourceRelationship();
+      }
+      return;
+    }
+
+    this.exportInProgress = true;
+    this.exportKind = "legacy";
+    this.viewport?.setEditingMode(this.selectedTool, this.selectedMaterial);
+    this.viewport?.setEditorMode(this.mapEditorMode);
+    this.setOperationLock(true);
+    this.showLegacyExportProgress();
 
     try {
       const artifact = await runWorldBundleExport(
         this.dependencies.mapSource,
         this.dependencies
       );
-      this.latestExport = artifact;
-      this.savedSourceChangedSinceExport = false;
-      this.showExportSuccess(artifact);
+      this.latestLegacyExport = artifact;
+      this.legacyMapsChangedSinceExport = false;
+      this.showLegacyExportSuccess(artifact);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.showExportError(message);
+      this.showLegacyExportError(message);
     } finally {
       this.exportInProgress = false;
+      this.exportKind = undefined;
       this.setOperationLock(false);
     }
   }
@@ -2117,56 +2199,81 @@ export class WorldBuilderApp {
         );
       }
     }
-    const status = this.requireElement<HTMLElement>("[data-export-status]");
-    if (dirtyMaps) {
-      status.dataset.state = "unsaved";
-      status.removeAttribute("aria-busy");
+    const completeStatus =
+      this.requireElement<HTMLElement>("[data-export-status]");
+    if (dirty) {
+      completeStatus.dataset.state = "unsaved";
+      completeStatus.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        "Save all changes before exporting. Bundles use repository maps only."
+        "Save all changes before exporting the complete World Bundle."
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
-        !this.latestExport;
-    } else if (this.savedSourceChangedSinceExport) {
-      status.dataset.state = "stale";
-      status.removeAttribute("aria-busy");
+        !this.latestCompleteExport;
+    } else if (this.completeSourceChangedSinceExport) {
+      completeStatus.dataset.state = "stale";
+      completeStatus.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        "Repository maps are saved and ready for a new World Bundle export."
+        "Saved repository content changed and is ready for a new complete World Bundle export."
       );
       this.requireElement<HTMLElement>("[data-export-details]").hidden =
-        !this.latestExport;
-    } else if (
-      this.latestExport &&
-      !dirtyRegistry &&
-      !dirtyPlacements &&
-      !dirtyMonsterLairs
-    ) {
-      this.showExportSuccess(this.latestExport);
+        !this.latestCompleteExport;
+    } else if (this.latestCompleteExport) {
+      this.showCompleteExportSuccess(this.latestCompleteExport);
     } else {
-      status.dataset.state =
-        dirtyRegistry || dirtyPlacements || dirtyMonsterLairs
-          ? "stale"
-          : "idle";
-      status.removeAttribute("aria-busy");
+      completeStatus.dataset.state = "idle";
+      completeStatus.removeAttribute("aria-busy");
       this.setText(
         "[data-export-summary]",
-        dirtyRegistry || dirtyPlacements || dirtyMonsterLairs
-          ? `Map-only v1 remains exportable. Unsaved ${
-              [
-                dirtyRegistry ? "registry" : "",
-                dirtyPlacements ? "NPC placement" : "",
-                dirtyMonsterLairs ? "monster lair" : ""
-              ]
-                .filter(Boolean)
-                .join(" and ")
-            } changes are not included.`
-          : this.dependencies.authoring
-            ? "Exports all three saved repository maps. Registry, NPC placement, and monster lair content are not included in v1."
-            : "Exports all three embedded maps. Registry, NPC placement, and monster lair content are not included in v1."
+        this.dependencies.authoring
+          ? "Exports all saved maps, registry content, NPC placements, and monster lairs."
+          : "Exports all maps, registry content, NPC placements, and monster lairs embedded by this build."
       );
-      this.requireElement<HTMLElement>("[data-export-details]").hidden =
-        !this.latestExport;
+      this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+    }
+
+    const legacyStatus = this.requireElement<HTMLElement>(
+      "[data-legacy-export-status]"
+    );
+    if (dirtyMaps) {
+      legacyStatus.dataset.state = "unsaved";
+      legacyStatus.removeAttribute("aria-busy");
+      this.setText(
+        "[data-legacy-export-summary]",
+        "Save map changes before exporting the legacy map bundle."
+      );
+      this.requireElement<HTMLElement>(
+        "[data-legacy-export-details]"
+      ).hidden = !this.latestLegacyExport;
+    } else if (this.legacyMapsChangedSinceExport) {
+      legacyStatus.dataset.state = "stale";
+      legacyStatus.removeAttribute("aria-busy");
+      this.setText(
+        "[data-legacy-export-summary]",
+        "Saved repository maps changed and are ready for a new legacy export."
+      );
+      this.requireElement<HTMLElement>(
+        "[data-legacy-export-details]"
+      ).hidden = !this.latestLegacyExport;
+    } else if (this.latestLegacyExport) {
+      this.showLegacyExportSuccess(this.latestLegacyExport);
+    } else {
+      const excludedDirty =
+        dirtyRegistry || dirtyPlacements || dirtyMonsterLairs;
+      legacyStatus.dataset.state = excludedDirty ? "stale" : "idle";
+      legacyStatus.removeAttribute("aria-busy");
+      this.setText(
+        "[data-legacy-export-summary]",
+        excludedDirty
+          ? "Legacy v1 remains exportable because registry, NPC placement, and monster lair drafts are not included."
+          : this.dependencies.authoring
+            ? "Temporary compatibility export containing saved repository maps only."
+            : "Temporary compatibility export containing embedded maps only."
+      );
+      this.requireElement<HTMLElement>(
+        "[data-legacy-export-details]"
+      ).hidden = true;
     }
     this.updatePersistenceAvailability();
   }
@@ -2262,9 +2369,13 @@ export class WorldBuilderApp {
   private updatePersistenceAvailability() {
     const exportButton =
       this.root.querySelector<HTMLButtonElement>("[data-export-bundle]");
+    const legacyExportButton =
+      this.root.querySelector<HTMLButtonElement>(
+        "[data-export-legacy-bundle]"
+      );
     const saveButton =
       this.root.querySelector<HTMLButtonElement>("[data-save-maps]");
-    if (!exportButton || !saveButton) {
+    if (!exportButton || !legacyExportButton || !saveButton) {
       return;
     }
     const dirtyMaps = this.draftSession.hasDirtyDrafts();
@@ -2286,10 +2397,25 @@ export class WorldBuilderApp {
       this.exportInProgress ||
       this.selectionInProgress ||
       this.worldContentLoading;
-    exportButton.disabled = busy || dirtyMaps;
-    exportButton.textContent = this.exportInProgress
-      ? "Exporting…"
-      : "Export world bundle";
+    const exportAvailability = bundleExportAvailability(
+      {
+        maps: dirtyMaps,
+        registry: dirtyRegistry,
+        npcPlacements: dirtyPlacements,
+        monsterLairs: dirtyMonsterLairs
+      },
+      busy
+    );
+    exportButton.disabled = !exportAvailability.complete;
+    exportButton.textContent =
+      this.exportInProgress && this.exportKind === "complete"
+        ? "Exporting complete bundle…"
+        : "Export complete World Bundle";
+    legacyExportButton.disabled = !exportAvailability.legacy;
+    legacyExportButton.textContent =
+      this.exportInProgress && this.exportKind === "legacy"
+        ? "Exporting legacy bundle…"
+        : "Export legacy map bundle";
     saveButton.disabled =
       !this.dependencies.authoring ||
       busy ||
@@ -2380,20 +2506,23 @@ export class WorldBuilderApp {
       `Content repository save failed: ${message}`;
   }
 
-  private showExportProgress() {
+  private showCompleteExportProgress() {
     const status = this.requireElement<HTMLElement>("[data-export-status]");
     status.dataset.state = "progress";
     status.setAttribute("aria-busy", "true");
     this.setText(
       "[data-export-summary]",
       this.dependencies.authoring
-        ? "Reading all three saved repository maps and calculating their checksum…"
-        : "Reading all three embedded maps and calculating their checksum…"
+        ? "Reading and validating all saved repository content before calculating its checksum…"
+        : "Reading and validating all embedded world content before calculating its checksum…"
     );
-    this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+    this.requireElement<HTMLElement>("[data-export-details]").hidden =
+      !this.latestCompleteExport;
   }
 
-  private showExportSuccess(artifact: WorldBundleArtifact) {
+  private showCompleteExportSuccess(
+    artifact: CompleteWorldBundleArtifact
+  ) {
     const status = this.requireElement<HTMLElement>("[data-export-status]");
     status.dataset.state = "success";
     status.removeAttribute("aria-busy");
@@ -2401,37 +2530,146 @@ export class WorldBuilderApp {
       "[data-export-summary]",
       `Downloaded ${artifact.filename}. The bundle matches ${
         this.dependencies.authoring
-          ? "the saved repository maps"
-          : "the maps embedded by this build"
-      }. Registry, NPC placement, and monster lair content are not included in World Bundle v1.`
+          ? "all saved repository content"
+          : "all world content embedded by this build"
+      }.`
     );
     this.setText("[data-export-revision]", artifact.bundle.revision);
     this.setText("[data-export-checksum]", artifact.bundle.checksum);
     this.setText("[data-export-filename]", artifact.filename);
     this.setText(
       "[data-export-map-count]",
-      artifact.bundle.maps.length.toLocaleString()
+      artifact.summary.mapCount.toLocaleString()
     );
     this.setText(
       "[data-export-tile-count]",
-      artifact.totalTileCount.toLocaleString()
+      artifact.summary.tileCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-npc-definition-count]",
+      artifact.summary.npcDefinitionCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-item-definition-count]",
+      artifact.summary.itemDefinitionCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-monster-definition-count]",
+      artifact.summary.monsterDefinitionCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-quest-definition-count]",
+      artifact.summary.questDefinitionCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-npc-placement-count]",
+      artifact.summary.npcPlacementCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-lair-count]",
+      artifact.summary.monsterLairCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-location-count]",
+      artifact.summary.respawnLocationCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-population-count]",
+      artifact.summary.monsterPopulationCount.toLocaleString()
+    );
+    this.setText(
+      "[data-export-spawn-count]",
+      artifact.summary.spawnPointCount.toLocaleString()
     );
     this.requireElement<HTMLElement>("[data-export-details]").hidden = false;
     this.requireElement<HTMLElement>("[data-live-status]").textContent =
-      `World Bundle ${artifact.bundle.revision} downloaded.`;
+      `Complete World Bundle ${artifact.bundle.revision} downloaded.`;
   }
 
-  private showExportError(message: string) {
+  private showCompleteExportError(message: string) {
     const status = this.requireElement<HTMLElement>("[data-export-status]");
     status.dataset.state = "error";
     status.removeAttribute("aria-busy");
     this.setText(
       "[data-export-summary]",
-      `Export failed: ${message} Fix the problem and try again.`
+      `Complete export failed: ${message} Fix the saved content and try again.`
     );
-    this.requireElement<HTMLElement>("[data-export-details]").hidden = true;
+    this.requireElement<HTMLElement>("[data-export-details]").hidden =
+      !this.latestCompleteExport;
     this.requireElement<HTMLElement>("[data-live-status]").textContent =
-      `World Bundle export failed: ${message}`;
+      `Complete World Bundle export failed: ${message}`;
+  }
+
+  private showLegacyExportProgress() {
+    const status = this.requireElement<HTMLElement>(
+      "[data-legacy-export-status]"
+    );
+    status.dataset.state = "progress";
+    status.setAttribute("aria-busy", "true");
+    this.setText(
+      "[data-legacy-export-summary]",
+      this.dependencies.authoring
+        ? "Reading all three saved repository maps and calculating their legacy checksum…"
+        : "Reading all three embedded maps and calculating their legacy checksum…"
+    );
+    this.requireElement<HTMLElement>(
+      "[data-legacy-export-details]"
+    ).hidden = !this.latestLegacyExport;
+  }
+
+  private showLegacyExportSuccess(artifact: WorldBundleArtifact) {
+    const status = this.requireElement<HTMLElement>(
+      "[data-legacy-export-status]"
+    );
+    status.dataset.state = "success";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-legacy-export-summary]",
+      `Downloaded ${artifact.filename}. This temporary schema-v1 artifact contains ${
+        this.dependencies.authoring
+          ? "saved repository maps"
+          : "maps embedded by this build"
+      } only.`
+    );
+    this.setText(
+      "[data-legacy-export-revision]",
+      artifact.bundle.revision
+    );
+    this.setText(
+      "[data-legacy-export-checksum]",
+      artifact.bundle.checksum
+    );
+    this.setText("[data-legacy-export-filename]", artifact.filename);
+    this.setText(
+      "[data-legacy-export-map-count]",
+      artifact.bundle.maps.length.toLocaleString()
+    );
+    this.setText(
+      "[data-legacy-export-tile-count]",
+      artifact.totalTileCount.toLocaleString()
+    );
+    this.requireElement<HTMLElement>(
+      "[data-legacy-export-details]"
+    ).hidden = false;
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `Legacy World Bundle ${artifact.bundle.revision} downloaded.`;
+  }
+
+  private showLegacyExportError(message: string) {
+    const status = this.requireElement<HTMLElement>(
+      "[data-legacy-export-status]"
+    );
+    status.dataset.state = "error";
+    status.removeAttribute("aria-busy");
+    this.setText(
+      "[data-legacy-export-summary]",
+      `Legacy export failed: ${message} Fix the saved maps and try again.`
+    );
+    this.requireElement<HTMLElement>(
+      "[data-legacy-export-details]"
+    ).hidden = !this.latestLegacyExport;
+    this.requireElement<HTMLElement>("[data-live-status]").textContent =
+      `Legacy World Bundle export failed: ${message}`;
   }
 
   private showState(
@@ -2687,19 +2925,19 @@ function applicationMarkup(authoring: boolean) {
           >
             <div class="bundle-export-heading">
               <div>
-                <p class="eyebrow">Map-only artifact</p>
+                <p class="eyebrow">Complete artifact</p>
                 <h3 id="bundle-export-title">World Bundle</h3>
               </div>
-              <span>JSON · v1</span>
+              <span>JSON · v2</span>
             </div>
             <button type="button" data-export-bundle>
-              Export world bundle
+              Export complete World Bundle
             </button>
             <p data-export-summary>
               ${
                 authoring
-                  ? "Exports saved maps only. Registry, NPC placement, and monster lair content are not included in v1."
-                  : "Exports embedded maps only. Registry, NPC placement, and monster lair content are not included in v1."
+                  ? "Exports saved maps, registry content, NPC placements, and monster lairs."
+                  : "Exports all world content embedded by the latest build."
               }
             </p>
             <dl class="bundle-export-details" data-export-details hidden>
@@ -2723,10 +2961,96 @@ function applicationMarkup(authoring: boolean) {
                 <dt>Tiles</dt>
                 <dd data-export-tile-count></dd>
               </div>
+              <div>
+                <dt>NPC definitions</dt>
+                <dd data-export-npc-definition-count></dd>
+              </div>
+              <div>
+                <dt>Items</dt>
+                <dd data-export-item-definition-count></dd>
+              </div>
+              <div>
+                <dt>Monsters</dt>
+                <dd data-export-monster-definition-count></dd>
+              </div>
+              <div>
+                <dt>Quests</dt>
+                <dd data-export-quest-definition-count></dd>
+              </div>
+              <div>
+                <dt>NPC placements</dt>
+                <dd data-export-npc-placement-count></dd>
+              </div>
+              <div>
+                <dt>Monster lairs</dt>
+                <dd data-export-lair-count></dd>
+              </div>
+              <div>
+                <dt>Respawn locations</dt>
+                <dd data-export-location-count></dd>
+              </div>
+              <div>
+                <dt>Populations</dt>
+                <dd data-export-population-count></dd>
+              </div>
+              <div>
+                <dt>Spawn points</dt>
+                <dd data-export-spawn-count></dd>
+              </div>
+            </dl>
+          </section>
+          <section
+            class="bundle-export bundle-export-legacy"
+            data-legacy-export-status
+            data-state="idle"
+            aria-labelledby="legacy-bundle-export-title"
+          >
+            <div class="bundle-export-heading">
+              <div>
+                <p class="eyebrow">Temporary compatibility</p>
+                <h3 id="legacy-bundle-export-title">Legacy map bundle</h3>
+              </div>
+              <span>JSON · v1</span>
+            </div>
+            <button type="button" data-export-legacy-bundle>
+              Export legacy map bundle
+            </button>
+            <p data-legacy-export-summary>
+              ${
+                authoring
+                  ? "Exports saved repository maps only for the current game loaders."
+                  : "Exports embedded maps only for the current game loaders."
+              }
+            </p>
+            <dl
+              class="bundle-export-details"
+              data-legacy-export-details
+              hidden
+            >
+              <div>
+                <dt>Revision</dt>
+                <dd data-legacy-export-revision></dd>
+              </div>
+              <div class="bundle-export-wide">
+                <dt>Checksum</dt>
+                <dd data-legacy-export-checksum></dd>
+              </div>
+              <div class="bundle-export-wide">
+                <dt>Filename</dt>
+                <dd data-legacy-export-filename></dd>
+              </div>
+              <div>
+                <dt>Maps</dt>
+                <dd data-legacy-export-map-count></dd>
+              </div>
+              <div>
+                <dt>Tiles</dt>
+                <dd data-legacy-export-tile-count></dd>
+              </div>
             </dl>
           </section>
           <div class="panel-footnote">
-            <span>3 maps · 25 records</span>
+            <span>4 content sections</span>
             <span>${authoring ? "Repository source" : "Read-only build"}</span>
           </div>
         </aside>

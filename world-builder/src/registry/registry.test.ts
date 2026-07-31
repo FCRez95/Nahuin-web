@@ -44,9 +44,12 @@ describe("owned content registry snapshot", () => {
     const registry = validateAndCanonicalizeContentRegistry(snapshot);
 
     expect(registry.npcs).toHaveLength(10);
-    expect(registry.items).toHaveLength(13);
+    expect(registry.items).toHaveLength(15);
     expect(registry.monsters.map(({ monsterId }) => monsterId)).toEqual([
+      "orc",
+      "rat",
       "slime",
+      "troll",
       "wolf"
     ]);
     expect(registry.quests).toHaveLength(11);
@@ -56,7 +59,7 @@ describe("owned content registry snapshot", () => {
     expect(registry.informationDialogues).toHaveLength(1);
     expect(registry.actionDialogues).toHaveLength(1);
     expect(registry.merchants).toHaveLength(1);
-    expect(registry.monsterLootTables).toHaveLength(2);
+    expect(registry.monsterLootTables).toHaveLength(5);
     expect(validateContentRegistry(registry)).toEqual([]);
     expect(
       registry.npcs.find(

@@ -277,15 +277,16 @@ describe("monster lair draft", () => {
 
   it("supports incomplete nested edits while blocking serialization", () => {
     const draft = createMonsterLairDraft(snapshot, context);
+    const lairId = snapshot.lairs[0]!.lairId;
     const location = addRespawnLocation(
       draft,
-      "rookguard_slime_lair",
+      lairId,
       { x: 15, y: 15 },
       context
     );
     const population = addMonsterPopulation(
       draft,
-      "rookguard_slime_lair",
+      lairId,
       location.locationId,
       context
     );
@@ -294,7 +295,7 @@ describe("monster lair draft", () => {
     updateMonsterPopulation(
       draft,
       {
-        lairId: "rookguard_slime_lair",
+        lairId,
         locationId: location.locationId,
         populationId: population.populationId
       },
@@ -304,7 +305,7 @@ describe("monster lair draft", () => {
     addMonsterSpawnPoint(
       draft,
       {
-        lairId: "rookguard_slime_lair",
+        lairId,
         locationId: location.locationId,
         populationId: population.populationId
       },
@@ -316,21 +317,25 @@ describe("monster lair draft", () => {
         ({ locationId }) => locationId === location.locationId
       )
     ).toEqual([]);
-    resetMonsterLair(draft, "rookguard_slime_lair", context);
+    resetMonsterLair(draft, lairId, context);
     expect(isMonsterLairDraftDirty(draft)).toBe(false);
   });
 
   it("rejects invalid spawn moves atomically and removes nested entries", () => {
     const draft = createMonsterLairDraft(snapshot, context);
+    const lair = snapshot.lairs[0]!;
+    const location = lair.locations[0]!;
+    const population = location.populations[0]!;
+    const spawnPoint = population.spawnPoints[0]!;
     const selection = {
-      lairId: "rookguard_slime_lair",
-      locationId: "slime_west",
-      populationId: "slime_population",
-      spawnPointId: "center"
+      lairId: lair.lairId,
+      locationId: location.locationId,
+      populationId: population.populationId,
+      spawnPointId: spawnPoint.spawnPointId
     };
     const before = cloneMonsterLairSnapshot(draft.working);
     expect(() =>
-      moveMonsterSpawnPoint(draft, selection, { x: 0, y: 49 }, context)
+      moveMonsterSpawnPoint(draft, selection, { x: 0, y: 0 }, context)
     ).toThrow(/does not fit entirely/);
     expect(draft.working).toEqual(before);
     removeMonsterLairEntry(draft, selection, context);

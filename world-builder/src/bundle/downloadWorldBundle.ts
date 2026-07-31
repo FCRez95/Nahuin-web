@@ -17,3 +17,5 @@ export function downloadWorldBundle(artifact: WorldBundleArtifact) {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }
 }
+
+export const downloadLegacyWorldBundle = downloadWorldBundle;

@@ -2,7 +2,7 @@
 
 This directory contains the standalone, offline World Builder application. Its
 current version is a repository-backed map and content-registry editor plus a
-deterministic map-bundle exporter. Development mode saves edits back to the
+deterministic complete-world exporter. Development mode saves edits back to the
 World Builder's owned source snapshots. It does not require the game client,
 game server, or Supabase.
 
@@ -175,23 +175,59 @@ Save is available only under `pnpm dev`.
 
 ## Export a World Bundle
 
-Choose **Export world bundle** in the left catalog. Export is available before
-selecting a map and always includes exactly:
+Choose **Export complete World Bundle** in the left catalog. Export is
+available before selecting a map and contains the saved maps, registry, NPC
+placements, and monster lairs. It always includes exactly these maps:
 
 - `rookguard_zone1`
 - `rookguard_zone2`
 - `zone_1`
 
-Export is disabled while any map draft is dirty. Once map changes are saved,
-the exporter re-reads all three repository files rather than using drafts.
-Registry, NPC-placement, and monster-lair drafts do not block export because
-World Bundle schema v1 remains maps-only; the export panel makes those
-exclusions visible. Registry, placement, and lair changes never enter the
-checksum payload or alter its revision. The browser downloads
-`nahuin-world-<12 checksum characters>.json`; export does not modify repository
-maps or any other saved authoring content.
+Complete export is disabled while any map, registry, NPC-placement, or
+monster-lair draft is dirty. Choose **Save all changes** first. The exporter
+then loads every saved document afresh through the repository bridge under
+`pnpm dev`, or from the snapshots embedded by the latest production build
+under `pnpm preview`. Draft objects and transient item, monster, or lair
+composers cannot enter the artifact.
 
-The version-one JSON contract is:
+The complete version-two JSON contract is:
+
+```ts
+type WorldBundleV2 = {
+  schemaVersion: 2;
+  revision: string;
+  checksum: string;
+  maps: GameplayMap[];
+  registry: ContentRegistryV1;
+  npcPlacements: NPCPlacementSnapshotV1;
+  monsterLairs: MonsterLairSnapshotV1;
+};
+```
+
+The nested registry, placement, and lair documents retain their own
+`schemaVersion: 1`. Maps are ordered lexicographically by zone ID and tiles
+are ordered by `y`, then `x`. Registry records, placements, and lairs use
+their established canonical ID ordering, while semantic child order such as
+dialogue pages, merchant rows, loot rows, respawn locations, populations, and
+spawn points is preserved. Sparse void remains absent.
+
+A compact JSON payload containing `schemaVersion`, `maps`, `registry`,
+`npcPlacements`, and `monsterLairs`, in that order, is hashed with SHA-256.
+The full lowercase digest is stored as `sha256:<digest>`, the revision is
+`world-<first 12 digest characters>`, and the downloaded filename is
+`nahuin-world-<first 12 digest characters>.json`. The final file uses
+two-space indentation and one trailing newline. It contains no timestamps, so
+identical saved content produces identical bytes, checksum, revision, and
+filename.
+
+Export is read-only. It does not save drafts, advance Reset baselines, install
+the bundle, or replace the editor-owned snapshots. World Builder cannot yet
+import a downloaded bundle.
+
+### Temporary maps-only compatibility export
+
+The game client and server currently accept the strict maps-only version-one
+contract:
 
 ```ts
 type WorldBundleV1 = {
@@ -202,31 +238,32 @@ type WorldBundleV1 = {
 };
 ```
 
-Maps are ordered lexicographically by zone ID and tiles are ordered by `y`,
-then `x`. Sparse void remains absent. A compact JSON payload containing only
-`schemaVersion` and `maps` is hashed with SHA-256; the full lower-case digest
-is stored as `sha256:<digest>`, and the revision is
-`world-<first 12 digest characters>`. The final file uses two-space
-indentation and one trailing newline. There are no timestamps, so identical
-map content creates identical JSON bytes, revision, checksum, and filename.
+Use **Export legacy map bundle** only while those loaders are still on schema
+v1. This secondary action reads saved maps only and is blocked only by dirty
+map drafts. Unsaved or saved registry, placement, and lair content cannot
+change its bytes. It retains the original compact checksum payload containing
+only `schemaVersion` and `maps`.
 
 The checksum detects accidental content changes; it is not a cryptographic
 signature. Terrain textures remain separate and tiles continue to reference
-the five terrain IDs.
+the five terrain IDs. The planned runtime migration is to accept the v2
+envelope and maps first, then load the registry, monster lairs, and finally
+NPC placements. The v1 action can be removed after both game loaders consume
+v2.
 
 ## Install the active game world
 
 World content is startup-only. After finishing an edit:
 
 1. Choose **Save all changes**.
-2. Choose **Export world bundle**.
+2. Choose **Export legacy map bundle** while the game loaders remain on v1.
 3. Replace `server/data/world/nahuin-world.json` with the downloaded artifact.
 4. Restart the game server.
 
-In short: **Save authoring maps → Export → replace active server bundle →
-restart server**. The server validates the complete artifact before listening
-and exposes those same validated bytes to the game client. There is no hot
-reload or automatic publish step.
+Do not install the complete v2 bundle until the game loaders have been
+migrated. The current server validates the strict maps-only artifact before
+listening and exposes those same validated bytes to the game client. There is
+no hot reload or automatic publish step.
 
 ## Read-only production preview
 
@@ -238,9 +275,9 @@ pnpm run preview
 
 The preview at `http://127.0.0.1:5174` browses the maps, registry, NPC
 placements, and monster lairs embedded by the latest build and can export
-those embedded maps. Painting, expansion, registry editing, placement and
-lair mutation, Reset, and Save are disabled. Run `pnpm dev` for
-repository-backed authoring.
+both the complete embedded world and the temporary maps-only v1 artifact.
+Painting, expansion, registry editing, placement and lair mutation, Reset,
+and Save are disabled. Run `pnpm dev` for repository-backed authoring.
 
 ## Verify
 
@@ -251,8 +288,8 @@ pnpm run build
 
 The maps, terrain images, registry, NPC placements, and monster-lair snapshots
 under this directory are editor-owned. Saving changes only World Builder
-source files; exporting downloads a map-only candidate, and installing that
-candidate at `server/data/world/nahuin-world.json` is the explicit runtime
-publication step. The game does not consume the editor registry, NPC
-placements, or monster lairs yet. Runtime initialization for that content
-remains hard-coded until a later complete World Bundle migration.
+source files. Complete export downloads the future schema-v2 runtime
+candidate; legacy export downloads the maps-only artifact that can currently
+be installed at `server/data/world/nahuin-world.json`. The game does not yet
+consume the editor registry, NPC placements, or monster lairs. Runtime
+initialization for that content remains hard-coded until the later migration.

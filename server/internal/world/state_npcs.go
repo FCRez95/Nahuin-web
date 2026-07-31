@@ -15,7 +15,7 @@ var (
 	RookGuardSupportInstructorPosition             = Position{X: 25, Y: 34}
 	RookGuardEffectiveInstructorPosition           = Position{X: 38, Y: 34}
 	RookGuardDualWieldingInstructorPosition        = Position{X: 31, Y: 31}
-	RookGuardDualWieldingInstructorBrotherPosition = Position{X: 2, Y: 47}
+	RookGuardDualWieldingInstructorBrotherPosition = Position{X: 15, Y: 47}
 	RookGuardHealerPosition                        = Position{X: 28, Y: 41}
 	RookGuardShopKeeperPosition                    = Position{X: 35, Y: 41}
 )

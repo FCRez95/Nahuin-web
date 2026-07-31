@@ -181,12 +181,13 @@ describe("NPC placement drafts", () => {
   it("rejects invalid placement and movement without partial mutation", () => {
     const draft = createNPCPlacementDraft(snapshot, context);
     const before = cloneNPCPlacementSnapshot(draft.working);
+    const occupied = snapshot.placements[0]!;
     expect(() =>
       addNPCPlacement(
         draft,
-        "rookguard_healer",
-        "rookguard_zone2",
-        { x: 30, y: 31 },
+        occupied.npcId,
+        occupied.zoneId,
+        occupied.position,
         context
       )
     ).toThrow(/Overlaps/);
@@ -194,7 +195,7 @@ describe("NPC placement drafts", () => {
     expect(() =>
       moveNPCPlacement(
         draft,
-        "rookguard_healer_1",
+        occupied.placementId,
         { x: -1, y: 0 },
         context
       )

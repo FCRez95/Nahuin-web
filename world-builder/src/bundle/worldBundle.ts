@@ -30,6 +30,8 @@ export type WorldBundleArtifact = {
   totalTileCount: number;
 };
 
+export type LegacyWorldBundleArtifact = WorldBundleArtifact;
+
 export type Sha256Hex = (value: string) => Promise<string>;
 
 export async function createWorldBundle(
@@ -64,6 +66,8 @@ export async function createWorldBundle(
     totalTileCount: maps.reduce((total, map) => total + map.tiles.length, 0)
   };
 }
+
+export const createLegacyWorldBundle = createWorldBundle;
 
 export function validateAndCanonicalizeWorldMaps(
   inputMaps: readonly unknown[]

@@ -33,6 +33,7 @@ import {
 import {
   validateAndCanonicalizeMonsterLairSnapshot
 } from "../world/validateMonsterLairs";
+import type { SavedWorldContentV2 } from "../bundle/savedWorldContent";
 
 export type RepositoryFileOperations = {
   readFile: typeof readFile;
@@ -134,6 +135,36 @@ export class FileContentRepository {
       registry: prospectiveRegistry,
       npcPlacements: prospectiveNPCPlacements
     });
+  }
+
+  async loadAllContent(): Promise<SavedWorldContentV2> {
+    const maps = await this.loadAllMaps();
+    const registry = await this.loadRegistry();
+    const placementsWithoutLairs = await this.loadNPCPlacements(
+      maps,
+      registry
+    );
+    const monsterLairs = await this.loadMonsterLairs(
+      maps,
+      registry,
+      placementsWithoutLairs
+    );
+    const npcPlacements =
+      validateAndCanonicalizeNPCPlacementSnapshot(
+        placementsWithoutLairs,
+        {
+          maps,
+          registry,
+          monsterLairs
+        }
+      );
+
+    return {
+      maps,
+      registry,
+      npcPlacements,
+      monsterLairs
+    };
   }
 
   async saveAllChanges(
