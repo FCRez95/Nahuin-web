@@ -14,6 +14,10 @@ import {
   serializeContentRegistry
 } from "../registry/canonicalizeRegistry";
 import {
+  createDefaultItem,
+  createDefaultMonster
+} from "../registry/membership";
+import {
   validateAndCanonicalizeContentRegistry
 } from "../registry/validateRegistry";
 import {
@@ -69,7 +73,7 @@ describe("FileContentRepository", () => {
     ).toBe(serializeRepositoryMap(changedMap));
   });
 
-  it("rejects changed top-level membership before replacing any file", async () => {
+  it("continues to reject changed fixed NPC membership before replacing any file", async () => {
     const fixture = await createRepository();
     const before = await snapshotRepository(fixture);
     const repository = new FileContentRepository(
@@ -79,12 +83,98 @@ describe("FileContentRepository", () => {
       fixture.monsterLairsPath
     );
     const registry = await repository.loadRegistry();
-    registry.items.pop();
+    registry.npcs.pop();
 
     await expect(
       repository.saveAllChanges([map("rookguard_zone1", "water")], registry)
-    ).rejects.toThrow(/missing item|preserve the existing item membership/);
+    ).rejects.toThrow(/missing NPC|preserve the existing NPC membership/);
 
+    expect(await snapshotRepository(fixture)).toEqual(before);
+  });
+
+  it("persists item and monster membership additions and removals", async () => {
+    const fixture = await createRepository();
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
+    );
+    const registry = await repository.loadRegistry();
+    const item = createDefaultItem({
+      itemId: "repository_test_item",
+      itemKind: "ingredient"
+    });
+    item.name = "Repository Test Item";
+    item.description = "Created by an isolated repository fixture.";
+    registry.items.push(item);
+    registry.monsters.push(createDefaultMonster("repository_test_monster"));
+    registry.monsterLootTables.push({
+      monsterId: "repository_test_monster",
+      entries: []
+    });
+
+    const created = await repository.saveAllChanges([], registry);
+    expect(
+      created.registry?.items.some(
+        ({ itemId }) => itemId === item.itemId
+      )
+    ).toBe(true);
+    expect(
+      created.registry?.monsters.some(
+        ({ monsterId }) => monsterId === "repository_test_monster"
+      )
+    ).toBe(true);
+
+    const afterCreate = await repository.loadRegistry();
+    afterCreate.items = afterCreate.items.filter(
+      ({ itemId }) => itemId !== item.itemId
+    );
+    afterCreate.monsters = afterCreate.monsters.filter(
+      ({ monsterId }) => monsterId !== "repository_test_monster"
+    );
+    afterCreate.monsterLootTables =
+      afterCreate.monsterLootTables.filter(
+        ({ monsterId }) => monsterId !== "repository_test_monster"
+      );
+    const deleted = await repository.saveAllChanges([], afterCreate);
+
+    expect(
+      deleted.registry?.items.some(
+        ({ itemId }) => itemId === item.itemId
+      )
+    ).toBe(false);
+    expect(
+      deleted.registry?.monsters.some(
+        ({ monsterId }) => monsterId === "repository_test_monster"
+      )
+    ).toBe(false);
+    expect(await readFile(fixture.registryPath, "utf8")).toBe(
+      serializeContentRegistry(afterCreate)
+    );
+  });
+
+  it("blocks monster deletion while a saved lair references it", async () => {
+    const fixture = await createRepository();
+    const before = await snapshotRepository(fixture);
+    const repository = new FileContentRepository(
+      fixture.mapDirectory,
+      fixture.registryPath,
+      fixture.npcPlacementsPath,
+      fixture.monsterLairsPath
+    );
+    const registry = await repository.loadRegistry();
+    registry.monsters = registry.monsters.filter(
+      ({ monsterId }) => monsterId !== "slime"
+    );
+    registry.monsterLootTables =
+      registry.monsterLootTables.filter(
+        ({ monsterId }) => monsterId !== "slime"
+      );
+
+    await expect(
+      repository.saveAllChanges([], registry)
+    ).rejects.toThrow(/missing monster definition/);
     expect(await snapshotRepository(fixture)).toEqual(before);
   });
 

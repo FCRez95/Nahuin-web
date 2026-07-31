@@ -176,14 +176,6 @@ export function assertRegistryMembership(
     ]
   > = [
     ["NPC", registry.npcs, baseline.npcs, "npcId"],
-    ["item", registry.items, baseline.items, "itemId"],
-    ["monster", registry.monsters, baseline.monsters, "monsterId"],
-    [
-      "monster loot table",
-      registry.monsterLootTables,
-      baseline.monsterLootTables,
-      "monsterId"
-    ],
     ["quest", registry.quests, baseline.quests, "questId"],
     ["dialogue", registry.dialogues, baseline.dialogues, "id"],
     ["dialogue set", registry.dialogueSets, baseline.dialogueSets, "id"],
@@ -230,7 +222,8 @@ export function assertRegistryMembership(
     baseline.items.map((item) => [item.itemId, item] as const)
   );
   for (const item of registry.items) {
-    if (item.itemKind !== originalItems.get(item.itemId)!.itemKind) {
+    const original = originalItems.get(item.itemId);
+    if (original && item.itemKind !== original.itemKind) {
       throw new Error(`Item "${item.itemId}" cannot change its item kind.`);
     }
   }

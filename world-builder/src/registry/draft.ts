@@ -6,6 +6,19 @@ import {
   validateAndCanonicalizeContentRegistry,
   validateContentRegistry
 } from "./validateRegistry";
+import {
+  assertRegistryIdentifier,
+  changeItemKindDefinition,
+  createDefaultItem,
+  createDefaultMonster,
+  findItemReferences,
+  findMonsterReferences,
+  rewriteItemReferences,
+  rewriteMonsterLairReferences,
+  type ItemCreationInput,
+  type ItemKindChangeInput,
+  type RegistryContentReference
+} from "./membership";
 import type {
   ActionDialogueDefinition,
   ContentRegistryV1,
@@ -13,12 +26,21 @@ import type {
   RegistrySelection,
   RegistryValidationIssue
 } from "./types";
+import type { MonsterLairSnapshotV1 } from "../world/types";
 
 export type RegistryDraft = {
   baseline: ContentRegistryV1;
   working: ContentRegistryV1;
   issues: RegistryValidationIssue[];
   revision: number;
+};
+
+export type RegistryPendingDeletion = {
+  selection: Extract<
+    RegistrySelection,
+    { category: "items" | "monsters" }
+  >;
+  displayName: string;
 };
 
 type OwnedRecords = {
@@ -72,6 +94,9 @@ export function selectionValidationIssues(
   selection: RegistrySelection
 ) {
   const owner = `${selection.category}:${selection.id}`;
+  if (selection.category === "items" || selection.category === "monsters") {
+    return draft.issues.filter((entry) => entry.owner === owner);
+  }
   const owned = ownedRecords(draft.baseline, selection);
   return draft.issues.filter((entry) => {
     if (entry.owner === owner) {
@@ -85,9 +110,276 @@ export function resetRegistrySelection(
   draft: RegistryDraft,
   selection: RegistrySelection
 ) {
+  if (selection.category === "items") {
+    resetItem(draft, selection.id);
+    touchRegistryDraft(draft);
+    return;
+  }
+  if (selection.category === "monsters") {
+    resetMonster(draft, selection.id);
+    touchRegistryDraft(draft);
+    return;
+  }
   const owned = ownedRecords(draft.baseline, selection);
   replaceOwnedRecords(draft.working, draft.baseline, owned);
   touchRegistryDraft(draft);
+}
+
+export function createRegistryItem(
+  draft: RegistryDraft,
+  input: ItemCreationInput
+) {
+  assertAvailableMembershipId(draft, "items", input.itemId);
+  const item = createDefaultItem(input);
+  draft.working.items.push(item);
+  touchRegistryDraft(draft);
+  return structuredClone(item);
+}
+
+export function createRegistryMonster(
+  draft: RegistryDraft,
+  monsterId: string
+) {
+  assertAvailableMembershipId(draft, "monsters", monsterId);
+  const monster = createDefaultMonster(monsterId);
+  draft.working.monsters.push(monster);
+  draft.working.monsterLootTables.push({ monsterId, entries: [] });
+  touchRegistryDraft(draft);
+  return structuredClone(monster);
+}
+
+export function isPersistedRegistrySelection(
+  draft: RegistryDraft,
+  selection: RegistrySelection
+) {
+  if (selection.category === "items") {
+    return draft.baseline.items.some(({ itemId }) => itemId === selection.id);
+  }
+  if (selection.category === "monsters") {
+    return draft.baseline.monsters.some(
+      ({ monsterId }) => monsterId === selection.id
+    );
+  }
+  return true;
+}
+
+export function renameProvisionalRegistryItem(
+  draft: RegistryDraft,
+  itemId: string,
+  nextItemId: string
+) {
+  if (
+    isPersistedRegistrySelection(draft, {
+      category: "items",
+      id: itemId
+    })
+  ) {
+    throw new Error("Saved item IDs are immutable.");
+  }
+  assertAvailableMembershipId(draft, "items", nextItemId, itemId);
+  const item = draft.working.items.find((entry) => entry.itemId === itemId);
+  if (!item) throw new Error(`Unknown item "${itemId}".`);
+  item.itemId = nextItemId;
+  const rewritten = rewriteItemReferences(
+    draft.working,
+    itemId,
+    nextItemId
+  );
+  touchRegistryDraft(draft);
+  return rewritten;
+}
+
+export function renameProvisionalRegistryMonster(
+  draft: RegistryDraft,
+  monsterLairs: MonsterLairSnapshotV1 | undefined,
+  monsterId: string,
+  nextMonsterId: string
+) {
+  if (
+    isPersistedRegistrySelection(draft, {
+      category: "monsters",
+      id: monsterId
+    })
+  ) {
+    throw new Error("Saved monster IDs are immutable.");
+  }
+  assertAvailableMembershipId(draft, "monsters", nextMonsterId, monsterId);
+  const monster = draft.working.monsters.find(
+    (entry) => entry.monsterId === monsterId
+  );
+  const lootTable = draft.working.monsterLootTables.find(
+    (entry) => entry.monsterId === monsterId
+  );
+  if (!monster || !lootTable) {
+    throw new Error(`Unknown monster "${monsterId}".`);
+  }
+  monster.monsterId = nextMonsterId;
+  lootTable.monsterId = nextMonsterId;
+  const rewritten = rewriteMonsterLairReferences(
+    monsterLairs,
+    monsterId,
+    nextMonsterId
+  );
+  touchRegistryDraft(draft);
+  return rewritten;
+}
+
+export function changeProvisionalRegistryItemKind(
+  draft: RegistryDraft,
+  itemId: string,
+  input: ItemKindChangeInput
+) {
+  if (
+    isPersistedRegistrySelection(draft, {
+      category: "items",
+      id: itemId
+    })
+  ) {
+    throw new Error("Saved item kinds are immutable.");
+  }
+  const index = draft.working.items.findIndex(
+    (entry) => entry.itemId === itemId
+  );
+  if (index < 0) throw new Error(`Unknown item "${itemId}".`);
+  draft.working.items[index] = changeItemKindDefinition(
+    draft.working.items[index]!,
+    input
+  );
+  touchRegistryDraft(draft);
+  return structuredClone(draft.working.items[index]!);
+}
+
+export function registryDeletionReferences(
+  draft: RegistryDraft,
+  selection: Extract<
+    RegistrySelection,
+    { category: "items" | "monsters" }
+  >,
+  monsterLairs?: MonsterLairSnapshotV1
+) {
+  return selection.category === "items"
+    ? findItemReferences(draft.working, selection.id)
+    : findMonsterReferences(monsterLairs, selection.id);
+}
+
+export function deleteRegistryMembership(
+  draft: RegistryDraft,
+  selection: Extract<
+    RegistrySelection,
+    { category: "items" | "monsters" }
+  >,
+  monsterLairs?: MonsterLairSnapshotV1
+) {
+  const references = registryDeletionReferences(
+    draft,
+    selection,
+    monsterLairs
+  );
+  if (references.length > 0) {
+    throw new RegistryMembershipReferenceError(selection, references);
+  }
+  if (selection.category === "items") {
+    const length = draft.working.items.length;
+    draft.working.items = draft.working.items.filter(
+      ({ itemId }) => itemId !== selection.id
+    );
+    if (draft.working.items.length === length) {
+      throw new Error(`Unknown item "${selection.id}".`);
+    }
+  } else {
+    const length = draft.working.monsters.length;
+    draft.working.monsters = draft.working.monsters.filter(
+      ({ monsterId }) => monsterId !== selection.id
+    );
+    if (draft.working.monsters.length === length) {
+      throw new Error(`Unknown monster "${selection.id}".`);
+    }
+    draft.working.monsterLootTables =
+      draft.working.monsterLootTables.filter(
+        ({ monsterId }) => monsterId !== selection.id
+      );
+  }
+  touchRegistryDraft(draft);
+}
+
+export function pendingRegistryDeletions(
+  draft: RegistryDraft,
+  category: "items" | "monsters"
+): RegistryPendingDeletion[] {
+  if (category === "items") {
+    const working = new Set(draft.working.items.map(({ itemId }) => itemId));
+    return draft.baseline.items
+      .filter(({ itemId }) => !working.has(itemId))
+      .map((item) => ({
+        selection: { category: "items" as const, id: item.itemId },
+        displayName: item.name || item.itemId
+      }));
+  }
+  const working = new Set(
+    draft.working.monsters.map(({ monsterId }) => monsterId)
+  );
+  return draft.baseline.monsters
+    .filter(({ monsterId }) => !working.has(monsterId))
+    .map((monster) => ({
+      selection: { category: "monsters" as const, id: monster.monsterId },
+      displayName: monster.monsterId
+    }));
+}
+
+export function restoreRegistryMembership(
+  draft: RegistryDraft,
+  selection: Extract<
+    RegistrySelection,
+    { category: "items" | "monsters" }
+  >
+) {
+  if (selection.category === "items") {
+    const item = draft.baseline.items.find(
+      ({ itemId }) => itemId === selection.id
+    );
+    if (!item) throw new Error(`Item "${selection.id}" is not pending deletion.`);
+    if (draft.working.items.some(({ itemId }) => itemId === selection.id)) {
+      throw new Error(`Item "${selection.id}" is already present.`);
+    }
+    draft.working.items.push(structuredClone(item));
+  } else {
+    const monster = draft.baseline.monsters.find(
+      ({ monsterId }) => monsterId === selection.id
+    );
+    const table = draft.baseline.monsterLootTables.find(
+      ({ monsterId }) => monsterId === selection.id
+    );
+    if (!monster || !table) {
+      throw new Error(`Monster "${selection.id}" is not pending deletion.`);
+    }
+    if (
+      draft.working.monsters.some(
+        ({ monsterId }) => monsterId === selection.id
+      )
+    ) {
+      throw new Error(`Monster "${selection.id}" is already present.`);
+    }
+    draft.working.monsters.push(structuredClone(monster));
+    draft.working.monsterLootTables.push(structuredClone(table));
+  }
+  draft.working = canonicalizeContentRegistry(draft.working);
+  touchRegistryDraft(draft);
+}
+
+export class RegistryMembershipReferenceError extends Error {
+  constructor(
+    readonly selection: Extract<
+      RegistrySelection,
+      { category: "items" | "monsters" }
+    >,
+    readonly references: readonly RegistryContentReference[]
+  ) {
+    super(
+      `${selection.category === "items" ? "Item" : "Monster"} ` +
+        `"${selection.id}" has ${references.length} blocking ` +
+        `${references.length === 1 ? "reference" : "references"}.`
+    );
+  }
 }
 
 export function serializeRegistryDraft(draft: RegistryDraft) {
@@ -318,6 +610,67 @@ function pathTouchesOwned(path: string, owned: OwnedRecords) {
 
 function comparableRegistry(registry: ContentRegistryV1) {
   return JSON.stringify(canonicalizeContentRegistry(registry));
+}
+
+function assertAvailableMembershipId(
+  draft: RegistryDraft,
+  category: "items" | "monsters",
+  id: string,
+  currentId?: string
+) {
+  assertRegistryIdentifier(
+    id,
+    category === "items" ? "Item ID" : "Monster ID"
+  );
+  const ids =
+    category === "items"
+      ? [
+          ...draft.baseline.items.map(({ itemId }) => itemId),
+          ...draft.working.items.map(({ itemId }) => itemId)
+        ]
+      : [
+          ...draft.baseline.monsters.map(({ monsterId }) => monsterId),
+          ...draft.working.monsters.map(({ monsterId }) => monsterId)
+        ];
+  if (ids.some((candidate) => candidate === id && candidate !== currentId)) {
+    throw new Error(
+      `${category === "items" ? "Item" : "Monster"} ID "${id}" already exists or is reserved by a pending deletion.`
+    );
+  }
+}
+
+function resetItem(draft: RegistryDraft, itemId: string) {
+  const baseline = draft.baseline.items.find(
+    (item) => item.itemId === itemId
+  );
+  draft.working.items = draft.working.items.filter(
+    (item) => item.itemId !== itemId
+  );
+  if (baseline) draft.working.items.push(structuredClone(baseline));
+  draft.working = canonicalizeContentRegistry(draft.working);
+}
+
+function resetMonster(draft: RegistryDraft, monsterId: string) {
+  const baselineMonster = draft.baseline.monsters.find(
+    (monster) => monster.monsterId === monsterId
+  );
+  const baselineLoot = draft.baseline.monsterLootTables.find(
+    (table) => table.monsterId === monsterId
+  );
+  draft.working.monsters = draft.working.monsters.filter(
+    (monster) => monster.monsterId !== monsterId
+  );
+  draft.working.monsterLootTables =
+    draft.working.monsterLootTables.filter(
+      (table) => table.monsterId !== monsterId
+    );
+  if (baselineMonster) {
+    draft.working.monsters.push(structuredClone(baselineMonster));
+  }
+  if (baselineLoot) {
+    draft.working.monsterLootTables.push(structuredClone(baselineLoot));
+  }
+  draft.working = canonicalizeContentRegistry(draft.working);
 }
 
 function emptyOwnedRecords(): OwnedRecords {

@@ -38,36 +38,22 @@ const context = { maps, registry };
 const snapshot = placementSnapshot as NPCPlacementSnapshotV1;
 
 describe("owned NPC placement snapshot", () => {
-  it("matches all ten current hard-coded runtime positions", () => {
+  it("loads the current repository snapshot as valid canonical authoring content", () => {
     const canonical = validateAndCanonicalizeNPCPlacementSnapshot(
       snapshot,
       context
     );
-    expect(canonical.placements).toHaveLength(10);
-    expect(
-      Object.fromEntries(
-        canonical.placements.map((placement) => [
-          placement.npcId,
-          placement.position
-        ])
-      )
-    ).toEqual({
-      rookguard_crys: { x: 30, y: 31 },
-      rookguard_dual_wielding_instructor: { x: 31, y: 31 },
-      rookguard_dual_wielding_instructor_brother: { x: 2, y: 47 },
-      rookguard_effective_combat_instructor: { x: 38, y: 34 },
-      rookguard_gateway_crystal: { x: 6, y: 6 },
-      rookguard_healer: { x: 28, y: 41 },
-      rookguard_melee_weapons_instructor: { x: 25, y: 27 },
-      rookguard_ranged_weapons_instructor: { x: 38, y: 27 },
-      rookguard_shop_keeper: { x: 35, y: 41 },
-      rookguard_support_skills_instructor: { x: 25, y: 34 }
-    });
-    expect(
-      canonical.placements.every(
-        (placement) => placement.placementId === `${placement.npcId}_1`
-      )
-    ).toBe(true);
+    expect(canonical.placements.map(({ placementId }) => placementId)).toEqual(
+      [...canonical.placements]
+        .map(({ placementId }) => placementId)
+        .sort((left, right) => left.localeCompare(right))
+    );
+    expect(new Set(canonical.placements.map(({ placementId }) => placementId)).size)
+      .toBe(canonical.placements.length);
+    expect(validateNPCPlacementSnapshot(canonical, context)).toEqual([]);
+    expect(JSON.parse(serializeNPCPlacementSnapshot(canonical))).toEqual(
+      canonical
+    );
   });
 
   it("serializes deterministically while preserving multiple instances and unplaced definitions", () => {

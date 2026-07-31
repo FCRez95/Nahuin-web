@@ -1,13 +1,30 @@
 import {
+  changeProvisionalRegistryItemKind,
+  createRegistryItem,
+  createRegistryMonster,
+  deleteRegistryMembership,
   isRegistrySelectionDirty,
+  isPersistedRegistrySelection,
   moveDialoguePage,
+  pendingRegistryDeletions,
+  registryDeletionReferences,
+  renameProvisionalRegistryItem,
+  renameProvisionalRegistryMonster,
   removeDialoguePage,
   resetRegistrySelection,
+  restoreRegistryMembership,
   selectionValidationIssues,
   suggestNestedId,
   touchRegistryDraft,
   type RegistryDraft
 } from "./draft";
+import {
+  createDefaultItem,
+  createDefaultMonster,
+  type ItemCreationInput,
+  type ItemKindChangeInput,
+  type RegistryContentReference
+} from "./membership";
 import {
   DIALOGUE_ACTION_TYPES,
   ELEMENT_IDS,
@@ -26,16 +43,38 @@ import {
   type DialogueChoiceDefinition,
   type DialogueDefinition,
   type ItemDefinition,
+  type ItemKind,
   type MonsterDefinition,
   type NPCDefinition,
   type QuestDefinition,
   type RegistryCategory,
   type RegistrySelection
 } from "./types";
+import type { MonsterLairSnapshotV1 } from "../world/types";
 
 export type RegistryEditorCallbacks = {
   onChange(): void;
   onMessage(message: string, error?: boolean): void;
+  onNavigateReference(reference: RegistryContentReference): void;
+};
+
+type ItemComposer = {
+  open: boolean;
+  itemId: string;
+  itemKind: "" | ItemDefinition["itemKind"];
+  equipmentType: "" | NonNullable<ItemDefinition["equipment"]>["equipmentType"];
+  weaponSkillType: "" | (typeof TRAINABLE_WEAPON_SKILL_IDS)[number];
+};
+
+type MonsterComposer = {
+  open: boolean;
+  monsterId: string;
+};
+
+type ItemRetypeComposer = {
+  itemKind: "" | ItemDefinition["itemKind"];
+  equipmentType: "" | NonNullable<ItemDefinition["equipment"]>["equipmentType"];
+  weaponSkillType: "" | (typeof TRAINABLE_WEAPON_SKILL_IDS)[number];
 };
 
 export class RegistryEditorView {
@@ -43,6 +82,23 @@ export class RegistryEditorView {
   private category?: RegistryCategory;
   private selection?: RegistrySelection;
   private locked = false;
+  private monsterLairs?: MonsterLairSnapshotV1;
+  private monsterDependenciesReady = false;
+  private itemComposer: ItemComposer = {
+    open: false,
+    itemId: "",
+    itemKind: "",
+    equipmentType: "",
+    weaponSkillType: ""
+  };
+  private monsterComposer: MonsterComposer = {
+    open: false,
+    monsterId: ""
+  };
+  private readonly itemRetypeComposers = new Map<
+    string,
+    ItemRetypeComposer
+  >();
 
   constructor(
     private readonly listHost: HTMLElement,
@@ -51,6 +107,9 @@ export class RegistryEditorView {
     private readonly callbacks: RegistryEditorCallbacks
   ) {
     this.listHost.addEventListener("click", this.handleListClick);
+    this.listHost.addEventListener("input", this.handleListInput);
+    this.listHost.addEventListener("change", this.handleListChange);
+    this.listHost.addEventListener("submit", this.handleListSubmit);
     this.inspectorHost.addEventListener("input", this.handleInput);
     this.inspectorHost.addEventListener("change", this.handleChange);
     this.inspectorHost.addEventListener("click", this.handleInspectorClick);
@@ -58,6 +117,23 @@ export class RegistryEditorView {
 
   setDraft(draft: RegistryDraft) {
     this.draft = draft;
+    this.render();
+  }
+
+  setMembershipContext(
+    monsterLairs: MonsterLairSnapshotV1 | undefined,
+    monsterDependenciesReady: boolean
+  ) {
+    this.monsterLairs = monsterLairs;
+    this.monsterDependenciesReady = monsterDependenciesReady;
+    if (this.category === "monsters") {
+      this.render();
+    }
+  }
+
+  openSelection(selection: RegistrySelection) {
+    this.category = selection.category;
+    this.selection = { ...selection };
     this.render();
   }
 
@@ -146,14 +222,28 @@ export class RegistryEditorView {
       (count, group) => count + group.entries.length,
       0
     );
+    const pending =
+      category === "items" || category === "monsters"
+        ? pendingRegistryDeletions(draft, category)
+        : [];
     this.listHost.innerHTML = `
       <div class="registry-list-heading">
         <div>
           <p class="eyebrow">Saved content registry</p>
           <h2>${categoryTitle(category)}</h2>
         </div>
-        <span>${entryCount.toLocaleString()} ${entryCount === 1 ? "entry" : "entries"}</span>
+        <div class="registry-list-actions">
+          <span>${entryCount.toLocaleString()} ${entryCount === 1 ? "entry" : "entries"}</span>
+          ${
+            category === "items" || category === "monsters"
+              ? `<button type="button" class="compact-action" data-open-membership-composer ${
+                  !this.authoring ? "disabled" : ""
+                }>New ${category === "items" ? "item" : "monster"}</button>`
+              : ""
+          }
+        </div>
       </div>
+      ${this.renderMembershipComposer(category)}
       <div class="registry-groups">
         ${groups
           .map(
@@ -171,6 +261,10 @@ export class RegistryEditorView {
                       const dirty = isRegistrySelectionDirty(draft, selection);
                       const invalid =
                         selectionValidationIssues(draft, selection).length > 0;
+                      const persisted = isPersistedRegistrySelection(
+                        draft,
+                        selection
+                      );
                       const selected =
                         this.selection?.category === category &&
                         this.selection.id === id;
@@ -187,6 +281,7 @@ export class RegistryEditorView {
                           </span>
                           <span class="registry-entry-state">
                             ${invalid ? '<i aria-label="Invalid draft">!</i>' : ""}
+                            ${!persisted ? '<i class="new-pill">New</i>' : ""}
                             ${dirty ? '<i class="dirty-dot" aria-label="Unsaved changes"></i>' : ""}
                             <b aria-hidden="true">→</b>
                           </span>
@@ -199,8 +294,128 @@ export class RegistryEditorView {
             `
           )
           .join("")}
+        ${
+          pending.length > 0
+            ? `
+              <section class="registry-group registry-pending-group">
+                <div class="registry-group-heading">
+                  <h3>Pending deletions</h3>
+                  <span>${pending.length}</span>
+                </div>
+                <div class="registry-entry-list">
+                  ${pending
+                    .map(
+                      ({ selection, displayName }) => `
+                        <div class="registry-entry registry-pending-entry">
+                          <span>
+                            <strong>${escapeHtml(displayName)}</strong>
+                            <small>${escapeHtml(selection.id)}</small>
+                          </span>
+                          <button
+                            type="button"
+                            class="compact-action"
+                            data-restore-membership="${escapeAttribute(selection.id)}"
+                          >Restore</button>
+                        </div>
+                      `
+                    )
+                    .join("")}
+                </div>
+              </section>
+            `
+            : ""
+        }
       </div>
     `;
+  }
+
+  private renderMembershipComposer(category: RegistryCategory) {
+    if (category === "items" && this.itemComposer.open) {
+      const composer = this.itemComposer;
+      const equipment = composer.itemKind === "equipment";
+      const weapon =
+        equipment && composer.equipmentType === "weapon";
+      const valid = this.itemComposerInput() !== undefined;
+      return `
+        <form class="registry-membership-composer" data-item-composer>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Transient composer</p>
+              <h3>New item</h3>
+            </div>
+            <button type="button" data-cancel-membership-composer>Cancel</button>
+          </div>
+          <label class="registry-field">
+            <span>Stable item ID</span>
+            <input type="text" value="${escapeAttribute(composer.itemId)}" data-item-composer-id>
+          </label>
+          ${selectMarkup(
+            "Item kind",
+            composer.itemKind,
+            ["", ...ITEM_KINDS],
+            "data-item-composer-kind",
+            "Choose a kind"
+          )}
+          ${
+            equipment
+              ? selectMarkup(
+                  "Equipment type",
+                  composer.equipmentType,
+                  ["", ...EQUIPMENT_TYPES],
+                  "data-item-composer-equipment",
+                  "Choose a type"
+                )
+              : ""
+          }
+          ${
+            weapon
+              ? selectMarkup(
+                  "Weapon skill",
+                  composer.weaponSkillType,
+                  ["", ...TRAINABLE_WEAPON_SKILL_IDS],
+                  "data-item-composer-skill",
+                  "Choose a skill"
+                )
+              : ""
+          }
+          <p class="registry-help">
+            The composer stays outside the repository draft until its stable structure is complete.
+          </p>
+          <button type="submit" class="primary-lair-action" ${
+            valid ? "" : 'disabled data-structural-disabled="true"'
+          }>
+            Create item draft
+          </button>
+        </form>
+      `;
+    }
+    if (category === "monsters" && this.monsterComposer.open) {
+      const valid = this.monsterComposerInput() !== undefined;
+      return `
+        <form class="registry-membership-composer" data-monster-composer>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Transient composer</p>
+              <h3>New monster</h3>
+            </div>
+            <button type="button" data-cancel-membership-composer>Cancel</button>
+          </div>
+          <label class="registry-field">
+            <span>Stable monster ID</span>
+            <input type="text" value="${escapeAttribute(this.monsterComposer.monsterId)}" data-monster-composer-id>
+          </label>
+          <p class="registry-help">
+            The monster starts with conservative statistics and an empty owned loot table.
+          </p>
+          <button type="submit" class="primary-lair-action" ${
+            valid ? "" : 'disabled data-structural-disabled="true"'
+          }>
+            Create monster draft
+          </button>
+        </form>
+      `;
+    }
+    return "";
   }
 
   private renderInspector() {
@@ -214,6 +429,19 @@ export class RegistryEditorView {
     }
     const dirty = isRegistrySelectionDirty(draft, selection);
     const issues = selectionValidationIssues(draft, selection);
+    const membership =
+      selection.category === "items" || selection.category === "monsters";
+    const persisted = isPersistedRegistrySelection(draft, selection);
+    const references = membership
+      ? registryDeletionReferences(
+          draft,
+          selection,
+          this.monsterLairs
+        )
+      : [];
+    const dependenciesUnavailable =
+      selection.category === "monsters" &&
+      !this.monsterDependenciesReady;
     const content =
       selection.category === "npcs"
         ? this.renderNpc(selection.id)
@@ -228,7 +456,9 @@ export class RegistryEditorView {
         <span class="registry-record-status${dirty ? " is-dirty" : ""}">
           ${
             this.authoring
-              ? dirty
+              ? !persisted
+                ? "New repository entry"
+                : dirty
                 ? "Unsaved repository changes"
                 : "Matches saved repository"
               : "Read-only build snapshot"
@@ -249,12 +479,31 @@ export class RegistryEditorView {
         ${issues.length > 8 ? `<p>And ${issues.length - 8} more.</p>` : ""}
       </div>
       <div class="registry-form">${content}</div>
+      ${membership ? this.renderMembershipReferences(references, dependenciesUnavailable) : ""}
       <button
         class="reset-button"
         type="button"
         data-reset-registry-entry
         ${!this.authoring || !dirty ? "disabled" : ""}
-      >Reset selected entry</button>
+      >${persisted ? "Reset selected entry" : `Discard new ${selection.category === "items" ? "item" : "monster"}`}</button>
+      ${
+        membership && persisted
+          ? `
+            <button
+              class="reset-button danger"
+              type="button"
+              data-delete-membership
+              ${
+                !this.authoring ||
+                dependenciesUnavailable ||
+                references.length > 0
+                  ? 'disabled data-structural-disabled="true"'
+                  : ""
+              }
+            >Delete ${selection.category === "items" ? "item" : "monster"}</button>
+          `
+          : ""
+      }
       <div class="session-note">
         <span aria-hidden="true">◇</span>
         <p>${
@@ -263,6 +512,53 @@ export class RegistryEditorView {
             : "<strong>Read-only preview.</strong> Run pnpm dev to edit saved registry content."
         }</p>
       </div>
+    `;
+  }
+
+  private renderMembershipReferences(
+    references: readonly RegistryContentReference[],
+    dependenciesUnavailable: boolean
+  ) {
+    if (dependenciesUnavailable) {
+      return `
+        <section class="registry-reference-summary is-loading">
+          <strong>Checking monster-lair references…</strong>
+          <p>Monster deletion becomes available after saved world content loads.</p>
+        </section>
+      `;
+    }
+    if (references.length === 0) {
+      return `
+        <section class="registry-reference-summary is-clear">
+          <strong>No blocking references</strong>
+          <p>This definition can be deleted without cascading into other authored content.</p>
+        </section>
+      `;
+    }
+    return `
+      <section class="registry-reference-summary is-blocked">
+        <strong>${references.length} blocking ${pluralize(references.length, "reference")}</strong>
+        <p>Redirect or remove every reference before deleting this definition.</p>
+        <div class="registry-reference-list">
+          ${references
+            .map(
+              (reference, index) => `
+                <div class="registry-reference-row">
+                  <span>
+                    <b>${escapeHtml(reference.ownerLabel)}</b>
+                    <code>${escapeHtml(reference.path)}</code>
+                  </span>
+                  ${
+                    reference.navigation
+                      ? `<button type="button" data-open-registry-reference="${index}">Open</button>`
+                      : ""
+                  }
+                </div>
+              `
+            )
+            .join("")}
+        </div>
+      </section>
     `;
   }
 
@@ -976,6 +1272,10 @@ export class RegistryEditorView {
     const item = registry.items[index];
     if (!item) return missingMarkup("Item");
     const base = `items.${index}`;
+    const persisted = isPersistedRegistrySelection(this.draft!, {
+      category: "items",
+      id: itemId
+    });
     let specific = "";
     if (item.itemKind === "equipment" && item.equipment) {
       const equipment = item.equipment;
@@ -1072,14 +1372,85 @@ export class RegistryEditorView {
       ${section(
         "Item definition",
         `
-          ${readonlyField("Item ID", item.itemId)}
+          ${
+            persisted
+              ? readonlyField("Item ID", item.itemId)
+              : membershipIdField(
+                  "Item ID",
+                  item.itemId,
+                  "data-provisional-item-id"
+                )
+          }
           ${textField("Name", `${base}.name`, item.name)}
           ${textareaField("Description", `${base}.description`, item.description)}
-          ${readonlyField("Item kind", displayEnum(item.itemKind))}
+          ${
+            persisted
+              ? readonlyField("Item kind", displayEnum(item.itemKind))
+              : `
+                ${readonlyField("Item kind", displayEnum(item.itemKind))}
+                <button type="button" class="compact-action" data-open-item-retype>
+                  Change provisional kind
+                </button>
+              `
+          }
         `
       )}
+      ${!persisted ? this.renderItemRetype(item) : ""}
       ${specific}
     `;
+  }
+
+  private renderItemRetype(item: ItemDefinition) {
+    const composer = this.itemRetypeComposers.get(item.itemId);
+    if (!composer) return "";
+    const equipment = composer.itemKind === "equipment";
+    const weapon =
+      equipment && composer.equipmentType === "weapon";
+    const input = itemRetypeInput(composer);
+    return section(
+      "Change provisional item kind",
+      `
+        <p class="registry-help">
+          Applying this change replaces the current kind-specific fields with canonical defaults.
+        </p>
+        ${selectMarkup(
+          "New item kind",
+          composer.itemKind,
+          ["", ...ITEM_KINDS],
+          "data-item-retype-kind",
+          "Choose a kind"
+        )}
+        ${
+          equipment
+            ? selectMarkup(
+                "Equipment type",
+                composer.equipmentType,
+                ["", ...EQUIPMENT_TYPES],
+                "data-item-retype-equipment",
+                "Choose a type"
+              )
+            : ""
+        }
+        ${
+          weapon
+            ? selectMarkup(
+                "Weapon skill",
+                composer.weaponSkillType,
+                ["", ...TRAINABLE_WEAPON_SKILL_IDS],
+                "data-item-retype-skill",
+                "Choose a skill"
+              )
+            : ""
+        }
+        <div class="registry-membership-actions">
+          <button type="button" data-cancel-item-retype>Cancel</button>
+          <button type="button" data-apply-item-retype ${
+            input ? "" : 'disabled data-structural-disabled="true"'
+          }>Apply kind change</button>
+        </div>
+      `,
+      "registry-retype-section"
+    );
   }
 
   private renderMonster(monsterId: string) {
@@ -1094,6 +1465,10 @@ export class RegistryEditorView {
       (entry) => entry.monsterId === monsterId
     );
     const table = registry.monsterLootTables[tableIndex];
+    const persisted = isPersistedRegistrySelection(this.draft!, {
+      category: "monsters",
+      id: monsterId
+    });
     const numericFields: Array<[string, keyof MonsterDefinition, number]> = [
       ["Maximum HP", "maxHp", 1],
       ["Experience reward", "experienceReward", 1],
@@ -1113,7 +1488,15 @@ export class RegistryEditorView {
       ${section(
         "Monster definition",
         `
-          ${readonlyField("Monster ID", monster.monsterId)}
+          ${
+            persisted
+              ? readonlyField("Monster ID", monster.monsterId)
+              : membershipIdField(
+                  "Monster ID",
+                  monster.monsterId,
+                  "data-provisional-monster-id"
+                )
+          }
           <div class="monster-stat-grid">
             ${numericFields
               .map(([label, key, step]) =>
@@ -1189,6 +1572,51 @@ export class RegistryEditorView {
 
   private readonly handleListClick = (event: Event) => {
     if (this.locked) return;
+    const target = event.target as Element;
+    const open = target.closest<HTMLButtonElement>(
+      "[data-open-membership-composer]"
+    );
+    if (open && this.authoring && this.category) {
+      if (this.category === "items") this.itemComposer.open = true;
+      if (this.category === "monsters") this.monsterComposer.open = true;
+      this.renderList();
+      this.updateDisabledState();
+      return;
+    }
+    if (target.closest("[data-cancel-membership-composer]")) {
+      this.resetMembershipComposer();
+      this.renderList();
+      this.updateDisabledState();
+      return;
+    }
+    const restore = target.closest<HTMLButtonElement>(
+      "[data-restore-membership]"
+    );
+    if (
+      restore &&
+      this.draft &&
+      (this.category === "items" || this.category === "monsters")
+    ) {
+      try {
+        const selection = {
+          category: this.category,
+          id: restore.dataset.restoreMembership!
+        } as Extract<
+          RegistrySelection,
+          { category: "items" | "monsters" }
+        >;
+        restoreRegistryMembership(this.draft, selection);
+        this.selection = selection;
+        this.callbacks.onChange();
+        this.callbacks.onMessage(
+          `${selection.id} was restored to the working registry.`
+        );
+        this.render();
+      } catch (error) {
+        this.callbacks.onMessage(errorMessage(error), true);
+      }
+      return;
+    }
     const button = (event.target as Element).closest<HTMLButtonElement>(
       "[data-registry-entry]"
     );
@@ -1198,6 +1626,96 @@ export class RegistryEditorView {
       id: button.dataset.registryEntry!
     } as RegistrySelection;
     this.render();
+  };
+
+  private readonly handleListInput = (event: Event) => {
+    const element = event.target as HTMLInputElement;
+    if (element.matches("[data-item-composer-id]")) {
+      this.itemComposer.itemId = element.value;
+    } else if (element.matches("[data-monster-composer-id]")) {
+      this.monsterComposer.monsterId = element.value;
+    }
+    const submit = this.listHost.querySelector<HTMLButtonElement>(
+      ".registry-membership-composer button[type='submit']"
+    );
+    if (submit) {
+      const unavailable =
+        !this.authoring ||
+        this.locked ||
+        (this.category === "items"
+          ? this.itemComposerInput() === undefined
+          : this.monsterComposerInput() === undefined);
+      submit.disabled = unavailable;
+      submit.dataset.structuralDisabled = String(
+        this.category === "items"
+          ? this.itemComposerInput() === undefined
+          : this.monsterComposerInput() === undefined
+      );
+    }
+  };
+
+  private readonly handleListChange = (event: Event) => {
+    const element = event.target as HTMLInputElement | HTMLSelectElement;
+    if (element.matches("[data-item-composer-id]")) {
+      this.itemComposer.itemId = element.value;
+    } else if (element.matches("[data-monster-composer-id]")) {
+      this.monsterComposer.monsterId = element.value;
+    } else if (element.matches("[data-item-composer-kind]")) {
+      this.itemComposer.itemKind =
+        element.value as ItemComposer["itemKind"];
+      this.itemComposer.equipmentType = "";
+      this.itemComposer.weaponSkillType = "";
+    } else if (element.matches("[data-item-composer-equipment]")) {
+      this.itemComposer.equipmentType =
+        element.value as ItemComposer["equipmentType"];
+      this.itemComposer.weaponSkillType = "";
+    } else if (element.matches("[data-item-composer-skill]")) {
+      this.itemComposer.weaponSkillType =
+        element.value as ItemComposer["weaponSkillType"];
+    }
+    this.renderList();
+    this.updateDisabledState();
+  };
+
+  private readonly handleListSubmit = (event: Event) => {
+    const form = event.target as HTMLFormElement;
+    if (
+      !form.matches("[data-item-composer],[data-monster-composer]")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (!this.draft || !this.authoring || this.locked) return;
+    try {
+      if (form.matches("[data-item-composer]")) {
+        const input = this.itemComposerInput();
+        if (!input) throw new Error("Complete the item identity first.");
+        const item = createRegistryItem(this.draft, input);
+        this.selection = { category: "items", id: item.itemId };
+        this.itemComposer = emptyItemComposer();
+        this.callbacks.onMessage(
+          `Created provisional item ${item.itemId}. Complete its required fields before saving.`
+        );
+      } else {
+        const monsterId = this.monsterComposerInput();
+        if (!monsterId) {
+          throw new Error("Choose a valid unique monster ID first.");
+        }
+        const monster = createRegistryMonster(this.draft, monsterId);
+        this.selection = {
+          category: "monsters",
+          id: monster.monsterId
+        };
+        this.monsterComposer = { open: false, monsterId: "" };
+        this.callbacks.onMessage(
+          `Created provisional monster ${monster.monsterId}.`
+        );
+      }
+      this.callbacks.onChange();
+      this.render();
+    } catch (error) {
+      this.callbacks.onMessage(errorMessage(error), true);
+    }
   };
 
   private readonly handleInput = (event: Event) => {
@@ -1210,6 +1728,32 @@ export class RegistryEditorView {
 
   private readonly handleChange = (event: Event) => {
     const element = event.target as HTMLInputElement | HTMLSelectElement;
+    if (element.matches("[data-provisional-item-id]")) {
+      this.renameProvisionalItem(element.value);
+      return;
+    }
+    if (element.matches("[data-provisional-monster-id]")) {
+      this.renameProvisionalMonster(element.value);
+      return;
+    }
+    if (element.matches("[data-item-retype-kind]")) {
+      this.updateItemRetype({ itemKind: element.value as ItemKind });
+      return;
+    }
+    if (element.matches("[data-item-retype-equipment]")) {
+      this.updateItemRetype({
+        equipmentType:
+          element.value as ItemRetypeComposer["equipmentType"]
+      });
+      return;
+    }
+    if (element.matches("[data-item-retype-skill]")) {
+      this.updateItemRetype({
+        weaponSkillType:
+          element.value as ItemRetypeComposer["weaponSkillType"]
+      });
+      return;
+    }
     if (element.dataset.toggleArrayPath) {
       this.toggleArrayValue(
         element.dataset.toggleArrayPath,
@@ -1269,6 +1813,31 @@ export class RegistryEditorView {
       "button"
     );
     if (!button || this.locked) return;
+    if (button.matches("[data-open-item-retype]")) {
+      this.openItemRetype();
+      return;
+    }
+    if (button.matches("[data-cancel-item-retype]")) {
+      if (this.selection) {
+        this.itemRetypeComposers.delete(this.selection.id);
+        this.render();
+      }
+      return;
+    }
+    if (button.matches("[data-apply-item-retype]")) {
+      this.applyItemRetype();
+      return;
+    }
+    if (button.matches("[data-delete-membership]")) {
+      this.deleteSelectedMembership();
+      return;
+    }
+    if (button.dataset.openRegistryReference !== undefined) {
+      this.openRegistryReference(
+        Number(button.dataset.openRegistryReference)
+      );
+      return;
+    }
     if (button.matches("[data-reset-registry-entry]")) {
       this.resetSelected();
       return;
@@ -1523,6 +2092,325 @@ export class RegistryEditorView {
     this.afterMutation(true);
   }
 
+  private renameProvisionalItem(nextItemId: string) {
+    if (
+      !this.draft ||
+      this.selection?.category !== "items" ||
+      !this.authoring
+    ) {
+      return;
+    }
+    const previousId = this.selection.id;
+    if (nextItemId === previousId) return;
+    const references = registryDeletionReferences(
+      this.draft,
+      this.selection
+    );
+    if (
+      references.length > 0 &&
+      !window.confirm(
+        `Rename ${previousId} to ${nextItemId} and rewrite ${references.length} working ${pluralize(references.length, "reference")}?`
+      )
+    ) {
+      this.render();
+      return;
+    }
+    try {
+      const rewritten = renameProvisionalRegistryItem(
+        this.draft,
+        previousId,
+        nextItemId
+      );
+      const retype = this.itemRetypeComposers.get(previousId);
+      if (retype) {
+        this.itemRetypeComposers.delete(previousId);
+        this.itemRetypeComposers.set(nextItemId, retype);
+      }
+      this.selection = { category: "items", id: nextItemId };
+      this.callbacks.onChange();
+      this.callbacks.onMessage(
+        `Renamed provisional item to ${nextItemId}` +
+          (rewritten > 0
+            ? ` and rewrote ${rewritten} ${pluralize(rewritten, "reference")}.`
+            : ".")
+      );
+      this.render();
+    } catch (error) {
+      this.callbacks.onMessage(errorMessage(error), true);
+      this.render();
+    }
+  }
+
+  private renameProvisionalMonster(nextMonsterId: string) {
+    if (
+      !this.draft ||
+      this.selection?.category !== "monsters" ||
+      !this.authoring
+    ) {
+      return;
+    }
+    const previousId = this.selection.id;
+    if (nextMonsterId === previousId) return;
+    const references = registryDeletionReferences(
+      this.draft,
+      this.selection,
+      this.monsterLairs
+    );
+    if (
+      references.length > 0 &&
+      !window.confirm(
+        `Rename ${previousId} to ${nextMonsterId} and rewrite ${references.length} monster-lair ${pluralize(references.length, "reference")}?`
+      )
+    ) {
+      this.render();
+      return;
+    }
+    try {
+      const rewritten = renameProvisionalRegistryMonster(
+        this.draft,
+        this.monsterLairs,
+        previousId,
+        nextMonsterId
+      );
+      this.selection = {
+        category: "monsters",
+        id: nextMonsterId
+      };
+      this.callbacks.onChange();
+      this.callbacks.onMessage(
+        `Renamed provisional monster to ${nextMonsterId}` +
+          (rewritten > 0
+            ? ` and rewrote ${rewritten} lair ${pluralize(rewritten, "reference")}.`
+            : ".")
+      );
+      this.render();
+    } catch (error) {
+      this.callbacks.onMessage(errorMessage(error), true);
+      this.render();
+    }
+  }
+
+  private openItemRetype() {
+    if (
+      this.selection?.category !== "items" ||
+      !this.draft ||
+      !this.authoring
+    ) {
+      return;
+    }
+    this.itemRetypeComposers.set(this.selection.id, {
+      itemKind: "",
+      equipmentType: "",
+      weaponSkillType: ""
+    });
+    this.render();
+  }
+
+  private updateItemRetype(change: Partial<ItemRetypeComposer>) {
+    if (this.selection?.category !== "items") return;
+    const composer = this.itemRetypeComposers.get(this.selection.id);
+    if (!composer) return;
+    Object.assign(composer, change);
+    if (change.itemKind !== undefined) {
+      composer.equipmentType = "";
+      composer.weaponSkillType = "";
+    } else if (change.equipmentType !== undefined) {
+      composer.weaponSkillType = "";
+    }
+    this.render();
+  }
+
+  private applyItemRetype() {
+    if (
+      !this.draft ||
+      this.selection?.category !== "items" ||
+      !this.authoring
+    ) {
+      return;
+    }
+    const composer = this.itemRetypeComposers.get(this.selection.id);
+    const input = composer ? itemRetypeInput(composer) : undefined;
+    if (!input) return;
+    if (
+      !window.confirm(
+        `Change ${this.selection.id} to ${displayEnum(input.itemKind)} and replace its current kind-specific fields with defaults?`
+      )
+    ) {
+      return;
+    }
+    try {
+      changeProvisionalRegistryItemKind(
+        this.draft,
+        this.selection.id,
+        input
+      );
+      this.itemRetypeComposers.delete(this.selection.id);
+      this.callbacks.onChange();
+      this.callbacks.onMessage(
+        `${this.selection.id} now uses the ${displayEnum(input.itemKind)} structure.`
+      );
+      this.render();
+    } catch (error) {
+      this.callbacks.onMessage(errorMessage(error), true);
+    }
+  }
+
+  private deleteSelectedMembership() {
+    if (
+      !this.draft ||
+      !this.selection ||
+      (this.selection.category !== "items" &&
+        this.selection.category !== "monsters") ||
+      !this.authoring
+    ) {
+      return;
+    }
+    const selection = this.selection;
+    const references = registryDeletionReferences(
+      this.draft,
+      selection,
+      this.monsterLairs
+    );
+    if (references.length > 0) {
+      this.callbacks.onMessage(
+        `${selection.id} still has ${references.length} blocking ${pluralize(references.length, "reference")}.`,
+        true
+      );
+      return;
+    }
+    if (
+      isPersistedRegistrySelection(this.draft, selection) &&
+      !window.confirm(
+        `Delete saved ${selection.category === "items" ? "item" : "monster"} ${selection.id}? You can restore it until Save all changes succeeds.`
+      )
+    ) {
+      return;
+    }
+    try {
+      deleteRegistryMembership(
+        this.draft,
+        selection,
+        this.monsterLairs
+      );
+      this.itemRetypeComposers.delete(selection.id);
+      this.selection = undefined;
+      this.callbacks.onChange();
+      this.callbacks.onMessage(
+        `${selection.id} is pending deletion.`
+      );
+      this.render();
+    } catch (error) {
+      this.callbacks.onMessage(errorMessage(error), true);
+    }
+  }
+
+  private openRegistryReference(index: number) {
+    if (
+      !this.draft ||
+      !this.selection ||
+      (this.selection.category !== "items" &&
+        this.selection.category !== "monsters")
+    ) {
+      return;
+    }
+    const reference = registryDeletionReferences(
+      this.draft,
+      this.selection,
+      this.monsterLairs
+    )[index];
+    if (reference?.navigation) {
+      this.callbacks.onNavigateReference(reference);
+    }
+  }
+
+  private itemComposerInput(): ItemCreationInput | undefined {
+    if (!this.draft || !this.itemComposer.itemId) return undefined;
+    const composer = this.itemComposer;
+    let input: ItemCreationInput | undefined;
+    if (composer.itemKind === "ingredient") {
+      input = { itemId: composer.itemId, itemKind: "ingredient" };
+    } else if (composer.itemKind === "consumable") {
+      input = { itemId: composer.itemId, itemKind: "consumable" };
+    } else if (
+      composer.itemKind === "equipment" &&
+      composer.equipmentType
+    ) {
+      if (composer.equipmentType === "weapon") {
+        if (!composer.weaponSkillType) return undefined;
+        input = {
+          itemId: composer.itemId,
+          itemKind: "equipment",
+          equipmentType: "weapon",
+          weaponSkillType: composer.weaponSkillType
+        };
+      } else {
+        input = {
+          itemId: composer.itemId,
+          itemKind: "equipment",
+          equipmentType: composer.equipmentType
+        };
+      }
+    }
+    if (!input || !this.membershipIdAvailable("items", input.itemId)) {
+      return undefined;
+    }
+    try {
+      createDefaultItem(input);
+      return input;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private monsterComposerInput() {
+    if (
+      !this.draft ||
+      !this.monsterComposer.monsterId ||
+      !this.membershipIdAvailable(
+        "monsters",
+        this.monsterComposer.monsterId
+      )
+    ) {
+      return undefined;
+    }
+    try {
+      createDefaultMonster(this.monsterComposer.monsterId);
+      return this.monsterComposer.monsterId;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private membershipIdAvailable(
+    category: "items" | "monsters",
+    id: string
+  ) {
+    if (!this.draft) return false;
+    const ids =
+      category === "items"
+        ? [
+            ...this.draft.baseline.items.map(({ itemId }) => itemId),
+            ...this.draft.working.items.map(({ itemId }) => itemId)
+          ]
+        : [
+            ...this.draft.baseline.monsters.map(
+              ({ monsterId }) => monsterId
+            ),
+            ...this.draft.working.monsters.map(
+              ({ monsterId }) => monsterId
+            )
+          ];
+    return !ids.includes(id);
+  }
+
+  private resetMembershipComposer() {
+    if (this.category === "items") {
+      this.itemComposer = emptyItemComposer();
+    } else if (this.category === "monsters") {
+      this.monsterComposer = { open: false, monsterId: "" };
+    }
+  }
+
   private resetSelected() {
     if (
       !this.draft ||
@@ -1532,16 +2420,27 @@ export class RegistryEditorView {
     ) {
       return;
     }
-    const name = selectedDisplayName(this.draft.working, this.selection);
+    const selection = this.selection;
+    const name = selectedDisplayName(this.draft.working, selection);
+    const persisted = isPersistedRegistrySelection(this.draft, selection);
     if (
+      persisted &&
       !window.confirm(
         `Reset ${name} and all content it owns to the last saved repository version?`
       )
     ) {
       return;
     }
-    resetRegistrySelection(this.draft, this.selection);
-    this.callbacks.onMessage(`${name} was reset to its saved repository version.`);
+    resetRegistrySelection(this.draft, selection);
+    if (!persisted) {
+      this.selection = undefined;
+      this.itemRetypeComposers.delete(selection.id);
+    }
+    this.callbacks.onMessage(
+      persisted
+        ? `${name} was reset to its saved repository version.`
+        : `${name} was discarded.`
+    );
     this.callbacks.onChange();
     this.render();
   }
@@ -1592,26 +2491,74 @@ export class RegistryEditorView {
   }
 
   private updateDisabledState() {
-    for (const control of this.inspectorHost.querySelectorAll<
-      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement
-    >("input, textarea, select, button")) {
-      if (
-        control.matches("[data-reset-registry-entry]") &&
-        this.draft &&
-        this.selection
-      ) {
-        control.disabled =
-          !this.authoring ||
-          this.locked ||
-          !isRegistrySelectionDirty(this.draft, this.selection);
-      } else {
-        control.disabled =
-          !this.authoring ||
-          this.locked ||
-          control.dataset.structuralDisabled === "true";
+    for (const host of [this.listHost, this.inspectorHost]) {
+      for (const control of host.querySelectorAll<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement
+      >("input, textarea, select, button")) {
+        if (
+          control.matches(
+            "[data-registry-entry], [data-open-registry-reference]"
+          )
+        ) {
+          control.disabled = this.locked;
+        } else if (
+          control.matches("[data-reset-registry-entry]") &&
+          this.draft &&
+          this.selection
+        ) {
+          control.disabled =
+            !this.authoring ||
+            this.locked ||
+            !isRegistrySelectionDirty(this.draft, this.selection);
+        } else {
+          control.disabled =
+            !this.authoring ||
+            this.locked ||
+            control.dataset.structuralDisabled === "true";
+        }
       }
     }
   }
+}
+
+function emptyItemComposer(): ItemComposer {
+  return {
+    open: false,
+    itemId: "",
+    itemKind: "",
+    equipmentType: "",
+    weaponSkillType: ""
+  };
+}
+
+function itemRetypeInput(
+  composer: ItemRetypeComposer
+): ItemKindChangeInput | undefined {
+  if (composer.itemKind === "ingredient") {
+    return { itemKind: "ingredient" };
+  }
+  if (composer.itemKind === "consumable") {
+    return { itemKind: "consumable" };
+  }
+  if (
+    composer.itemKind !== "equipment" ||
+    !composer.equipmentType
+  ) {
+    return undefined;
+  }
+  if (composer.equipmentType === "weapon") {
+    return composer.weaponSkillType
+      ? {
+          itemKind: "equipment",
+          equipmentType: "weapon",
+          weaponSkillType: composer.weaponSkillType
+        }
+      : undefined;
+  }
+  return {
+    itemKind: "equipment",
+    equipmentType: composer.equipmentType
+  };
 }
 
 function groupNpcs(npcs: readonly NPCDefinition[]) {
@@ -1875,6 +2822,45 @@ function selectField(
   `;
 }
 
+function selectMarkup(
+  label: string,
+  value: string,
+  options: readonly string[],
+  attribute: string,
+  emptyLabel?: string
+) {
+  return `
+    <label class="registry-field">
+      <span>${escapeHtml(label)}</span>
+      <select ${attribute}>
+        ${options
+          .map(
+            (option) => `
+              <option value="${escapeAttribute(option)}" ${option === value ? "selected" : ""}>
+                ${escapeHtml(option === "" && emptyLabel ? emptyLabel : displayEnum(option))}
+              </option>
+            `
+          )
+          .join("")}
+      </select>
+    </label>
+  `;
+}
+
+function membershipIdField(
+  label: string,
+  value: string,
+  attribute: string
+) {
+  return `
+    <label class="registry-field">
+      <span>${escapeHtml(label)}</span>
+      <input type="text" value="${escapeAttribute(value)}" ${attribute}>
+      <small class="registry-help">Editable until the first successful save.</small>
+    </label>
+  `;
+}
+
 function triStateField(
   label: string,
   path: string,
@@ -2077,6 +3063,10 @@ function writePath(root: unknown, path: string, value: unknown) {
 
 function pluralize(count: number, singular: string) {
   return count === 1 ? singular : `${singular}s`;
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function escapeHtml(value: string) {

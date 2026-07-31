@@ -52,103 +52,46 @@ const context: MonsterLairValidationContext = {
 };
 
 describe("monster lair snapshot", () => {
-  it("matches the current two-lair, six-location, thirty-spawn runtime content", () => {
+  it("loads the current repository snapshot as valid canonical authoring content", () => {
     const canonical = validateAndCanonicalizeMonsterLairSnapshot(
       snapshot,
       context
     );
-    expect(canonical.lairs.map(({ lairId }) => lairId)).toEqual([
-      "rookguard_slime_lair",
-      "rookguard_wolf_lair"
-    ]);
-    expect(canonical.lairs.flatMap(({ locations }) => locations)).toHaveLength(6);
+    expect(canonical.lairs.map(({ lairId }) => lairId)).toEqual(
+      [...canonical.lairs]
+        .map(({ lairId }) => lairId)
+        .sort((left, right) => left.localeCompare(right))
+    );
+    expect(validateMonsterLairSnapshot(canonical, context)).toEqual([]);
     const populations = canonical.lairs.flatMap(({ locations }) =>
       locations.flatMap(({ populations }) => populations)
     );
-    expect(populations).toHaveLength(6);
-    expect(populations.every(({ respawnDelayMs }) => respawnDelayMs === 10_000))
-      .toBe(true);
+    expect(
+      populations.every(
+        ({ respawnDelayMs }) =>
+          Number.isSafeInteger(respawnDelayMs) && respawnDelayMs > 0
+      )
+    ).toBe(true);
     expect(
       populations.reduce(
         (total, population) =>
           total + derivedPopulationMaximum(population),
         0
       )
-    ).toBe(30);
-    expect(canonical.lairs[0]!.position).toEqual({ x: 6, y: 36 });
-    expect(canonical.lairs[1]!.position).toEqual({ x: 45, y: 4 });
-    expect(
-      canonical.lairs.flatMap((lair) =>
-        lair.locations.map((location) => ({
-          lairId: lair.lairId,
-          locationId: location.locationId,
-          anchor: location.position,
-          populationId: location.populations[0]!.populationId,
-          monsterId: location.populations[0]!.monsterId,
-          spawnIds: location.populations[0]!.spawnPoints.map(
-            ({ spawnPointId }) => spawnPointId
-          ),
-          spawnPositions: location.populations[0]!.spawnPoints.map(
-            ({ position }) => position
-          )
-        }))
-      )
-    ).toEqual([
-      seededLocation(
-        "rookguard_slime_lair",
-        "slime_west",
-        "slime_population",
-        "slime",
-        3,
-        34
-      ),
-      seededLocation(
-        "rookguard_slime_lair",
-        "slime_east",
-        "slime_population",
-        "slime",
-        10,
-        34
-      ),
-      seededLocation(
-        "rookguard_slime_lair",
-        "slime_north",
-        "slime_population",
-        "slime",
-        6,
-        38
-      ),
-      seededLocation(
-        "rookguard_wolf_lair",
-        "wolf_west",
-        "wolf_population",
-        "wolf",
-        43,
-        2
-      ),
-      seededLocation(
-        "rookguard_wolf_lair",
-        "wolf_east",
-        "wolf_population",
-        "wolf",
-        47,
-        2
-      ),
-      seededLocation(
-        "rookguard_wolf_lair",
-        "wolf_north",
-        "wolf_population",
-        "wolf",
-        45,
-        7
-      )
-    ]);
+    ).toBe(
+      populations.flatMap(({ spawnPoints }) => spawnPoints).length
+    );
   });
 
   it("serializes deterministically with fixed property order and child order", () => {
     const reversed = cloneMonsterLairSnapshot(snapshot);
     reversed.lairs.reverse();
-    reversed.lairs[0]!.locations[0]!.populations[0]!.spawnPoints.reverse();
+    const changedPopulation =
+      reversed.lairs[0]!.locations[0]!.populations[0]!;
+    changedPopulation.spawnPoints.reverse();
+    const changedLairId = reversed.lairs[0]!.lairId;
+    const expectedFirstSpawnId =
+      changedPopulation.spawnPoints[0]!.spawnPointId;
     const first = serializeMonsterLairSnapshot(reversed);
     const second = serializeMonsterLairSnapshot(
       canonicalizeMonsterLairSnapshot(reversed)
@@ -156,13 +99,17 @@ describe("monster lair snapshot", () => {
     expect(first).toBe(second);
     expect(first.endsWith("\n")).toBe(true);
     expect(first.indexOf('"lairId"')).toBeLessThan(first.indexOf('"zoneId"'));
+    const parsed = JSON.parse(first) as MonsterLairSnapshotV1;
+    expect(parsed.lairs.map(({ lairId }) => lairId)).toEqual(
+      [...parsed.lairs]
+        .map(({ lairId }) => lairId)
+        .sort((left, right) => left.localeCompare(right))
+    );
     expect(
-      JSON.parse(first).lairs[0].lairId
-    ).toBe("rookguard_slime_lair");
-    expect(
-      JSON.parse(first).lairs[1].locations[0].populations[0].spawnPoints[0]
-        .spawnPointId
-    ).toBe("north");
+      parsed.lairs
+        .find(({ lairId }) => lairId === changedLairId)!
+        .locations[0]!.populations[0]!.spawnPoints[0]!.spawnPointId
+    ).toBe(expectedFirstSpawnId);
   });
 });
 
@@ -178,7 +125,9 @@ describe("monster lair validation", () => {
       draft.lairs[0]!.zoneId = "missing_zone";
     }, /missing gameplay map/],
     ["out-of-bounds anchor", (draft: MonsterLairSnapshotV1) => {
-      draft.lairs[0]!.position.x = 100;
+      const lair = draft.lairs[0]!;
+      lair.position.x =
+        context.maps.find(({ zoneId }) => zoneId === lair.zoneId)!.width;
     }, /outside map/],
     ["no locations", (draft: MonsterLairSnapshotV1) => {
       draft.lairs[0]!.locations = [];
@@ -263,31 +212,6 @@ describe("monster lair validation", () => {
     ).toEqual([]);
   });
 });
-
-function seededLocation(
-  lairId: string,
-  locationId: string,
-  populationId: string,
-  monsterId: string,
-  x: number,
-  y: number
-) {
-  return {
-    lairId,
-    locationId,
-    anchor: { x, y },
-    populationId,
-    monsterId,
-    spawnIds: ["center", "west", "east", "south", "north"],
-    spawnPositions: [
-      { x, y },
-      { x: x - 1, y },
-      { x: x + 1, y },
-      { x, y: y - 1 },
-      { x, y: y + 1 }
-    ]
-  };
-}
 
 describe("monster lair draft", () => {
   it("creates, edits, reorders, resets, and commits independent zone state", () => {

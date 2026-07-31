@@ -50,6 +50,7 @@ import {
   EmbeddedRegistrySource,
   type RegistrySource
 } from "../registry/registrySource";
+import type { RegistryContentReference } from "../registry/membership";
 import {
   RegistryEditorView
 } from "../registry/RegistryEditorView";
@@ -213,7 +214,9 @@ export class WorldBuilderApp {
       {
         onChange: () => this.registryDraftChanged(),
         onMessage: (message, error) =>
-          this.showRegistryMessage(message, error)
+          this.showRegistryMessage(message, error),
+        onNavigateReference: (reference) =>
+          void this.navigateRegistryReference(reference)
       }
     );
     this.placementView = new NPCPlacementEditorView(
@@ -489,6 +492,13 @@ export class WorldBuilderApp {
         return;
       }
       this.registryView?.selectCategory(category);
+      if (category === "monsters") {
+        this.registryView?.setMembershipContext(
+          this.monsterLairDraft?.working,
+          Boolean(this.monsterLairDraft && !this.worldContentLoadError)
+        );
+        void this.ensureNPCPlacementDataLoaded();
+      }
       this.showRegistryMessage(
         this.dependencies.authoring
           ? `Loaded the saved ${categoryLabel(category)} registry. Select an entry to edit.`
@@ -510,6 +520,42 @@ export class WorldBuilderApp {
         this.updatePersistenceAvailability();
       }
     }
+  }
+
+  private async navigateRegistryReference(
+    reference: RegistryContentReference
+  ) {
+    const navigation = reference.navigation;
+    if (!navigation) return;
+    if (navigation.kind === "registry") {
+      const selectionPromise = this.selectRegistryCategory(
+        navigation.selection.category
+      );
+      const request = this.selectionRequest;
+      await selectionPromise;
+      if (request !== this.selectionRequest) return;
+      this.registryView?.openSelection(navigation.selection);
+      return;
+    }
+    const entry = MAP_CATALOG.find(
+      ({ zoneId }) => zoneId === navigation.zoneId
+    );
+    if (!entry) {
+      this.showRegistryMessage(
+        `Could not open reference: map ${navigation.zoneId} is not in the catalog.`,
+        true
+      );
+      return;
+    }
+    const selectionPromise = this.selectMap(entry);
+    const request = this.selectionRequest;
+    await selectionPromise;
+    if (request !== this.selectionRequest) return;
+    await this.ensureNPCPlacementDataLoaded();
+    if (request !== this.selectionRequest) return;
+    this.selectedMonsterLair = { ...navigation.selection };
+    this.switchMapEditorMode("monster-lair");
+    this.refreshMonsterLairInterface();
   }
 
   private ensureRegistryDraftLoaded() {
@@ -535,6 +581,10 @@ export class WorldBuilderApp {
 
   private ensureNPCPlacementDataLoaded() {
     if (this.placementDraft && this.monsterLairDraft) {
+      this.registryView?.setMembershipContext(
+        this.monsterLairDraft.working,
+        !this.worldContentLoadError
+      );
       this.refreshNPCPlacementInterface();
       this.refreshMonsterLairInterface();
       return Promise.resolve(this.placementDraft);
@@ -570,6 +620,10 @@ export class WorldBuilderApp {
           this.monsterLairDraft = monsterLairDraft;
           this.worldContentLoading = false;
           this.worldContentLoadError = undefined;
+          this.registryView?.setMembershipContext(
+            monsterLairDraft.working,
+            true
+          );
           refreshNPCPlacementDraft(
             placementDraft,
             this.createNPCPlacementContext(
@@ -596,6 +650,7 @@ export class WorldBuilderApp {
           );
           this.viewport?.setNPCPlacementState(emptyNPCPlacementRenderState());
           this.viewport?.setMonsterLairState(emptyMonsterLairRenderState());
+          this.registryView?.setMembershipContext(undefined, false);
           this.updatePersistenceAvailability();
           throw error;
         });
@@ -1687,6 +1742,10 @@ export class WorldBuilderApp {
   }
 
   private monsterLairDraftChanged() {
+    this.registryView?.setMembershipContext(
+      this.monsterLairDraft?.working,
+      Boolean(this.monsterLairDraft && !this.worldContentLoadError)
+    );
     this.refreshNPCPlacementValidation();
   }
 

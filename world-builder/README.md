@@ -120,12 +120,41 @@ NPC inspectors include the content owned by their fixed interaction:
 - Action NPCs include dialogue pages, choices, navigation, and actions.
 - Merchants include greeting text and ordered inventory prices.
 
-Item inspectors expose common fields and the fields belonging to their fixed
-kind. Monster inspectors expose combat statistics, elemental affinities, and
-ordered loot rows. Stable record IDs, NPC interaction bindings, and item kinds
-are read-only in this slice. Nested controls can add, remove, and reorder
-owned rows. Invalid drafts remain editable and show validation feedback, but
-cannot be saved until the complete registry is valid.
+Item inspectors expose common fields and the fields belonging to their kind.
+Monster inspectors expose combat statistics, elemental affinities, and
+ordered loot rows. Nested controls can add, remove, and reorder owned rows.
+Invalid drafts remain editable and show validation feedback, but cannot be
+saved until the complete registry is valid.
+
+### Create and remove items and monsters
+
+Use **New item** or **New monster** above the corresponding registry list.
+The transient composer does not dirty the repository or activate the unload
+warning. An item composer requires a unique lowercase-underscore ID and kind;
+equipment additionally requires its equipment type, and weapons require a
+trainable weapon skill. A monster composer requires only its unique ID.
+
+Creating the draft opens the normal typed inspector. New items intentionally
+start with empty, invalid name and description fields. Equipment, consumable,
+and monster payloads receive conservative canonical defaults. Every new
+monster also owns an empty loot table. A new ID—and a new item's kind—can be
+changed until the first successful save. Provisional renames rewrite working
+loot, merchant, quest, and monster-lair references after confirmation. A kind
+change replaces only the kind-specific payload with its defaults. After save,
+IDs and item kinds become immutable.
+
+Deleting saved content never cascades. Item deletion is blocked by monster
+loot, merchant inventory, quest acceptance items, reveal requirements, and
+quest rewards. Monster deletion is blocked by monster-lair populations.
+Every blocker shows its owner and repository path and can open the owning
+monster, NPC, or lair when a navigation target exists. A monster's loot table
+is owned by that monster and is removed or restored with it.
+
+Confirmed saved deletions appear under **Pending deletions** and can be
+restored until Save all changes succeeds. Their IDs stay reserved while
+pending. Unsaved definitions use **Discard new item/monster** and need no
+confirmation. Reset restores a saved entry to its repository baseline or
+discards an unsaved entry.
 
 **Reset selected entry** restores only the selected record and its owned
 content to the last saved baseline. Map drafts and other registry entries are

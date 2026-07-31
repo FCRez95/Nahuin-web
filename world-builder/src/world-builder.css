@@ -1114,6 +1114,44 @@ button:focus-visible {
   font-weight: 800;
 }
 
+.registry-list-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.registry-list-actions > span {
+  border: 1px solid rgba(145, 170, 154, 0.17);
+  border-radius: 999px;
+  padding: 6px 9px;
+  color: #809087;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.registry-membership-composer {
+  display: grid;
+  max-width: 520px;
+  gap: 4px;
+  margin: -14px 0 30px;
+  border: 1px solid rgba(215, 184, 104, 0.2);
+  border-radius: 6px;
+  background:
+    linear-gradient(125deg, rgba(215, 184, 104, 0.06), transparent 55%),
+    rgba(13, 22, 18, 0.88);
+  padding: 16px;
+}
+
+.registry-membership-composer .section-heading {
+  margin-bottom: 3px;
+}
+
+.registry-membership-composer .primary-lair-action:disabled {
+  cursor: default;
+  opacity: 0.34;
+}
+
 .registry-groups {
   display: grid;
   gap: 30px;
@@ -1224,6 +1262,39 @@ button:focus-visible {
   font-size: 9px;
   font-style: normal;
   font-weight: 900;
+}
+
+.registry-entry-state .new-pill {
+  width: auto !important;
+  min-width: 28px;
+  border: 1px solid rgba(100, 172, 141, 0.28);
+  border-radius: 999px !important;
+  background: rgba(100, 172, 141, 0.1) !important;
+  padding: 2px 5px;
+  color: #8cc1a6 !important;
+  font-size: 7px !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.registry-pending-group {
+  border-top: 1px solid rgba(218, 102, 82, 0.16);
+  padding-top: 22px;
+}
+
+.registry-pending-entry {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.registry-pending-entry:hover {
+  border-color: rgba(197, 215, 202, 0.1);
+  background: rgba(15, 25, 21, 0.78);
+  transform: none;
+}
+
+.registry-pending-entry .compact-action {
+  flex: 0 0 auto;
 }
 
 .dirty-dot {
@@ -1349,6 +1420,13 @@ button:focus-visible {
   padding-top: 12px;
 }
 
+.registry-form-section.registry-retype-section {
+  border: 1px solid rgba(215, 184, 104, 0.16);
+  border-radius: 5px;
+  background: rgba(215, 184, 104, 0.035);
+  padding: 13px;
+}
+
 .registry-form-section > h3 {
   margin: 0 0 12px;
   color: #cbd7ce;
@@ -1433,6 +1511,118 @@ button:focus-visible {
   color: #6f8176;
   font-size: 9px;
   line-height: 1.55;
+}
+
+.registry-membership-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.registry-membership-actions button {
+  min-height: 31px;
+  border: 1px solid rgba(145, 170, 154, 0.19);
+  border-radius: 3px;
+  background: rgba(145, 170, 154, 0.07);
+  color: #9aac9f;
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.registry-membership-actions button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.registry-reference-summary {
+  display: grid;
+  gap: 5px;
+  width: calc(100% - 40px);
+  margin: 18px 20px 0;
+  border: 1px solid rgba(145, 170, 154, 0.15);
+  border-radius: 5px;
+  background: rgba(13, 22, 18, 0.64);
+  padding: 12px;
+}
+
+.registry-reference-summary.is-blocked {
+  border-color: rgba(218, 102, 82, 0.28);
+  background: rgba(218, 102, 82, 0.045);
+}
+
+.registry-reference-summary.is-loading {
+  border-color: rgba(215, 184, 104, 0.2);
+}
+
+.registry-reference-summary strong {
+  color: #bdcbbf;
+  font-size: 9px;
+}
+
+.registry-reference-summary p {
+  margin: 0;
+  color: #718279;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.registry-reference-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.registry-reference-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  border-top: 1px solid rgba(197, 215, 202, 0.07);
+  padding-top: 7px;
+}
+
+.registry-reference-row > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.registry-reference-row b {
+  overflow: hidden;
+  color: #b9c7be;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registry-reference-row code {
+  overflow: hidden;
+  color: #75867c;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registry-reference-row button {
+  flex: 0 0 auto;
+  border: 1px solid rgba(145, 170, 154, 0.19);
+  border-radius: 3px;
+  background: rgba(145, 170, 154, 0.07);
+  padding: 5px 7px;
+  color: #9aac9f;
+  font-size: 7px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.registry-inspector-panel > .reset-button.danger {
+  margin-top: 8px;
+  border-color: rgba(218, 102, 82, 0.42);
+  background: rgba(218, 102, 82, 0.09);
+  color: #e09182;
 }
 
 .registry-card {
