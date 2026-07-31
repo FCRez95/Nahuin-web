@@ -244,6 +244,12 @@
             }
         },
         {
+            "itemId": "dripping_vines",
+            "name": "Dripping VInes",
+            "description": "Juicy vines from plants that grows near lakes",
+            "itemKind": "ingredient"
+        },
+        {
             "itemId": "dual_coin",
             "name": "Dual Coin",
             "description": "Mysterious coin",
@@ -254,6 +260,36 @@
             "name": "Redvein Root",
             "description": "A tough root threaded with crimson veins and valued for alchemical study.",
             "itemKind": "ingredient"
+        },
+        {
+            "itemId": "support_training_sword",
+            "name": "Offhand Training Sword",
+            "description": "Initial weapon used for improving dual wielding",
+            "itemKind": "equipment",
+            "equipment": {
+                "equipmentType": "weapon",
+                "requiredLevel": 1,
+                "allowedSlots": [
+                    "off_hand"
+                ],
+                "attackPowerBonus": 4,
+                "defenseBonus": 0,
+                "attackInterval": 2.5,
+                "attackRange": 1,
+                "weaponSkillType": "sword_fighting",
+                "skillBonuses": {
+                    "running": 0,
+                    "dodging": 0,
+                    "blocking": 0,
+                    "unarmedCombat": 0,
+                    "axeFighting": 0,
+                    "swordFighting": 0,
+                    "clubFighting": 0,
+                    "distanceFighting": 0,
+                    "shield": 0,
+                    "magic": 0
+                }
+            }
         },
         {
             "itemId": "training_axe",
@@ -418,18 +454,59 @@
     ],
     "monsters": [
         {
+            "monsterId": "orc",
+            "maxHp": 250,
+            "experienceReward": 90,
+            "attackPower": 65,
+            "attackInterval": 2.8,
+            "attackRange": 1.1,
+            "movementSpeed": 1.1,
+            "aggroRange": 6,
+            "chaseRange": 7,
+            "dodgeChance": 0.1,
+            "blockChance": 0.12,
+            "defense": 45,
+            "hpRegen": 0,
+            "manaRegen": 0,
+            "elementalResistances": [],
+            "elementalWeaknesses": []
+        },
+        {
+            "monsterId": "rat",
+            "maxHp": 40,
+            "experienceReward": 15,
+            "attackPower": 9,
+            "attackInterval": 2.5,
+            "attackRange": 1,
+            "movementSpeed": 1.2,
+            "aggroRange": 6,
+            "chaseRange": 7,
+            "dodgeChance": 0.1,
+            "blockChance": 0,
+            "defense": 7,
+            "hpRegen": 0,
+            "manaRegen": 0,
+            "elementalResistances": [
+                "water"
+            ],
+            "elementalWeaknesses": [
+                "fire",
+                "earth"
+            ]
+        },
+        {
             "monsterId": "slime",
-            "maxHp": 30,
+            "maxHp": 70,
             "experienceReward": 25,
-            "attackPower": 4,
-            "attackInterval": 3.5,
+            "attackPower": 15,
+            "attackInterval": 3.1,
             "attackRange": 1,
             "movementSpeed": 1,
-            "aggroRange": 4,
+            "aggroRange": 5,
             "chaseRange": 7,
-            "dodgeChance": 0.01,
+            "dodgeChance": 0.03,
             "blockChance": 0,
-            "defense": 1,
+            "defense": 10,
             "hpRegen": 0,
             "manaRegen": 0,
             "elementalResistances": [
@@ -442,18 +519,42 @@
             ]
         },
         {
+            "monsterId": "troll",
+            "maxHp": 200,
+            "experienceReward": 70,
+            "attackPower": 55,
+            "attackInterval": 3.5,
+            "attackRange": 1.5,
+            "movementSpeed": 1,
+            "aggroRange": 6,
+            "chaseRange": 7,
+            "dodgeChance": 0.03,
+            "blockChance": 0.1,
+            "defense": 35,
+            "hpRegen": 0,
+            "manaRegen": 0,
+            "elementalResistances": [
+                "earth",
+                "water",
+                "air"
+            ],
+            "elementalWeaknesses": [
+                "fire"
+            ]
+        },
+        {
             "monsterId": "wolf",
-            "maxHp": 70,
+            "maxHp": 100,
             "experienceReward": 45,
-            "attackPower": 8,
+            "attackPower": 20,
             "attackInterval": 2.5,
             "attackRange": 1,
             "movementSpeed": 2,
-            "aggroRange": 5,
-            "chaseRange": 9,
-            "dodgeChance": 0.04,
+            "aggroRange": 6,
+            "chaseRange": 7,
+            "dodgeChance": 0.05,
             "blockChance": 0,
-            "defense": 2,
+            "defense": 12,
             "hpRegen": 0,
             "manaRegen": 0,
             "elementalResistances": [
@@ -468,6 +569,28 @@
     ],
     "monsterLootTables": [
         {
+            "monsterId": "orc",
+            "entries": [
+                {
+                    "itemId": "battle_axe",
+                    "dropChance": 0.1,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                }
+            ]
+        },
+        {
+            "monsterId": "rat",
+            "entries": [
+                {
+                    "itemId": "dripping_vines",
+                    "dropChance": 0.2,
+                    "minQuantity": 1,
+                    "maxQuantity": 3
+                }
+            ]
+        },
+        {
             "monsterId": "slime",
             "entries": [
                 {
@@ -479,6 +602,17 @@
                 {
                     "itemId": "cloth_pants",
                     "dropChance": 0.99,
+                    "minQuantity": 1,
+                    "maxQuantity": 1
+                }
+            ]
+        },
+        {
+            "monsterId": "troll",
+            "entries": [
+                {
+                    "itemId": "battle_axe",
+                    "dropChance": 0.1,
                     "minQuantity": 1,
                     "maxQuantity": 1
                 }

@@ -6,8 +6,8 @@
             "npcId": "rookguard_crys",
             "zoneId": "rookguard_zone2",
             "position": {
-                "x": 30,
-                "y": 31
+                "x": 31,
+                "y": 25
             }
         },
         {
@@ -15,8 +15,8 @@
             "npcId": "rookguard_dual_wielding_instructor",
             "zoneId": "rookguard_zone2",
             "position": {
-                "x": 31,
-                "y": 31
+                "x": 110,
+                "y": 46
             }
         },
         {
@@ -24,8 +24,8 @@
             "npcId": "rookguard_dual_wielding_instructor_brother",
             "zoneId": "rookguard_zone2",
             "position": {
-                "x": 2,
-                "y": 47
+                "x": 7,
+                "y": 81
             }
         },
         {
