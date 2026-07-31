@@ -224,10 +224,9 @@ Export is read-only. It does not save drafts, advance Reset baselines, install
 the bundle, or replace the editor-owned snapshots. World Builder cannot yet
 import a downloaded bundle.
 
-### Temporary maps-only compatibility export
+### Maps-only compatibility export for older builds
 
-The game client and server currently accept the strict maps-only version-one
-contract:
+Older game builds accept the strict maps-only version-one contract:
 
 ```ts
 type WorldBundleV1 = {
@@ -238,32 +237,34 @@ type WorldBundleV1 = {
 };
 ```
 
-Use **Export legacy map bundle** only while those loaders are still on schema
-v1. This secondary action reads saved maps only and is blocked only by dirty
-map drafts. Unsaved or saved registry, placement, and lair content cannot
-change its bytes. It retains the original compact checksum payload containing
-only `schemaVersion` and `maps`.
+Use **Export legacy map bundle** only when maintaining one of those older
+builds. The current game server accepts only the complete schema-v2 artifact.
+This secondary action reads saved maps only and is blocked only by dirty map
+drafts. Unsaved or saved registry, placement, and lair content cannot change
+its bytes. It retains the original compact checksum payload containing only
+`schemaVersion` and `maps`.
 
 The checksum detects accidental content changes; it is not a cryptographic
 signature. Terrain textures remain separate and tiles continue to reference
-the five terrain IDs. The planned runtime migration is to accept the v2
-envelope and maps first, then load the registry, monster lairs, and finally
-NPC placements. The v1 action can be removed after both game loaders consume
-v2.
+the five terrain IDs. The current runtime accepts the v2 envelope and activates
+its maps first. Registry, monster-lair, and NPC initialization remain later
+migration stages. The legacy action can be removed once older builds no longer
+need it.
 
 ## Install the active game world
 
 World content is startup-only. After finishing an edit:
 
 1. Choose **Save all changes**.
-2. Choose **Export legacy map bundle** while the game loaders remain on v1.
+2. Choose **Export complete World Bundle**.
 3. Replace `server/data/world/nahuin-world.json` with the downloaded artifact.
 4. Restart the game server.
 
-Do not install the complete v2 bundle until the game loaders have been
-migrated. The current server validates the strict maps-only artifact before
-listening and exposes those same validated bytes to the game client. There is
-no hot reload or automatic publish step.
+The workflow is **Save authoring content → Export complete bundle → replace
+active server bundle → restart server**. The current server validates the
+complete v2 artifact before listening and exposes only a checksummed map
+projection to the game client. There is no hot reload or automatic publish
+step.
 
 ## Read-only production preview
 

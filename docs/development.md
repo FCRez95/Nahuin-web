@@ -102,26 +102,30 @@ Open:
 http://localhost:5173
 ```
 
-The server validates `data/world/nahuin-world.json` before it creates its HTTP
-listener. The browser fetches that same validated artifact once before opening
-its WebSocket and includes the revision in normal `enter_world`. A missing,
-corrupt, or incompatible bundle prevents server startup; a browser/server
-revision mismatch returns the player to character selection without automatic
-reconnect.
+The server validates the complete schema-v2
+`data/world/nahuin-world.json` before it creates its HTTP listener. It keeps
+that source artifact private and generates a checksummed map projection for the
+browser. The browser validates the projection once before opening its WebSocket
+and includes its authoritative `worldRevision` in normal `enter_world`. A
+missing, corrupt, or incompatible source bundle prevents server startup; a
+browser/server revision mismatch returns the player to character selection
+without automatic reconnect.
 
-## Publish World Builder map changes
+## Publish World Builder world changes
 
-The editable maps live only under `world-builder/src/maps/data/`. Runtime
-publication is intentionally manual and startup-only:
+Editable maps, registry definitions, NPC placements, and monster lairs live
+under `world-builder/src/`. Runtime publication is intentionally manual and
+startup-only:
 
 1. Run the World Builder and choose **Save all changes**.
-2. Choose **Export world bundle**.
+2. Choose **Export complete World Bundle**.
 3. Replace `server/data/world/nahuin-world.json` with the exported file.
 4. Restart the game server.
 
-The short workflow is: **Save authoring maps → Export → replace active server
-bundle → restart server**. Do not recreate client or server per-zone map
-files; they are no longer runtime inputs.
+The short workflow is: **Save authoring content → Export complete bundle →
+replace active server bundle → restart server**. Do not recreate client or
+server per-zone map files; they are no longer runtime inputs. **Export legacy
+map bundle** is only for older game builds that still consume schema v1.
 
 ## Supabase Setup
 
@@ -248,8 +252,9 @@ Re-enter so the runtime snapshot loads the skill. This grant is development-only
 Server:
 
 - `GET /healthz` - returns `{"status":"ok"}`.
-- `GET /world-bundle` - publicly returns the exact startup-validated map-only
-  artifact with `Cache-Control: no-store` and a revision ETag.
+- `GET /world-bundle` - publicly returns a checksummed map projection generated
+  from the startup-validated complete artifact, with `Cache-Control: no-store`
+  and the authoritative full-world revision as its ETag.
 - `GET /dev/player` - creates/adds a development player in memory and returns its summary.
 - `GET /dev/player/character-summary?playerId=...` - returns the in-memory runtime character summary only when `Authorization: Bearer <current Supabase access token>` owns `playerId`. Authorization happens before the live-player lookup, so unauthorized responses do not reveal whether a player is online.
 - `GET /debug/delivery-metrics` - returns fixed-cardinality aggregate socket, logical obligation, class, replacement, batching, expiry/reclaim, scheduling, global-pressure, world-cell, interest-transition, sequencer, presentation, and estimated avoided-fan-out counters. It contains no player, connection, entity, zone, map, key, route, payload, or close-reason value.
@@ -336,9 +341,10 @@ The committed frontend tests cover one-shot connection termination, destroy-befo
 - `client/src/characters/` - character CRUD and selection.
 - `server/internal/transport/` - HTTP, WebSocket, game loop, message handlers.
 - `server/internal/world/` - runtime world state, movement validation, maps, zones, loot.
-- `server/internal/worldbundle/` - strict World Bundle parsing, checksum
-  validation, and indexed map construction.
-- `server/data/world/nahuin-world.json` - the installed runtime artifact.
+- `server/internal/worldbundle/` - strict private schema-v2 parsing, checksum
+  validation, public map-projection generation, and indexed map construction.
+- `server/data/world/nahuin-world.json` - the installed private runtime
+  artifact.
 - `server/internal/combat/` - attacks, spells in combat, status effects, magic progression rewards.
 - `server/internal/magic/` - spell graph, validation, prepared spell building.
 - `server/internal/persistence/` - Supabase character load/save adapter.

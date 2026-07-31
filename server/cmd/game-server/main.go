@@ -131,7 +131,7 @@ func main() {
 	mux.HandleFunc(
 		"/world-bundle",
 		transport.WorldBundleHandler(
-			activeWorld.ArtifactJSON(),
+			activeWorld.PublicProjectionJSON(),
 			activeWorld.Revision,
 		),
 	)

@@ -17,7 +17,7 @@ func TestMonsterLairRosterRemovalAndRespawnRemainBroadcastable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	monsterID := "rookguard_wolf_lair/wolf_west/wolf/1"
+	monsterID := "rookguard_wolf_lair/wolf_north/wolf/1"
 	for existingID := range state.Monsters {
 		if existingID != monsterID {
 			delete(state.Monsters, existingID)
@@ -45,7 +45,7 @@ func TestMonsterLairRosterRemovalAndRespawnRemainBroadcastable(t *testing.T) {
 	respawnedMessage := protocol.BuildMonsterStateMessage(
 		server.State.MonsterCopiesInZone(world.ZoneRookGuard2),
 	)
-	if len(respawnedMessage.Payload.Monsters) != 30 {
+	if len(respawnedMessage.Payload.Monsters) != 20 {
 		t.Fatalf("expected all independently scheduled slots to return, got %d", len(respawnedMessage.Payload.Monsters))
 	}
 	foundStableID := false

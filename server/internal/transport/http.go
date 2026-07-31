@@ -11,10 +11,10 @@ import (
 )
 
 func WorldBundleHandler(
-	artifactJSON []byte,
+	projectionJSON []byte,
 	revision string,
 ) http.HandlerFunc {
-	artifact := append([]byte(nil), artifactJSON...)
+	projection := append([]byte(nil), projectionJSON...)
 	etag := `"` + revision + `"`
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +28,7 @@ func WorldBundleHandler(
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("ETag", etag)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(artifact)
+		_, _ = w.Write(projection)
 	}
 }
 

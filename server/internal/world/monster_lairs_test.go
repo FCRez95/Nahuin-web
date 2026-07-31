@@ -578,8 +578,6 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 			lairID:      "rookguard_wolf_lair",
 			monsterType: "wolf",
 			locations: []monsterLairLocationCenter{
-				{locationID: "wolf_west", position: Position{X: 43, Y: 2}},
-				{locationID: "wolf_east", position: Position{X: 47, Y: 2}},
 				{locationID: "wolf_north", position: Position{X: 45, Y: 7}},
 			},
 		},
@@ -588,7 +586,7 @@ func TestDefaultRookGuardMonsterLairsReturnsExactFreshDefinitions(t *testing.T) 
 		definition := definitions[lairIndex]
 		if definition.LairID != expectedLair.lairID ||
 			definition.ZoneID != ZoneRookGuard2 ||
-			len(definition.Locations) != 3 {
+			len(definition.Locations) != len(expectedLair.locations) {
 			t.Fatalf("unexpected default lair %d: %+v", lairIndex, definition)
 		}
 		for locationIndex, center := range expectedLair.locations {
@@ -635,8 +633,8 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 	}
 
 	lairs := state.MonsterLairCopies()
-	if len(lairs) != 2 || len(state.Monsters) != 30 {
-		t.Fatalf("expected two lairs and thirty monsters, got lairs=%+v monsters=%d", lairs, len(state.Monsters))
+	if len(lairs) != 2 || len(state.Monsters) != 20 {
+		t.Fatalf("expected two lairs and twenty monsters, got lairs=%+v monsters=%d", lairs, len(state.Monsters))
 	}
 	typeCounts := map[string]int{}
 	locationCounts := map[string]int{}
@@ -666,11 +664,11 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 			}
 		}
 	}
-	if typeCounts["slime"] != 15 || typeCounts["wolf"] != 15 || len(typeCounts) != 2 {
+	if typeCounts["slime"] != 15 || typeCounts["wolf"] != 5 || len(typeCounts) != 2 {
 		t.Fatalf("unexpected canonical monster type counts: %v", typeCounts)
 	}
-	if len(locationCounts) != 6 {
-		t.Fatalf("expected six populated locations, got %v", locationCounts)
+	if len(locationCounts) != 4 {
+		t.Fatalf("expected four populated locations, got %v", locationCounts)
 	}
 	for locationID, count := range locationCounts {
 		if count != 5 {
@@ -678,7 +676,14 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 		}
 	}
 	for _, lair := range lairs {
-		if lair.ZoneID != ZoneRookGuard2 || len(lair.Locations) != 3 {
+		wantLocations := 3
+		wantSlots := 15
+		if lair.LairID == "rookguard_wolf_lair" {
+			wantLocations = 1
+			wantSlots = 5
+		}
+		if lair.ZoneID != ZoneRookGuard2 ||
+			len(lair.Locations) != wantLocations {
 			t.Fatalf("unexpected canonical runtime lair: %+v", lair)
 		}
 		slotCount := 0
@@ -688,8 +693,13 @@ func TestCanonicalRookGuardMonsterLairsInitializeAgainstRealMapAndNPCs(t *testin
 			}
 			slotCount += len(location.Slots)
 		}
-		if slotCount != 15 {
-			t.Fatalf("canonical lair %q has %d slots", lair.LairID, slotCount)
+		if slotCount != wantSlots {
+			t.Fatalf(
+				"canonical lair %q has %d slots, want %d",
+				lair.LairID,
+				slotCount,
+				wantSlots,
+			)
 		}
 	}
 }

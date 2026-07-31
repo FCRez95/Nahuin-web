@@ -263,7 +263,7 @@ func TestEntryBarrierRunsBeforeRevisionFencedLoad(t *testing.T) {
 	if err := wsjson.Write(ctx, conn, protocol.Message{
 		Type: "enter_world",
 		Payload: json.RawMessage(
-			`{"characterId":"reserved-before-load","accessToken":"token","worldRevision":"world-91ab50b39a3b"}`,
+			`{"characterId":"reserved-before-load","accessToken":"token","worldRevision":"world-bb8e724a8ed1"}`,
 		),
 	}); err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestSealedEntryBarrierIsGenericAndTerminal(t *testing.T) {
 	if err := wsjson.Write(ctx, conn, protocol.Message{
 		Type: "enter_world",
 		Payload: json.RawMessage(
-			`{"characterId":"sealed-character","accessToken":"token","worldRevision":"world-91ab50b39a3b"}`,
+			`{"characterId":"sealed-character","accessToken":"token","worldRevision":"world-bb8e724a8ed1"}`,
 		),
 	}); err != nil {
 		t.Fatal(err)

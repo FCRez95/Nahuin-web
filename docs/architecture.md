@@ -13,8 +13,8 @@ flowchart TD
   Client -->|"Supabase Auth\ncharacter CRUD under RLS"| Supabase["Supabase"]
   Server -->|"token + RLS\nload and authorize"| Supabase
   Server -->|"service role\nfull save-and-leave snapshot"| Supabase
-  Server --> Bundle["Installed World Bundle"]
-  Server -->|"GET /world-bundle"| Client
+  Server --> Bundle["Private complete World Bundle v2"]
+  Server -->|"GET /world-bundle\npublic map projection"| Client
   Server --> Content["Go content registries"]
   Client --> Assets["sprites and terrain textures"]
 ```
@@ -30,9 +30,9 @@ The client lives under `client/src`.
 Responsibilities:
 
 - Render the Pixi.js scene, terrain, players, monsters, loot, floating text, UI, and mobile controls.
-- Fetch and independently validate the public World Bundle once before opening
-  the WebSocket, then resolve every snapshot zone from its in-memory map
-  registry.
+- Fetch and independently validate the public World Bundle map projection once
+  before opening the WebSocket, then resolve every snapshot zone from its
+  in-memory map registry.
 - Capture keyboard, pointer, and touch joystick input.
 - Move the local player optimistically for responsive feel.
 - Send WebSocket messages such as `enter_world`, `player_position`, `interact_npc`, `perform_npc_action`, `perform_item_action`, `buy_from_merchant`, `sell_to_merchant`, `select_target`, `pickup_loot`, `create_spell`, and `spell_cast`.
@@ -51,9 +51,9 @@ Responsibilities:
 
 - Accept WebSocket connections on `/ws`.
 - Accept exactly one `enter_world` attempt per connection and bind a successful connection to one character.
-- Load and validate the installed World Bundle before listening, serve its
-  exact bytes at `/world-bundle`, and require its revision on normal
-  object-form entry.
+- Load and validate the private complete World Bundle before listening,
+  generate the public map projection served at `/world-bundle`, and require
+  the authoritative full-world revision on normal object-form entry.
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
@@ -347,7 +347,8 @@ Dual Wielding has a production acquisition path. Brother's Errand awards one `du
 
 ## Zones And Visibility
 
-The server loads one startup-only map World Bundle containing exactly:
+The server loads one startup-only complete schema-v2 World Bundle whose map
+section contains exactly:
 
 - `zone_1`
 - `rookguard_zone1`
@@ -355,7 +356,7 @@ The server loads one startup-only map World Bundle containing exactly:
 
 Player visibility is classified explicitly and fails closed. `rookguard_zone1` is private/offline and hides other players and other-player collision. `rookguard_zone2` and `zone_1` are online and use camera-centered spatial interest for public players, monsters, loot, and presentation. An unknown zone does not silently become multiplayer-visible. Private-zone clients keep the complete existing monster, combat, and loot route after activation rather than acquiring connection interest state.
 
-The active `rookguard_zone2` map is `100×80`. Its southwest Crystal chamber
+The active `rookguard_zone2` map is `180×120`. Its southwest Crystal chamber
 and Stage 2 start connect to the authored village containing Crys, five
 instructors, the Dual Wielding Instructor's Brother, the Healer, and the Shop
 Keeper. Startup validates every hard-coded NPC, transition, and monster-lair
@@ -364,12 +365,16 @@ fail closed rather than borrowing another zone's terrain.
 
 The active artifact is `server/data/world/nahuin-world.json` by default, with
 `NAHUIN_WORLD_BUNDLE_PATH` available for deployment-specific installation.
-The server recomputes its SHA-256 content identity before creating the HTTP
-listener. The client independently repeats the schema, map, ordering, and
-checksum checks, sends `worldRevision` in `enter_world`, and treats a mismatch
-as a terminal incompatibility that requires a fresh client from character
-selection. `zone_1` remains a compatibility/development zone inside the
-bundle; it is not a separate runtime file.
+The server recomputes the complete artifact's SHA-256 content identity before
+creating the HTTP listener. In this migration slice it activates only maps;
+registry, placement, and lair documents are wire-validated and retained for
+later initialization stages. The browser never receives those private
+sections. It independently validates a projection whose checksum covers
+`schemaVersion`, the authoritative `worldRevision`, and maps, sends that
+revision in `enter_world`, and treats a mismatch as a terminal incompatibility
+that requires a fresh client from character selection. `zone_1` remains a
+compatibility/development zone inside the bundle; it is not a separate runtime
+file.
 
 ## Performance And Scaling Assumptions
 
@@ -377,7 +382,8 @@ Current assumptions:
 
 - One Go process owns all active runtime state.
 - The state mutex is acceptable for a small prototype.
-- A 100 ms server tick is enough for thirty stable lair-slot lookups, monster AI, attacks, and effects.
+- A 100 ms server tick is enough for the current twenty stable hard-coded
+  lair-slot lookups, monster AI, attacks, and effects.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
 - Complete changed-entity projections are camera-interest-routed within online zones and remain complete rather than delta encoded.
 - Supabase runtime saves are staggered per dirty player and final lifecycle snapshot, not synchronously on each quest, movement, or combat mutation.

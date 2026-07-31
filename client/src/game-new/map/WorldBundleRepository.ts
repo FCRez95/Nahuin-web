@@ -7,6 +7,13 @@ export const WORLD_BUNDLE_ZONE_IDS = [
   "zone_1"
 ] as const;
 
+export type ClientWorldMapBundleV1 = {
+  schemaVersion: typeof WORLD_BUNDLE_SCHEMA_VERSION;
+  worldRevision: string;
+  checksum: string;
+  maps: GameplayMap[];
+};
+
 const TILE_SIZE = 64;
 const MAX_SAFE_MAP_DIMENSION = Math.floor(Number.MAX_SAFE_INTEGER / TILE_SIZE);
 const ZONE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -22,16 +29,16 @@ type FetchWorldBundle = (
 
 export class WorldBundleRegistry {
   readonly schemaVersion = WORLD_BUNDLE_SCHEMA_VERSION;
-  readonly revision: string;
+  readonly worldRevision: string;
   readonly checksum: string;
   private readonly mapsByZone: ReadonlyMap<string, GameplayMap>;
 
   constructor(
-    revision: string,
+    worldRevision: string,
     checksum: string,
     maps: readonly GameplayMap[]
   ) {
-    this.revision = revision;
+    this.worldRevision = worldRevision;
     this.checksum = checksum;
     this.mapsByZone = new Map(maps.map((map) => [map.zoneId, map]));
   }
@@ -96,7 +103,7 @@ export async function validateWorldBundle(
   const bundle = record(input, "World Bundle");
   exactFields(bundle, "World Bundle", [
     "schemaVersion",
-    "revision",
+    "worldRevision",
     "checksum",
     "maps"
   ]);
@@ -106,10 +113,10 @@ export async function validateWorldBundle(
     );
   }
   if (
-    typeof bundle.revision !== "string" ||
-    !REVISION_PATTERN.test(bundle.revision)
+    typeof bundle.worldRevision !== "string" ||
+    !REVISION_PATTERN.test(bundle.worldRevision)
   ) {
-    throw new Error("World Bundle revision is malformed.");
+    throw new Error("World Bundle worldRevision is malformed.");
   }
   if (
     typeof bundle.checksum !== "string" ||
@@ -136,6 +143,7 @@ export async function validateWorldBundle(
 
   const canonicalPayload = JSON.stringify({
     schemaVersion: WORLD_BUNDLE_SCHEMA_VERSION,
+    worldRevision: bundle.worldRevision,
     maps
   });
   const digest = (await hash(canonicalPayload)).toLowerCase();
@@ -144,15 +152,13 @@ export async function validateWorldBundle(
   }
   const expectedChecksum = `sha256:${digest}`;
   if (bundle.checksum !== expectedChecksum) {
-    throw new Error("World Bundle checksum does not match its map content.");
-  }
-  const expectedRevision = `world-${digest.slice(0, 12)}`;
-  if (bundle.revision !== expectedRevision) {
-    throw new Error("World Bundle revision does not match its checksum.");
+    throw new Error(
+      "World Bundle checksum does not match its revision and map content."
+    );
   }
 
   return new WorldBundleRegistry(
-    bundle.revision,
+    bundle.worldRevision,
     bundle.checksum,
     maps
   );

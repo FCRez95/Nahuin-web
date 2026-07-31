@@ -176,7 +176,7 @@ export class GameClient {
       }
       scene.installWorldBundle(worldBundle);
 
-      const connection = this.createConnection(worldBundle.revision);
+      const connection = this.createConnection(worldBundle.worldRevision);
       this.connection = connection;
       this.playerController = new PlayerController({ scene, input, connection });
       this.targetController = new TargetController({ scene, connection, shell });

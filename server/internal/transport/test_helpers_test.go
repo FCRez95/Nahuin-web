@@ -10,7 +10,7 @@ import (
 	"nahuin/server/internal/worldbundle"
 )
 
-const testWorldRevision = "world-91ab50b39a3b"
+const testWorldRevision = "world-bb8e724a8ed1"
 
 func newTestWorldState(t *testing.T) *world.State {
 	t.Helper()

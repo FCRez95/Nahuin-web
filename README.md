@@ -35,7 +35,9 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Client:** TypeScript, Vite, Pixi.js, Supabase JS, browser WebSocket API, PWA assets.
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
-- **Content:** One deterministic World Bundle for runtime tile maps, plus Go content registries for monsters, items, loot, stats, and magic behavior.
+- **Content:** One deterministic complete World Bundle as the private runtime
+  source; maps initialize from it today while Go content registries remain
+  transitional.
 - **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool with repository-backed map editing and deterministic map-bundle export.
 
 ## Architecture Summary
@@ -65,7 +67,8 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - Shared six-tile world-cell broad phases for authoritative simulation plus connection-owned online-zone interest with camera-centered 13-tile entry, 15-tile exit hysteresis, and 16-tile presentation routing.
 - Terminal browser teardown with one return-to-characters action and no automatic reconnect.
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
-- Startup-validated World Bundle loading shared by the authoritative server and browser, with revision-gated entry.
+- Startup-validated private World Bundle loading, a public checksummed map
+  projection for the browser, and revision-gated entry.
 - Server-side movement validation for walkability, collisions, living/dead state, and speed.
 - Client-side optimistic local movement with server correction messages.
 - Stable-slot monster lairs with ten-second respawn, plus wander, chase, return, status effects, and attacks.
@@ -138,11 +141,12 @@ pnpm run dev
 ```
 
 Open `http://127.0.0.1:5174`, then choose one of the three saved World Builder
-maps. Save all changes before exporting a deterministic map-only World Bundle.
-To publish it locally, replace
+maps. Save all changes before exporting the deterministic complete World
+Bundle. To publish it locally, replace
 `server/data/world/nahuin-world.json` with the export and restart the server:
-**Save authoring maps → Export → replace active server bundle → restart
-server**.
+**Save authoring content → Export complete bundle → replace active server
+bundle → restart server**. The server keeps the complete artifact private and
+serves a checksummed map projection to the browser.
 
 For Supabase-backed gameplay, set these in `client/.env.local` and in the server environment:
 

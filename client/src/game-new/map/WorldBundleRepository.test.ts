@@ -8,20 +8,21 @@ import {
 } from "./WorldBundleRepository";
 
 describe("World Bundle validation", () => {
-  it("validates the installed server artifact independently", async () => {
-    const artifact = JSON.parse(await readFile(
+  it("validates a projection of the installed private server artifact independently", async () => {
+    const source = JSON.parse(await readFile(
       new URL(
         "../../../../server/data/world/nahuin-world.json",
         import.meta.url
       ),
       "utf8"
     ));
+    const artifact = await validArtifact(source.maps, source.revision);
     const bundle = await validateWorldBundle(artifact);
 
-    expect(bundle.revision).toBe("world-91ab50b39a3b");
+    expect(bundle.worldRevision).toBe("world-bb8e724a8ed1");
     expect(bundle.mapForZone("rookguard_zone2")).toMatchObject({
-      width: 100,
-      height: 80
+      width: 180,
+      height: 120
     });
   });
 
@@ -30,7 +31,7 @@ describe("World Bundle validation", () => {
     const bundle = await validateWorldBundle(artifact);
 
     expect(bundle.mapCount()).toBe(3);
-    expect(bundle.revision).toBe(artifact.revision);
+    expect(bundle.worldRevision).toBe(artifact.worldRevision);
     expect(bundle.mapForZone("rookguard_zone2")).toMatchObject({
       zoneId: "rookguard_zone2",
       width: 2,
@@ -44,7 +45,7 @@ describe("World Bundle validation", () => {
   it.each([
     ["unknown bundle field", (value: any) => (value.createdAt = "never"), /exact v1 fields/],
     ["unsupported schema", (value: any) => (value.schemaVersion = 2), /Unsupported/],
-    ["malformed revision", (value: any) => (value.revision = "latest"), /revision is malformed/],
+    ["malformed revision", (value: any) => (value.worldRevision = "latest"), /worldRevision is malformed/],
     ["malformed checksum", (value: any) => (value.checksum = "nope"), /checksum is malformed/],
     ["missing zone", (value: any) => value.maps.pop(), /exactly three maps/],
     [
@@ -101,7 +102,7 @@ describe("World Bundle validation", () => {
     await expect(validateWorldBundle(artifact)).rejects.toThrow(expected);
   });
 
-  it("rejects checksum and revision mismatches", async () => {
+  it("binds the checksum to both maps and the full world revision", async () => {
     const checksumMismatch = await validArtifact();
     checksumMismatch.maps[0]!.tiles[0]!.tileId = "sand";
     await expect(validateWorldBundle(checksumMismatch)).rejects.toThrow(
@@ -109,9 +110,23 @@ describe("World Bundle validation", () => {
     );
 
     const revisionMismatch = await validArtifact();
-    revisionMismatch.revision = "world-000000000000";
+    revisionMismatch.worldRevision = "world-000000000000";
     await expect(validateWorldBundle(revisionMismatch)).rejects.toThrow(
-      "revision does not match"
+      "checksum does not match"
+    );
+  });
+
+  it("rejects a private complete v2 artifact at the public client boundary", async () => {
+    const source = JSON.parse(await readFile(
+      new URL(
+        "../../../../server/data/world/nahuin-world.json",
+        import.meta.url
+      ),
+      "utf8"
+    ));
+
+    await expect(validateWorldBundle(source)).rejects.toThrow(
+      "exact v1 fields"
     );
   });
 });
@@ -136,7 +151,7 @@ describe("HttpWorldBundleRepository", () => {
     try {
       const repository = new HttpWorldBundleRepository();
       await expect(repository.load()).resolves.toMatchObject({
-        revision: artifact.revision
+        worldRevision: artifact.worldRevision
       });
       expect(browserFetch).toHaveBeenCalledTimes(1);
     } finally {
@@ -173,13 +188,20 @@ describe("HttpWorldBundleRepository", () => {
   });
 });
 
-async function validArtifact() {
-  const maps = WORLD_BUNDLE_ZONE_IDS.map(fixtureMap);
-  const payload = JSON.stringify({ schemaVersion: 1, maps });
+async function validArtifact(
+  inputMaps: GameplayMap[] = WORLD_BUNDLE_ZONE_IDS.map(fixtureMap),
+  worldRevision = "world-123456789abc"
+) {
+  const maps = structuredClone(inputMaps);
+  const payload = JSON.stringify({
+    schemaVersion: 1,
+    worldRevision,
+    maps
+  });
   const digest = await sha256(payload);
   return {
     schemaVersion: 1,
-    revision: `world-${digest.slice(0, 12)}`,
+    worldRevision,
     checksum: `sha256:${digest}`,
     maps
   };

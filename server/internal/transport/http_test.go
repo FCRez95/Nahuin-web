@@ -12,10 +12,12 @@ import (
 	"nahuin/server/internal/world"
 )
 
-func TestWorldBundleHandlerServesValidatedArtifactPublicly(t *testing.T) {
-	artifact := []byte("{\n  \"schemaVersion\": 1\n}\n")
-	handler := WorldBundleHandler(artifact, "world-123456789abc")
-	artifact[0] = 'x'
+func TestWorldBundleHandlerServesValidatedMapProjectionPublicly(t *testing.T) {
+	projection := []byte(
+		`{"schemaVersion":1,"worldRevision":"world-123456789abc","checksum":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","maps":[]}`,
+	)
+	handler := WorldBundleHandler(projection, "world-123456789abc")
+	projection[0] = 'x'
 
 	request := httptest.NewRequest(http.MethodGet, "/world-bundle", nil)
 	recorder := httptest.NewRecorder()
@@ -26,7 +28,7 @@ func TestWorldBundleHandlerServesValidatedArtifactPublicly(t *testing.T) {
 	}
 	if !bytes.Equal(
 		recorder.Body.Bytes(),
-		[]byte("{\n  \"schemaVersion\": 1\n}\n"),
+		[]byte(`{"schemaVersion":1,"worldRevision":"world-123456789abc","checksum":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","maps":[]}`),
 	) {
 		t.Fatalf("body bytes changed: %q", recorder.Body.Bytes())
 	}

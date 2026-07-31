@@ -2266,10 +2266,10 @@ export class WorldBuilderApp {
       this.setText(
         "[data-legacy-export-summary]",
         excludedDirty
-          ? "Legacy v1 remains exportable because registry, NPC placement, and monster lair drafts are not included."
+          ? "Legacy v1 for older game builds remains exportable because registry, NPC placement, and monster lair drafts are not included."
           : this.dependencies.authoring
-            ? "Temporary compatibility export containing saved repository maps only."
-            : "Temporary compatibility export containing embedded maps only."
+            ? "Compatibility export for older game builds containing saved repository maps only."
+            : "Compatibility export for older game builds containing embedded maps only."
       );
       this.requireElement<HTMLElement>(
         "[data-legacy-export-details]"
@@ -2625,7 +2625,7 @@ export class WorldBuilderApp {
     status.removeAttribute("aria-busy");
     this.setText(
       "[data-legacy-export-summary]",
-      `Downloaded ${artifact.filename}. This temporary schema-v1 artifact contains ${
+      `Downloaded ${artifact.filename}. This schema-v1 artifact for older game builds contains ${
         this.dependencies.authoring
           ? "saved repository maps"
           : "maps embedded by this build"
@@ -3007,7 +3007,7 @@ function applicationMarkup(authoring: boolean) {
           >
             <div class="bundle-export-heading">
               <div>
-                <p class="eyebrow">Temporary compatibility</p>
+                <p class="eyebrow">Older-build compatibility</p>
                 <h3 id="legacy-bundle-export-title">Legacy map bundle</h3>
               </div>
               <span>JSON · v1</span>
@@ -3018,8 +3018,8 @@ function applicationMarkup(authoring: boolean) {
             <p data-legacy-export-summary>
               ${
                 authoring
-                  ? "Exports saved repository maps only for the current game loaders."
-                  : "Exports embedded maps only for the current game loaders."
+                  ? "Exports saved repository maps only for older game builds."
+                  : "Exports embedded maps only for older game builds."
               }
             </p>
             <dl

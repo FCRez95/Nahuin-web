@@ -32,7 +32,7 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 		content.NPCIDRookGuardSupportSkillsInstructor:       {X: 25, Y: 34},
 		content.NPCIDRookGuardEffectiveCombatInstructor:     {X: 38, Y: 34},
 		content.NPCIDRookGuardDualWieldingInstructor:        {X: 31, Y: 31},
-		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 2, Y: 47},
+		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 15, Y: 47},
 		content.NPCIDRookGuardHealer:                        {X: 28, Y: 41},
 		content.NPCIDRookGuardShopKeeper:                    {X: 35, Y: 41},
 	}
@@ -113,7 +113,7 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		content.NPCIDRookGuardSupportSkillsInstructor:       {X: 24, Y: 34},
 		content.NPCIDRookGuardEffectiveCombatInstructor:     {X: 37, Y: 34},
 		content.NPCIDRookGuardDualWieldingInstructor:        {X: 32, Y: 31},
-		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 2, Y: 46},
+		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 15, Y: 46},
 		content.NPCIDRookGuardHealer:                        {X: 28, Y: 40},
 		content.NPCIDRookGuardShopKeeper:                    {X: 35, Y: 40},
 	}

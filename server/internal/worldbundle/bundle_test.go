@@ -1,8 +1,7 @@
 package worldbundle
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -14,18 +13,7 @@ import (
 )
 
 func TestLoadInstalledWorldBundle(t *testing.T) {
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate bundle test")
-	}
-	path := filepath.Join(
-		filepath.Dir(filename),
-		"..",
-		"..",
-		"data",
-		"world",
-		"nahuin-world.json",
-	)
+	path := installedBundlePath(t)
 	artifactJSON, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -35,20 +23,46 @@ func TestLoadInstalledWorldBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if bundle.Revision != "world-91ab50b39a3b" ||
-		bundle.Checksum != "sha256:91ab50b39a3b61fb65817f01bdf39b0c695a7127affe9c37cdd7e67a2499989a" ||
+	if bundle.SchemaVersion != 2 ||
+		bundle.Revision != "world-bb8e724a8ed1" ||
+		bundle.Checksum != "sha256:bb8e724a8ed1ad302a44d48c7d3eea5c8fc544bed79dc72ba97138adfbdc854f" ||
 		bundle.MapCount() != 3 {
-		t.Fatalf("unexpected installed bundle identity: %+v", bundle)
+		t.Fatalf(
+			"unexpected installed bundle identity: schema=%d revision=%q checksum=%q maps=%d",
+			bundle.SchemaVersion,
+			bundle.Revision,
+			bundle.Checksum,
+			bundle.MapCount(),
+		)
 	}
-	if string(bundle.ArtifactJSON()) != string(artifactJSON) {
-		t.Fatal("loaded artifact bytes changed")
+	if len(bundle.sourceArtifactJSON) != len(artifactJSON) ||
+		!bytes.Equal(bundle.sourceArtifactJSON, artifactJSON) {
+		t.Fatal("loaded source artifact bytes changed")
 	}
+	if len(bundle.source.Registry.NPCs) != 10 ||
+		len(bundle.source.Registry.Items) != 15 ||
+		len(bundle.source.Registry.Monsters) != 5 ||
+		len(bundle.source.NPCPlacements.Placements) != 10 ||
+		len(bundle.source.MonsterLairs.Lairs) != 7 {
+		t.Fatal("complete dormant content was not retained")
+	}
+	if bundle.ProjectionChecksum() !=
+		"sha256:c548a1062383c562f8f4111b517c8fbc729b811b09e0b19305b4635de60c01a9" {
+		t.Fatalf("projection checksum = %q", bundle.ProjectionChecksum())
+	}
+	if len(bundle.PublicProjectionJSON()) != 1_125_226 {
+		t.Fatalf(
+			"projection bytes = %d, want 1125226",
+			len(bundle.PublicProjectionJSON()),
+		)
+	}
+
 	maps := bundle.GameplayMaps()
 	stageTwo := maps[world.ZoneRookGuard2]
 	if stageTwo == nil ||
-		stageTwo.Width != 100 ||
-		stageTwo.Height != 80 ||
-		len(stageTwo.Tiles) != 8000 {
+		stageTwo.Width != 180 ||
+		stageTwo.Height != 120 ||
+		len(stageTwo.Tiles) != 21_600 {
 		t.Fatalf("unexpected installed Stage 2 map: %+v", stageTwo)
 	}
 	if !stageTwo.IsWalkablePosition(
@@ -62,13 +76,76 @@ func TestLoadInstalledWorldBundle(t *testing.T) {
 	if bundle.MapCount() != 3 {
 		t.Fatal("returned gameplay map registry aliases bundle membership")
 	}
-	artifactJSON[0] = 'x'
-	if bundle.ArtifactJSON()[0] == 'x' {
-		t.Fatal("returned artifact bytes alias caller data")
+	projection := bundle.PublicProjectionJSON()
+	projection[0] = 'x'
+	if bundle.PublicProjectionJSON()[0] == 'x' {
+		t.Fatal("returned projection bytes alias caller data")
 	}
 }
 
-func TestParseRejectsMalformedBundleData(t *testing.T) {
+func TestInstalledProjectionContainsOnlyPublicMapFields(t *testing.T) {
+	bundle, err := LoadFile(installedBundlePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(bundle.PublicProjectionJSON(), &root); err != nil {
+		t.Fatal(err)
+	}
+	if len(root) != 4 {
+		t.Fatalf("projection root fields = %v", keys(root))
+	}
+	for _, field := range []string{
+		"schemaVersion",
+		"worldRevision",
+		"checksum",
+		"maps",
+	} {
+		if _, ok := root[field]; !ok {
+			t.Fatalf("projection missing %q: %v", field, keys(root))
+		}
+	}
+	for _, private := range []string{
+		"revision",
+		"registry",
+		"npcPlacements",
+		"monsterLairs",
+	} {
+		if _, ok := root[private]; ok {
+			t.Fatalf("projection exposes private field %q", private)
+		}
+	}
+}
+
+func TestParseAcceptsCanonicalV2AndExplicitNullables(t *testing.T) {
+	fixture := fixtureBundle()
+	fixture.Registry.Dialogues = []dialogueDefinitionDTO{{
+		ID:          "dialogue",
+		SpeakerName: "Speaker",
+		Pages: []dialoguePageDTO{{
+			Text:       "Hello",
+			AllowBack:  nil,
+			TaskStatus: nil,
+			Choices:    []dialogueChoiceDTO{},
+		}},
+	}}
+	fixture.Registry.Items = []itemDefinitionDTO{{
+		ItemID:      "ingredient",
+		Name:        "Ingredient",
+		Description: "No optional subtype.",
+		ItemKind:    "ingredient",
+	}}
+
+	bundle, err := Parse(validArtifact(t, fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundle.Revision == "" || bundle.ProjectionChecksum() == "" {
+		t.Fatalf("valid bundle lacks identities: %+v", bundle)
+	}
+}
+
+func TestParseRejectsMalformedV2WireData(t *testing.T) {
 	tests := []struct {
 		name   string
 		mutate func(bundleDTO) []byte
@@ -89,103 +166,98 @@ func TestParseRejectsMalformedBundleData(t *testing.T) {
 			want: "more than one JSON value",
 		},
 		{
-			name: "unknown field",
+			name: "legacy v1 artifact",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"schemaVersion":1`,
-					`"schemaVersion":1,"createdAt":"never"`,
-					1,
-				))
+				return []byte(`{"schemaVersion":1,"revision":"world-000000000000","checksum":"sha256:0000000000000000000000000000000000000000000000000000000000000000","maps":[]}`)
 			},
-			want: "unknown field",
+			want: "missing required field",
 		},
 		{
-			name: "missing required map field",
+			name: "unknown root field",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"originX":0,`,
+				return replaceOnce(
+					validArtifact(t, bundle),
+					`"schemaVersion":2`,
+					`"schemaVersion":2,"createdAt":"never"`,
+				)
+			},
+			want: `unknown field "createdAt"`,
+		},
+		{
+			name: "missing dormant root field",
+			mutate: func(bundle bundleDTO) []byte {
+				return replaceOnce(
+					validArtifact(t, bundle),
+					`,"npcPlacements":{"schemaVersion":1,"placements":[]}`,
 					"",
-					1,
-				))
+				)
 			},
-			want: `missing required field "originX"`,
+			want: `missing required field "npcPlacements"`,
 		},
 		{
-			name: "missing walkability",
+			name: "wrong schema primitive",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`,"walkable":true`,
-					"",
-					1,
-				))
+				return replaceOnce(
+					validArtifact(t, bundle),
+					`"schemaVersion":2`,
+					`"schemaVersion":"2"`,
+				)
 			},
-			want: `missing required field "walkable"`,
+			want: "cannot unmarshal string",
 		},
 		{
-			name: "null walkability",
+			name: "null registry",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"walkable":true`,
-					`"walkable":null`,
-					1,
-				))
+				artifact := validArtifact(t, bundle)
+				registryJSON, err := json.Marshal(bundle.Registry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return replaceOnce(
+					artifact,
+					`"registry":`+string(registryJSON),
+					`"registry":null`,
+				)
 			},
-			want: `"walkable" must be a boolean`,
+			want: `field "registry" must not be null`,
 		},
 		{
-			name: "null origin",
+			name: "null required collection",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"originX":0`,
-					`"originX":null`,
-					1,
-				))
+				return replaceOnce(
+					validArtifact(t, bundle),
+					`"npcs":[]`,
+					`"npcs":null`,
+				)
 			},
-			want: `"originX" must be a number`,
+			want: `field "npcs" must not be null`,
 		},
 		{
-			name: "null coordinate",
+			name: "unknown dormant nested field",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"x":0`,
-					`"x":null`,
-					1,
-				))
+				return replaceOnce(
+					validArtifact(t, bundle),
+					`"placements":[]`,
+					`"placements":[],"draft":true`,
+				)
 			},
-			want: `"x" must be a number`,
+			want: `unknown field "draft"`,
 		},
 		{
-			name: "null tiles",
+			name: "unsupported bundle schema",
 			mutate: func(bundle bundleDTO) []byte {
-				valid := validArtifact(t, bundle)
-				return []byte(strings.Replace(
-					string(valid),
-					`"tiles":[{"x":0,"y":0,"tileId":"grass","walkable":true}]`,
-					`"tiles":null`,
-					1,
-				))
-			},
-			want: `"tiles" must be an array`,
-		},
-		{
-			name: "unsupported schema",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.SchemaVersion = 2
+				bundle.SchemaVersion = 3
 				return rawArtifact(t, bundle)
 			},
 			want: "unsupported schemaVersion",
+		},
+		{
+			name: "unsupported registry schema",
+			mutate: func(bundle bundleDTO) []byte {
+				bundle.Registry.SchemaVersion = 2
+				return validArtifact(t, bundle)
+			},
+			want: "unsupported registry schemaVersion",
 		},
 		{
 			name: "malformed revision",
@@ -204,75 +276,38 @@ func TestParseRejectsMalformedBundleData(t *testing.T) {
 			want: "malformed checksum",
 		},
 		{
-			name: "missing map",
+			name: "unsafe dormant integer",
 			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps = bundle.Maps[:2]
+				bundle.NPCPlacements.Placements = []npcPlacementDTO{{
+					PlacementID: "placement",
+					NPCID:       "npc",
+					ZoneID:      "zone_1",
+					Position: positionDTO{
+						X: "9007199254740992",
+						Y: "0",
+					},
+				}}
 				return validArtifact(t, bundle)
 			},
-			want: "exactly 3 maps",
+			want: "must be a safe integer",
 		},
 		{
-			name: "noncanonical map order",
+			name: "null optional subtype when present",
 			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0], bundle.Maps[1] =
-					bundle.Maps[1], bundle.Maps[0]
-				return validArtifact(t, bundle)
-			},
-			want: "must be canonical zone",
-		},
-		{
-			name: "noncanonical tile order",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].Tiles = []world.MapTile{
-					{X: 1, Y: 0, TileID: "grass", Walkable: true},
-					{X: 0, Y: 0, TileID: "grass", Walkable: true},
-				}
-				return validArtifact(t, bundle)
-			},
-			want: "not in canonical y/x order",
-		},
-		{
-			name: "duplicate tile",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].Tiles = append(
-					bundle.Maps[0].Tiles,
-					bundle.Maps[0].Tiles[0],
+				bundle.Registry.Items = []itemDefinitionDTO{{
+					ItemID:      "item",
+					Name:        "Item",
+					Description: "Description",
+					ItemKind:    "ingredient",
+				}}
+				artifact := validArtifact(t, bundle)
+				return replaceOnce(
+					artifact,
+					`"itemKind":"ingredient"`,
+					`"itemKind":"ingredient","equipment":null`,
 				)
-				return validArtifact(t, bundle)
 			},
-			want: "duplicate tile coordinate",
-		},
-		{
-			name: "out of bounds tile",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].Tiles[0].X = bundle.Maps[0].Width
-				return validArtifact(t, bundle)
-			},
-			want: "is outside",
-		},
-		{
-			name: "unsafe dimension",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].Width = maxSafeDimensionForTest + 1
-				return validArtifact(t, bundle)
-			},
-			want: "invalid width",
-		},
-		{
-			name: "nonzero origin",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].OriginY = 1
-				return validArtifact(t, bundle)
-			},
-			want: "unsupported origin",
-		},
-		{
-			name: "unsupported terrain",
-			mutate: func(bundle bundleDTO) []byte {
-				bundle.Maps[0].Tiles[0].TileID = "lava"
-				return validArtifact(t, bundle)
-			},
-			want: "unsupported terrain",
+			want: `field "equipment" must not be null`,
 		},
 	}
 
@@ -286,9 +321,154 @@ func TestParseRejectsMalformedBundleData(t *testing.T) {
 	}
 }
 
+func TestParseRejectsNoncanonicalTopLevelCollections(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*bundleDTO)
+		want   string
+	}{
+		{
+			name: "registry",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.NPCs = []npcDefinitionDTO{
+					fixtureNPC("z_npc"),
+					fixtureNPC("a_npc"),
+				}
+			},
+			want: `registry "npcs" are not in canonical`,
+		},
+		{
+			name: "placements",
+			mutate: func(bundle *bundleDTO) {
+				bundle.NPCPlacements.Placements = []npcPlacementDTO{
+					fixturePlacement("z_placement"),
+					fixturePlacement("a_placement"),
+				}
+			},
+			want: "NPC placements are not in canonical",
+		},
+		{
+			name: "lairs",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs = []monsterLairDTO{
+					fixtureLair("z_lair"),
+					fixtureLair("a_lair"),
+				}
+			},
+			want: "monster lairs are not in canonical",
+		},
+		{
+			name: "duplicate identifiers",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Registry.NPCs = []npcDefinitionDTO{
+					fixtureNPC("npc"),
+					fixtureNPC("npc"),
+				}
+			},
+			want: `registry "npcs" are not in canonical`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := fixtureBundle()
+			test.mutate(&fixture)
+			_, err := Parse(validArtifact(t, fixture))
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Parse() error = %v, want containing %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestParseRejectsMalformedMaps(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*bundleDTO)
+		want   string
+	}{
+		{
+			name: "missing map",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps = bundle.Maps[:2]
+			},
+			want: "exactly 3 maps",
+		},
+		{
+			name: "noncanonical map order",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0], bundle.Maps[1] =
+					bundle.Maps[1], bundle.Maps[0]
+			},
+			want: "must be canonical zone",
+		},
+		{
+			name: "noncanonical tile order",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].Tiles = []mapTileDTO{
+					{X: "1", Y: "0", TileID: "grass", Walkable: true},
+					{X: "0", Y: "0", TileID: "grass", Walkable: true},
+				}
+			},
+			want: "not in canonical y/x order",
+		},
+		{
+			name: "duplicate tile",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].Tiles = append(
+					bundle.Maps[0].Tiles,
+					bundle.Maps[0].Tiles[0],
+				)
+			},
+			want: "duplicate tile coordinate",
+		},
+		{
+			name: "out of bounds tile",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].Tiles[0].X = bundle.Maps[0].Width
+			},
+			want: "is outside",
+		},
+		{
+			name: "unsafe dimension",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].Width = "140737488355328"
+			},
+			want: "invalid width",
+		},
+		{
+			name: "nonzero origin",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].OriginY = "1"
+			},
+			want: "unsupported origin",
+		},
+		{
+			name: "unsupported terrain",
+			mutate: func(bundle *bundleDTO) {
+				bundle.Maps[0].Tiles[0].TileID = "lava"
+			},
+			want: "unsupported terrain",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := fixtureBundle()
+			test.mutate(&fixture)
+			_, err := Parse(validArtifact(t, fixture))
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Parse() error = %v, want containing %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestParseRejectsChecksumAndRevisionMismatch(t *testing.T) {
 	checksumMismatch := fixtureBundle()
-	checksumMismatch.Maps[0].Tiles[0].TileID = "sand"
+	checksumMismatch.Registry.NPCs = []npcDefinitionDTO{
+		fixtureNPC("changed"),
+	}
 	if _, err := Parse(rawArtifact(t, checksumMismatch)); err == nil ||
 		!strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("checksum mismatch error = %v", err)
@@ -299,6 +479,42 @@ func TestParseRejectsChecksumAndRevisionMismatch(t *testing.T) {
 	if _, err := Parse(rawArtifact(t, revisionMismatch)); err == nil ||
 		!strings.Contains(err.Error(), "revision mismatch") {
 		t.Fatalf("revision mismatch error = %v", err)
+	}
+}
+
+func TestFullIdentityIncludesEveryDormantSection(t *testing.T) {
+	baseline := fixtureBundle()
+	baselineArtifact := validArtifact(t, baseline)
+	var baselineDecoded bundleDTO
+	if err := json.Unmarshal(baselineArtifact, &baselineDecoded); err != nil {
+		t.Fatal(err)
+	}
+
+	mutations := []func(*bundleDTO){
+		func(bundle *bundleDTO) {
+			bundle.Registry.NPCs = []npcDefinitionDTO{fixtureNPC("npc")}
+		},
+		func(bundle *bundleDTO) {
+			bundle.NPCPlacements.Placements =
+				[]npcPlacementDTO{fixturePlacement("placement")}
+		},
+		func(bundle *bundleDTO) {
+			bundle.MonsterLairs.Lairs =
+				[]monsterLairDTO{fixtureLair("lair")}
+		},
+	}
+	for index, mutate := range mutations {
+		candidate := fixtureBundle()
+		mutate(&candidate)
+		artifact := validArtifact(t, candidate)
+		var decoded bundleDTO
+		if err := json.Unmarshal(artifact, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Revision == baselineDecoded.Revision ||
+			decoded.Checksum == baselineDecoded.Checksum {
+			t.Fatalf("dormant mutation %d did not change full identity", index)
+		}
 	}
 }
 
@@ -313,61 +529,133 @@ func TestConfiguredPathUsesTrimmedOverride(t *testing.T) {
 	}
 }
 
-const maxSafeDimensionForTest = 9_007_199_254_740_991 / 64
+func installedBundlePath(t *testing.T) string {
+	t.Helper()
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate bundle test")
+	}
+	return filepath.Join(
+		filepath.Dir(filename),
+		"..",
+		"..",
+		"data",
+		"world",
+		"nahuin-world.json",
+	)
+}
 
 func fixtureBundle() bundleDTO {
 	bundle := bundleDTO{
 		SchemaVersion: SchemaVersion,
-		Maps: []world.GameplayMap{
+		Maps: []gameplayMapDTO{
 			fixtureMap(world.ZoneRookGuard1),
 			fixtureMap(world.ZoneRookGuard2),
 			fixtureMap("zone_1"),
 		},
+		Registry: contentRegistryDTO{
+			SchemaVersion:        1,
+			NPCs:                 []npcDefinitionDTO{},
+			Items:                []itemDefinitionDTO{},
+			Monsters:             []monsterDefinitionDTO{},
+			MonsterLootTables:    []monsterLootTableDTO{},
+			Quests:               []questDefinitionDTO{},
+			Dialogues:            []dialogueDefinitionDTO{},
+			DialogueSets:         []dialogueSetDTO{},
+			QuestDialogueGroups:  []questDialogueGroupDTO{},
+			InformationDialogues: []informationDialogueDTO{},
+			ActionDialogues:      []actionDialogueDTO{},
+			Merchants:            []merchantDTO{},
+		},
+		NPCPlacements: npcPlacementSnapshotDTO{
+			SchemaVersion: 1,
+			Placements:    []npcPlacementDTO{},
+		},
+		MonsterLairs: monsterLairSnapshotDTO{
+			SchemaVersion: 1,
+			Lairs:         []monsterLairDTO{},
+		},
 	}
-	payload, err := json.Marshal(checksumPayload{
-		SchemaVersion: bundle.SchemaVersion,
-		Maps:          bundle.Maps,
-	})
-	if err != nil {
-		panic(err)
-	}
-	digest := sha256.Sum256(payload)
-	digestHex := hex.EncodeToString(digest[:])
-	bundle.Checksum = "sha256:" + digestHex
-	bundle.Revision = "world-" + digestHex[:12]
-	return bundle
+	return withIdentity(tNoop{}, bundle)
 }
 
-func fixtureMap(zoneID string) world.GameplayMap {
-	return world.GameplayMap{
+func fixtureMap(zoneID string) gameplayMapDTO {
+	return gameplayMapDTO{
 		ZoneID:  zoneID,
-		Width:   2,
-		Height:  2,
-		OriginX: 0,
-		OriginY: 0,
-		Tiles: []world.MapTile{{
-			X:        0,
-			Y:        0,
+		Width:   "2",
+		Height:  "2",
+		OriginX: "0",
+		OriginY: "0",
+		Tiles: []mapTileDTO{{
+			X:        "0",
+			Y:        "0",
 			TileID:   "grass",
 			Walkable: true,
 		}},
 	}
 }
 
+func fixtureNPC(id string) npcDefinitionDTO {
+	return npcDefinitionDTO{
+		NPCID:                id,
+		Name:                 "NPC",
+		BodyRadius:           "0.35",
+		InteractionDistance:  "1",
+		VisualID:             "visual",
+		InteractionType:      "information_dialogue",
+		InteractionContentID: "dialogue",
+	}
+}
+
+func fixturePlacement(id string) npcPlacementDTO {
+	return npcPlacementDTO{
+		PlacementID: id,
+		NPCID:       "npc",
+		ZoneID:      "zone_1",
+		Position:    positionDTO{X: "0", Y: "0"},
+	}
+}
+
+func fixtureLair(id string) monsterLairDTO {
+	return monsterLairDTO{
+		LairID:    id,
+		ZoneID:    "zone_1",
+		Position:  positionDTO{X: "0", Y: "0"},
+		Locations: []monsterRespawnLocationDTO{},
+	}
+}
+
 func validArtifact(t *testing.T, bundle bundleDTO) []byte {
 	t.Helper()
-	payload, err := json.Marshal(checksumPayload{
+	bundle = withIdentity(t, bundle)
+	return rawArtifact(t, bundle)
+}
+
+type fataler interface {
+	Fatal(...any)
+}
+
+type tNoop struct{}
+
+func (tNoop) Fatal(values ...any) {
+	panic(values)
+}
+
+func withIdentity(t fataler, bundle bundleDTO) bundleDTO {
+	payload, err := json.Marshal(checksumPayloadDTO{
 		SchemaVersion: bundle.SchemaVersion,
 		Maps:          bundle.Maps,
+		Registry:      bundle.Registry,
+		NPCPlacements: bundle.NPCPlacements,
+		MonsterLairs:  bundle.MonsterLairs,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256(payload)
-	digestHex := hex.EncodeToString(digest[:])
-	bundle.Checksum = "sha256:" + digestHex
-	bundle.Revision = "world-" + digestHex[:12]
-	return rawArtifact(t, bundle)
+	digest := sha256Hex(payload)
+	bundle.Checksum = "sha256:" + digest
+	bundle.Revision = "world-" + digest[:12]
+	return bundle
 }
 
 func rawArtifact(t *testing.T, bundle bundleDTO) []byte {
@@ -375,6 +663,18 @@ func rawArtifact(t *testing.T, bundle bundleDTO) []byte {
 	result, err := json.Marshal(bundle)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return result
+}
+
+func replaceOnce(value []byte, oldValue, newValue string) []byte {
+	return []byte(strings.Replace(string(value), oldValue, newValue, 1))
+}
+
+func keys(input map[string]json.RawMessage) []string {
+	result := make([]string, 0, len(input))
+	for key := range input {
+		result = append(result, key)
 	}
 	return result
 }

@@ -131,12 +131,19 @@ func TestGameplayMapRegistryInstallsAtomicallyWithoutFallback(t *testing.T) {
 
 func TestInstalledRookGuardStageTwoMapSupportsRuntimeContent(t *testing.T) {
 	gameMap := loadInstalledGameplayMap(t, ZoneRookGuard2)
-	if gameMap.Width != 100 ||
-		gameMap.Height != 80 ||
+	if gameMap.Width != 180 ||
+		gameMap.Height != 120 ||
 		gameMap.OriginX != 0 ||
 		gameMap.OriginY != 0 ||
-		len(gameMap.Tiles) != 8000 {
-		t.Fatalf("unexpected installed Stage 2 map: %+v", gameMap)
+		len(gameMap.Tiles) != 21_600 {
+		t.Fatalf(
+			"unexpected installed Stage 2 map: %dx%d origin=(%d,%d) tiles=%d",
+			gameMap.Width,
+			gameMap.Height,
+			gameMap.OriginX,
+			gameMap.OriginY,
+			len(gameMap.Tiles),
+		)
 	}
 
 	tiles := make(map[Cell]MapTile, len(gameMap.Tiles))
