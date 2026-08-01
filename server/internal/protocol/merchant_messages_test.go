@@ -61,7 +61,7 @@ func TestMerchantTradeBuildersEnforceDirectionAndClosedReasons(t *testing.T) {
 		InstanceID: "stack", Quantity: 1, Definition: definition,
 	}}
 	buy := MerchantTradeSucceededPayload{
-		RequestID: "request", NPCID: "npc", MerchantID: "merchant",
+		RequestID: "request", PlacementID: "npc_1", MerchantID: "merchant",
 		Direction: MerchantTradeDirectionBuy, ItemID: "cloth_boots",
 		Quantity: 1, UnitPrice: 1, TotalPrice: 1, Inventory: inventory,
 	}

@@ -59,11 +59,12 @@ Responsibilities:
 - Reject duplicate active sessions for the same character.
 - Load runtime character state from Supabase when persistence is configured.
 - Hold live world state in memory in `world.State`.
-- Initialize the transitional hard-coded NPC positions and two RookGuard Stage
-  2 lair layouts only after their NPC and monster definitions resolve from the
-  bundle registry.
+- Explicitly install transitional NPC placement definitions, keyed by stable
+  placement ID but retaining their current coordinates, then construct all
+  bundle-authored monster lairs after maps, monster definitions, spawn terrain,
+  and active/authored NPC collisions validate.
 - Validate movement against terrain, monsters, other online-zone players, dead-player state, and speed.
-- Run a fixed game loop every 100 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
+- Run a fixed game loop every 150 ms for monster status effects, lair population reconciliation, monster movement, monster attacks, and player auto attacks.
 - Process authoritative NPC interaction and action, merchant trade, quest, combat, spell, loot, item action, magic progression, and zone-transition mutations.
 - Publish complete state projections and state-free visible presentation to the exact affected zone; publish correlated results and private refreshes only to the bound requester.
 - Assign one process-lifetime JSON-safe entity revision under the world lock to each logical normalized mutation group, including exact revisioned removal tombstones.
@@ -125,9 +126,9 @@ This is important because the browser is a hostile environment in any real multi
 | Magic | Builds UI and sends requested path | Validates path, mana, cooldown, effects |
 | Loot | Displays containers and modals | Owns drops, pickup, inventory mutation |
 | Items | Renders one Items tab and sends correlated equip/unequip/use intent | Owns atomic inventory, equipment, and fixed consumable effects |
-| NPC interactions | Renders typed quest/information/action modals | Resolves authoritative content and range |
-| NPC actions | Sends request ID, NPC ID, and canonical action ID | Revalidates ownership/player/NPC/zone/range and owns the mutation |
-| Merchant trading | Sends request ID, NPC ID, selected item identity, and quantity | Derives the player and price; atomically owns coin and inventory mutation |
+| NPC interactions | Sends a placement ID and renders typed quest/information/action modals | Resolves the placed body, then its reusable NPC definition, content, and range |
+| NPC actions | Sends request ID, placement ID, and canonical action ID | Revalidates ownership/player/placement/definition/zone/range and owns the mutation |
+| Merchant trading | Sends request ID, placement ID, selected item identity, and quantity | Resolves the merchant through the placed NPC, derives the player and price, and atomically owns coin and inventory mutation |
 | Quest progression | Sends interaction/accept/complete intent only | Derives requirements, validates, and rewards in live memory |
 | Persistence | Auth, character CRUD, token/RLS reads | Token-backed load/authorization; one service-role save-and-leave snapshot |
 
@@ -203,7 +204,7 @@ Important outbound messages:
 
 The client sends player position updates at most every 150 ms and only after a minimum movement distance. The server publishes the mover's complete public projection to other clients in the same online zone. It does not echo ordinary accepted movement to the mover: local position remains prediction-owned. Rejected movement produces a direct, position-only correction that cannot overwrite unrelated self state.
 
-Action dialogues are authored separately from quest dialogues even though both render through the same `ConversationModal`. Opening any NPC conversation uses `interact_npc`, performs the ordinary NPC-interaction quest fact, and resolves a typed server-authored payload. Choosing an action sends a second `perform_npc_action` intent containing only a request ID, NPC ID, and canonical action ID; it never contains a player ID, HP amount, target HP, or spell.
+Action dialogues are authored separately from quest dialogues even though both render through the same `ConversationModal`. Opening any NPC conversation uses `interact_npc` with a runtime `placementId`, performs the ordinary NPC-interaction quest fact with the placement's reusable definition `npcId`, and resolves a typed server-authored payload. Choosing an action sends a second `perform_npc_action` intent containing only a request ID, placement ID, and canonical action ID; it never contains a player ID, definition ID, HP amount, target HP, or spell.
 
 `world.State.PerformNPCAction` repeats canonical action validity, authored ownership, runtime NPC, bound player, zone, range, and living-state checks under one state lock. The first action, `heal`, restores only missing HP to the calculated maximum. It is free, repeatable, succeeds with zero healing at full or above-maximum HP, and does not revive, restore mana, clear effects, or emit quest/skill facts. Nonzero healing advances the player's persistence revision under that lock but performs no database I/O in the gameplay handler. The requester receives the correlated action result and exact private refresh. The zone receives a state-free `healing_applied` presentation and the healed player's complete public state; zero healing emits neither. Autosave or a final lifecycle snapshot makes the resulting current HP durable.
 
@@ -217,7 +218,7 @@ Payload role and delivery class are separate concepts. Before recipient fan-out,
 
 State sync is snapshot-plus-projections:
 
-- `world_snapshot` replaces the current route baseline with the local player, camera-visible public players, monsters, and nonempty loot containers, plus every static NPC and the private quest journal. The browser validates the whole baseline before scene mutation and replaces its self-player, public-player, monster, and loot revision maps after the scene and loot baseline apply.
+- `world_snapshot` replaces the current route baseline with the local player, camera-visible public players, monsters, and nonempty loot containers, plus every static NPC and the private quest journal. Each NPC carries a unique runtime `placementId` and reusable content `npcId`; the browser permits repeated definition IDs but rejects repeated placement IDs before scene mutation. It then replaces its self-player, public-player, monster, and loot revision maps after the scene and loot baseline apply.
 - Snapshot loot is deeply detached and replace-all. The browser validates duplicate container IDs before any snapshot mutation, replaces rendered containers, and reconciles the selected container, selected item, and open loot modal before later incremental loot messages continue.
 - `self_player_state` is the complete position-free realtime projection for the owner. It contains computed maximum resources, the equipment-adjusted pre-transient movement-speed basis, and the owner's visible active-effect facts. `player_state` is the minimal public projection used for remote rendering and collision.
 - `monster_state` is complete per included monster and upsert-only. `monster_removed` is the only incremental removal signal. Authoritative monster storage is independent from render-view existence, so a dead or temporarily unrendered entity does not become an implicit deletion.
@@ -271,7 +272,8 @@ Entity revisions reset on process restart, when every old session also terminate
 - `Players map[string]*RuntimePlayer`
 - `Monsters map[string]*RuntimeMonster`
 - `MonsterLairs map[string]*RuntimeMonsterLair`
-- `NPCs map[string]*RuntimeNPC`
+- `NPCs map[string]*RuntimeNPC`, keyed by unique placement ID; each value also
+  carries its reusable registry definition ID
 - `LootContainers map[string]*LootContainer`
 - loaded gameplay maps by zone
 - counters for generated loot container IDs
@@ -323,11 +325,30 @@ There is no separate equipment, consumable, or ingredient bag and no gameplay ca
 
 ### Monster Lairs
 
-RookGuard Stage 2 has two process-owned runtime lairs: fifteen slimes in the open western/northern hunting ground and fifteen wolves in the open southeast hunting ground. Each lair contains three named locations, and each location owns five durable spawn slots. A slot's stable ID is also its monster ID, which makes the five-monster cap structural and keeps retries idempotent.
+RookGuard Stage 2 has seven bundle-authored process-owned runtime lairs with 30
+locations, 52 populations, and 151 durable spawn slots. The installed totals
+are 36 slimes, 59 wolves, 21 rats, 10 orcs, and 25 trolls. Population size is
+exactly its authored spawn-point count; there is no runtime cap. A slot's
+stable ID and monster ID are
+`lairId/locationId/populationId/spawnPointId`, so identity does not depend on
+array position.
 
-The 100 ms game loop performs one stable-ID lookup per slot. When it observes a dead lair monster, it emits one revisioned removal group for that slot, removes the corpse from the authoritative roster, clears player selections of that ID, and starts that slot's independent ten-second deadline. At the deadline it recreates one full-health monster at the authored spawn point with the same ID in a newer one-slot upsert group. The later movement phase may move that respawn in its own still-newer changed-zone group during the same outer tick. Runtime occupancy does not delay the due spawn; the existing movement collision rule permits already-overlapping bodies to separate.
+The 150 ms game loop performs one stable-ID lookup per slot. When it observes a
+dead lair monster, it emits one revisioned removal group for that slot, removes
+the corpse from the authoritative roster, clears player selections of that ID,
+and starts that slot's authored population delay. At the deadline it recreates
+one full-health monster at the authored spawn point with the same ID and
+startup-copied registry statistics in a newer one-slot upsert group. The later
+movement phase may move that respawn in its own still-newer changed-zone group
+during the same outer tick. Runtime occupancy does not delay the due spawn; the
+existing movement collision rule permits already-overlapping bodies to
+separate.
 
-Lairs, monsters, slots, and deadlines are not protocol fields and are not persisted. Process restart reconstructs the full thirty-monster population. The old fixed `zone_1` spawn list has been retired, so legacy `zone_1` and `/dev/player` are intentionally monster-free until that test zone is rebuilt.
+Lairs, monsters, slots, and deadlines are not protocol fields and are not
+persisted. Process restart reconstructs the full 151-monster population and
+resets timers. Entering and changing zones never create or reset lairs. The
+old fixed `zone_1` spawn list has been retired, so legacy `zone_1` and
+`/dev/player` are intentionally monster-free until that test zone is rebuilt.
 
 ### Persistent State
 
@@ -363,17 +384,23 @@ Player visibility is classified explicitly and fails closed. `rookguard_zone1` i
 The active `rookguard_zone2` map is `180×120`. Its southwest Crystal chamber
 and Stage 2 start connect to the authored village containing Crys, five
 instructors, the Dual Wielding Instructor's Brother, the Healer, and the Shop
-Keeper. Startup validates every hard-coded NPC, transition, and monster-lair
-placement against the installed map. Missing zones and sparse, absent cells
-fail closed rather than borrowing another zone's terrain.
+Keeper. Startup validates every transitional NPC placement, transition, lair
+anchor, and monster spawn against the installed map. Lair/location anchors need only be
+in-bounds metadata; each spawn must fit walkable terrain at radius `0.35`.
+Missing zones and sparse, absent cells fail closed rather than borrowing
+another zone's terrain.
 
 The active artifact is `server/data/world/nahuin-world.json` by default, with
 `NAHUIN_WORLD_BUNDLE_PATH` available for deployment-specific installation.
 The server recomputes the complete artifact's SHA-256 content identity before
-creating the HTTP listener. Maps and the complete registry are active runtime
-authorities. Authored placement and lair documents are still wire-validated
-and retained for their later initialization stages; transitional hard-coded
-positions and lair topology remain active until then. The browser never
+creating the HTTP listener. Maps, the complete registry, and monster-lair
+topology are active runtime authorities. Authored NPC placements remain
+dormant but participate in lair collision validation. The runtime's
+transitional placement definitions already use the authored placement IDs,
+while current hard-coded coordinates remain active until Stage 5. Placement
+identity keys world bodies, spatial entries, snapshots, client views, and all
+NPC-targeting commands; definition identity resolves names, visuals, collision
+radii, dialogues, quests, actions, and merchants. The browser never
 receives any private registry, placement, or lair section. It independently
 validates a projection whose checksum covers
 `schemaVersion`, the authoritative `worldRevision`, and maps, sends that
@@ -388,8 +415,10 @@ Current assumptions:
 
 - One Go process owns all active runtime state.
 - The state mutex is acceptable for a small prototype.
-- A 100 ms server tick is enough for the current twenty stable hard-coded
-  lair-slot lookups, monster AI, attacks, and effects.
+- The 150 ms server cycle currently reconciles 151 stable bundle-authored
+  slots. Spatial interest prevents an ordinary Stage 2 snapshot from receiving
+  the full population; the installed hotspot test observes at most 20 initial
+  monsters with the current camera geometry.
 - JSON WebSocket messages are acceptable for readability and iteration speed.
 - Complete changed-entity projections are camera-interest-routed within online zones and remain complete rather than delta encoded.
 - Supabase runtime saves are staggered per dirty player and final lifecycle snapshot, not synchronously on each quest, movement, or combat mutation.

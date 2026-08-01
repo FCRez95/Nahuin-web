@@ -97,8 +97,8 @@ func TestQuestJournalPartitionsReadyAndCompleted(t *testing.T) {
 
 func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 	registry := testContentRegistry(t)
-	crystal := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 6}, BodyRadius: 0.35}
-	crys := world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 31}, BodyRadius: 0.35}
+	crystal := world.RuntimeNPC{PlacementID: "rookguard_gateway_crystal_1", NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 6, Y: 6}, BodyRadius: 0.35}
+	crys := world.RuntimeNPC{PlacementID: "rookguard_crys_1", NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 30, Y: 31}, BodyRadius: 0.35}
 	owner := testSnapshotOwner(registry, world.ZoneRookGuard2)
 	snapshot, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{crys, crystal}, nil, owner, nil)
 	if err != nil {
@@ -108,12 +108,44 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 		t.Fatalf("expected two Stage 2 NPC snapshots, got %+v", snapshot.Payload.NPCs)
 	}
 	npc := snapshot.Payload.NPCs[1]
-	if npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 6, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
+	if npc.PlacementID != "rookguard_gateway_crystal_1" ||
+		npc.NPCID != content.NPCIDRookGuardGatewayCrystal || npc.Name != "RookGuard Gateway Crystal" || npc.ZoneID != world.ZoneRookGuard2 || npc.Position != (world.Position{X: 6, Y: 6}) || npc.BodyRadius != 0.35 || npc.InteractionDistance != 6 || npc.VisualID != content.NPCIDRookGuardGatewayCrystal {
 		t.Fatalf("unexpected NPC snapshot: %+v", npc)
 	}
 	crysSnapshot := snapshot.Payload.NPCs[0]
-	if crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 30, Y: 31}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
+	if crysSnapshot.PlacementID != "rookguard_crys_1" ||
+		crysSnapshot.NPCID != content.NPCIDRookGuardCrys || crysSnapshot.Name != "Crys" || crysSnapshot.Position != (world.Position{X: 30, Y: 31}) || crysSnapshot.InteractionDistance != 1 || crysSnapshot.VisualID != content.NPCIDRookGuardCrys {
 		t.Fatalf("unexpected Crys snapshot: %+v", crysSnapshot)
+	}
+	secondCrystal := crystal
+	secondCrystal.PlacementID = "rookguard_gateway_crystal_2"
+	secondCrystal.Position = world.Position{X: 7, Y: 6}
+	sharedDefinition, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		[]world.RuntimeNPC{crystal, secondCrystal},
+		nil,
+		owner,
+		nil,
+	)
+	if err != nil || len(sharedDefinition.Payload.NPCs) != 2 ||
+		sharedDefinition.Payload.NPCs[0].NPCID !=
+			sharedDefinition.Payload.NPCs[1].NPCID {
+		t.Fatalf("snapshot rejected repeated NPC definition: %+v err=%v", sharedDefinition, err)
+	}
+	duplicatePlacement := secondCrystal
+	duplicatePlacement.PlacementID = crystal.PlacementID
+	if _, err := BuildWorldSnapshot(
+		registry,
+		world.ZoneRookGuard2,
+		nil,
+		[]world.RuntimeNPC{crystal, duplicatePlacement},
+		nil,
+		owner,
+		nil,
+	); err == nil {
+		t.Fatal("snapshot accepted duplicate NPC placement identity")
 	}
 	stageOne, err := BuildWorldSnapshot(registry, world.ZoneRookGuard1, nil, nil, nil, testSnapshotOwner(registry, world.ZoneRookGuard1), nil)
 	if err != nil {
@@ -138,7 +170,7 @@ func TestWorldSnapshotJoinsZoneNPCsAndFailsOnMissingDefinition(t *testing.T) {
 		t.Fatalf("empty loot containers must serialize as []: %s", encoded)
 	}
 
-	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, owner, nil); err == nil {
+	if _, err := BuildWorldSnapshot(registry, world.ZoneRookGuard2, nil, []world.RuntimeNPC{{PlacementID: "missing_1", NPCID: "missing", ZoneID: world.ZoneRookGuard2, BodyRadius: 0.35}}, nil, owner, nil); err == nil {
 		t.Fatal("a collision-active NPC without content must fail snapshot projection")
 	}
 	if _, err := BuildWorldSnapshot(

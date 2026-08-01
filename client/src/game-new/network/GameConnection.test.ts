@@ -43,6 +43,70 @@ describe("GameConnection", () => {
     expect(terminations).toEqual([]);
   });
 
+  it("uses placement identity for every NPC-targeting command", () => {
+    const socket = new FakeWebSocket();
+    const { connection } = createConnection(socket);
+    connection.connect();
+    socket.emit("open", {});
+    socket.sent.length = 0;
+
+    connection.sendInteractNPC("npc_placement", "interact");
+    connection.sendAcceptQuest("quest", "npc_placement", "accept");
+    connection.sendCompleteQuest("quest", "npc_placement", "complete");
+    connection.sendPerformNPCAction("npc_placement", "heal", "action");
+    connection.sendBuyFromMerchant("npc_placement", "item", 2, "buy");
+    connection.sendSellToMerchant("npc_placement", "inventory_item", 3, "sell");
+
+    expect(socket.sent.map((payload) => JSON.parse(payload))).toEqual([
+      {
+        type: "interact_npc",
+        payload: { requestId: "interact", placementId: "npc_placement" }
+      },
+      {
+        type: "accept_quest",
+        payload: {
+          requestId: "accept",
+          questId: "quest",
+          placementId: "npc_placement"
+        }
+      },
+      {
+        type: "complete_quest",
+        payload: {
+          requestId: "complete",
+          questId: "quest",
+          placementId: "npc_placement"
+        }
+      },
+      {
+        type: "perform_npc_action",
+        payload: {
+          requestId: "action",
+          placementId: "npc_placement",
+          actionId: "heal"
+        }
+      },
+      {
+        type: "buy_from_merchant",
+        payload: {
+          requestId: "buy",
+          placementId: "npc_placement",
+          itemId: "item",
+          quantity: 2
+        }
+      },
+      {
+        type: "sell_to_merchant",
+        payload: {
+          requestId: "sell",
+          placementId: "npc_placement",
+          inventoryItemId: "inventory_item",
+          quantity: 3
+        }
+      }
+    ]);
+  });
+
   it("reports an unexpected close once with its close code", () => {
     const socket = new FakeWebSocket();
     const { connection, terminations } = createConnection(socket);

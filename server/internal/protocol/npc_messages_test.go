@@ -10,7 +10,7 @@ import (
 
 func TestNPCInteractionPayloadIsDiscriminated(t *testing.T) {
 	dialogue := ResolvedDialoguePayload{DialogueID: "dialogue", SpeakerName: "NPC", Pages: []DialoguePagePayload{{Text: "Hello"}}}
-	questMessage, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{NPCID: "npc"}, NPCInteractionPayload{Type: content.NPCInteractionTypeQuestDialogue, Dialogue: &dialogue})
+	questMessage, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{PlacementID: "npc_1", NPCID: "npc"}, NPCInteractionPayload{Type: content.NPCInteractionTypeQuestDialogue, Dialogue: &dialogue})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestNPCInteractionPayloadIsDiscriminated(t *testing.T) {
 	}
 	actionMessage, err := BuildNPCInteractionStartedMessage(
 		"request",
-		NPCSnapshot{NPCID: "npc"},
+		NPCSnapshot{PlacementID: "npc_1", NPCID: "npc"},
 		NPCInteractionPayload{Type: content.NPCInteractionTypeActionDialogue, ActionDialogue: &actionDialogue},
 	)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestNPCInteractionPayloadIsDiscriminated(t *testing.T) {
 		t.Fatalf("unexpected action interaction JSON: %s", encoded)
 	}
 	information := InformationDialoguePayload{InformationID: "information", Title: "Title", Introduction: "Intro", Topics: []InformationDialogueTopicPayload{{TopicID: "one", Label: "One", Text: "Text"}}}
-	infoMessage, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{NPCID: "npc"}, NPCInteractionPayload{Type: content.NPCInteractionTypeInformationDialogue, Information: &information})
+	infoMessage, err := BuildNPCInteractionStartedMessage("request", NPCSnapshot{PlacementID: "npc_1", NPCID: "npc"}, NPCInteractionPayload{Type: content.NPCInteractionTypeInformationDialogue, Information: &information})
 	if err != nil {
 		t.Fatal(err)
 	}

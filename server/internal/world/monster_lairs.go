@@ -3,8 +3,8 @@ package world
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"nahuin/server/internal/content"
@@ -12,32 +12,43 @@ import (
 
 const monsterSpawnBodyRadius = 0.35
 
+var authoredIDPattern = regexp.MustCompile(`^[a-z0-9]+(?:_[a-z0-9]+)*$`)
+
 type MonsterLairDefinition struct {
 	LairID    string
 	ZoneID    string
+	Position  Position
 	Locations []MonsterRespawnLocationDefinition
 }
 
 type MonsterRespawnLocationDefinition struct {
 	LocationID  string
+	Position    Position
 	Populations []MonsterPopulationDefinition
 }
 
 type MonsterPopulationDefinition struct {
-	MonsterType    string
-	Maximum        int
-	RespawnDelay   time.Duration
-	SpawnPositions []Position
+	PopulationID string
+	MonsterID    string
+	RespawnDelay time.Duration
+	SpawnPoints  []MonsterSpawnPointDefinition
+}
+
+type MonsterSpawnPointDefinition struct {
+	SpawnPointID string
+	Position     Position
 }
 
 type RuntimeMonsterLair struct {
 	LairID    string
 	ZoneID    string
+	Position  Position
 	Locations []RuntimeMonsterRespawnLocation
 }
 
 type RuntimeMonsterRespawnLocation struct {
 	LocationID string
+	Position   Position
 	Slots      []RuntimeMonsterSpawnSlot
 }
 
@@ -45,66 +56,12 @@ type RuntimeMonsterSpawnSlot struct {
 	SlotID             string
 	MonsterID          string
 	MonsterType        string
+	PopulationID       string
+	SpawnPointID       string
 	MonsterStats       MonsterStats
 	SpawnPosition      Position
 	RespawnDelay       time.Duration
 	RespawnAtUnixMilli int64
-}
-
-func DefaultRookGuardMonsterLairs() []MonsterLairDefinition {
-	return []MonsterLairDefinition{
-		monsterLairDefinition(
-			"rookguard_slime_lair",
-			"slime",
-			[]monsterLairLocationCenter{
-				{locationID: "slime_west", position: Position{X: 3, Y: 34}},
-				{locationID: "slime_east", position: Position{X: 10, Y: 34}},
-				{locationID: "slime_north", position: Position{X: 6, Y: 38}},
-			},
-		),
-		monsterLairDefinition(
-			"rookguard_wolf_lair",
-			"wolf",
-			[]monsterLairLocationCenter{
-				{locationID: "wolf_north", position: Position{X: 45, Y: 7}},
-			},
-		),
-	}
-}
-
-type monsterLairLocationCenter struct {
-	locationID string
-	position   Position
-}
-
-func monsterLairDefinition(
-	lairID string,
-	monsterType string,
-	centers []monsterLairLocationCenter,
-) MonsterLairDefinition {
-	locations := make([]MonsterRespawnLocationDefinition, 0, len(centers))
-	for _, center := range centers {
-		locations = append(locations, MonsterRespawnLocationDefinition{
-			LocationID: center.locationID,
-			Populations: []MonsterPopulationDefinition{{
-				MonsterType:  monsterType,
-				Maximum:      5,
-				RespawnDelay: 10 * time.Second,
-				SpawnPositions: []Position{
-					center.position,
-					{X: center.position.X - 1, Y: center.position.Y},
-					{X: center.position.X + 1, Y: center.position.Y},
-					{X: center.position.X, Y: center.position.Y - 1},
-					{X: center.position.X, Y: center.position.Y + 1},
-				},
-			}},
-		})
-	}
-	return MonsterLairDefinition{
-		LairID:    lairID,
-		ZoneID:    ZoneRookGuard2,
-		Locations: locations,
-	}
 }
 
 func (s *State) InitializeMonsterLairs(
@@ -118,11 +75,8 @@ func (s *State) InitializeMonsterLairs(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.MonsterLairs) != 0 {
+	if s.monsterLairsInitialized {
 		return fmt.Errorf("monster lairs are already initialized")
-	}
-	if len(definitions) == 0 {
-		return fmt.Errorf("at least one monster lair definition is required")
 	}
 
 	candidateLairs := make(map[string]*RuntimeMonsterLair, len(definitions))
@@ -136,12 +90,20 @@ func (s *State) InitializeMonsterLairs(
 		if _, exists := candidateLairs[definition.LairID]; exists {
 			return fmt.Errorf("duplicate monster lair ID %q", definition.LairID)
 		}
-		if strings.TrimSpace(definition.ZoneID) == "" || strings.TrimSpace(definition.ZoneID) != definition.ZoneID {
-			return fmt.Errorf("monster lair %q has invalid zone ID %q", definition.LairID, definition.ZoneID)
+		if err := validateAuthoredID("zone ID", definition.ZoneID); err != nil {
+			return fmt.Errorf("monster lair %q: %w", definition.LairID, err)
 		}
 		gameplayMap := s.GameplayMaps[definition.ZoneID]
 		if gameplayMap == nil {
 			return fmt.Errorf("monster lair %q references missing zone map %q", definition.LairID, definition.ZoneID)
+		}
+		if !isAuthoredPositionInBounds(gameplayMap, definition.Position) {
+			return fmt.Errorf(
+				"monster lair %q anchor %+v is outside zone map %q",
+				definition.LairID,
+				definition.Position,
+				definition.ZoneID,
+			)
 		}
 		if len(definition.Locations) == 0 {
 			return fmt.Errorf("monster lair %q must contain at least one respawn location", definition.LairID)
@@ -150,6 +112,7 @@ func (s *State) InitializeMonsterLairs(
 		runtimeLair := &RuntimeMonsterLair{
 			LairID:    definition.LairID,
 			ZoneID:    definition.ZoneID,
+			Position:  definition.Position,
 			Locations: make([]RuntimeMonsterRespawnLocation, 0, len(definition.Locations)),
 		}
 		locationIDs := make(map[string]bool, len(definition.Locations))
@@ -161,42 +124,65 @@ func (s *State) InitializeMonsterLairs(
 				return fmt.Errorf("monster lair %q has duplicate respawn location ID %q", definition.LairID, location.LocationID)
 			}
 			locationIDs[location.LocationID] = true
+			if !isAuthoredPositionInBounds(gameplayMap, location.Position) {
+				return fmt.Errorf(
+					"monster lair %q location %q anchor %+v is outside zone map %q",
+					definition.LairID,
+					location.LocationID,
+					location.Position,
+					definition.ZoneID,
+				)
+			}
 			if len(location.Populations) == 0 {
 				return fmt.Errorf("monster lair %q location %q must contain at least one population", definition.LairID, location.LocationID)
 			}
 
 			runtimeLocation := RuntimeMonsterRespawnLocation{
 				LocationID: location.LocationID,
+				Position:   location.Position,
 			}
-			monsterTypes := make(map[string]bool, len(location.Populations))
+			populationIDs := make(map[string]bool, len(location.Populations))
+			monsterIDs := make(map[string]bool, len(location.Populations))
 			for _, population := range location.Populations {
-				if err := validateAuthoredID("monster type", population.MonsterType); err != nil {
+				if err := validateAuthoredID("population ID", population.PopulationID); err != nil {
 					return fmt.Errorf("monster lair %q location %q: %w", definition.LairID, location.LocationID, err)
 				}
-				if monsterTypes[population.MonsterType] {
+				if populationIDs[population.PopulationID] {
 					return fmt.Errorf(
-						"monster lair %q location %q has duplicate monster type %q",
+						"monster lair %q location %q has duplicate population ID %q",
 						definition.LairID,
 						location.LocationID,
-						population.MonsterType,
+						population.PopulationID,
 					)
 				}
-				monsterTypes[population.MonsterType] = true
-				monsterDefinition, ok := monsterRegistry.Get(population.MonsterType)
+				populationIDs[population.PopulationID] = true
+				if err := validateAuthoredID("monster ID", population.MonsterID); err != nil {
+					return fmt.Errorf("monster lair %q location %q: %w", definition.LairID, location.LocationID, err)
+				}
+				if monsterIDs[population.MonsterID] {
+					return fmt.Errorf(
+						"monster lair %q location %q has duplicate monster ID %q",
+						definition.LairID,
+						location.LocationID,
+						population.MonsterID,
+					)
+				}
+				monsterIDs[population.MonsterID] = true
+				monsterDefinition, ok := monsterRegistry.Get(population.MonsterID)
 				if !ok {
 					return fmt.Errorf(
 						"monster lair %q location %q references unknown monster type %q",
 						definition.LairID,
 						location.LocationID,
-						population.MonsterType,
+						population.MonsterID,
 					)
 				}
-				if population.Maximum <= 0 {
+				if len(population.SpawnPoints) == 0 {
 					return fmt.Errorf(
-						"monster lair %q location %q population %q has nonpositive maximum",
+						"monster lair %q location %q population %q must contain at least one spawn point",
 						definition.LairID,
 						location.LocationID,
-						population.MonsterType,
+						population.PopulationID,
 					)
 				}
 				if population.RespawnDelay <= 0 {
@@ -204,27 +190,48 @@ func (s *State) InitializeMonsterLairs(
 						"monster lair %q location %q population %q has nonpositive respawn delay",
 						definition.LairID,
 						location.LocationID,
-						population.MonsterType,
-					)
-				}
-				if population.Maximum != len(population.SpawnPositions) {
-					return fmt.Errorf(
-						"monster lair %q location %q population %q maximum %d does not match %d spawn positions",
-						definition.LairID,
-						location.LocationID,
-						population.MonsterType,
-						population.Maximum,
-						len(population.SpawnPositions),
+						population.PopulationID,
 					)
 				}
 
-				for positionIndex, position := range population.SpawnPositions {
+				spawnPointIDs := make(map[string]bool, len(population.SpawnPoints))
+				for _, spawnPoint := range population.SpawnPoints {
+					if err := validateAuthoredID("spawn point ID", spawnPoint.SpawnPointID); err != nil {
+						return fmt.Errorf(
+							"monster lair %q location %q population %q: %w",
+							definition.LairID,
+							location.LocationID,
+							population.PopulationID,
+							err,
+						)
+					}
+					if spawnPointIDs[spawnPoint.SpawnPointID] {
+						return fmt.Errorf(
+							"monster lair %q location %q population %q has duplicate spawn point ID %q",
+							definition.LairID,
+							location.LocationID,
+							population.PopulationID,
+							spawnPoint.SpawnPointID,
+						)
+					}
+					spawnPointIDs[spawnPoint.SpawnPointID] = true
+					position := spawnPoint.Position
 					if !isFinitePosition(position) {
 						return fmt.Errorf(
 							"monster lair %q location %q population %q has non-finite spawn position",
 							definition.LairID,
 							location.LocationID,
-							population.MonsterType,
+							population.PopulationID,
+						)
+					}
+					if !isAuthoredPositionInBounds(gameplayMap, position) {
+						return fmt.Errorf(
+							"monster lair %q location %q population %q spawn point %q is outside zone map %q",
+							definition.LairID,
+							location.LocationID,
+							population.PopulationID,
+							spawnPoint.SpawnPointID,
+							definition.ZoneID,
 						)
 					}
 					if !gameplayMap.IsWalkablePosition(position, monsterSpawnBodyRadius) {
@@ -232,18 +239,17 @@ func (s *State) InitializeMonsterLairs(
 							"monster lair %q location %q population %q spawn position %+v is not walkable",
 							definition.LairID,
 							location.LocationID,
-							population.MonsterType,
+							population.PopulationID,
 							position,
 						)
 					}
 
-					slotNumber := positionIndex + 1
 					slotID := fmt.Sprintf(
-						"%s/%s/%s/%d",
+						"%s/%s/%s/%s",
 						definition.LairID,
 						location.LocationID,
-						population.MonsterType,
-						slotNumber,
+						population.PopulationID,
+						spawnPoint.SpawnPointID,
 					)
 					if _, exists := candidateMonsters[slotID]; exists {
 						return fmt.Errorf("generated monster ID collision %q", slotID)
@@ -288,7 +294,9 @@ func (s *State) InitializeMonsterLairs(
 					runtimeLocation.Slots = append(runtimeLocation.Slots, RuntimeMonsterSpawnSlot{
 						SlotID:        slotID,
 						MonsterID:     slotID,
-						MonsterType:   population.MonsterType,
+						MonsterType:   population.MonsterID,
+						PopulationID:  population.PopulationID,
+						SpawnPointID:  spawnPoint.SpawnPointID,
 						MonsterStats:  copyMonsterStats(monsterDefinition.Stats),
 						SpawnPosition: position,
 						RespawnDelay:  population.RespawnDelay,
@@ -325,6 +333,7 @@ func (s *State) InitializeMonsterLairs(
 	}
 	s.MonsterLairs = candidateLairs
 	s.Monsters = monsters
+	s.monsterLairsInitialized = true
 	return nil
 }
 
@@ -335,10 +344,21 @@ type authoredMonsterSpawn struct {
 }
 
 func validateAuthoredID(label string, id string) error {
-	if strings.TrimSpace(id) == "" || strings.TrimSpace(id) != id || strings.Contains(id, "/") {
+	if !authoredIDPattern.MatchString(id) || len(id) > 128 {
 		return fmt.Errorf("invalid %s %q", label, id)
 	}
 	return nil
+}
+
+func isAuthoredPositionInBounds(gameplayMap *GameplayMap, position Position) bool {
+	return gameplayMap != nil &&
+		isFinitePosition(position) &&
+		position.X == math.Trunc(position.X) &&
+		position.Y == math.Trunc(position.Y) &&
+		position.X >= 0 &&
+		position.Y >= 0 &&
+		position.X < float64(gameplayMap.Width) &&
+		position.Y < float64(gameplayMap.Height)
 }
 
 func isFinitePosition(position Position) bool {
@@ -503,11 +523,13 @@ func (s *State) MonsterLairCopies() []RuntimeMonsterLair {
 		lairCopy := RuntimeMonsterLair{
 			LairID:    lair.LairID,
 			ZoneID:    lair.ZoneID,
+			Position:  lair.Position,
 			Locations: make([]RuntimeMonsterRespawnLocation, len(lair.Locations)),
 		}
 		for locationIndex, location := range lair.Locations {
 			lairCopy.Locations[locationIndex] = RuntimeMonsterRespawnLocation{
 				LocationID: location.LocationID,
+				Position:   location.Position,
 				Slots:      copyRuntimeMonsterSpawnSlots(location.Slots),
 			}
 		}

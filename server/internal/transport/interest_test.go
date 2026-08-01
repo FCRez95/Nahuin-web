@@ -108,6 +108,62 @@ func TestInterestBootstrapSeedsExactVisibleAndReverseSets(t *testing.T) {
 	}
 }
 
+func TestInstalledWorldBootstrapInterestDoesNotExposeAllAuthoredMonsters(t *testing.T) {
+	bundle := installedTestWorld(t)
+	state := world.NewState()
+	if err := state.SetGameplayMaps(bundle.GameplayMaps()); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.InitializeNPCs(
+		world.DefaultRookGuardNPCPlacements(),
+		bundle.ContentRegistry(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(state, bundle.ContentRegistry())
+	if err := state.InitializeMonsterLairs(
+		bundle.MonsterLairDefinitions(),
+		bundle.ContentRegistry().Monsters(),
+		time.UnixMilli(1_000),
+	); err != nil {
+		t.Fatal(err)
+	}
+	monsters := state.MonsterCopiesInZone(world.ZoneRookGuard2)
+	if len(monsters) != 151 {
+		t.Fatalf("installed world monsters=%d want=151", len(monsters))
+	}
+
+	maxVisible := 0
+	for _, monster := range monsters {
+		viewer := world.RuntimePlayer{
+			PlayerID:  "viewer",
+			Name:      "Viewer",
+			ZoneID:    world.ZoneRookGuard2,
+			Position:  monster.Position,
+			CurrentHP: 10,
+		}
+		copies, err := server.interestSnapshotCopies(viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(copies.Monsters) > maxVisible {
+			maxVisible = len(copies.Monsters)
+		}
+	}
+	if maxVisible == 0 || maxVisible >= len(monsters) || maxVisible > 40 {
+		t.Fatalf(
+			"installed bootstrap interest exposed max=%d of %d monsters",
+			maxVisible,
+			len(monsters),
+		)
+	}
+	t.Logf(
+		"maximum installed initial visibility was %d of %d monsters",
+		maxVisible,
+		len(monsters),
+	)
+}
+
 func TestInterestHysteresisExitAndSameRevisionViewerReentry(t *testing.T) {
 	server, client, viewer := newInterestTestRoute(t)
 	monster := addInterestTestMonster(

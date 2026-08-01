@@ -25,7 +25,7 @@ type NPCActionResult struct {
 	MutationTimeUnix int64
 	PlayerID         string
 	ZoneID           string
-	NPCID            string
+	PlacementID      string
 	ActionID         content.NPCActionID
 	RealtimeFacts    PlayerRealtimeFacts
 	PublishSelf      bool
@@ -35,7 +35,7 @@ type NPCActionResult struct {
 
 func (s *State) PerformNPCAction(
 	playerID string,
-	npcID string,
+	placementID string,
 	actionID content.NPCActionID,
 	registry *content.Registry,
 	now time.Time,
@@ -53,13 +53,13 @@ func (s *State) PerformNPCAction(
 	if !ok || player == nil {
 		return NPCActionResult{}, ErrNPCActionPlayerNotFound
 	}
-	npc, ok := s.NPCs[npcID]
+	npc, ok := s.NPCs[placementID]
 	if !ok || npc == nil {
 		return NPCActionResult{}, ErrNPCActionNPCNotFound
 	}
-	npcDefinition, ok := registry.NPCs().Get(npcID)
+	npcDefinition, ok := registry.NPCs().Get(npc.NPCID)
 	if !ok || npcDefinition.InteractionType != content.NPCInteractionTypeActionDialogue ||
-		!actionID.Valid() || !registry.NPCOffersAction(npcID, actionID) {
+		!actionID.Valid() || !registry.NPCOffersAction(npc.NPCID, actionID) {
 		return NPCActionResult{}, ErrNPCActionUnavailable
 	}
 	if player.ZoneID == "" || player.ZoneID != npc.ZoneID {
@@ -73,10 +73,10 @@ func (s *State) PerformNPCAction(
 	}
 
 	result := NPCActionResult{
-		PlayerID: player.PlayerID,
-		ZoneID:   player.ZoneID,
-		NPCID:    npc.NPCID,
-		ActionID: actionID,
+		PlayerID:    player.PlayerID,
+		ZoneID:      player.ZoneID,
+		PlacementID: npc.PlacementID,
+		ActionID:    actionID,
 	}
 	switch actionID {
 	case content.NPCActionIDHeal:

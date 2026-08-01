@@ -374,10 +374,11 @@ function validateMonsterState(
 
 function validateNPCs(payload: unknown, expectedZoneId: string): NPCSnapshot[] {
   const npcs = array(payload, "world snapshot NPCs");
-  const ids: string[] = [];
+  const placementIds: string[] = [];
   for (const entry of npcs) {
     const npc = record(entry, "world snapshot NPC");
-    ids.push(identifier(npc.npcId, "NPC npcId"));
+    placementIds.push(identifier(npc.placementId, "NPC placementId"));
+    identifier(npc.npcId, "NPC npcId");
     text(npc.name, "NPC name");
     exactZone(npc.zoneId, expectedZoneId, "NPC");
     position(npc.position, "NPC position");
@@ -385,7 +386,7 @@ function validateNPCs(payload: unknown, expectedZoneId: string): NPCSnapshot[] {
     positiveFinite(npc.interactionDistance, "NPC interactionDistance");
     identifier(npc.visualId, "NPC visualId");
   }
-  assertUnique(ids, "world snapshot NPC");
+  assertUnique(placementIds, "world snapshot NPC placement");
   return npcs as NPCSnapshot[];
 }
 

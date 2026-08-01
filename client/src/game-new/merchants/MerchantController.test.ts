@@ -35,6 +35,7 @@ const potion: ItemDefinition = {
   consumable: { healthRestoreAmount: 25 }
 };
 const npc: NPCSnapshot = {
+  placementId: "rookguard_shop_keeper_1",
   npcId: "rookguard_shop_keeper", name: "Shop Keeper", zoneId: "rookguard_zone2",
   position: { x: 35, y: 41 }, bodyRadius: .35, interactionDistance: 1,
   visualId: "rookguard_shop_keeper"
@@ -88,14 +89,14 @@ describe("MerchantController", () => {
     const test = harness();
     test.actions().onTrade();
     expect(test.sendBuyFromMerchant).toHaveBeenCalledWith(
-      "rookguard_shop_keeper", "cloth_boots", 1, "merchant-trade-1"
+      "rookguard_shop_keeper_1", "cloth_boots", 1, "merchant-trade-1"
     );
     expect(test.state().pending).toBe(true);
 
     const success: MerchantTradeSucceededMessage = {
       type: "merchant_trade_succeeded",
       payload: {
-        requestId: "merchant-trade-1", npcId: "rookguard_shop_keeper",
+        requestId: "merchant-trade-1", placementId: "rookguard_shop_keeper_1",
         merchantId: "rookguard_shop_keeper_merchant", direction: "buy",
         itemId: "cloth_boots", quantity: 1, unitPrice: 1, totalPrice: 1, coins: 0,
         inventory: [{ instanceId: "stack", quantity: 3, definition: boots }]
@@ -111,7 +112,7 @@ describe("MerchantController", () => {
     test.actions().onSelectDirection("sell");
     test.actions().onTrade();
     expect(test.sendSellToMerchant).toHaveBeenCalledWith(
-      "rookguard_shop_keeper", "stack", 1, "merchant-trade-2"
+      "rookguard_shop_keeper_1", "stack", 1, "merchant-trade-2"
     );
   });
 
@@ -125,7 +126,7 @@ describe("MerchantController", () => {
     fatal.actions().onTrade();
     const failure: MerchantTradeFailedMessage = {
       type: "merchant_trade_failed",
-      payload: { requestId: "", npcId: "", direction: "buy", reason: "invalid_payload" }
+      payload: { requestId: "", placementId: "", direction: "buy", reason: "invalid_payload" }
     };
     fatal.controller.applyFailed(failure);
     expect(fatal.setStatus).toHaveBeenCalledWith(
@@ -155,7 +156,7 @@ describe("MerchantController", () => {
       type: "merchant_trade_failed",
       payload: {
         requestId: "merchant-trade-1",
-        npcId: "rookguard_shop_keeper",
+        placementId: "rookguard_shop_keeper_1",
         direction: "buy",
         reason: "inventory_limit"
       }
@@ -176,7 +177,7 @@ describe("MerchantController", () => {
     test.actions().onSelectItem("weak_health_potion");
     test.actions().onTrade();
     expect(test.sendBuyFromMerchant).toHaveBeenCalledWith(
-      "rookguard_shop_keeper",
+      "rookguard_shop_keeper_1",
       "weak_health_potion",
       1,
       "merchant-trade-1"
@@ -185,7 +186,7 @@ describe("MerchantController", () => {
       type: "merchant_trade_succeeded",
       payload: {
         requestId: "merchant-trade-1",
-        npcId: "rookguard_shop_keeper",
+        placementId: "rookguard_shop_keeper_1",
         merchantId: "rookguard_shop_keeper_merchant",
         direction: "buy",
         itemId: "weak_health_potion",
@@ -204,7 +205,7 @@ describe("MerchantController", () => {
     test.actions().onSelectItem("potion-stack");
     test.actions().onTrade();
     expect(test.sendSellToMerchant).toHaveBeenCalledWith(
-      "rookguard_shop_keeper",
+      "rookguard_shop_keeper_1",
       "potion-stack",
       1,
       "merchant-trade-2"

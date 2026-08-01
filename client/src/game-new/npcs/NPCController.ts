@@ -13,6 +13,7 @@ import type { MerchantController } from "../merchants/MerchantController";
 
 type PendingInteraction = {
   requestId: string;
+  placementId: string;
   generation: number;
   timeoutId: number;
   resolve: (started: boolean) => void;
@@ -32,7 +33,7 @@ export class NPCController {
   private generation = 0;
   private destroyed = false;
   private pending?: PendingInteraction;
-  private activeNPCId?: string;
+  private activePlacementId?: string;
 
   constructor(private readonly options: NPCControllerOptions) {}
 
@@ -55,11 +56,11 @@ export class NPCController {
       return true;
     }
 
-    void this.interact(view.snapshot.npcId);
+    void this.interact(view.snapshot.placementId);
     return true;
   }
 
-  interact(npcId: string) {
+  interact(placementId: string) {
     if (this.destroyed || this.pending) {
       return Promise.resolve(false);
     }
@@ -73,8 +74,8 @@ export class NPCController {
           this.finishPending(false);
         }
       }, 10000);
-      this.pending = { requestId, generation, timeoutId, resolve };
-      if (!this.options.connection.sendInteractNPC(npcId, requestId)) {
+      this.pending = { requestId, placementId, generation, timeoutId, resolve };
+      if (!this.options.connection.sendInteractNPC(placementId, requestId)) {
         this.options.shell.setStatus("Could not start conversation: disconnected", "error");
         this.finishPending(false);
       }
@@ -87,6 +88,7 @@ export class NPCController {
       this.destroyed ||
       !pending ||
       pending.requestId !== message.payload.requestId ||
+      pending.placementId !== message.payload.npc.placementId ||
       pending.generation !== this.generation
     ) {
       return;
@@ -96,7 +98,7 @@ export class NPCController {
     this.options.quests.invalidateGeneration();
     this.options.actions.invalidateGeneration();
     this.options.merchants.invalidateGeneration();
-    this.activeNPCId = message.payload.npc.npcId;
+    this.activePlacementId = message.payload.npc.placementId;
     switch (interaction.type) {
       case "quest_dialogue":
         this.showResolvedDialogue(message, interaction.dialogue, pending.generation);
@@ -116,7 +118,11 @@ export class NPCController {
 
   applyFailed(message: NPCInteractionFailedMessage) {
     const pending = this.pending;
-    if (!pending || pending.requestId !== message.payload.requestId) {
+    if (
+      !pending ||
+      pending.requestId !== message.payload.requestId ||
+      pending.placementId !== message.payload.placementId
+    ) {
       return;
     }
     this.options.shell.setStatus(interactionFailureMessage(message.payload.reason), "error");
@@ -133,10 +139,10 @@ export class NPCController {
   }
 
   recoverAfterLateQuestChange() {
-    const npcId = this.activeNPCId;
+    const placementId = this.activePlacementId;
     this.options.shell.closeConversation();
-    if (npcId && this.options.connection.isOpen()) {
-      void this.interact(npcId);
+    if (placementId && this.options.connection.isOpen()) {
+      void this.interact(placementId);
     } else {
       this.options.shell.setStatus("Quest progress changed. Speak with the NPC again.");
     }
@@ -175,8 +181,8 @@ export class NPCController {
           return true;
         }
         const succeeded = choice.action.type === "accept_quest"
-          ? await this.options.quests.accept(choice.action.questId, npc.npcId)
-          : await this.options.quests.complete(choice.action.questId, npc.npcId);
+          ? await this.options.quests.accept(choice.action.questId, npc.placementId)
+          : await this.options.quests.complete(choice.action.questId, npc.placementId);
         if (this.destroyed || generation !== this.generation) {
           return false;
         }
@@ -225,7 +231,7 @@ export class NPCController {
           return true;
         }
         const succeeded = await this.options.actions.perform(
-          npc.npcId,
+          npc.placementId,
           choice.action.actionId
         );
         if (this.destroyed || generation !== this.generation) {

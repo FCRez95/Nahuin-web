@@ -26,7 +26,7 @@ export class QuestController {
 
   constructor(private readonly options: QuestControllerOptions) {}
 
-  accept(questId: string, npcId: string) {
+  accept(questId: string, placementId: string) {
     if (this.destroyed) {
       return Promise.resolve(false);
     }
@@ -36,13 +36,13 @@ export class QuestController {
         resolve(false);
         return;
       }
-      if (!this.options.connection.sendAcceptQuest(questId, npcId, requestId)) {
+      if (!this.options.connection.sendAcceptQuest(questId, placementId, requestId)) {
         this.operations.sendFailed(requestId);
       }
     });
   }
 
-  complete(questId: string, npcId: string) {
+  complete(questId: string, placementId: string) {
     if (this.destroyed) {
       return Promise.resolve(false);
     }
@@ -52,7 +52,7 @@ export class QuestController {
         resolve(false);
         return;
       }
-      if (!this.options.connection.sendCompleteQuest(questId, npcId, requestId)) {
+      if (!this.options.connection.sendCompleteQuest(questId, placementId, requestId)) {
         this.operations.sendFailed(requestId);
       }
     });

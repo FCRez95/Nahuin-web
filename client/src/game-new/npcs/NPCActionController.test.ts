@@ -77,7 +77,7 @@ function success(
     payload: {
       requestId,
       playerId,
-      npcId: "rookguard_healer",
+      placementId: "rookguard_healer_1",
       actionId: "heal",
       healing: { amount }
     }
@@ -89,7 +89,7 @@ function failure(requestId: string): NPCActionFailedMessage {
     type: "npc_action_failed",
     payload: {
       requestId,
-      npcId: "rookguard_healer",
+      placementId: "rookguard_healer_1",
       actionId: "heal",
       reason: "out_of_range"
     }
@@ -118,9 +118,9 @@ function harness(sendResult = true) {
 describe("NPCActionController", () => {
   it("correlates private success by request, local player, NPC, and action", async () => {
     const test = harness();
-    const pending = test.controller.perform("rookguard_healer", "heal");
+    const pending = test.controller.perform("rookguard_healer_1", "heal");
     expect(test.sendPerformNPCAction).toHaveBeenCalledWith(
-      "rookguard_healer",
+      "rookguard_healer_1",
       "heal",
       "npc-action-1"
     );
@@ -133,7 +133,7 @@ describe("NPCActionController", () => {
 
   it("does not resolve another player's colliding request sequence", async () => {
     const test = harness();
-    const pending = test.controller.perform("rookguard_healer", "heal");
+    const pending = test.controller.perform("rookguard_healer_1", "heal");
     expect(
       test.controller.applySucceeded(success("npc-action-1", "remote", 20))
     ).toBe("broadcast_or_late");
@@ -153,7 +153,7 @@ describe("NPCActionController", () => {
 
   it("handles timeout, late authority, send failure, invalidation, and destruction", async () => {
     const timed = harness();
-    const timedPending = timed.controller.perform("rookguard_healer", "heal");
+    const timedPending = timed.controller.perform("rookguard_healer_1", "heal");
     timed.clock.advance(NPC_ACTION_TIMEOUT_MS);
     await expect(timedPending).resolves.toBe(false);
     expect(timed.controller.applySucceeded(success("npc-action-1", "local", 10))).toBe(
@@ -161,15 +161,15 @@ describe("NPCActionController", () => {
     );
 
     const unsent = harness(false);
-    await expect(unsent.controller.perform("rookguard_healer", "heal")).resolves.toBe(false);
+    await expect(unsent.controller.perform("rookguard_healer_1", "heal")).resolves.toBe(false);
 
     const invalidated = harness();
-    const invalidatedPending = invalidated.controller.perform("rookguard_healer", "heal");
+    const invalidatedPending = invalidated.controller.perform("rookguard_healer_1", "heal");
     invalidated.controller.invalidateGeneration();
     await expect(invalidatedPending).resolves.toBe(false);
 
     const destroyed = harness();
-    const destroyedPending = destroyed.controller.perform("rookguard_healer", "heal");
+    const destroyedPending = destroyed.controller.perform("rookguard_healer_1", "heal");
     destroyed.controller.destroy();
     await expect(destroyedPending).resolves.toBe(false);
     expect(destroyed.controller.applySucceeded(success("npc-action-1"))).toBe("ignored");

@@ -136,7 +136,7 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 	sendQuestRequest(t, conn, map[string]any{
 		"requestId":        "request-1",
 		"questId":          content.QuestIDRookGuardFirstStepsBeyondStone,
-		"npcId":            content.NPCIDRookGuardGatewayCrystal,
+		"placementId":      testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal),
 		"characterId":      "spoofed-player",
 		"currentCount":     99,
 		"rewardExperience": 999,
@@ -156,9 +156,9 @@ func TestAcceptQuestMutatesBoundPlayerInMemoryAndIsIdempotent(t *testing.T) {
 	}
 
 	sendQuestRequest(t, conn, map[string]any{
-		"requestId": "request-2",
-		"questId":   content.QuestIDRookGuardFirstStepsBeyondStone,
-		"npcId":     content.NPCIDRookGuardGatewayCrystal,
+		"requestId":   "request-2",
+		"questId":     content.QuestIDRookGuardFirstStepsBeyondStone,
+		"placementId": testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal),
 	})
 	readJSON(t, conn, &accepted)
 	if accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil || len(accepted.Payload.GrantedItems) != 0 {
@@ -190,22 +190,22 @@ func TestAcceptQuestValidatesShapeGiverZoneAndRangeBeforeMutation(t *testing.T) 
 		},
 		{
 			name: "unknown NPC", zone: world.ZoneRookGuard2, position: world.RookGuardStageTwoStartPosition,
-			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": "missing"},
+			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": "missing"},
 			wantReason: "npc_not_found",
 		},
 		{
 			name: "wrong giver", zone: world.ZoneRookGuard2, position: world.RookGuardStageTwoStartPosition,
-			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardCrys},
+			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": testNPCPlacementID(content.NPCIDRookGuardCrys)},
 			wantReason: "quest_giver_mismatch",
 		},
 		{
 			name: "wrong zone", zone: world.ZoneRookGuard1, position: world.RookGuardGatewayCrystalPosition,
-			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal},
+			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal)},
 			wantReason: "wrong_zone",
 		},
 		{
 			name: "out of range", zone: world.ZoneRookGuard2, position: world.Position{X: 6, Y: 12.01},
-			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal},
+			payload:    map[string]any{"requestId": "request", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal)},
 			wantReason: "out_of_range",
 		},
 	}
@@ -286,7 +286,7 @@ func TestQuestAcceptanceStateDoesNotLeakAcrossPlayers(t *testing.T) {
 		t.Fatalf("unexpected zone notification: %+v", joined)
 	}
 
-	sendQuestRequest(t, a, map[string]any{"requestId": "one", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	sendQuestRequest(t, a, map[string]any{"requestId": "one", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal)})
 	readCharacterRefresh(t, a)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, a, &accepted)
@@ -318,8 +318,10 @@ func TestEveryInstructorLessonCanBeAcceptedWithCanonicalGrantProjection(t *testi
 	for _, test := range tests {
 		t.Run(test.questID, func(t *testing.T) {
 			server := newTestServer(t)
-			server.State.NPCs[test.npcID] = &world.RuntimeNPC{
-				NPCID: test.npcID, ZoneID: world.ZoneRookGuard2,
+			placementID := testNPCPlacementID(test.npcID)
+			server.State.NPCs[placementID] = &world.RuntimeNPC{
+				PlacementID: placementID,
+				NPCID:       test.npcID, ZoneID: world.ZoneRookGuard2,
 				Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
 			}
 			server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
@@ -331,7 +333,7 @@ func TestEveryInstructorLessonCanBeAcceptedWithCanonicalGrantProjection(t *testi
 			defer conn.CloseNow()
 
 			sendQuestRequest(t, conn, map[string]any{
-				"requestId": "accept", "questId": test.questID, "npcId": test.npcID,
+				"requestId": "accept", "questId": test.questID, "placementId": placementID,
 			})
 			readCharacterRefresh(t, conn)
 			var accepted protocol.QuestAcceptedMessage
@@ -358,8 +360,10 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 		content.NPCIDRookGuardMeleeWeaponsInstructor,
 		content.NPCIDRookGuardSupportSkillsInstructor,
 	} {
-		server.State.NPCs[npcID] = &world.RuntimeNPC{
-			NPCID: npcID, ZoneID: world.ZoneRookGuard2,
+		placementID := testNPCPlacementID(npcID)
+		server.State.NPCs[placementID] = &world.RuntimeNPC{
+			PlacementID: placementID,
+			NPCID:       npcID, ZoneID: world.ZoneRookGuard2,
 			Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
 		}
 	}
@@ -373,7 +377,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 
 	sendQuestRequest(t, conn, map[string]any{
 		"requestId": "axe", "questId": content.QuestIDRookGuardAxeFightingInitiation,
-		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+		"placementId": testNPCPlacementID(content.NPCIDRookGuardMeleeWeaponsInstructor),
 	})
 	readCharacterRefresh(t, conn)
 	var accepted protocol.QuestAcceptedMessage
@@ -384,7 +388,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 
 	sendQuestRequest(t, conn, map[string]any{
 		"requestId": "axe-replay", "questId": content.QuestIDRookGuardAxeFightingInitiation,
-		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+		"placementId": testNPCPlacementID(content.NPCIDRookGuardMeleeWeaponsInstructor),
 	})
 	readJSON(t, conn, &accepted)
 	if accepted.Payload.NewlyAccepted || len(accepted.Payload.GrantedItems) != 0 {
@@ -393,7 +397,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 
 	sendQuestRequest(t, conn, map[string]any{
 		"requestId": "sword", "questId": content.QuestIDRookGuardSwordFightingInitiation,
-		"npcId": content.NPCIDRookGuardMeleeWeaponsInstructor,
+		"placementId": testNPCPlacementID(content.NPCIDRookGuardMeleeWeaponsInstructor),
 	})
 	var failed protocol.QuestAcceptFailedMessage
 	readJSON(t, conn, &failed)
@@ -403,7 +407,7 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 
 	sendQuestRequest(t, conn, map[string]any{
 		"requestId": "running", "questId": content.QuestIDRookGuardRunningInitiation,
-		"npcId": content.NPCIDRookGuardSupportSkillsInstructor,
+		"placementId": testNPCPlacementID(content.NPCIDRookGuardSupportSkillsInstructor),
 	})
 	readCharacterRefresh(t, conn)
 	readJSON(t, conn, &accepted)
@@ -420,11 +424,13 @@ func TestProductionInstructorAcceptanceIsReplaySafeAndScopedPerGiver(t *testing.
 func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(t *testing.T) {
 	t.Run("coin removed after offer", func(t *testing.T) {
 		server := newTestServer(t)
-		server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructor] = &world.RuntimeNPC{
-			NPCID:      content.NPCIDRookGuardDualWieldingInstructor,
-			ZoneID:     world.ZoneRookGuard2,
-			Position:   world.Position{X: 1, Y: 1},
-			BodyRadius: .35,
+		placementID := testNPCPlacementID(content.NPCIDRookGuardDualWieldingInstructor)
+		server.State.NPCs[placementID] = &world.RuntimeNPC{
+			PlacementID: placementID,
+			NPCID:       content.NPCIDRookGuardDualWieldingInstructor,
+			ZoneID:      world.ZoneRookGuard2,
+			Position:    world.Position{X: 1, Y: 1},
+			BodyRadius:  .35,
 		}
 		player := validTransportPlayer(
 			"player",
@@ -448,7 +454,7 @@ func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(
 			t,
 			conn,
 			"offer",
-			content.NPCIDRookGuardDualWieldingInstructor,
+			placementID,
 		)
 		var interaction protocol.NPCInteractionStartedMessage
 		readJSON(t, conn, &interaction)
@@ -461,9 +467,9 @@ func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(
 		server.State.Unlock()
 
 		sendQuestRequest(t, conn, map[string]any{
-			"requestId": "accept-after-removal",
-			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
-			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+			"requestId":   "accept-after-removal",
+			"questId":     content.QuestIDRookGuardDualWieldingInitiation,
+			"placementId": placementID,
 		})
 		var failed protocol.QuestAcceptFailedMessage
 		readJSON(t, conn, &failed)
@@ -478,11 +484,13 @@ func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(
 
 	t.Run("direct eligible request and replay", func(t *testing.T) {
 		server := newTestServer(t)
-		server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructor] = &world.RuntimeNPC{
-			NPCID:      content.NPCIDRookGuardDualWieldingInstructor,
-			ZoneID:     world.ZoneRookGuard2,
-			Position:   world.Position{X: 1, Y: 1},
-			BodyRadius: .35,
+		placementID := testNPCPlacementID(content.NPCIDRookGuardDualWieldingInstructor)
+		server.State.NPCs[placementID] = &world.RuntimeNPC{
+			PlacementID: placementID,
+			NPCID:       content.NPCIDRookGuardDualWieldingInstructor,
+			ZoneID:      world.ZoneRookGuard2,
+			Position:    world.Position{X: 1, Y: 1},
+			BodyRadius:  .35,
 		}
 		player := validTransportPlayer(
 			"player",
@@ -503,9 +511,9 @@ func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(
 		defer conn.CloseNow()
 
 		sendQuestRequest(t, conn, map[string]any{
-			"requestId": "direct-accept",
-			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
-			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+			"requestId":   "direct-accept",
+			"questId":     content.QuestIDRookGuardDualWieldingInitiation,
+			"placementId": placementID,
 		})
 		readCharacterRefresh(t, conn)
 		var accepted protocol.QuestAcceptedMessage
@@ -521,9 +529,9 @@ func TestHiddenDualWieldingAcceptanceRechecksCoinAndAllowsEligibleDirectRequest(
 		}
 
 		sendQuestRequest(t, conn, map[string]any{
-			"requestId": "direct-replay",
-			"questId":   content.QuestIDRookGuardDualWieldingInitiation,
-			"npcId":     content.NPCIDRookGuardDualWieldingInstructor,
+			"requestId":   "direct-replay",
+			"questId":     content.QuestIDRookGuardDualWieldingInitiation,
+			"placementId": placementID,
 		})
 		readJSON(t, conn, &accepted)
 		if accepted.Payload.NewlyAccepted || accepted.Payload.GrantedItems == nil ||

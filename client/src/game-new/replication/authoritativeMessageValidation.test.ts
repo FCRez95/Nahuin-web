@@ -115,6 +115,7 @@ describe("authoritative message validation", () => {
       players: [publicPlayer()],
       monsters: [monster()],
       npcs: [{
+        placementId: "npc_1",
         npcId: "npc",
         name: "NPC",
         zoneId: "zone",
@@ -130,6 +131,52 @@ describe("authoritative message validation", () => {
       zoneId: "zone",
       player: { playerId: "self" }
     });
+  });
+
+  it("allows repeated NPC definitions but rejects repeated placement identities", () => {
+    const npc = {
+      placementId: "npc_1",
+      npcId: "shared_npc",
+      name: "Shared NPC",
+      zoneId: "zone",
+      position: { x: 2, y: 3 },
+      bodyRadius: 0.3,
+      interactionDistance: 2,
+      visualId: "guide"
+    };
+    const payload = {
+      zoneId: "zone",
+      player: { ...selfState(), position: { x: 0, y: 0 } },
+      players: [],
+      monsters: [],
+      npcs: [
+        npc,
+        { ...npc, placementId: "npc_2", position: { x: 4, y: 5 } }
+      ],
+      lootContainers: [],
+      quests: { activeQuests: [], questHistory: [] }
+    };
+
+    expect(validateWorldSnapshot(payload).npcs.map((entry) => entry.placementId))
+      .toEqual(["npc_1", "npc_2"]);
+    expect(() => validateWorldSnapshot({
+      ...payload,
+      npcs: [npc, { ...npc, position: { x: 4, y: 5 } }]
+    })).toThrow(/placement.*duplicated/);
+  });
+
+  it("accepts every installed monster type through the generic presentation contract", () => {
+    const monsterTypes = ["orc", "rat", "slime", "troll", "wolf"];
+    const validated = validateMonsterStates({
+      monsters: monsterTypes.map((monsterType, index) => ({
+        ...monster(),
+        revision: 20 + index,
+        monsterId: `installed-${monsterType}`,
+        monsterType
+      }))
+    }, context);
+
+    expect(validated.map((entry) => entry.monsterType)).toEqual(monsterTypes);
   });
 
   it.each([

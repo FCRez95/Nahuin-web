@@ -14,6 +14,8 @@ type State struct {
 	LootContainers          map[string]*LootContainer
 	NextLootContainerNumber int
 	GameplayMaps            map[string]*GameplayMap
+	npcsInitialized         bool
+	monsterLairsInitialized bool
 	lastEntityRevision      EntityRevision
 	spatialIndex            *worldSpatialIndex
 	spatialIndexReady       bool

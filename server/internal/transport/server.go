@@ -148,13 +148,8 @@ func NewServerWithDeliveryConfig(
 		state = world.NewState()
 	}
 
-	if len(state.NPCCopies()) == 0 {
-		if err := state.InitializeNPCs(registry); err != nil {
-			return nil, fmt.Errorf(
-				"initialize runtime NPCs: %w",
-				err,
-			)
-		}
+	if !state.NPCsInitialized() {
+		return nil, fmt.Errorf("runtime NPC placements are not initialized")
 	}
 
 	server := &Server{

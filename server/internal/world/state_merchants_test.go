@@ -9,11 +9,13 @@ import (
 	"nahuin/server/internal/content"
 )
 
+const testShopKeeperPlacementID = "rookguard_shop_keeper_1"
+
 func TestTradeWithMerchantBuysAndSellsAtomically(t *testing.T) {
 	state, registry, player := merchantTestState(t)
 
 	bought, err := state.TradeWithMerchant(MerchantTradeRequest{
-		PlayerID: player.PlayerID, NPCID: content.NPCIDRookGuardShopKeeper,
+		PlayerID: player.PlayerID, PlacementID: testShopKeeperPlacementID,
 		Direction: MerchantTradeDirectionBuy, ItemID: "cloth_hood", Quantity: 2,
 	}, registry)
 	if err != nil {
@@ -26,7 +28,7 @@ func TestTradeWithMerchantBuysAndSellsAtomically(t *testing.T) {
 
 	state.Players[player.PlayerID].Coins = 0
 	sold, err := state.TradeWithMerchant(MerchantTradeRequest{
-		PlayerID: player.PlayerID, NPCID: content.NPCIDRookGuardShopKeeper,
+		PlayerID: player.PlayerID, PlacementID: testShopKeeperPlacementID,
 		Direction: MerchantTradeDirectionSell, InventoryItemID: "loot-stack", Quantity: 2,
 	}, registry)
 	if err != nil {
@@ -37,7 +39,7 @@ func TestTradeWithMerchantBuysAndSellsAtomically(t *testing.T) {
 		t.Fatalf("unexpected partial sale: %+v", sold)
 	}
 	sold, err = state.TradeWithMerchant(MerchantTradeRequest{
-		PlayerID: player.PlayerID, NPCID: content.NPCIDRookGuardShopKeeper,
+		PlayerID: player.PlayerID, PlacementID: testShopKeeperPlacementID,
 		Direction: MerchantTradeDirectionSell, InventoryItemID: "loot-stack", Quantity: 1,
 	}, registry)
 	if err != nil || inventoryQuantity(sold.Inventory, "cloth_boots") != 0 ||
@@ -93,7 +95,7 @@ func TestTradeWithMerchantFailuresLeavePlayerUnchanged(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state, registry, player := merchantTestState(t)
 			request := MerchantTradeRequest{
-				PlayerID: player.PlayerID, NPCID: content.NPCIDRookGuardShopKeeper, Quantity: 1,
+				PlayerID: player.PlayerID, PlacementID: testShopKeeperPlacementID, Quantity: 1,
 			}
 			test.mutate(state, player, &request)
 			before := copyRuntimePlayer(player)
@@ -136,8 +138,9 @@ func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
 	}
 
 	state := NewState()
-	state.NPCs["custom_shopkeeper"] = &RuntimeNPC{
-		NPCID: "custom_shopkeeper", ZoneID: ZoneRookGuard2,
+	state.NPCs["custom_shopkeeper_1"] = &RuntimeNPC{
+		PlacementID: "custom_shopkeeper_1",
+		NPCID:       "custom_shopkeeper", ZoneID: ZoneRookGuard2,
 		Position: Position{X: 0, Y: 0}, BodyRadius: .35,
 	}
 	player := &RuntimePlayer{
@@ -147,7 +150,7 @@ func TestTradeWithMerchantUsesSuppliedRegistryForCustomItem(t *testing.T) {
 	state.Players[player.PlayerID] = player
 
 	result, err := state.TradeWithMerchant(MerchantTradeRequest{
-		PlayerID: player.PlayerID, NPCID: "custom_shopkeeper",
+		PlayerID: player.PlayerID, PlacementID: "custom_shopkeeper_1",
 		Direction: MerchantTradeDirectionBuy, ItemID: "custom_hood", Quantity: 1,
 	}, registry)
 	if err != nil {
@@ -166,8 +169,9 @@ func merchantTestState(t *testing.T) (*State, *content.Registry, *RuntimePlayer)
 		t.Fatal(err)
 	}
 	state := NewState()
-	state.NPCs[content.NPCIDRookGuardShopKeeper] = &RuntimeNPC{
-		NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: ZoneRookGuard2,
+	state.NPCs[testShopKeeperPlacementID] = &RuntimeNPC{
+		PlacementID: testShopKeeperPlacementID,
+		NPCID:       content.NPCIDRookGuardShopKeeper, ZoneID: ZoneRookGuard2,
 		Position: Position{X: 0, Y: 0}, BodyRadius: .35,
 	}
 	player := &RuntimePlayer{

@@ -11,6 +11,11 @@ import (
 	"nahuin/server/internal/magic"
 )
 
+const (
+	testHealerPlacementID = "rookguard_healer_1"
+	testCrysPlacementID   = "rookguard_crys_1"
+)
+
 func TestPerformNPCActionHealsOnlyMissingHP(t *testing.T) {
 	now := time.Unix(100, 0)
 	player := npcActionTestPlayer()
@@ -32,13 +37,13 @@ func TestPerformNPCActionHealsOnlyMissingHP(t *testing.T) {
 	before := copyRuntimePlayer(player)
 	maxHP := PlayerFinalBattleStats(player, registry.Items(), now.UnixMilli()).MaxHP
 	result, err := state.PerformNPCAction(
-		player.PlayerID, content.NPCIDRookGuardHealer, content.NPCActionIDHeal, registry, now,
+		player.PlayerID, testHealerPlacementID, content.NPCActionIDHeal, registry, now,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.PlayerID != player.PlayerID || result.ZoneID != player.ZoneID ||
-		result.NPCID != content.NPCIDRookGuardHealer || result.ActionID != content.NPCActionIDHeal ||
+		result.PlacementID != testHealerPlacementID || result.ActionID != content.NPCActionIDHeal ||
 		result.Healing == nil || result.Healing.Amount != maxHP-before.CurrentHP ||
 		!result.PublishSelf || result.PublishPublic ||
 		result.RealtimeFacts.Player.CurrentHP != maxHP ||
@@ -68,7 +73,7 @@ func TestPerformNPCActionFullAndAboveMaximumAreNonReducingSuccesses(t *testing.T
 			player.CurrentHP = maxHP + offset
 
 			result, err := state.PerformNPCAction(
-				player.PlayerID, content.NPCIDRookGuardHealer, content.NPCActionIDHeal,
+				player.PlayerID, testHealerPlacementID, content.NPCActionIDHeal,
 				registry, time.Unix(0, 0),
 			)
 			if err != nil {
@@ -95,7 +100,7 @@ func TestPerformNPCActionRevalidatesEveryAuthorityBoundaryWithoutMutation(t *tes
 		{
 			name: "missing registry",
 			mutate: func(_ *State, _ *content.Registry, _ *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
-				return nil, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				return nil, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionRegistryUnavailable,
 		},
@@ -103,31 +108,32 @@ func TestPerformNPCActionRevalidatesEveryAuthorityBoundaryWithoutMutation(t *tes
 			name: "missing player",
 			mutate: func(state *State, registry *content.Registry, player *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
 				delete(state.Players, player.PlayerID)
-				return registry, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				return registry, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionPlayerNotFound,
 		},
 		{
 			name: "missing runtime NPC",
 			mutate: func(state *State, registry *content.Registry, _ *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
-				delete(state.NPCs, content.NPCIDRookGuardHealer)
-				return registry, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				delete(state.NPCs, testHealerPlacementID)
+				return registry, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionNPCNotFound,
 		},
 		{
 			name: "wrong interaction type",
 			mutate: func(state *State, registry *content.Registry, _ *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
-				state.NPCs[content.NPCIDRookGuardCrys] = state.NPCs[content.NPCIDRookGuardHealer]
-				state.NPCs[content.NPCIDRookGuardCrys].NPCID = content.NPCIDRookGuardCrys
-				return registry, content.NPCIDRookGuardCrys, content.NPCActionIDHeal
+				state.NPCs[testCrysPlacementID] = state.NPCs[testHealerPlacementID]
+				state.NPCs[testCrysPlacementID].PlacementID = testCrysPlacementID
+				state.NPCs[testCrysPlacementID].NPCID = content.NPCIDRookGuardCrys
+				return registry, testCrysPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionUnavailable,
 		},
 		{
 			name: "unknown action",
 			mutate: func(_ *State, registry *content.Registry, _ *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
-				return registry, content.NPCIDRookGuardHealer, "unknown"
+				return registry, testHealerPlacementID, "unknown"
 			},
 			wantErr: ErrNPCActionUnavailable,
 		},
@@ -135,7 +141,7 @@ func TestPerformNPCActionRevalidatesEveryAuthorityBoundaryWithoutMutation(t *tes
 			name: "wrong zone",
 			mutate: func(_ *State, registry *content.Registry, player *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
 				player.ZoneID = ZoneRookGuard1
-				return registry, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				return registry, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionWrongZone,
 		},
@@ -143,7 +149,7 @@ func TestPerformNPCActionRevalidatesEveryAuthorityBoundaryWithoutMutation(t *tes
 			name: "just out of range",
 			mutate: func(_ *State, registry *content.Registry, player *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
 				player.Position = Position{X: 10, Y: 8.999}
-				return registry, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				return registry, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionOutOfRange,
 		},
@@ -151,7 +157,7 @@ func TestPerformNPCActionRevalidatesEveryAuthorityBoundaryWithoutMutation(t *tes
 			name: "dead",
 			mutate: func(_ *State, registry *content.Registry, player *RuntimePlayer) (*content.Registry, string, content.NPCActionID) {
 				player.CurrentHP = 0
-				return registry, content.NPCIDRookGuardHealer, content.NPCActionIDHeal
+				return registry, testHealerPlacementID, content.NPCActionIDHeal
 			},
 			wantErr: ErrNPCActionPlayerDead,
 		},
@@ -184,7 +190,7 @@ func TestPerformNPCActionAcceptsExactInteractionRange(t *testing.T) {
 	player.Position = Position{X: 10, Y: 9}
 	state, registry := npcActionTestState(t, player)
 	if _, err := state.PerformNPCAction(
-		player.PlayerID, content.NPCIDRookGuardHealer, content.NPCActionIDHeal, registry, time.Now(),
+		player.PlayerID, testHealerPlacementID, content.NPCActionIDHeal, registry, time.Now(),
 	); err != nil {
 		t.Fatalf("exactly one unit must succeed: %v", err)
 	}
@@ -208,8 +214,9 @@ func npcActionTestState(t *testing.T, player *RuntimePlayer) (*State, *content.R
 	}
 	state := NewState()
 	state.Players[player.PlayerID] = player
-	state.NPCs[content.NPCIDRookGuardHealer] = &RuntimeNPC{
-		NPCID: content.NPCIDRookGuardHealer, ZoneID: ZoneRookGuard2,
+	state.NPCs[testHealerPlacementID] = &RuntimeNPC{
+		PlacementID: testHealerPlacementID,
+		NPCID:       content.NPCIDRookGuardHealer, ZoneID: ZoneRookGuard2,
 		Position: Position{X: 10, Y: 10}, BodyRadius: 0.35,
 	}
 	return state, registry

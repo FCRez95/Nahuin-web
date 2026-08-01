@@ -11,9 +11,9 @@ import (
 const npcActionMessageFieldMaxBytes = 128
 
 type PerformNPCActionPayload struct {
-	RequestID string              `json:"requestId"`
-	NPCID     string              `json:"npcId"`
-	ActionID  content.NPCActionID `json:"actionId"`
+	RequestID   string              `json:"requestId"`
+	PlacementID string              `json:"placementId"`
+	ActionID    content.NPCActionID `json:"actionId"`
 }
 
 type NPCHealingResultPayload struct {
@@ -21,11 +21,11 @@ type NPCHealingResultPayload struct {
 }
 
 type NPCActionSucceededPayload struct {
-	RequestID string                   `json:"requestId"`
-	PlayerID  string                   `json:"playerId"`
-	NPCID     string                   `json:"npcId"`
-	ActionID  content.NPCActionID      `json:"actionId"`
-	Healing   *NPCHealingResultPayload `json:"healing,omitempty"`
+	RequestID   string                   `json:"requestId"`
+	PlayerID    string                   `json:"playerId"`
+	PlacementID string                   `json:"placementId"`
+	ActionID    content.NPCActionID      `json:"actionId"`
+	Healing     *NPCHealingResultPayload `json:"healing,omitempty"`
 }
 
 type NPCActionSucceededMessage struct {
@@ -34,10 +34,10 @@ type NPCActionSucceededMessage struct {
 }
 
 type NPCActionFailedPayload struct {
-	RequestID string              `json:"requestId"`
-	NPCID     string              `json:"npcId"`
-	ActionID  content.NPCActionID `json:"actionId"`
-	Reason    string              `json:"reason"`
+	RequestID   string              `json:"requestId"`
+	PlacementID string              `json:"placementId"`
+	ActionID    content.NPCActionID `json:"actionId"`
+	Reason      string              `json:"reason"`
 }
 
 type NPCActionFailedMessage struct {
@@ -50,14 +50,14 @@ func BuildNPCActionSucceededMessage(
 	result world.NPCActionResult,
 ) (NPCActionSucceededMessage, error) {
 	if !validActionMessageField(requestID) || !validActionMessageField(result.PlayerID) ||
-		!validActionMessageField(result.NPCID) || !result.ActionID.Valid() {
+		!validActionMessageField(result.PlacementID) || !result.ActionID.Valid() {
 		return NPCActionSucceededMessage{}, fmt.Errorf("invalid NPC action success identity")
 	}
 	payload := NPCActionSucceededPayload{
-		RequestID: requestID,
-		PlayerID:  result.PlayerID,
-		NPCID:     result.NPCID,
-		ActionID:  result.ActionID,
+		RequestID:   requestID,
+		PlayerID:    result.PlayerID,
+		PlacementID: result.PlacementID,
+		ActionID:    result.ActionID,
 	}
 	switch result.ActionID {
 	case content.NPCActionIDHeal:
@@ -75,17 +75,17 @@ func BuildNPCActionSucceededMessage(
 
 func BuildNPCActionFailedMessage(
 	requestID string,
-	npcID string,
+	placementID string,
 	actionID content.NPCActionID,
 	reason string,
 ) NPCActionFailedMessage {
 	return NPCActionFailedMessage{
 		Type: "npc_action_failed",
 		Payload: NPCActionFailedPayload{
-			RequestID: requestID,
-			NPCID:     npcID,
-			ActionID:  actionID,
-			Reason:    reason,
+			RequestID:   requestID,
+			PlacementID: placementID,
+			ActionID:    actionID,
+			Reason:      reason,
 		},
 	}
 }

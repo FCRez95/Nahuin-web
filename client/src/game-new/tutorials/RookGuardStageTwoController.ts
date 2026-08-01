@@ -76,7 +76,10 @@ export class RookGuardStageTwoController {
     if (isRetry) {
       this.retryCount++;
     }
-    if (!this.options.scene.npcById(ROOKGUARD_GATEWAY_CRYSTAL_NPC_ID)) {
+    const gatewayCrystal = this.options.scene.nearestNPCByDefinition(
+      ROOKGUARD_GATEWAY_CRYSTAL_NPC_ID
+    );
+    if (!gatewayCrystal) {
       this.state = "retryable_failure";
       this.scheduleRetry();
       return;
@@ -84,7 +87,9 @@ export class RookGuardStageTwoController {
 
     const generation = ++this.generation;
     this.state = "pending";
-    const shown = await this.options.npcs.interact(ROOKGUARD_GATEWAY_CRYSTAL_NPC_ID);
+    const shown = await this.options.npcs.interact(
+      gatewayCrystal.snapshot.placementId
+    );
     if (this.destroyed || generation !== this.generation) {
       return;
     }

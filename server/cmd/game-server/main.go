@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -62,22 +64,36 @@ func main() {
 		log.Fatalf("failed to load active World Bundle: %v", err)
 	}
 	registry := activeWorld.ContentRegistry()
+	lairDefinitions := activeWorld.MonsterLairDefinitions()
+	lairCount, locationCount, populationCount, spawnCount, monsterTotals :=
+		monsterLairSummary(lairDefinitions)
 	if err := content.ValidateStarterEquipment(registry.Items()); err != nil {
 		log.Fatalf("active World Bundle is incompatible with starter equipment: %v", err)
 	}
 	log.Printf(
-		"active World Bundle loaded: revision=%s maps=%d items=%d monsters=%d quests=%d npcs=%d",
+		"active World Bundle loaded: revision=%s maps=%d items=%d monsters=%d quests=%d npcs=%d lairs=%d locations=%d populations=%d spawns=%d spawn_types=%s",
 		activeWorld.Revision,
 		activeWorld.MapCount(),
 		len(registry.Items().All()),
 		len(registry.Monsters().All()),
 		len(registry.Quests().All()),
 		len(registry.NPCs().All()),
+		lairCount,
+		locationCount,
+		populationCount,
+		spawnCount,
+		monsterTotals,
 	)
 
 	state, err := installWorldBundle(activeWorld)
 	if err != nil {
 		log.Fatalf("failed to install World Bundle: %v", err)
+	}
+	if err := state.InitializeNPCs(
+		world.DefaultRookGuardNPCPlacements(),
+		registry,
+	); err != nil {
+		log.Fatalf("failed to initialize runtime NPC placements: %v", err)
 	}
 
 	server, err := transport.NewServerWithDeliveryConfig(
@@ -91,7 +107,7 @@ func main() {
 	server.WorldRevision = activeWorld.Revision
 
 	if err := state.InitializeMonsterLairs(
-		world.DefaultRookGuardMonsterLairs(),
+		lairDefinitions,
 		registry.Monsters(),
 		time.Now(),
 	); err != nil {
@@ -235,6 +251,36 @@ func main() {
 	if unexpectedServeErr != nil {
 		log.Fatalf("HTTP server stopped unexpectedly: %v", unexpectedServeErr)
 	}
+}
+
+func monsterLairSummary(
+	definitions []world.MonsterLairDefinition,
+) (int, int, int, int, string) {
+	locations := 0
+	populations := 0
+	spawns := 0
+	byMonster := map[string]int{}
+	for _, lair := range definitions {
+		locations += len(lair.Locations)
+		for _, location := range lair.Locations {
+			populations += len(location.Populations)
+			for _, population := range location.Populations {
+				count := len(population.SpawnPoints)
+				spawns += count
+				byMonster[population.MonsterID] += count
+			}
+		}
+	}
+	monsterIDs := make([]string, 0, len(byMonster))
+	for monsterID := range byMonster {
+		monsterIDs = append(monsterIDs, monsterID)
+	}
+	sort.Strings(monsterIDs)
+	parts := make([]string, 0, len(monsterIDs))
+	for _, monsterID := range monsterIDs {
+		parts = append(parts, fmt.Sprintf("%s:%d", monsterID, byMonster[monsterID]))
+	}
+	return len(definitions), locations, populations, spawns, strings.Join(parts, ",")
 }
 
 func installWorldBundle(activeWorld *worldbundle.LoadedBundle) (*world.State, error) {

@@ -30,7 +30,7 @@ type ActiveMerchant = {
 type PendingTrade = {
   requestId: string;
   generation: number;
-  npcId: string;
+  placementId: string;
   merchantId: string;
   direction: MerchantTradeDirection;
   itemId: string;
@@ -115,7 +115,8 @@ export class MerchantController {
     const fatalUncorrelated = message.payload.reason === "invalid_payload" &&
       message.payload.requestId === "";
     if (!fatalUncorrelated &&
-      (message.payload.requestId !== pending.requestId || message.payload.npcId !== pending.npcId)) {
+      (message.payload.requestId !== pending.requestId ||
+        message.payload.placementId !== pending.placementId)) {
       return;
     }
     this.clearPending();
@@ -223,14 +224,14 @@ export class MerchantController {
       );
     }, 10000);
     this.pending = {
-      requestId, generation: active.generation, npcId: active.npc.npcId,
+      requestId, generation: active.generation, placementId: active.npc.placementId,
       merchantId: active.merchant.merchantId, direction: active.direction,
       itemId: selection.itemId, inventoryItemId: selection.inventoryItemId,
       itemName: selection.itemName, quantity, timeoutId
     };
     const sent = active.direction === "buy"
-      ? this.options.connection.sendBuyFromMerchant(active.npc.npcId, selection.itemId, quantity, requestId)
-      : this.options.connection.sendSellToMerchant(active.npc.npcId, selection.inventoryItemId!, quantity, requestId);
+      ? this.options.connection.sendBuyFromMerchant(active.npc.placementId, selection.itemId, quantity, requestId)
+      : this.options.connection.sendSellToMerchant(active.npc.placementId, selection.inventoryItemId!, quantity, requestId);
     if (!sent) {
       this.clearPending();
       active.status = "Could not send the trade request.";
@@ -270,7 +271,7 @@ export class MerchantController {
     return payload.requestId === pending.requestId &&
       pending.generation === this.generation &&
       active.generation === pending.generation &&
-      payload.npcId === pending.npcId &&
+      payload.placementId === pending.placementId &&
       payload.merchantId === pending.merchantId &&
       payload.direction === pending.direction &&
       payload.quantity === pending.quantity;

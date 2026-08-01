@@ -247,9 +247,12 @@ its bytes. It retains the original compact checksum payload containing only
 The checksum detects accidental content changes; it is not a cryptographic
 signature. Terrain textures remain separate and tiles continue to reference
 the five terrain IDs. The current runtime accepts the v2 envelope and activates
-its maps first. Registry, monster-lair, and NPC initialization remain later
-migration stages. The legacy action can be removed once older builds no longer
-need it.
+its maps, complete registry, and monster-lair topology. NPC definitions are
+bundle-authoritative. The runtime already distinguishes each authored
+`placementId` from its reusable definition `npcId` and its transitional
+placement IDs match this export, while authored coordinates remain deferred
+until Stage 5. The legacy
+action can be removed once older builds no longer need it.
 
 ## Install the active game world
 
@@ -291,7 +294,10 @@ The maps, terrain images, registry, NPC placements, and monster-lair snapshots
 under this directory are editor-owned. Saving changes only World Builder
 source files. Complete export downloads the schema-v2 artifact installed at
 `server/data/world/nahuin-world.json`; legacy export exists only for older game
-builds. The game consumes the exported maps and complete registry. Authored NPC
-placements and monster-lair layouts remain inactive until their later
-migration stages, so only those two runtime sections still use transitional
-engine definitions.
+builds. The game consumes the exported maps, complete registry, and
+monster-lair layouts. All authored spawn points activate without a population
+cap, and their population delays and four-level IDs drive process-local
+respawn. Authored NPC placements remain inactive until their migration stage,
+so NPC coordinates are the only remaining transitional world section. Runtime
+placement identity and the coordinated placement-targeting protocol are already
+active.

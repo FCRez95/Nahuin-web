@@ -93,9 +93,9 @@ func BuildQuestJournalSummary(registry *content.Registry, progress []character.Q
 }
 
 type AcceptQuestPayload struct {
-	RequestID string `json:"requestId"`
-	QuestID   string `json:"questId"`
-	NPCID     string `json:"npcId"`
+	RequestID   string `json:"requestId"`
+	QuestID     string `json:"questId"`
+	PlacementID string `json:"placementId"`
 }
 type QuestAcceptedPayload struct {
 	RequestID     string                 `json:"requestId"`
@@ -118,9 +118,9 @@ type QuestAcceptFailedMessage struct {
 }
 
 type CompleteQuestPayload struct {
-	RequestID string `json:"requestId"`
-	QuestID   string `json:"questId"`
-	NPCID     string `json:"npcId"`
+	RequestID   string `json:"requestId"`
+	QuestID     string `json:"questId"`
+	PlacementID string `json:"placementId"`
 }
 
 type QuestCompletedPayload struct {

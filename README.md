@@ -36,9 +36,9 @@ The playable surface is intentionally small. The deeper proof is in the client/s
 - **Server:** Go, `github.com/coder/websocket`, in-memory authoritative world state, fixed game loop.
 - **Persistence:** Supabase Postgres migrations, Supabase Auth, row level security, RPCs for controlled character state mutation.
 - **Content:** One deterministic complete World Bundle is the private runtime
-  source for maps and the full immutable gameplay registry. NPC positions and
-  monster-lair topology remain transitional until their later migration
-  stages.
+  source for maps, the full immutable gameplay registry, and monster-lair
+  topology. NPC definitions are bundle-authoritative; NPC placement IDs match
+  the bundle while their coordinates remain transitional until Stage 5.
 - **World Builder:** Standalone TypeScript, Vite, and Pixi.js offline authoring tool with repository-backed map editing and deterministic map-bundle export.
 
 ## Architecture Summary
@@ -70,9 +70,13 @@ See [docs/architecture.md](docs/architecture.md) for the detailed boundaries, sy
 - RookGuard tutorial zones, including an isolated first tutorial zone and a second online tutorial stage.
 - Startup-validated private World Bundle loading, a public checksummed map
   projection for the browser, and revision-gated entry.
+- First-class NPC placement identity across world state, WebSocket commands,
+  and client rendering, distinct from reusable NPC definition identity.
 - Server-side movement validation for walkability, collisions, living/dead state, and speed.
 - Client-side optimistic local movement with server correction messages.
-- Stable-slot monster lairs with ten-second respawn, plus wander, chase, return, status effects, and attacks.
+- Seven bundle-authored stable-slot monster lairs with 151 process-owned
+  monsters and per-population respawn delays, plus wander, chase, return,
+  status effects, and attacks.
 - Player target selection and server-ticked auto attacks.
 - Skill-gated mixed-weapon dual wielding with independent main/off-hand stats, cadence, range, results, progression, and post-defense damage scaling; Training Sword is the first explicitly dual-slot weapon.
 - Production Dual Wielding acquisition through Brother's Errand, its Dual Coin item reward, and a server-hidden lesson that atomically consumes the coin on acceptance.

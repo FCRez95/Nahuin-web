@@ -68,7 +68,7 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	defer conn.CloseNow()
 	markTestPlayerDirty(server, "player")
 
-	sendNPCInteraction(t, conn, "crys", content.NPCIDRookGuardCrys)
+	sendNPCInteraction(t, conn, "crys", testNPCPlacementID(content.NPCIDRookGuardCrys))
 	readCharacterRefresh(t, conn)
 	var information protocol.NPCInteractionStartedMessage
 	readJSON(t, conn, &information)
@@ -86,7 +86,7 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 	}); err != nil {
 		t.Fatal(err)
 	}
-	sendNPCInteraction(t, conn, "crystal", content.NPCIDRookGuardGatewayCrystal)
+	sendNPCInteraction(t, conn, "crystal", testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal))
 	readCharacterRefresh(t, conn)
 	var readyDialogue protocol.NPCInteractionStartedMessage
 	readJSON(t, conn, &readyDialogue)
@@ -155,11 +155,15 @@ func TestQuestOneProgressesAndCompletesWithoutSavingUntilSaveAndLeave(t *testing
 
 func TestBrotherQuestCompletionProjectsCoinRewardDeltaAndReplayArray(t *testing.T) {
 	server := newTestServer(t)
-	server.State.NPCs[content.NPCIDRookGuardDualWieldingInstructorBrother] = &world.RuntimeNPC{
-		NPCID:      content.NPCIDRookGuardDualWieldingInstructorBrother,
-		ZoneID:     world.ZoneRookGuard2,
-		Position:   world.Position{X: 1, Y: 1},
-		BodyRadius: .35,
+	brotherPlacementID := testNPCPlacementID(
+		content.NPCIDRookGuardDualWieldingInstructorBrother,
+	)
+	server.State.NPCs[brotherPlacementID] = &world.RuntimeNPC{
+		PlacementID: brotherPlacementID,
+		NPCID:       content.NPCIDRookGuardDualWieldingInstructorBrother,
+		ZoneID:      world.ZoneRookGuard2,
+		Position:    world.Position{X: 1, Y: 1},
+		BodyRadius:  .35,
 	}
 	player := validTransportPlayer(
 		"player",
@@ -386,7 +390,7 @@ func TestUnexpectedDisconnectPersistsFinalRuntimeState(t *testing.T) {
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	conn := dialAndEnter(t, httpServer.URL, "player")
-	sendQuestRequest(t, conn, map[string]any{"requestId": "accept", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "npcId": content.NPCIDRookGuardGatewayCrystal})
+	sendQuestRequest(t, conn, map[string]any{"requestId": "accept", "questId": content.QuestIDRookGuardFirstStepsBeyondStone, "placementId": testNPCPlacementID(content.NPCIDRookGuardGatewayCrystal)})
 	readCharacterRefresh(t, conn)
 	var accepted protocol.QuestAcceptedMessage
 	readJSON(t, conn, &accepted)
@@ -413,8 +417,12 @@ func TestUnexpectedDisconnectPersistsFinalRuntimeState(t *testing.T) {
 
 func TestInstructorCompletionProjectsLearnedSkillAndReplayEffects(t *testing.T) {
 	server := newTestServer(t)
-	server.State.NPCs[content.NPCIDRookGuardSupportSkillsInstructor] = &world.RuntimeNPC{
-		NPCID: content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: world.ZoneRookGuard2,
+	supportPlacementID := testNPCPlacementID(
+		content.NPCIDRookGuardSupportSkillsInstructor,
+	)
+	server.State.NPCs[supportPlacementID] = &world.RuntimeNPC{
+		PlacementID: supportPlacementID,
+		NPCID:       content.NPCIDRookGuardSupportSkillsInstructor, ZoneID: world.ZoneRookGuard2,
 		Position: world.Position{X: 1, Y: 1}, BodyRadius: .35,
 	}
 	player := validTransportPlayer("player", world.ZoneRookGuard2, world.Position{X: 1, Y: 1})
@@ -497,9 +505,9 @@ func sendBrotherQuestCompletion(t *testing.T, conn *websocket.Conn, requestID st
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
 		Type: "complete_quest",
 		Payload: mustRaw(t, protocol.CompleteQuestPayload{
-			RequestID: requestID,
-			QuestID:   content.QuestIDRookGuardBrothersErrand,
-			NPCID:     content.NPCIDRookGuardDualWieldingInstructorBrother,
+			RequestID:   requestID,
+			QuestID:     content.QuestIDRookGuardBrothersErrand,
+			PlacementID: "rookguard_dual_wielding_instructor_brother_1",
 		}),
 	}); err != nil {
 		t.Fatal(err)
@@ -532,9 +540,9 @@ func sendInstructorCompletion(t *testing.T, conn *websocket.Conn, requestID stri
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
 		Type: "complete_quest",
 		Payload: mustRaw(t, protocol.CompleteQuestPayload{
-			RequestID: requestID,
-			QuestID:   content.QuestIDRookGuardRunningInitiation,
-			NPCID:     content.NPCIDRookGuardSupportSkillsInstructor,
+			RequestID:   requestID,
+			QuestID:     content.QuestIDRookGuardRunningInitiation,
+			PlacementID: "rookguard_support_skills_instructor_1",
 		}),
 	}); err != nil {
 		t.Fatal(err)
@@ -546,9 +554,9 @@ func sendCompleteQuest(t *testing.T, conn *websocket.Conn, requestID string) {
 	if err := wsjson.Write(context.Background(), conn, protocol.Message{
 		Type: "complete_quest",
 		Payload: mustRaw(t, protocol.CompleteQuestPayload{
-			RequestID: requestID,
-			QuestID:   content.QuestIDRookGuardFirstStepsBeyondStone,
-			NPCID:     content.NPCIDRookGuardGatewayCrystal,
+			RequestID:   requestID,
+			QuestID:     content.QuestIDRookGuardFirstStepsBeyondStone,
+			PlacementID: "rookguard_gateway_crystal_1",
 		}),
 	}); err != nil {
 		t.Fatal(err)

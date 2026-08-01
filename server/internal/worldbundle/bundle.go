@@ -60,6 +60,7 @@ type LoadedBundle struct {
 	projectionChecksum string
 	gameplayMaps       map[string]*world.GameplayMap
 	contentRegistry    *content.Registry
+	monsterLairs       []world.MonsterLairDefinition
 }
 
 func ConfiguredPath() string {
@@ -172,6 +173,15 @@ func Parse(artifactJSON []byte) (*LoadedBundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	monsterLairs, err := buildMonsterLairDefinitions(
+		bundle.MonsterLairs,
+		bundle.NPCPlacements,
+		gameplayMaps,
+		contentRegistry,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("construct monster lairs: %w", err)
+	}
 
 	projectionJSON, projectionChecksum, err := buildClientProjection(
 		bundle.Revision,
@@ -191,6 +201,7 @@ func Parse(artifactJSON []byte) (*LoadedBundle, error) {
 		projectionChecksum: projectionChecksum,
 		gameplayMaps:       gameplayMaps,
 		contentRegistry:    contentRegistry,
+		monsterLairs:       monsterLairs,
 	}, nil
 }
 
@@ -498,6 +509,13 @@ func (bundle *LoadedBundle) ContentRegistry() *content.Registry {
 		return nil
 	}
 	return bundle.contentRegistry
+}
+
+func (bundle *LoadedBundle) MonsterLairDefinitions() []world.MonsterLairDefinition {
+	if bundle == nil {
+		return nil
+	}
+	return copyMonsterLairDefinitions(bundle.monsterLairs)
 }
 
 func rejectTrailingJSON(decoder *json.Decoder) error {

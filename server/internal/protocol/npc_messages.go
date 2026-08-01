@@ -9,6 +9,7 @@ import (
 )
 
 type NPCSnapshot struct {
+	PlacementID         string         `json:"placementId"`
 	NPCID               string         `json:"npcId"`
 	Name                string         `json:"name"`
 	ZoneID              string         `json:"zoneId"`
@@ -95,8 +96,8 @@ type NPCInteractionPayload struct {
 }
 
 type InteractNPCPayload struct {
-	RequestID string `json:"requestId"`
-	NPCID     string `json:"npcId"`
+	RequestID   string `json:"requestId"`
+	PlacementID string `json:"placementId"`
 }
 
 type NPCInteractionStartedPayload struct {
@@ -111,9 +112,9 @@ type NPCInteractionStartedMessage struct {
 }
 
 type NPCInteractionFailedPayload struct {
-	RequestID string `json:"requestId"`
-	NPCID     string `json:"npcId"`
-	Reason    string `json:"reason"`
+	RequestID   string `json:"requestId"`
+	PlacementID string `json:"placementId"`
+	Reason      string `json:"reason"`
 }
 
 type NPCInteractionFailedMessage struct {
@@ -129,10 +130,16 @@ func NPCToSnapshot(registry *content.Registry, npc world.RuntimeNPC) (NPCSnapsho
 	if !ok {
 		return NPCSnapshot{}, fmt.Errorf("runtime NPC %q has no content definition", npc.NPCID)
 	}
-	if npc.NPCID == "" || npc.ZoneID == "" || npc.BodyRadius <= 0 || math.IsNaN(npc.BodyRadius) || math.IsInf(npc.BodyRadius, 0) {
-		return NPCSnapshot{}, fmt.Errorf("runtime NPC %q is invalid", npc.NPCID)
+	if npc.PlacementID == "" || npc.NPCID == "" || npc.ZoneID == "" ||
+		npc.BodyRadius <= 0 || math.IsNaN(npc.BodyRadius) ||
+		math.IsInf(npc.BodyRadius, 0) {
+		return NPCSnapshot{}, fmt.Errorf(
+			"runtime NPC placement %q is invalid",
+			npc.PlacementID,
+		)
 	}
 	return NPCSnapshot{
+		PlacementID:         npc.PlacementID,
 		NPCID:               npc.NPCID,
 		Name:                definition.Name,
 		ZoneID:              npc.ZoneID,
@@ -277,13 +284,13 @@ func validateNPCInteractionPayload(interaction NPCInteractionPayload) error {
 	return nil
 }
 
-func BuildNPCInteractionFailedMessage(requestID, npcID, reason string) NPCInteractionFailedMessage {
+func BuildNPCInteractionFailedMessage(requestID, placementID, reason string) NPCInteractionFailedMessage {
 	return NPCInteractionFailedMessage{
 		Type: "npc_interaction_failed",
 		Payload: NPCInteractionFailedPayload{
-			RequestID: requestID,
-			NPCID:     npcID,
-			Reason:    reason,
+			RequestID:   requestID,
+			PlacementID: placementID,
+			Reason:      reason,
 		},
 	}
 }

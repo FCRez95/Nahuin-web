@@ -47,6 +47,7 @@ function started(): NPCInteractionStartedMessage {
     payload: {
       requestId: "npc-interaction-1",
       npc: {
+        placementId: "rookguard_healer_1",
         npcId: "rookguard_healer",
         name: "Healer",
         zoneId: "rookguard_zone2",
@@ -103,7 +104,7 @@ describe("NPCController action dialogue adapter", () => {
       clearTimeout: globalThis.clearTimeout
     });
     const test = harness(true);
-    const interaction = test.controller.interact("rookguard_healer");
+    const interaction = test.controller.interact("rookguard_healer_1");
     test.controller.applyStarted(started());
     await expect(interaction).resolves.toBe(true);
 
@@ -111,7 +112,7 @@ describe("NPCController action dialogue adapter", () => {
     expect(conversation?.pages[0]?.choices?.[1]?.closesConversation).toBe(true);
     expect(conversation?.pages[1]?.allowBack).toBe(false);
     await expect(conversation?.onChoice?.("accept_healing", 0)).resolves.toBe(true);
-    expect(test.perform).toHaveBeenCalledWith("rookguard_healer", "heal");
+    expect(test.perform).toHaveBeenCalledWith("rookguard_healer_1", "heal");
     await expect(conversation?.onChoice?.("decline_healing", 0)).resolves.toBe(true);
     expect(test.perform).toHaveBeenCalledTimes(1);
   });
@@ -122,7 +123,7 @@ describe("NPCController action dialogue adapter", () => {
       clearTimeout: globalThis.clearTimeout
     });
     const current = harness(false);
-    const interaction = current.controller.interact("rookguard_healer");
+    const interaction = current.controller.interact("rookguard_healer_1");
     current.controller.applyStarted(started());
     await interaction;
     await expect(
@@ -130,12 +131,41 @@ describe("NPCController action dialogue adapter", () => {
     ).rejects.toThrow("The action could not be completed. Please try again.");
 
     const destroyed = harness(true);
-    const destroyedInteraction = destroyed.controller.interact("rookguard_healer");
+    const destroyedInteraction = destroyed.controller.interact("rookguard_healer_1");
     destroyed.controller.applyStarted(started());
     await destroyedInteraction;
     const conversation = destroyed.shown();
     destroyed.controller.destroy();
     await expect(conversation?.onChoice?.("accept_healing", 0)).resolves.toBe(false);
     expect(destroyed.perform).not.toHaveBeenCalled();
+  });
+
+  it("correlates interaction failures by placement identity", async () => {
+    vi.stubGlobal("window", {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout
+    });
+    const test = harness(true);
+    const interaction = test.controller.interact("rookguard_healer_1");
+
+    test.controller.applyFailed({
+      type: "npc_interaction_failed",
+      payload: {
+        requestId: "npc-interaction-1",
+        placementId: "rookguard_healer_2",
+        reason: "out_of_range"
+      }
+    });
+    await expect(test.controller.interact("rookguard_healer_2")).resolves.toBe(false);
+
+    test.controller.applyFailed({
+      type: "npc_interaction_failed",
+      payload: {
+        requestId: "npc-interaction-1",
+        placementId: "rookguard_healer_1",
+        reason: "out_of_range"
+      }
+    });
+    await expect(interaction).resolves.toBe(false);
   });
 });

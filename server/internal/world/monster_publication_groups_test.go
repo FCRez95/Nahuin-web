@@ -64,8 +64,8 @@ func TestMonsterLairTransitionsRemainSeparateAndSameIDRespawnIsNewer(t *testing.
 	}
 
 	monsterIDs := []string{
-		"test_lair/test_location/slime/1",
-		"test_lair/test_location/slime/2",
+		"test_lair/test_location/test_population/spawn_1",
+		"test_lair/test_location/test_population/spawn_2",
 	}
 	for _, monsterID := range monsterIDs {
 		state.Monsters[monsterID].CurrentHP = 0
@@ -111,7 +111,7 @@ func TestRespawnCanMoveInASeparateLaterGroupDuringTheSameOuterTick(t *testing.T)
 	); err != nil {
 		t.Fatal(err)
 	}
-	monsterID := "test_lair/test_location/slime/1"
+	monsterID := "test_lair/test_location/test_population/spawn_1"
 	monster := state.Monsters[monsterID]
 	monster.CurrentHP = 0
 	monster.State = MonsterStateDead

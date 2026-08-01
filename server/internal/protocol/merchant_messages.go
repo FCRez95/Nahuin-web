@@ -24,15 +24,15 @@ type MerchantInteractionPayload struct {
 }
 
 type BuyFromMerchantPayload struct {
-	RequestID string `json:"requestId"`
-	NPCID     string `json:"npcId"`
-	ItemID    string `json:"itemId"`
-	Quantity  int    `json:"quantity"`
+	RequestID   string `json:"requestId"`
+	PlacementID string `json:"placementId"`
+	ItemID      string `json:"itemId"`
+	Quantity    int    `json:"quantity"`
 }
 
 type SellToMerchantPayload struct {
 	RequestID       string `json:"requestId"`
-	NPCID           string `json:"npcId"`
+	PlacementID     string `json:"placementId"`
 	InventoryItemID string `json:"inventoryItemId"`
 	Quantity        int    `json:"quantity"`
 }
@@ -46,7 +46,7 @@ const (
 
 type MerchantTradeSucceededPayload struct {
 	RequestID       string                 `json:"requestId"`
-	NPCID           string                 `json:"npcId"`
+	PlacementID     string                 `json:"placementId"`
 	MerchantID      string                 `json:"merchantId"`
 	Direction       MerchantTradeDirection `json:"direction"`
 	ItemID          string                 `json:"itemId"`
@@ -64,10 +64,10 @@ type MerchantTradeSucceededMessage struct {
 }
 
 type MerchantTradeFailedPayload struct {
-	RequestID string                 `json:"requestId"`
-	NPCID     string                 `json:"npcId"`
-	Direction MerchantTradeDirection `json:"direction"`
-	Reason    string                 `json:"reason"`
+	RequestID   string                 `json:"requestId"`
+	PlacementID string                 `json:"placementId"`
+	Direction   MerchantTradeDirection `json:"direction"`
+	Reason      string                 `json:"reason"`
 }
 
 type MerchantTradeFailedMessage struct {
@@ -110,7 +110,7 @@ func BuildMerchantInteractionPayload(
 }
 
 func BuildMerchantTradeSucceededMessage(payload MerchantTradeSucceededPayload) (MerchantTradeSucceededMessage, error) {
-	if !validProtocolID(payload.RequestID) || !validProtocolID(payload.NPCID) ||
+	if !validProtocolID(payload.RequestID) || !validProtocolID(payload.PlacementID) ||
 		!validProtocolID(payload.MerchantID) || !validProtocolID(payload.ItemID) {
 		return MerchantTradeSucceededMessage{}, fmt.Errorf("merchant trade IDs are invalid")
 	}
@@ -138,19 +138,19 @@ func BuildMerchantTradeSucceededMessage(payload MerchantTradeSucceededPayload) (
 	return MerchantTradeSucceededMessage{Type: "merchant_trade_succeeded", Payload: payload}, nil
 }
 
-func BuildMerchantTradeFailedMessage(requestID, npcID string, direction MerchantTradeDirection, reason string) (MerchantTradeFailedMessage, error) {
+func BuildMerchantTradeFailedMessage(requestID, placementID string, direction MerchantTradeDirection, reason string) (MerchantTradeFailedMessage, error) {
 	if direction != MerchantTradeDirectionBuy && direction != MerchantTradeDirectionSell {
 		return MerchantTradeFailedMessage{}, fmt.Errorf("merchant trade direction is invalid")
 	}
-	if reason != "invalid_payload" && (!validProtocolID(requestID) || !validProtocolID(npcID)) {
+	if reason != "invalid_payload" && (!validProtocolID(requestID) || !validProtocolID(placementID)) {
 		return MerchantTradeFailedMessage{}, fmt.Errorf("merchant failure IDs are invalid")
 	}
 	if reason == "invalid_payload" {
 		if requestID != "" && !validProtocolID(requestID) {
 			requestID = ""
 		}
-		if npcID != "" && !validProtocolID(npcID) {
-			npcID = ""
+		if placementID != "" && !validProtocolID(placementID) {
+			placementID = ""
 		}
 	}
 	if !validMerchantFailureReason(reason) {
@@ -158,7 +158,7 @@ func BuildMerchantTradeFailedMessage(requestID, npcID string, direction Merchant
 	}
 	return MerchantTradeFailedMessage{
 		Type:    "merchant_trade_failed",
-		Payload: MerchantTradeFailedPayload{RequestID: requestID, NPCID: npcID, Direction: direction, Reason: reason},
+		Payload: MerchantTradeFailedPayload{RequestID: requestID, PlacementID: placementID, Direction: direction, Reason: reason},
 	}, nil
 }
 

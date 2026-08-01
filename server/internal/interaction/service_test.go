@@ -14,7 +14,7 @@ import (
 func TestInteractResolvesAuthoritativeQuestDialogueVariants(t *testing.T) {
 	service := testService(t)
 	player := world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}}
-	npc := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
+	npc := world.RuntimeNPC{PlacementID: "gateway_1", NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
 
 	tests := []struct {
 		name       string
@@ -52,7 +52,7 @@ func TestInteractProjectsSemanticOfferChoiceAndNPC(t *testing.T) {
 	service := testService(t)
 	result, err := service.Interact(
 		world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 4}},
-		world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35},
+		world.RuntimeNPC{PlacementID: "gateway_1", NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -76,8 +76,9 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 	service := testService(t)
 	npcDefinition, _ := service.Registry.NPCs().Get(content.NPCIDRookGuardMeleeWeaponsInstructor)
 	npc := world.RuntimeNPC{
-		NPCID:  content.NPCIDRookGuardMeleeWeaponsInstructor,
-		ZoneID: world.ZoneRookGuard2, BodyRadius: .35,
+		PlacementID: "melee_1",
+		NPCID:       content.NPCIDRookGuardMeleeWeaponsInstructor,
+		ZoneID:      world.ZoneRookGuard2, BodyRadius: .35,
 	}
 
 	offerResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
@@ -162,7 +163,7 @@ func TestInstructorDialogueGroupsResolveNavigationCurrentObjectivesAndCompletion
 func TestRangedOneLessonGroupUsesDirectOfferAndCompletedDialogues(t *testing.T) {
 	service := testService(t)
 	npcDefinition, _ := service.Registry.NPCs().Get(content.NPCIDRookGuardRangedWeaponsInstructor)
-	npc := world.RuntimeNPC{NPCID: npcDefinition.NPCID, ZoneID: world.ZoneRookGuard2, BodyRadius: .35}
+	npc := world.RuntimeNPC{PlacementID: "ranged_1", NPCID: npcDefinition.NPCID, ZoneID: world.ZoneRookGuard2, BodyRadius: .35}
 	offerResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
 	if err != nil {
 		t.Fatal(err)
@@ -192,8 +193,9 @@ func TestDualWieldingOfferIsHiddenUntilInventoryEligibilityAndProgressWinsAfterA
 		t.Fatal("missing Dual Wielding Instructor")
 	}
 	npc := world.RuntimeNPC{
-		NPCID:  content.NPCIDRookGuardDualWieldingInstructor,
-		ZoneID: world.ZoneRookGuard2, BodyRadius: .35,
+		PlacementID: "dual_1",
+		NPCID:       content.NPCIDRookGuardDualWieldingInstructor,
+		ZoneID:      world.ZoneRookGuard2, BodyRadius: .35,
 	}
 
 	unavailableResult, err := service.Resolve(npc, npcDefinition, world.RuntimePlayer{})
@@ -288,7 +290,7 @@ func TestInteractResolvesCrysInformationWithoutJournalState(t *testing.T) {
 	service := testService(t)
 	result, err := service.Interact(
 		world.RuntimePlayer{PlayerID: "player", ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition, Quests: []character.QuestProgress{{QuestID: content.QuestIDRookGuardFirstStepsBeyondStone, Status: character.QuestStatusCompleted}}},
-		world.RuntimeNPC{NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition, BodyRadius: 0.35},
+		world.RuntimeNPC{PlacementID: "crys_1", NPCID: content.NPCIDRookGuardCrys, ZoneID: world.ZoneRookGuard2, Position: world.RookGuardCrysPosition, BodyRadius: 0.35},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +310,8 @@ func TestInteractResolvesHealerActionDialogueForLivingAndDeadPlayers(t *testing.
 		t.Fatal("missing Healer definition")
 	}
 	npc := world.RuntimeNPC{
-		NPCID: content.NPCIDRookGuardHealer, ZoneID: world.ZoneRookGuard2,
+		PlacementID: "healer_1",
+		NPCID:       content.NPCIDRookGuardHealer, ZoneID: world.ZoneRookGuard2,
 		Position: world.Position{X: 10, Y: 10}, BodyRadius: 0.35,
 	}
 	for _, currentHP := range []int{50, 0} {
@@ -358,7 +361,7 @@ func TestInteractResolvesMerchantWithPrivatePlayerState(t *testing.T) {
 			CurrentHP: 100, Coins: 7,
 			Inventory: []character.InventoryItem{{InstanceID: "stack", ItemID: "cloth_boots", Quantity: 2}},
 		},
-		world.RuntimeNPC{NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: world.ZoneRookGuard2, Position: position, BodyRadius: .35},
+		world.RuntimeNPC{PlacementID: "shop_1", NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: world.ZoneRookGuard2, Position: position, BodyRadius: .35},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +376,7 @@ func TestInteractResolvesMerchantWithPrivatePlayerState(t *testing.T) {
 
 func TestInteractValidatesZoneIdentityAndSixUnitRange(t *testing.T) {
 	service := testService(t)
-	npc := world.RuntimeNPC{NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
+	npc := world.RuntimeNPC{PlacementID: "gateway_1", NPCID: content.NPCIDRookGuardGatewayCrystal, ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 9, Y: 6}, BodyRadius: 0.35}
 
 	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard1, Position: world.Position{X: 9, Y: 6}}, npc); !errors.Is(err, ErrWrongZone) {
 		t.Fatalf("expected wrong-zone error, got %v", err)
@@ -384,7 +387,7 @@ func TestInteractValidatesZoneIdentityAndSixUnitRange(t *testing.T) {
 	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: world.Position{X: 3, Y: 6}}, npc); err != nil {
 		t.Fatalf("exactly six units should succeed: %v", err)
 	}
-	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: npc.Position}, world.RuntimeNPC{NPCID: "missing", ZoneID: world.ZoneRookGuard2}); !errors.Is(err, ErrNPCNotFound) {
+	if _, err := service.Interact(world.RuntimePlayer{ZoneID: world.ZoneRookGuard2, Position: npc.Position}, world.RuntimeNPC{PlacementID: "missing_1", NPCID: "missing", ZoneID: world.ZoneRookGuard2}); !errors.Is(err, ErrNPCNotFound) {
 		t.Fatalf("expected unknown NPC error, got %v", err)
 	}
 }

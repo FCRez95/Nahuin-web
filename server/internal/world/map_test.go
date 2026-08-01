@@ -2,7 +2,6 @@ package world
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -200,25 +199,6 @@ func TestInstalledRookGuardStageTwoMapSupportsRuntimeContent(t *testing.T) {
 		{label: "dual wielding instructor brother", position: RookGuardDualWieldingInstructorBrotherPosition, radius: 0.35},
 		{label: "Healer", position: RookGuardHealerPosition, radius: 0.35},
 		{label: "Shop Keeper", position: RookGuardShopKeeperPosition, radius: 0.35},
-	}
-	for _, lair := range DefaultRookGuardMonsterLairs() {
-		for _, location := range lair.Locations {
-			for _, population := range location.Populations {
-				for slotIndex, position := range population.SpawnPositions {
-					placements = append(placements, bodyPlacement{
-						label: fmt.Sprintf(
-							"%s/%s/%s/%d",
-							lair.LairID,
-							location.LocationID,
-							population.MonsterType,
-							slotIndex+1,
-						),
-						position: position,
-						radius:   monsterSpawnBodyRadius,
-					})
-				}
-			}
-		}
 	}
 	for index, placement := range placements {
 		if !gameMap.IsWalkablePosition(placement.position, placement.radius) {

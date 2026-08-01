@@ -142,7 +142,7 @@ func (s *State) rebuildSpatialIndexLocked() {
 	for _, npc := range s.NPCs {
 		if npc != nil {
 			upsert(
-				SpatialEntityKey{Kind: SpatialEntityNPC, ID: npc.NPCID},
+				SpatialEntityKey{Kind: SpatialEntityNPC, ID: npc.PlacementID},
 				npc.ZoneID,
 				npc.Position,
 				npc.BodyRadius,

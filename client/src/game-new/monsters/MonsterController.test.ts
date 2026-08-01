@@ -61,6 +61,27 @@ describe("MonsterController.applyUpserts", () => {
     expect(monsters.get("created")?.snapshot).toEqual(created);
   });
 
+  it.each(["orc", "rat", "troll"])(
+    "uses the generic view path for installed %s monsters",
+    (monsterType) => {
+      const monsters = new Map<string, MonsterView>();
+      const controller = monsterController(monsters);
+      const snapshot = {
+        ...monsterSnapshot(monsterType),
+        monsterType
+      };
+
+      controller.applyUpserts([snapshot]);
+
+      expect(monsterViewMocks.create).toHaveBeenCalledWith(
+        entityLayer,
+        gameplayMap,
+        snapshot
+      );
+      expect(monsters.get(monsterType)?.snapshot).toEqual(snapshot);
+    }
+  );
+
   it("destroys and removes a dead snapshot", () => {
     const dead = monsterView(monsterSnapshot("dead"));
     const monsters = new Map<string, MonsterView>([["dead", dead]]);

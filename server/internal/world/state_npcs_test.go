@@ -1,6 +1,7 @@
 package world
 
 import (
+	"math"
 	"testing"
 
 	"nahuin/server/internal/content"
@@ -16,64 +17,190 @@ func TestInitializeNPCsCreatesCanonicalRookGuardNPCs(t *testing.T) {
 	if state.NPCs == nil {
 		t.Fatal("new state must initialize its NPC map")
 	}
-	if err := state.InitializeNPCs(registry); err != nil {
+	placements := DefaultRookGuardNPCPlacements()
+	placements[0].PlacementID = "detached_change"
+	if DefaultRookGuardNPCPlacements()[0].PlacementID !=
+		"rookguard_gateway_crystal_1" {
+		t.Fatal("default placement definitions are not detached")
+	}
+	placements = DefaultRookGuardNPCPlacements()
+	if err := state.InitializeNPCs(placements, registry); err != nil {
 		t.Fatal(err)
+	}
+	if !state.NPCsInitialized() {
+		t.Fatal("NPC initialization marker was not installed")
 	}
 
 	npcs := state.NPCCopies()
 	if len(npcs) != 10 {
 		t.Fatalf("expected ten runtime NPCs, got %+v", npcs)
 	}
-	expectedPositions := map[string]Position{
-		content.NPCIDRookGuardGatewayCrystal:                {X: 6, Y: 6},
-		content.NPCIDRookGuardCrys:                          {X: 30, Y: 31},
-		content.NPCIDRookGuardMeleeWeaponsInstructor:        {X: 25, Y: 27},
-		content.NPCIDRookGuardRangedWeaponsInstructor:       {X: 38, Y: 27},
-		content.NPCIDRookGuardSupportSkillsInstructor:       {X: 25, Y: 34},
-		content.NPCIDRookGuardEffectiveCombatInstructor:     {X: 38, Y: 34},
-		content.NPCIDRookGuardDualWieldingInstructor:        {X: 31, Y: 31},
-		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 15, Y: 47},
-		content.NPCIDRookGuardHealer:                        {X: 28, Y: 41},
-		content.NPCIDRookGuardShopKeeper:                    {X: 35, Y: 41},
-	}
-	for npcID, expectedPosition := range expectedPositions {
-		npc, ok := state.NPCCopy(npcID)
-		if !ok || npc.ZoneID != ZoneRookGuard2 || npc.Position != expectedPosition || npc.BodyRadius != 0.35 {
-			t.Fatalf("unexpected canonical runtime NPC %q: %+v", npcID, npc)
+	for _, placement := range placements {
+		npc, ok := state.NPCCopy(placement.PlacementID)
+		if !ok || npc.PlacementID != placement.PlacementID ||
+			npc.NPCID != placement.NPCID ||
+			npc.ZoneID != ZoneRookGuard2 ||
+			npc.Position != placement.Position ||
+			npc.BodyRadius != 0.35 {
+			t.Fatalf(
+				"unexpected canonical runtime NPC %q: %+v",
+				placement.PlacementID,
+				npc,
+			)
 		}
 	}
 	if len(state.NPCCopiesInZone(ZoneRookGuard1)) != 0 || len(state.NPCCopiesInZone(ZoneRookGuard2)) != 10 {
 		t.Fatal("runtime NPC zone filtering failed")
 	}
 
-	state.NPCs["aaa"] = &RuntimeNPC{NPCID: "aaa", ZoneID: ZoneRookGuard2}
+	state.NPCs["aaa"] = &RuntimeNPC{
+		PlacementID: "aaa",
+		NPCID:       "shared_definition",
+		ZoneID:      ZoneRookGuard2,
+	}
 	ordered := state.NPCCopiesInZone(ZoneRookGuard2)
-	if len(ordered) != 11 || ordered[0].NPCID != "aaa" ||
-		ordered[1].NPCID != content.NPCIDRookGuardCrys ||
-		ordered[2].NPCID != content.NPCIDRookGuardDualWieldingInstructor ||
-		ordered[3].NPCID != content.NPCIDRookGuardDualWieldingInstructorBrother ||
-		ordered[4].NPCID != content.NPCIDRookGuardEffectiveCombatInstructor ||
-		ordered[5].NPCID != content.NPCIDRookGuardGatewayCrystal ||
-		ordered[6].NPCID != content.NPCIDRookGuardHealer ||
-		ordered[7].NPCID != content.NPCIDRookGuardMeleeWeaponsInstructor ||
-		ordered[8].NPCID != content.NPCIDRookGuardRangedWeaponsInstructor ||
-		ordered[9].NPCID != content.NPCIDRookGuardShopKeeper ||
-		ordered[10].NPCID != content.NPCIDRookGuardSupportSkillsInstructor {
+	if len(ordered) != 11 ||
+		ordered[0].PlacementID != "aaa" ||
+		ordered[1].PlacementID != "rookguard_crys_1" ||
+		ordered[2].PlacementID != "rookguard_dual_wielding_instructor_1" ||
+		ordered[3].PlacementID != "rookguard_dual_wielding_instructor_brother_1" ||
+		ordered[4].PlacementID != "rookguard_effective_combat_instructor_1" ||
+		ordered[5].PlacementID != "rookguard_gateway_crystal_1" ||
+		ordered[6].PlacementID != "rookguard_healer_1" ||
+		ordered[7].PlacementID != "rookguard_melee_weapons_instructor_1" ||
+		ordered[8].PlacementID != "rookguard_ranged_weapons_instructor_1" ||
+		ordered[9].PlacementID != "rookguard_shop_keeper_1" ||
+		ordered[10].PlacementID != "rookguard_support_skills_instructor_1" {
 		t.Fatalf("runtime NPC copies are not deterministic: %+v", ordered)
 	}
 }
 
 func TestInitializeNPCsRejectsMissingRegistryDefinition(t *testing.T) {
 	state := NewState()
-	if err := state.InitializeNPCs(nil); err == nil {
+	if err := state.InitializeNPCs(
+		DefaultRookGuardNPCPlacements(),
+		nil,
+	); err == nil {
 		t.Fatal("nil registry must fail")
 	}
 	empty, err := content.NewRegistry(content.RegistryDefinitions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.InitializeNPCs(empty); err == nil {
+	if err := state.InitializeNPCs(
+		DefaultRookGuardNPCPlacements(),
+		empty,
+	); err == nil {
 		t.Fatal("missing Crystal definition must fail")
+	}
+}
+
+func TestInitializeNPCsAllowsSharedDefinitionsAndEmptyOneTimeInstallation(
+	t *testing.T,
+) {
+	registry, err := testRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		ZoneRookGuard2: {
+			{X: 1, Y: 1},
+			{X: 3, Y: 1},
+		},
+	})
+	placements := []NPCPlacementDefinition{
+		{
+			PlacementID: "crys_west",
+			NPCID:       content.NPCIDRookGuardCrys,
+			ZoneID:      ZoneRookGuard2,
+			Position:    Position{X: 1, Y: 1},
+		},
+		{
+			PlacementID: "crys_east",
+			NPCID:       content.NPCIDRookGuardCrys,
+			ZoneID:      ZoneRookGuard2,
+			Position:    Position{X: 3, Y: 1},
+		},
+	}
+	if err := state.InitializeNPCs(placements, registry); err != nil {
+		t.Fatal(err)
+	}
+	for _, placementID := range []string{"crys_east", "crys_west"} {
+		npc, ok := state.NPCCopy(placementID)
+		if !ok || npc.NPCID != content.NPCIDRookGuardCrys {
+			t.Fatalf("shared definition placement %q = %+v", placementID, npc)
+		}
+	}
+	nearWest, err := state.SpatialEntitiesInRadius(
+		ZoneRookGuard2,
+		Position{X: 1, Y: 1},
+		0.5,
+		SpatialEntityNPC,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nearWest) != 1 || nearWest[0].ID != "crys_west" ||
+		nearWest[0].NPC == nil ||
+		nearWest[0].NPC.PlacementID != "crys_west" {
+		t.Fatalf("NPC spatial lookup is not placement-keyed: %+v", nearWest)
+	}
+	if err := state.InitializeNPCs(placements, registry); err == nil {
+		t.Fatal("second NPC initialization must fail")
+	}
+
+	empty := NewState()
+	if err := empty.InitializeNPCs(nil, registry); err != nil {
+		t.Fatal(err)
+	}
+	if !empty.NPCsInitialized() || len(empty.NPCCopies()) != 0 {
+		t.Fatal("empty NPC installation was not retained")
+	}
+	if err := empty.InitializeNPCs(nil, registry); err == nil {
+		t.Fatal("empty NPC installation must still be one-time")
+	}
+}
+
+func TestInitializeNPCsRejectsDuplicatePlacementAndPostLairInitialization(
+	t *testing.T,
+) {
+	registry, err := testRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := NewState()
+	installTestGameplayMaps(t, state, map[string][]Cell{
+		ZoneRookGuard2: {
+			{X: 1, Y: 1},
+			{X: 3, Y: 1},
+		},
+	})
+	duplicate := []NPCPlacementDefinition{
+		{
+			PlacementID: "duplicate",
+			NPCID:       content.NPCIDRookGuardCrys,
+			ZoneID:      ZoneRookGuard2,
+			Position:    Position{X: 1, Y: 1},
+		},
+		{
+			PlacementID: "duplicate",
+			NPCID:       content.NPCIDRookGuardCrys,
+			ZoneID:      ZoneRookGuard2,
+			Position:    Position{X: 3, Y: 1},
+		},
+	}
+	if err := state.InitializeNPCs(duplicate, registry); err == nil {
+		t.Fatal("duplicate placement ID must fail")
+	}
+	if state.NPCsInitialized() || len(state.NPCCopies()) != 0 {
+		t.Fatal("failed duplicate initialization mutated NPC state")
+	}
+
+	state.monsterLairsInitialized = true
+	if err := state.InitializeNPCs(nil, registry); err == nil {
+		t.Fatal("NPC initialization after lairs must fail")
 	}
 }
 
@@ -83,15 +210,24 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		t.Fatal(err)
 	}
 	state := NewState()
-	state.NPCs["existing"] = &RuntimeNPC{NPCID: "existing"}
-	if err := state.InitializeNPCs(registry); err == nil {
+	state.NPCs["existing"] = &RuntimeNPC{
+		PlacementID: "existing",
+		NPCID:       "existing_definition",
+	}
+	if err := state.InitializeNPCs(
+		DefaultRookGuardNPCPlacements(),
+		registry,
+	); err == nil {
 		t.Fatal("missing placement map must fail")
 	}
 	if _, ok := state.NPCCopy("existing"); !ok {
 		t.Fatal("failed initialization replaced existing NPC state")
 	}
 	installRealRookGuardStageTwoMap(t, state)
-	if err := state.InitializeNPCs(registry); err != nil {
+	if err := state.InitializeNPCs(
+		DefaultRookGuardNPCPlacements(),
+		registry,
+	); err != nil {
 		t.Fatal(err)
 	}
 	gameplayMap := state.GameplayMapForZone(ZoneRookGuard2)
@@ -108,25 +244,25 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 	}
 
 	npcApproaches := map[string]Position{
-		content.NPCIDRookGuardMeleeWeaponsInstructor:        {X: 24, Y: 27},
-		content.NPCIDRookGuardRangedWeaponsInstructor:       {X: 37, Y: 27},
-		content.NPCIDRookGuardSupportSkillsInstructor:       {X: 24, Y: 34},
-		content.NPCIDRookGuardEffectiveCombatInstructor:     {X: 37, Y: 34},
-		content.NPCIDRookGuardDualWieldingInstructor:        {X: 32, Y: 31},
-		content.NPCIDRookGuardDualWieldingInstructorBrother: {X: 15, Y: 46},
-		content.NPCIDRookGuardHealer:                        {X: 28, Y: 40},
-		content.NPCIDRookGuardShopKeeper:                    {X: 35, Y: 40},
+		"rookguard_melee_weapons_instructor_1":         {X: 24, Y: 27},
+		"rookguard_ranged_weapons_instructor_1":        {X: 37, Y: 27},
+		"rookguard_support_skills_instructor_1":        {X: 24, Y: 34},
+		"rookguard_effective_combat_instructor_1":      {X: 37, Y: 34},
+		"rookguard_dual_wielding_instructor_1":         {X: 32, Y: 31},
+		"rookguard_dual_wielding_instructor_brother_1": {X: 15, Y: 46},
+		"rookguard_healer_1":                           {X: 28, Y: 40},
+		"rookguard_shop_keeper_1":                      {X: 35, Y: 40},
 	}
-	for npcID, approach := range npcApproaches {
-		npc, ok := state.NPCCopy(npcID)
+	for placementID, approach := range npcApproaches {
+		npc, ok := state.NPCCopy(placementID)
 		if !ok {
-			t.Fatalf("missing approachable NPC %q", npcID)
+			t.Fatalf("missing approachable NPC %q", placementID)
 		}
 		if !gameplayMap.IsWalkablePosition(approach, 0.35) {
-			t.Fatalf("NPC %q has no walkable adjacent approach at %+v", npcID, approach)
+			t.Fatalf("NPC %q has no walkable adjacent approach at %+v", placementID, approach)
 		}
 		if distance := DistanceBetween(npc.Position, approach); distance != 1 {
-			t.Fatalf("NPC %q approach distance = %v, want 1", npcID, distance)
+			t.Fatalf("NPC %q approach distance = %v, want 1", placementID, distance)
 		}
 	}
 
@@ -139,9 +275,92 @@ func TestInitializeNPCsRequiresRealWalkablePlacementMapAndSwapsAtomically(t *tes
 		}
 	}
 
-	brother, ok := state.NPCCopy(content.NPCIDRookGuardDualWieldingInstructorBrother)
+	brother, ok := state.NPCCopy(
+		"rookguard_dual_wielding_instructor_brother_1",
+	)
 	if !ok || brother.Position != RookGuardDualWieldingInstructorBrotherPosition {
 		t.Fatalf("isolated hut does not contain the instructor's brother: %+v", brother)
+	}
+}
+
+func TestInitializeNPCsRejectsMalformedBlockedAndOverlappingPlacementsAtomically(
+	t *testing.T,
+) {
+	registry, err := testRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		placements []NPCPlacementDefinition
+	}{
+		{
+			name: "malformed placement ID",
+			placements: []NPCPlacementDefinition{{
+				PlacementID: "BadPlacement",
+				NPCID:       content.NPCIDRookGuardCrys,
+				ZoneID:      ZoneRookGuard2,
+				Position:    Position{X: 1, Y: 1},
+			}},
+		},
+		{
+			name: "malformed NPC ID",
+			placements: []NPCPlacementDefinition{{
+				PlacementID: "valid_placement",
+				NPCID:       "BadNPC",
+				ZoneID:      ZoneRookGuard2,
+				Position:    Position{X: 1, Y: 1},
+			}},
+		},
+		{
+			name: "non-finite position",
+			placements: []NPCPlacementDefinition{{
+				PlacementID: "valid_placement",
+				NPCID:       content.NPCIDRookGuardCrys,
+				ZoneID:      ZoneRookGuard2,
+				Position:    Position{X: 1, Y: math.Inf(1)},
+			}},
+		},
+		{
+			name: "blocked position",
+			placements: []NPCPlacementDefinition{{
+				PlacementID: "valid_placement",
+				NPCID:       content.NPCIDRookGuardCrys,
+				ZoneID:      ZoneRookGuard2,
+				Position:    Position{X: 3, Y: 3},
+			}},
+		},
+		{
+			name: "overlapping placements",
+			placements: []NPCPlacementDefinition{
+				{
+					PlacementID: "crys_one",
+					NPCID:       content.NPCIDRookGuardCrys,
+					ZoneID:      ZoneRookGuard2,
+					Position:    Position{X: 1, Y: 1},
+				},
+				{
+					PlacementID: "crys_two",
+					NPCID:       content.NPCIDRookGuardCrys,
+					ZoneID:      ZoneRookGuard2,
+					Position:    Position{X: 1.4, Y: 1},
+				},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := NewState()
+			installTestGameplayMaps(t, state, map[string][]Cell{
+				ZoneRookGuard2: {{X: 1, Y: 1}},
+			})
+			if err := state.InitializeNPCs(test.placements, registry); err == nil {
+				t.Fatal("invalid NPC placement initialization succeeded")
+			}
+			if state.NPCsInitialized() || len(state.NPCCopies()) != 0 {
+				t.Fatalf("failed initialization mutated state: %+v", state.NPCCopies())
+			}
+		})
 	}
 }
 
@@ -181,7 +400,13 @@ func TestPlayerMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 			player := testRuntimePlayer("player", test.current)
 			player.ZoneID = test.playerZone
 			state.AddOrUpdatePlayer(player)
-			state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: test.npcZone, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
+			state.NPCs["npc"] = &RuntimeNPC{
+				PlacementID: "npc",
+				NPCID:       "npc_definition",
+				ZoneID:      test.npcZone,
+				Position:    Position{X: 2, Y: 0},
+				BodyRadius:  0.35,
+			}
 			if err := state.RebuildSpatialIndex(); err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +429,13 @@ func TestMovePlayerToZoneRejectsNPCCollisionAtDestination(t *testing.T) {
 	player := testRuntimePlayer("player", Position{X: 1, Y: 1})
 	player.ZoneID = ZoneRookGuard1
 	state.AddOrUpdatePlayer(player)
-	state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 9, Y: 6}, BodyRadius: 0.35}
+	state.NPCs["npc"] = &RuntimeNPC{
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      ZoneRookGuard2,
+		Position:    Position{X: 9, Y: 6},
+		BodyRadius:  0.35,
+	}
 
 	result := state.MovePlayerToZone("player", ZoneRookGuard1, ZoneRookGuard2, Position{X: 9, Y: 6})
 	if result.Accepted || result.Reason != PlayerPositionCorrectionNPCCollision {
@@ -220,7 +451,13 @@ func TestMovePlayerToZoneDoesNotApplyMovingApartRecoveryAcrossZones(t *testing.T
 	player := testRuntimePlayer("player", Position{X: 9, Y: 6})
 	player.ZoneID = ZoneRookGuard1
 	state.AddOrUpdatePlayer(player)
-	state.NPCs["npc"] = &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 9, Y: 6}, BodyRadius: 0.35}
+	state.NPCs["npc"] = &RuntimeNPC{
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      ZoneRookGuard2,
+		Position:    Position{X: 9, Y: 6},
+		BodyRadius:  0.35,
+	}
 
 	result := state.MovePlayerToZone("player", ZoneRookGuard1, ZoneRookGuard2, Position{X: 9.1, Y: 6})
 	if result.Accepted || result.Reason != PlayerPositionCorrectionNPCCollision {
@@ -235,10 +472,16 @@ func TestReturningMonsterDoesNotSnapIntoNPC(t *testing.T) {
 	}
 	monster.Position = Position{X: 2.04, Y: 2}
 	monster.State = MonsterStateReturning
-	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: monster.SpawnPosition, BodyRadius: 0.35}
+	npc := &RuntimeNPC{
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      ZoneRookGuard2,
+		Position:    monster.SpawnPosition,
+		BodyRadius:  0.35,
+	}
 	state := NewState()
 	state.Monsters[monster.MonsterID] = monster
-	state.NPCs[npc.NPCID] = npc
+	state.NPCs[npc.PlacementID] = npc
 	if err := state.RebuildSpatialIndex(); err != nil {
 		t.Fatal(err)
 	}
@@ -266,20 +509,26 @@ func TestMonsterMovementUsesEndpointNPCCollisionSemantics(t *testing.T) {
 		{X: 1, Y: 0},
 		{X: 2, Y: 0},
 	})
-	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 2, Y: 0}, BodyRadius: 0.35}
-	if canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
+	npc := &RuntimeNPC{
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      ZoneRookGuard2,
+		Position:    Position{X: 2, Y: 0},
+		BodyRadius:  0.35,
+	}
+	if canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.PlacementID: npc}, gameplayMap) {
 		t.Fatal("monster destination overlapping NPC should be blocked")
 	}
-	if !canMonsterMoveTo(monster, Position{X: 1.3, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
+	if !canMonsterMoveTo(monster, Position{X: 1.3, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.PlacementID: npc}, gameplayMap) {
 		t.Fatal("monster destination exactly at boundary should be accepted")
 	}
 	npc.ZoneID = ZoneRookGuard1
-	if !canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
+	if !canMonsterMoveTo(monster, Position{X: 1.4, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.PlacementID: npc}, gameplayMap) {
 		t.Fatal("monster should ignore NPCs in another zone")
 	}
 	npc.ZoneID = ZoneRookGuard2
 	monster.Position = Position{X: 2, Y: 0}
-	if !canMonsterMoveTo(monster, Position{X: 1.9, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, gameplayMap) {
+	if !canMonsterMoveTo(monster, Position{X: 1.9, Y: 0}, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.PlacementID: npc}, gameplayMap) {
 		t.Fatal("overlapping monster should be allowed to move apart")
 	}
 }
@@ -289,8 +538,14 @@ func TestPushMonsterAwayRejectsNPCCollision(t *testing.T) {
 	if monster == nil {
 		t.Fatal("expected monster")
 	}
-	npc := &RuntimeNPC{NPCID: "npc", ZoneID: ZoneRookGuard2, Position: Position{X: 1.6, Y: 1}, BodyRadius: 0.35}
-	if PushMonsterAway(monster, Position{X: 0, Y: 1}, 0.5, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.NPCID: npc}, nil) {
+	npc := &RuntimeNPC{
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      ZoneRookGuard2,
+		Position:    Position{X: 1.6, Y: 1},
+		BodyRadius:  0.35,
+	}
+	if PushMonsterAway(monster, Position{X: 0, Y: 1}, 0.5, nil, map[string]*RuntimeMonster{monster.MonsterID: monster}, map[string]*RuntimeNPC{npc.PlacementID: npc}, nil) {
 		t.Fatal("push destination overlapping NPC should be blocked")
 	}
 	if monster.Position != (Position{X: 1, Y: 1}) {

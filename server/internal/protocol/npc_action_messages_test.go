@@ -11,7 +11,7 @@ import (
 
 func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T) {
 	result := world.NPCActionResult{
-		PlayerID: "player", ZoneID: "zone", NPCID: content.NPCIDRookGuardHealer,
+		PlayerID: "player", ZoneID: "zone", PlacementID: "rookguard_healer_1",
 		ActionID: content.NPCActionIDHeal,
 		Healing:  &world.NPCActionHealingResult{Amount: 25},
 	}
@@ -33,10 +33,10 @@ func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T
 	}
 
 	for _, invalid := range []world.NPCActionResult{
-		{PlayerID: "player", NPCID: "npc", ActionID: content.NPCActionIDHeal},
-		{PlayerID: "", NPCID: "npc", ActionID: content.NPCActionIDHeal, Healing: result.Healing},
-		{PlayerID: "player", NPCID: "npc", ActionID: "unknown", Healing: result.Healing},
-		{PlayerID: "player", NPCID: "npc", ActionID: content.NPCActionIDHeal, Healing: &world.NPCActionHealingResult{Amount: -1}},
+		{PlayerID: "player", PlacementID: "npc", ActionID: content.NPCActionIDHeal},
+		{PlayerID: "", PlacementID: "npc", ActionID: content.NPCActionIDHeal, Healing: result.Healing},
+		{PlayerID: "player", PlacementID: "npc", ActionID: "unknown", Healing: result.Healing},
+		{PlayerID: "player", PlacementID: "npc", ActionID: content.NPCActionIDHeal, Healing: &world.NPCActionHealingResult{Amount: -1}},
 	} {
 		if _, err := BuildNPCActionSucceededMessage("request", invalid); err == nil {
 			t.Fatalf("invalid action result succeeded: %+v", invalid)
@@ -46,10 +46,10 @@ func TestBuildNPCActionSucceededMessageRequiresActionSpecificResult(t *testing.T
 
 func TestBuildNPCActionFailedMessagePreservesCorrelation(t *testing.T) {
 	message := BuildNPCActionFailedMessage(
-		"request", content.NPCIDRookGuardHealer, content.NPCActionIDHeal, "player_dead",
+		"request", "rookguard_healer_1", content.NPCActionIDHeal, "player_dead",
 	)
 	if message.Type != "npc_action_failed" || message.Payload.RequestID != "request" ||
-		message.Payload.NPCID != content.NPCIDRookGuardHealer ||
+		message.Payload.PlacementID != "rookguard_healer_1" ||
 		message.Payload.ActionID != content.NPCActionIDHeal || message.Payload.Reason != "player_dead" {
 		t.Fatalf("unexpected failure message: %+v", message)
 	}

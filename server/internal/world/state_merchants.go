@@ -34,7 +34,7 @@ const (
 
 type MerchantTradeRequest struct {
 	PlayerID        string
-	NPCID           string
+	PlacementID     string
 	Direction       MerchantTradeDirection
 	ItemID          string
 	InventoryItemID string
@@ -43,7 +43,7 @@ type MerchantTradeRequest struct {
 
 type MerchantTradeResult struct {
 	PlayerID        string
-	NPCID           string
+	PlacementID     string
 	MerchantID      string
 	Direction       MerchantTradeDirection
 	ItemID          string
@@ -69,7 +69,7 @@ func (s *State) TradeWithMerchant(request MerchantTradeRequest, registry *conten
 	if player == nil {
 		return MerchantTradeResult{}, ErrMerchantPlayerNotFound
 	}
-	npc := s.NPCs[request.NPCID]
+	npc := s.NPCs[request.PlacementID]
 	if npc == nil {
 		return MerchantTradeResult{}, ErrMerchantNPCNotFound
 	}
@@ -200,7 +200,7 @@ func tradeSellLocked(
 
 func merchantTradeResult(player *RuntimePlayer, npc *RuntimeNPC, merchantID string, direction MerchantTradeDirection, itemID, inventoryItemID string, quantity, unitPrice, total int) MerchantTradeResult {
 	return MerchantTradeResult{
-		PlayerID: player.PlayerID, NPCID: npc.NPCID, MerchantID: merchantID, Direction: direction,
+		PlayerID: player.PlayerID, PlacementID: npc.PlacementID, MerchantID: merchantID, Direction: direction,
 		ItemID: itemID, InventoryItemID: inventoryItemID, Quantity: quantity, UnitPrice: unitPrice,
 		TotalPrice: total, Coins: player.Coins,
 		Inventory: append([]character.InventoryItem(nil), player.Inventory...),

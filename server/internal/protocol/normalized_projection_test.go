@@ -211,10 +211,10 @@ func TestSpellPrivateResultsDoNotCarryRealtimeVitalsOrBacklashPresentation(t *te
 
 func TestPrivateActionAndProgressionResultsDoNotCarrySceneAuthority(t *testing.T) {
 	npc, err := BuildNPCActionSucceededMessage("request", world.NPCActionResult{
-		PlayerID: "player",
-		NPCID:    content.NPCIDRookGuardHealer,
-		ActionID: content.NPCActionIDHeal,
-		Healing:  &world.NPCActionHealingResult{Amount: 10},
+		PlayerID:    "player",
+		PlacementID: "rookguard_healer_1",
+		ActionID:    content.NPCActionIDHeal,
+		Healing:     &world.NPCActionHealingResult{Amount: 10},
 	})
 	if err != nil {
 		t.Fatal(err)

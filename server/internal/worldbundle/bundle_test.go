@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -93,6 +94,50 @@ func TestLoadInstalledWorldBundle(t *testing.T) {
 		if _, ok := registry.Items().Get(itemID); !ok {
 			t.Fatalf("installed registry is missing authored item %q", itemID)
 		}
+	}
+	lairs := bundle.MonsterLairDefinitions()
+	locationCount := 0
+	populationCount := 0
+	spawnCount := 0
+	monsterCounts := map[string]int{}
+	for _, lair := range lairs {
+		locationCount += len(lair.Locations)
+		for _, location := range lair.Locations {
+			populationCount += len(location.Populations)
+			for _, population := range location.Populations {
+				spawnCount += len(population.SpawnPoints)
+				monsterCounts[population.MonsterID] += len(population.SpawnPoints)
+			}
+		}
+	}
+	if len(lairs) != 7 || locationCount != 30 || populationCount != 52 || spawnCount != 151 {
+		t.Fatalf(
+			"unexpected installed lair totals: lairs=%d locations=%d populations=%d spawns=%d",
+			len(lairs), locationCount, populationCount, spawnCount,
+		)
+	}
+	wantMonsterCounts := map[string]int{"slime": 36, "wolf": 59, "rat": 21, "orc": 10, "troll": 25}
+	if !reflect.DeepEqual(monsterCounts, wantMonsterCounts) {
+		t.Fatalf("installed monster totals=%v want=%v", monsterCounts, wantMonsterCounts)
+	}
+	if lairs[0].LairID != "orc_cave" ||
+		lairs[0].Locations[0].LocationID != "location_1" ||
+		lairs[0].Locations[0].Populations[0].PopulationID != "population_1" ||
+		lairs[0].Locations[0].Populations[0].SpawnPoints[0].SpawnPointID != "spawn_1" {
+		t.Fatalf("authored lair child order changed: %+v", lairs[0])
+	}
+	foundPreservedID := false
+	for _, lair := range lairs {
+		if lair.LairID == "wolfslimes_noth_village" {
+			foundPreservedID = true
+		}
+	}
+	if !foundPreservedID {
+		t.Fatal("installed lairs do not preserve wolfslimes_noth_village")
+	}
+	lairs[0].Locations[0].Populations[0].SpawnPoints[0].SpawnPointID = "mutated"
+	if bundle.MonsterLairDefinitions()[0].Locations[0].Populations[0].SpawnPoints[0].SpawnPointID == "mutated" {
+		t.Fatal("MonsterLairDefinitions exposed nested mutable state")
 	}
 	quest, ok := registry.Quests().Get("rookguard_first_steps_beyond_stone")
 	if !ok ||
@@ -217,6 +262,187 @@ func TestParseRejectsSemanticRegistryErrorsAfterIdentityVerification(
 				t.Fatalf("error = %v, want substring %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestParseRejectsSemanticMonsterLairErrorsAfterIdentityVerification(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*bundleDTO)
+		want   string
+	}{
+		{
+			name: "missing map",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].ZoneID = "missing_zone"
+			},
+			want: "references missing zone map",
+		},
+		{
+			name: "malformed lair ID",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].LairID = "bad/id"
+			},
+			want: "malformed identifier",
+		},
+		{
+			name: "empty locations",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations = []monsterRespawnLocationDTO{}
+			},
+			want: "at least one respawn location",
+		},
+		{
+			name: "duplicate location ID",
+			mutate: func(bundle *bundleDTO) {
+				duplicate := bundle.MonsterLairs.Lairs[0].Locations[0]
+				bundle.MonsterLairs.Lairs[0].Locations = append(bundle.MonsterLairs.Lairs[0].Locations, duplicate)
+			},
+			want: "duplicate location ID",
+		},
+		{
+			name: "malformed location ID",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].LocationID = "bad/location"
+			},
+			want: "invalid identifier",
+		},
+		{
+			name: "empty populations",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations = []monsterPopulationDTO{}
+			},
+			want: "at least one population",
+		},
+		{
+			name: "duplicate population ID",
+			mutate: func(bundle *bundleDTO) {
+				duplicate := bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0]
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations = append(
+					bundle.MonsterLairs.Lairs[0].Locations[0].Populations,
+					duplicate,
+				)
+			},
+			want: "duplicate population ID",
+		},
+		{
+			name: "malformed population ID",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].PopulationID = "bad/population"
+			},
+			want: "invalid identifier",
+		},
+		{
+			name: "duplicate monster in location",
+			mutate: func(bundle *bundleDTO) {
+				populations := bundle.MonsterLairs.Lairs[0].Locations[0].Populations
+				populations[1].MonsterID = populations[0].MonsterID
+			},
+			want: "repeats monster",
+		},
+		{
+			name: "missing monster",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].MonsterID = "missing_monster"
+			},
+			want: "references missing monster",
+		},
+		{
+			name: "empty spawn points",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints = []monsterSpawnPointDTO{}
+			},
+			want: "at least one spawn point",
+		},
+		{
+			name: "duplicate spawn point ID",
+			mutate: func(bundle *bundleDTO) {
+				spawns := bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints
+				spawns[1].SpawnPointID = spawns[0].SpawnPointID
+			},
+			want: "duplicate spawn point ID",
+		},
+		{
+			name: "malformed spawn point ID",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints[0].SpawnPointID = "bad/spawn"
+			},
+			want: "invalid identifier",
+		},
+		{
+			name: "unsafe coordinate",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Position.X = json.Number("9007199254740992")
+			},
+			want: "safe integer",
+		},
+		{
+			name: "out of bounds spawn",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints[0].Position.X = json.Number("999")
+			},
+			want: "outside zone map",
+		},
+		{
+			name: "blocked spawn",
+			mutate: func(bundle *bundleDTO) {
+				spawn := &bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints[0]
+				spawn.Position = positionDTO{X: json.Number("0"), Y: json.Number("0")}
+			},
+			want: "is not walkable",
+		},
+		{
+			name: "nonpositive delay",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].RespawnDelayMS = json.Number("0")
+			},
+			want: "must be positive",
+		},
+		{
+			name: "duration overflow",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].RespawnDelayMS = json.Number("9007199254740991")
+			},
+			want: "overflows time.Duration",
+		},
+		{
+			name: "spawn overlap",
+			mutate: func(bundle *bundleDTO) {
+				spawns := bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints
+				spawns[1].Position = spawns[0].Position
+			},
+			want: "overlaps monster spawn",
+		},
+		{
+			name: "authored NPC overlap",
+			mutate: func(bundle *bundleDTO) {
+				bundle.MonsterLairs.Lairs[0].Locations[0].Populations[0].SpawnPoints[0].Position =
+					bundle.NPCPlacements.Placements[0].Position
+			},
+			want: "overlaps authored NPC placement",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := installedBundleDTO(t)
+			test.mutate(&candidate)
+			if _, err := Parse(validArtifact(t, candidate)); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want substring %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestParseAcceptsAnEmptyGlobalMonsterLairCollection(t *testing.T) {
+	candidate := installedBundleDTO(t)
+	candidate.MonsterLairs.Lairs = []monsterLairDTO{}
+	bundle, err := Parse(validArtifact(t, candidate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if definitions := bundle.MonsterLairDefinitions(); len(definitions) != 0 {
+		t.Fatalf("empty lair collection produced definitions: %+v", definitions)
 	}
 }
 

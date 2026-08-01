@@ -30,7 +30,7 @@ export class NPCSceneController {
     this.destroyViews();
     for (const snapshot of snapshots) {
       const view = this.createView(snapshot);
-      this.npcs.set(snapshot.npcId, view);
+      this.npcs.set(snapshot.placementId, view);
     }
   }
 
@@ -47,8 +47,28 @@ export class NPCSceneController {
     return closest;
   }
 
-  npc(npcId: string) {
-    return this.npcs.get(npcId);
+  npc(placementId: string) {
+    return this.npcs.get(placementId);
+  }
+
+  nearestByDefinition(npcId: string, position: Vec2) {
+    let nearest: NPCView | undefined;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const view of this.npcs.values()) {
+      if (view.snapshot.npcId !== npcId) {
+        continue;
+      }
+      const candidateDistance = distance(position, view.snapshot.position);
+      if (
+        candidateDistance < nearestDistance ||
+        (candidateDistance === nearestDistance &&
+          view.snapshot.placementId < (nearest?.snapshot.placementId ?? ""))
+      ) {
+        nearest = view;
+        nearestDistance = candidateDistance;
+      }
+    }
+    return nearest;
   }
 
   views() {
@@ -163,7 +183,9 @@ export class NPCSceneController {
       container.addChild(body, label);
     } else {
       if (import.meta.env.DEV) {
-        console.warn(`Unsupported NPC visual '${snapshot.visualId}' for '${snapshot.npcId}'`);
+        console.warn(
+          `Unsupported NPC visual '${snapshot.visualId}' for placement '${snapshot.placementId}'`
+        );
       }
       const radius = TILE_SIZE * 0.34;
       const fallback = new Graphics()

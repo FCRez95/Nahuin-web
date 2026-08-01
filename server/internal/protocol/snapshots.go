@@ -101,15 +101,23 @@ func BuildWorldSnapshot(
 	}
 
 	npcSnapshots := make([]NPCSnapshot, 0, len(npcs))
+	npcPlacementIDs := make(map[string]struct{}, len(npcs))
 	for _, npc := range npcs {
 		if npc.ZoneID != zoneID {
 			return WorldSnapshotMessage{}, fmt.Errorf(
-				"NPC %q belongs to zone %q, not snapshot zone %q",
-				npc.NPCID,
+				"NPC placement %q belongs to zone %q, not snapshot zone %q",
+				npc.PlacementID,
 				npc.ZoneID,
 				zoneID,
 			)
 		}
+		if _, duplicate := npcPlacementIDs[npc.PlacementID]; duplicate {
+			return WorldSnapshotMessage{}, fmt.Errorf(
+				"NPC placement %q appears more than once",
+				npc.PlacementID,
+			)
+		}
+		npcPlacementIDs[npc.PlacementID] = struct{}{}
 		snapshot, err := NPCToSnapshot(registry, npc)
 		if err != nil {
 			return WorldSnapshotMessage{}, fmt.Errorf("build NPC snapshot: %w", err)

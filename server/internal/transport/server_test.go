@@ -87,6 +87,45 @@ func TestNewServerWithDeliveryConfigRejectsNilRegistry(t *testing.T) {
 	}
 }
 
+func TestNewServerWithDeliveryConfigRejectsUninitializedNPCPlacements(
+	t *testing.T,
+) {
+	state := world.NewState()
+	server, err := NewServerWithDeliveryConfig(
+		state,
+		DefaultDeliveryConfig(),
+		installedTestRegistry(t),
+	)
+	if err == nil || server != nil {
+		t.Fatalf(
+			"uninitialized NPC state returned server=%#v error=%v",
+			server,
+			err,
+		)
+	}
+	if state.NPCsInitialized() {
+		t.Fatal("server construction initialized NPCs implicitly")
+	}
+}
+
+func TestNewServerWithDeliveryConfigAcceptsExplicitEmptyNPCInstallation(
+	t *testing.T,
+) {
+	state := world.NewState()
+	registry := installedTestRegistry(t)
+	if err := state.InitializeNPCs(nil, registry); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServerWithDeliveryConfig(
+		state,
+		DefaultDeliveryConfig(),
+		registry,
+	)
+	if err != nil || server == nil {
+		t.Fatalf("explicit empty NPC state returned server=%#v error=%v", server, err)
+	}
+}
+
 func TestNewServerWithDeliveryConfigRejectsInvalidConfigurationBeforeStateMutation(
 	t *testing.T,
 ) {

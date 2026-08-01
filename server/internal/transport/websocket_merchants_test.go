@@ -39,7 +39,7 @@ func TestMerchantHandlersUseBoundPlayerAndReturnRequesterOnlyAuthority(t *testin
 	readJSON(t, requester, &joined)
 
 	sendMerchantCommand(t, requester, "buy_from_merchant", map[string]any{
-		"requestId": "buy-one", "npcId": content.NPCIDRookGuardShopKeeper,
+		"requestId": "buy-one", "placementId": testNPCPlacementID(content.NPCIDRookGuardShopKeeper),
 		"itemId": "cloth_hood", "quantity": 2, "playerId": "observer", "unitPrice": 0,
 	})
 	var refresh protocol.Message
@@ -55,7 +55,7 @@ func TestMerchantHandlersUseBoundPlayerAndReturnRequesterOnlyAuthority(t *testin
 		t.Fatalf("unexpected buy: %+v", bought)
 	}
 	sendMerchantCommand(t, requester, "sell_to_merchant", map[string]any{
-		"requestId": "sell-one", "npcId": content.NPCIDRookGuardShopKeeper,
+		"requestId": "sell-one", "placementId": testNPCPlacementID(content.NPCIDRookGuardShopKeeper),
 		"inventoryItemId": "loot-stack", "quantity": 2, "playerId": "observer", "unitPrice": 999,
 	})
 	readJSON(t, requester, &refresh)
@@ -106,7 +106,7 @@ func TestMerchantHandlersReturnDirectionalInvalidPayloadAndRevalidateRange(t *te
 	before := *server.State.Players["player"]
 	server.State.Unlock()
 	sendMerchantCommand(t, conn, "buy_from_merchant", map[string]any{
-		"requestId": "far", "npcId": content.NPCIDRookGuardShopKeeper,
+		"requestId": "far", "placementId": testNPCPlacementID(content.NPCIDRookGuardShopKeeper),
 		"itemId": "cloth_hood", "quantity": 1,
 	})
 	readJSON(t, conn, &failed)
@@ -122,8 +122,10 @@ func TestMerchantHandlersReturnDirectionalInvalidPayloadAndRevalidateRange(t *te
 func installTestMerchant(state *world.State) {
 	state.Lock()
 	defer state.Unlock()
-	state.NPCs[content.NPCIDRookGuardShopKeeper] = &world.RuntimeNPC{
-		NPCID: content.NPCIDRookGuardShopKeeper, ZoneID: world.ZoneRookGuard2,
+	placementID := testNPCPlacementID(content.NPCIDRookGuardShopKeeper)
+	state.NPCs[placementID] = &world.RuntimeNPC{
+		PlacementID: placementID,
+		NPCID:       content.NPCIDRookGuardShopKeeper, ZoneID: world.ZoneRookGuard2,
 		Position: world.Position{X: 10, Y: 10}, BodyRadius: .35,
 	}
 }

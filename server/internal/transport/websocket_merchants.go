@@ -19,13 +19,13 @@ func (s *Server) handleBuyFromMerchant(ctx context.Context, client *Client, payl
 		return s.writeMerchantFailure(ctx, client, "", "", protocol.MerchantTradeDirectionBuy, "invalid_payload")
 	}
 	payload.RequestID = validOrEmptyMerchantID(payload.RequestID)
-	payload.NPCID = validOrEmptyMerchantID(payload.NPCID)
+	payload.PlacementID = validOrEmptyMerchantID(payload.PlacementID)
 	payload.ItemID = strings.TrimSpace(payload.ItemID)
-	if payload.RequestID == "" || payload.NPCID == "" || !validMerchantTransportID(payload.ItemID) || payload.Quantity <= 0 {
-		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.NPCID, protocol.MerchantTradeDirectionBuy, "invalid_payload")
+	if payload.RequestID == "" || payload.PlacementID == "" || !validMerchantTransportID(payload.ItemID) || payload.Quantity <= 0 {
+		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.PlacementID, protocol.MerchantTradeDirectionBuy, "invalid_payload")
 	}
 	return s.performMerchantTrade(ctx, client, payload.RequestID, world.MerchantTradeRequest{
-		NPCID: payload.NPCID, Direction: world.MerchantTradeDirectionBuy,
+		PlacementID: payload.PlacementID, Direction: world.MerchantTradeDirectionBuy,
 		ItemID: payload.ItemID, Quantity: payload.Quantity,
 	})
 }
@@ -36,13 +36,13 @@ func (s *Server) handleSellToMerchant(ctx context.Context, client *Client, paylo
 		return s.writeMerchantFailure(ctx, client, "", "", protocol.MerchantTradeDirectionSell, "invalid_payload")
 	}
 	payload.RequestID = validOrEmptyMerchantID(payload.RequestID)
-	payload.NPCID = validOrEmptyMerchantID(payload.NPCID)
+	payload.PlacementID = validOrEmptyMerchantID(payload.PlacementID)
 	payload.InventoryItemID = strings.TrimSpace(payload.InventoryItemID)
-	if payload.RequestID == "" || payload.NPCID == "" || !validMerchantTransportID(payload.InventoryItemID) || payload.Quantity <= 0 {
-		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.NPCID, protocol.MerchantTradeDirectionSell, "invalid_payload")
+	if payload.RequestID == "" || payload.PlacementID == "" || !validMerchantTransportID(payload.InventoryItemID) || payload.Quantity <= 0 {
+		return s.writeMerchantFailure(ctx, client, payload.RequestID, payload.PlacementID, protocol.MerchantTradeDirectionSell, "invalid_payload")
 	}
 	return s.performMerchantTrade(ctx, client, payload.RequestID, world.MerchantTradeRequest{
-		NPCID: payload.NPCID, Direction: world.MerchantTradeDirectionSell,
+		PlacementID: payload.PlacementID, Direction: world.MerchantTradeDirectionSell,
 		InventoryItemID: payload.InventoryItemID, Quantity: payload.Quantity,
 	})
 }
@@ -50,16 +50,16 @@ func (s *Server) handleSellToMerchant(ctx context.Context, client *Client, paylo
 func (s *Server) performMerchantTrade(ctx context.Context, client *Client, requestID string, request world.MerchantTradeRequest) error {
 	direction, ok := protocolMerchantDirection(request.Direction)
 	if !ok {
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, protocol.MerchantTradeDirectionBuy, "trade_unavailable")
+		return s.writeMerchantFailure(ctx, client, requestID, request.PlacementID, protocol.MerchantTradeDirectionBuy, "trade_unavailable")
 	}
 	playerID, _ := s.persistenceBinding(client)
 	if playerID == "" {
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, "player_not_in_world")
+		return s.writeMerchantFailure(ctx, client, requestID, request.PlacementID, direction, "player_not_in_world")
 	}
 	request.PlayerID = playerID
 	result, err := s.State.TradeWithMerchant(request, s.Content)
 	if err != nil {
-		return s.writeMerchantFailure(ctx, client, requestID, request.NPCID, direction, merchantFailureReason(err))
+		return s.writeMerchantFailure(ctx, client, requestID, request.PlacementID, direction, merchantFailureReason(err))
 	}
 	resultDirection, ok := protocolMerchantDirection(result.Direction)
 	if !ok {
@@ -84,7 +84,7 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 		)
 	}
 	message, err := protocol.BuildMerchantTradeSucceededMessage(protocol.MerchantTradeSucceededPayload{
-		RequestID: requestID, NPCID: result.NPCID, MerchantID: result.MerchantID,
+		RequestID: requestID, PlacementID: result.PlacementID, MerchantID: result.MerchantID,
 		Direction: resultDirection, ItemID: result.ItemID, InventoryItemID: result.InventoryItemID,
 		Quantity: result.Quantity, UnitPrice: result.UnitPrice, TotalPrice: result.TotalPrice,
 		Coins: result.Coins, Inventory: inventory,
@@ -100,8 +100,8 @@ func (s *Server) performMerchantTrade(ctx context.Context, client *Client, reque
 	return s.EnqueueJSON(client, message)
 }
 
-func (s *Server) writeMerchantFailure(ctx context.Context, client *Client, requestID, npcID string, direction protocol.MerchantTradeDirection, reason string) error {
-	message, err := protocol.BuildMerchantTradeFailedMessage(requestID, npcID, direction, reason)
+func (s *Server) writeMerchantFailure(ctx context.Context, client *Client, requestID, placementID string, direction protocol.MerchantTradeDirection, reason string) error {
+	message, err := protocol.BuildMerchantTradeFailedMessage(requestID, placementID, direction, reason)
 	if err != nil {
 		log.Printf("merchant failure payload invariant failed: %v", err)
 		message, _ = protocol.BuildMerchantTradeFailedMessage("", "", direction, "invalid_payload")

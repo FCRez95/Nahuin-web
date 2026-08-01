@@ -166,41 +166,41 @@ export class GameConnection {
     });
   }
 
-  sendAcceptQuest(questId: string, npcId: string, requestId: string) {
-    return this.send({ type: "accept_quest", payload: { requestId, questId, npcId } });
+  sendAcceptQuest(questId: string, placementId: string, requestId: string) {
+    return this.send({ type: "accept_quest", payload: { requestId, questId, placementId } });
   }
 
-  sendCompleteQuest(questId: string, npcId: string, requestId: string) {
-    return this.send({ type: "complete_quest", payload: { requestId, questId, npcId } });
+  sendCompleteQuest(questId: string, placementId: string, requestId: string) {
+    return this.send({ type: "complete_quest", payload: { requestId, questId, placementId } });
   }
 
-  sendInteractNPC(npcId: string, requestId: string) {
-    return this.send({ type: "interact_npc", payload: { requestId, npcId } });
+  sendInteractNPC(placementId: string, requestId: string) {
+    return this.send({ type: "interact_npc", payload: { requestId, placementId } });
   }
 
-  sendPerformNPCAction(npcId: string, actionId: NPCActionId, requestId: string) {
+  sendPerformNPCAction(placementId: string, actionId: NPCActionId, requestId: string) {
     return this.send({
       type: "perform_npc_action",
-      payload: { requestId, npcId, actionId }
+      payload: { requestId, placementId, actionId }
     });
   }
 
-  sendBuyFromMerchant(npcId: string, itemId: string, quantity: number, requestId: string) {
+  sendBuyFromMerchant(placementId: string, itemId: string, quantity: number, requestId: string) {
     return this.send({
       type: "buy_from_merchant",
-      payload: { requestId, npcId, itemId, quantity }
+      payload: { requestId, placementId, itemId, quantity }
     });
   }
 
   sendSellToMerchant(
-    npcId: string,
+    placementId: string,
     inventoryItemId: string,
     quantity: number,
     requestId: string
   ) {
     return this.send({
       type: "sell_to_merchant",
-      payload: { requestId, npcId, inventoryItemId, quantity }
+      payload: { requestId, placementId, inventoryItemId, quantity }
     });
   }
 

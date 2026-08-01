@@ -23,23 +23,27 @@ func (s *Server) handlePerformNPCAction(
 		return s.EnqueueJSON(client, protocol.BuildNPCActionFailedMessage("", "", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
-	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	payload.PlacementID = strings.TrimSpace(payload.PlacementID)
 	payload.ActionID = content.NPCActionID(strings.TrimSpace(string(payload.ActionID)))
 	fail := func(reason string) error {
-		return s.EnqueueJSON(client, protocol.BuildNPCActionFailedMessage(payload.RequestID, payload.NPCID, payload.ActionID, reason))
+		return s.EnqueueJSON(client, protocol.BuildNPCActionFailedMessage(payload.RequestID, payload.PlacementID, payload.ActionID, reason))
 	}
 	if payload.RequestID == "" || len(payload.RequestID) > 128 ||
-		payload.NPCID == "" || len(payload.NPCID) > 128 ||
+		payload.PlacementID == "" || len(payload.PlacementID) > 128 ||
 		payload.ActionID == "" || len(payload.ActionID) > 128 {
 		return fail("invalid_payload")
 	}
 	if !payload.ActionID.Valid() {
 		return fail("action_unavailable")
 	}
-	if _, ok := s.Content.NPCs().Get(payload.NPCID); !ok {
+	npc, ok := s.State.NPCCopy(payload.PlacementID)
+	if !ok {
 		return fail("npc_not_found")
 	}
-	if !s.Content.NPCOffersAction(payload.NPCID, payload.ActionID) {
+	if _, ok := s.Content.NPCs().Get(npc.NPCID); !ok {
+		return fail("npc_not_found")
+	}
+	if !s.Content.NPCOffersAction(npc.NPCID, payload.ActionID) {
 		return fail("action_unavailable")
 	}
 	playerID, _ := s.persistenceBinding(client)
@@ -49,7 +53,7 @@ func (s *Server) handlePerformNPCAction(
 
 	result, err := s.State.PerformNPCAction(
 		playerID,
-		payload.NPCID,
+		payload.PlacementID,
 		payload.ActionID,
 		s.Content,
 		time.Now(),
@@ -91,7 +95,7 @@ func (s *Server) handlePerformNPCAction(
 				Type: "healing_applied",
 				Payload: protocol.HealingAppliedPayload{
 					SourceKind:     "npc",
-					SourceID:       result.NPCID,
+					SourceID:       result.PlacementID,
 					PlayerID:       result.PlayerID,
 					PlayerPosition: result.RealtimeFacts.Player.Position,
 					Amount:         result.Healing.Amount,

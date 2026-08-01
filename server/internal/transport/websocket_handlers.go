@@ -27,11 +27,11 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.QuestID = strings.TrimSpace(payload.QuestID)
-	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	payload.PlacementID = strings.TrimSpace(payload.PlacementID)
 	fail := func(reason string) error {
 		return s.EnqueueJSON(client, protocol.BuildQuestAcceptFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
-	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.PlacementID == "" || len(payload.PlacementID) > 128 {
 		return fail("invalid_payload")
 	}
 	playerID, _ := s.persistenceBinding(client)
@@ -42,19 +42,22 @@ func (s *Server) handleAcceptQuest(ctx context.Context, client *Client, payloadB
 	if !ok {
 		return fail("quest_not_found")
 	}
-	npcDefinition, ok := s.Content.NPCs().Get(payload.NPCID)
-	if !ok {
-		return fail("npc_not_found")
-	}
-	if questDefinition.QuestGiverID != payload.NPCID {
-		return fail("quest_giver_mismatch")
-	}
-	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(
+		playerID,
+		payload.PlacementID,
+	)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
 	if !npcFound {
 		return fail("npc_not_found")
+	}
+	npcDefinition, ok := s.Content.NPCs().Get(npc.NPCID)
+	if !ok {
+		return fail("npc_not_found")
+	}
+	if questDefinition.QuestGiverID != npc.NPCID {
+		return fail("quest_giver_mismatch")
 	}
 	if player.ZoneID != npc.ZoneID {
 		return fail("wrong_zone")
@@ -97,18 +100,21 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 		return s.EnqueueJSON(client, protocol.BuildNPCInteractionFailedMessage("", "", "invalid_payload"))
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
-	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	payload.PlacementID = strings.TrimSpace(payload.PlacementID)
 	fail := func(reason string) error {
-		return s.EnqueueJSON(client, protocol.BuildNPCInteractionFailedMessage(payload.RequestID, payload.NPCID, reason))
+		return s.EnqueueJSON(client, protocol.BuildNPCInteractionFailedMessage(payload.RequestID, payload.PlacementID, reason))
 	}
-	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.PlacementID == "" || len(payload.PlacementID) > 128 {
 		return fail("invalid_payload")
 	}
 	playerID, _ := s.persistenceBinding(client)
 	if playerID == "" {
 		return fail("player_not_in_world")
 	}
-	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(
+		playerID,
+		payload.PlacementID,
+	)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
@@ -133,7 +139,7 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 
 	applications, err := s.State.ApplyPlayerQuestActionFacts(playerID, s.Content, []questflow.ActionFact{{
 		Type:  questflow.ActionFactNPCInteraction,
-		NPCID: payload.NPCID,
+		NPCID: npc.NPCID,
 	}})
 	if err != nil {
 		log.Printf("NPC quest flow failed: %v", err)
@@ -145,7 +151,10 @@ func (s *Server) handleInteractNPC(ctx context.Context, client *Client, payloadB
 			protocol.BuildCharacterRefreshRequiredMessage(),
 		)
 	}
-	player, _, playerFound, _ = s.State.PlayerNPCContext(playerID, payload.NPCID)
+	player, _, playerFound, _ = s.State.PlayerNPCContext(
+		playerID,
+		payload.PlacementID,
+	)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
@@ -170,11 +179,11 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	}
 	payload.RequestID = strings.TrimSpace(payload.RequestID)
 	payload.QuestID = strings.TrimSpace(payload.QuestID)
-	payload.NPCID = strings.TrimSpace(payload.NPCID)
+	payload.PlacementID = strings.TrimSpace(payload.PlacementID)
 	fail := func(reason string) error {
 		return s.EnqueueJSON(client, protocol.BuildQuestCompleteFailedMessage(payload.RequestID, payload.QuestID, reason))
 	}
-	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.NPCID == "" || len(payload.NPCID) > 128 {
+	if payload.RequestID == "" || len(payload.RequestID) > 128 || payload.QuestID == "" || len(payload.QuestID) > 128 || payload.PlacementID == "" || len(payload.PlacementID) > 128 {
 		return fail("invalid_payload")
 	}
 	playerID, _ := s.persistenceBinding(client)
@@ -185,18 +194,21 @@ func (s *Server) handleCompleteQuest(ctx context.Context, client *Client, payloa
 	if !ok {
 		return fail("quest_not_found")
 	}
-	if definition.QuestGiverID != payload.NPCID {
-		return fail("quest_giver_mismatch")
-	}
-	npcDefinition, ok := s.Content.NPCs().Get(payload.NPCID)
-	if !ok {
-		return fail("npc_not_found")
-	}
-	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(playerID, payload.NPCID)
+	player, npc, playerFound, npcFound := s.State.PlayerNPCContext(
+		playerID,
+		payload.PlacementID,
+	)
 	if !playerFound {
 		return fail("player_not_in_world")
 	}
 	if !npcFound {
+		return fail("npc_not_found")
+	}
+	if definition.QuestGiverID != npc.NPCID {
+		return fail("quest_giver_mismatch")
+	}
+	npcDefinition, ok := s.Content.NPCs().Get(npc.NPCID)
+	if !ok {
 		return fail("npc_not_found")
 	}
 	if player.ZoneID != npc.ZoneID {

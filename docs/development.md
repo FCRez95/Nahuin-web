@@ -111,12 +111,14 @@ missing, corrupt, or incompatible source bundle prevents server startup; a
 browser/server revision mismatch returns the player to character selection
 without automatic reconnect.
 
-The validated bundle is authoritative for gameplay maps and the full content
-registry: items, monsters, loot tables, quests, NPC definitions, dialogues,
-and merchants. Authored NPC placements and monster-lair documents are retained
-but remain inactive. During this transition the engine still supplies NPC
-positions and lair locations/populations, while resolving every referenced NPC
-and monster through the bundle registry before listening.
+The validated bundle is authoritative for gameplay maps, the full content
+registry, and monster-lair topology. Items, monsters, loot tables, quests, NPC
+definitions, dialogues, merchants, lair anchors, populations, spawn points,
+and respawn delays all come from the installed artifact. Authored NPC
+placements remain inactive. The engine installs transitional placement
+definitions whose IDs match the bundle, but still supplies their current
+coordinates. Startup validates both those active positions and the dormant
+authored positions against the lairs.
 
 ## Publish World Builder world changes
 
@@ -179,7 +181,15 @@ Expected route cleanup or navigation remains silent. Unexpected socket close/err
 
 ## Running Instructor, Healer, And Shop Keeper Walkthrough
 
-Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts the player at `(6,4)` with the Gateway Crystal centered at `(6,6)`. The unchanged two-tile trunk reaches Crys and three paired village rows. The west instructor huts and instructors remain fixed; the east huts and instructors are three tiles farther east, leaving eight complete walkable columns between each instructor-row pair. The Dual Wielding Instructor stands east of Crys at `(31,31)`. The northern pair moves inward equally, has two gap columns and south-facing doors, and places the Healer at `(28,41)` and Shop Keeper at `(35,41)`. The isolated northwest hut contains the Dual Wielding Instructor's Brother at `(2,47)`. The fifteen slime slots are unchanged; the fifteen wolf slots form three dirt crosses in the southeast. A dead monster disappears on the next population tick and returns at full health to its original slot after ten seconds; the open areas do not impose an invisible chase boundary. These monsters let all combat lessons progress naturally alongside Running and provide loot that can be sold for coins.
+Stage 2 is the bundle-authored `180×120` online map. Its southwest chamber
+starts the player at `(6,4)` with the Gateway Crystal at `(6,6)`. Current
+transitional NPC positions remain active, including Crys `(30,31)`, the Dual
+Wielding Instructor `(31,31)`, the instructor's Brother `(15,47)`, the Healer
+`(28,41)`, and the Shop Keeper `(35,41)`. The bundle installs seven authored
+lairs containing 30 locations, 52 populations, and 151 monsters: 36 slimes, 59
+wolves, 21 rats, 10 orcs, and 25 trolls. A dead monster disappears on the next
+150 ms game-loop reconciliation and returns at full health to its exact
+authored spawn point after that population's delay.
 
 1. Complete Stage 1 and enter Stage 2. The first movement packet is speed-validated from the server entry timestamp; rejected movement adds no quest distance or Running progress.
 2. Use the three-tile opening in the chamber's north wall, follow the two-tile road northeast to the village's northwest hut, and speak with the Essencial Skills Instructor at `(25,34)`. Inspect Running and use the explicit `Accept lesson` action. Running remains unlearned while the journal starts at Travel `0/200`, Return `0/1`.
@@ -190,7 +200,7 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 7. On desktop and a narrow viewport, walk both eight-column instructor gaps, the northern two-column gap, both south-facing northern doors, the Shop Keeper's northeast hut, and the isolated northwest hut around the instructor's brother. Confirm predicted and authoritative collision agree at every wall and that the old `x=40`/`y=40` boundaries are open interior terrain where no hut wall replaces them.
 8. Take positive monster damage while remaining alive, enter the Healer's northwest hut, stand within one tile of `(28,41)`, and speak with `Healer`. The offer reads `I am the village Healer. I can restore your health. Would you like to be healed?`
 9. Choose `No, thanks` once. The browser closes the conversation locally, sends no action command, and current HP does not change.
-10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, NPC ID, and `heal`; the server restores authoritative HP to its calculated maximum, sends the correlated result and complete self state directly, and publishes a state-free healing cue plus complete public player state to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
+10. Reopen the dialogue and choose `Yes, please!`. The browser sends only request ID, runtime placement ID, and `heal`; the server resolves the reusable Healer definition through that placement, restores authoritative HP to its calculated maximum, sends the placement-correlated result and complete self state directly, and publishes a state-free healing cue whose `sourceId` is the placement ID plus complete public player state to the zone. The confirmation reads `There, you are fully healed.` and has Continue but no Back.
 11. Press Continue to close locally, then repeat healing at full HP. The repeated action succeeds harmlessly with zero applied healing and displays no `+0`. Healing remains available during combat and does not change mana or active effects. Dead-player rejection is covered by automated transport tests rather than a destructive manual scenario.
 12. Take damage, heal again, use save-and-leave, enter again from character selection, and confirm the healed current HP persists through the complete runtime snapshot. Repeat with an abrupt WebSocket close and confirm the disconnect-owned final snapshot persists after a later manual entry.
 13. Open Menu → Equipment and confirm the `Inventory` heading has a separate balance beginning at `Coins: 0`.
@@ -203,7 +213,14 @@ Stage 2 is a complete open `50×50` square. Its shifted southwest chamber starts
 
 Autosave checkpoints a continuously dirty player about every configured interval. Explicit save-and-leave waits for its required revision; abrupt disconnect submits the atomically removed final snapshot; graceful shutdown drains transferred snapshots. A hard process or host crash can still lose changes since the last successful checkpoint. Version, lineage, expected-base, and digest checks make overlapping retries explicit covered results or conflicts instead of allowing a late request to overwrite newer data.
 
-Runtime lairs are independent of character persistence. Server restart reconstructs all thirty Stage 2 monsters and their ten-second timers from authored slots. Entering again with a fresh session and transitioning zones do not add monsters or reset those timers. Legacy `zone_1` and `/dev/player` currently have no monsters.
+Runtime lairs are independent of character persistence. Server restart
+reconstructs all 151 Stage 2 monsters and resets their authored timers.
+Entering again with a fresh session and transitioning zones do not add
+monsters or reset those timers. Every runtime ID is the stable authored
+`lair/location/population/spawn` identity, so death and respawn reuse it even
+if child arrays are reordered. Due respawns are unconditional even when the
+spawn is occupied. Legacy `zone_1` and `/dev/player` currently have no
+monsters.
 
 ExecPlan 14 completed authoritative entity revisions. The server assigns one process-lifetime safe-integer revision under the world lock to each normalized mutation group and projects it through self/public-player, monster, loot, snapshot, and explicit-removal authority. The browser keeps per-kind/per-ID revision maps, retains tombstones, accepts a newer same-ID respawn, and replaces all maps after a complete validated snapshot applies. Missing, zero, negative, fractional, or unsafe revisions fail the application gate and destroy the disposable client before the terminal modal.
 

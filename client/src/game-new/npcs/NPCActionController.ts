@@ -14,7 +14,7 @@ type NPCActionClock = {
 type PendingNPCAction = {
   requestId: string;
   playerId: string;
-  npcId: string;
+  placementId: string;
   actionId: NPCActionId;
   generation: number;
   timer: unknown;
@@ -49,7 +49,7 @@ export class NPCActionController {
     };
   }
 
-  perform(npcId: string, actionId: NPCActionId) {
+  perform(placementId: string, actionId: NPCActionId) {
     if (this.destroyed || this.pending) {
       return Promise.resolve(false);
     }
@@ -76,13 +76,13 @@ export class NPCActionController {
       this.pending = {
         requestId,
         playerId,
-        npcId,
+        placementId,
         actionId,
         generation,
         timer,
         resolve
       };
-      if (!this.options.connection.sendPerformNPCAction(npcId, actionId, requestId)) {
+      if (!this.options.connection.sendPerformNPCAction(placementId, actionId, requestId)) {
         this.settlePending(false);
       }
     });
@@ -98,7 +98,7 @@ export class NPCActionController {
       pending.generation !== this.generation ||
       pending.requestId !== message.payload.requestId ||
       pending.playerId !== message.payload.playerId ||
-      pending.npcId !== message.payload.npcId ||
+      pending.placementId !== message.payload.placementId ||
       pending.actionId !== message.payload.actionId
     ) {
       return "broadcast_or_late";
@@ -116,7 +116,7 @@ export class NPCActionController {
       !pending ||
       pending.generation !== this.generation ||
       pending.requestId !== message.payload.requestId ||
-      pending.npcId !== message.payload.npcId ||
+      pending.placementId !== message.payload.placementId ||
       pending.actionId !== message.payload.actionId
     ) {
       return "ignored";

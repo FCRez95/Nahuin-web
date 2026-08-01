@@ -140,6 +140,7 @@ export type LocalMonsterRenderState = {
 };
 
 export type NPCSnapshot = {
+  placementId: string;
   npcId: string;
   name: string;
   zoneId: string;
@@ -642,7 +643,7 @@ export type NPCInteractionFailedMessage = {
   type: "npc_interaction_failed";
   payload: {
     requestId: string;
-    npcId: string;
+    placementId: string;
     reason: string;
   };
 };
@@ -666,7 +667,7 @@ export type MerchantTradeSucceededMessage = {
   type: "merchant_trade_succeeded";
   payload: {
     requestId: string;
-    npcId: string;
+    placementId: string;
     merchantId: string;
     direction: MerchantTradeDirection;
     itemId: string;
@@ -683,7 +684,7 @@ export type MerchantTradeFailedMessage = {
   type: "merchant_trade_failed";
   payload: {
     requestId: string;
-    npcId: string;
+    placementId: string;
     direction: MerchantTradeDirection;
     reason: MerchantTradeFailureReason;
   };
@@ -698,7 +699,7 @@ export type NPCActionSucceededMessage = {
   payload: {
     requestId: string;
     playerId: string;
-    npcId: string;
+    placementId: string;
     actionId: NPCActionId;
     healing: NPCHealingResult;
   };
@@ -708,7 +709,7 @@ export type NPCActionFailedMessage = {
   type: "npc_action_failed";
   payload: {
     requestId: string;
-    npcId: string;
+    placementId: string;
     actionId: NPCActionId;
     reason: string;
   };

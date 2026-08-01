@@ -484,8 +484,15 @@ export class GameScene {
     return this.npcController?.findAt(position);
   }
 
-  npcById(npcId: string) {
-    return this.npcController?.npc(npcId);
+  npcByPlacementId(placementId: string) {
+    return this.npcController?.npc(placementId);
+  }
+
+  nearestNPCByDefinition(npcId: string) {
+    if (!this.player) {
+      return undefined;
+    }
+    return this.npcController?.nearestByDefinition(npcId, this.player.position);
   }
 
   setSelectedMonster(monsterId?: string) {

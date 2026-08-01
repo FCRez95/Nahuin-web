@@ -68,10 +68,11 @@ func TestSpatialIndexRebuildTracksDirectFixturesAndNonemptyLoot(t *testing.T) {
 	state.Players["player"] = testRuntimePlayer("player", Position{X: -6, Y: 0})
 	state.Players["player"].ZoneID = "zone"
 	state.NPCs["npc"] = &RuntimeNPC{
-		NPCID:      "npc",
-		ZoneID:     "zone",
-		Position:   Position{X: 0, Y: 0},
-		BodyRadius: .35,
+		PlacementID: "npc",
+		NPCID:       "npc_definition",
+		ZoneID:      "zone",
+		Position:    Position{X: 0, Y: 0},
+		BodyRadius:  .35,
 	}
 	state.LootContainers["empty"] = &LootContainer{
 		ContainerID: "empty",
@@ -130,10 +131,11 @@ func TestInterestSnapshotFiltersDynamicEntitiesButKeepsAllNPCs(t *testing.T) {
 		state.Unlock()
 	}
 	state.NPCs["distant-npc"] = &RuntimeNPC{
-		NPCID:      "distant-npc",
-		ZoneID:     "zone",
-		Position:   Position{X: 100, Y: 100},
-		BodyRadius: .35,
+		PlacementID: "distant-npc",
+		NPCID:       "distant_npc_definition",
+		ZoneID:      "zone",
+		Position:    Position{X: 100, Y: 100},
+		BodyRadius:  .35,
 	}
 	if err := state.RebuildSpatialIndex(); err != nil {
 		t.Fatal(err)
@@ -159,7 +161,7 @@ func TestInterestSnapshotFiltersDynamicEntitiesButKeepsAllNPCs(t *testing.T) {
 		t.Fatalf("snapshot monsters = %+v", snapshot.Monsters)
 	}
 	if len(snapshot.NPCs) != 1 ||
-		snapshot.NPCs[0].NPCID != "distant-npc" {
+		snapshot.NPCs[0].PlacementID != "distant-npc" {
 		t.Fatalf("snapshot NPCs = %+v", snapshot.NPCs)
 	}
 }

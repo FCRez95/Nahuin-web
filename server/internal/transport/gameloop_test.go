@@ -12,21 +12,21 @@ import (
 func TestMonsterLairRosterRemovalAndRespawnRemainBroadcastable(t *testing.T) {
 	state := newTestWorldState(t)
 	server := NewServer(state, installedTestRegistry(t))
+	definitions := installedTestWorld(t).MonsterLairDefinitions()
 	t0 := time.Date(2026, 7, 24, 18, 0, 0, 0, time.UTC)
 	if err := state.InitializeMonsterLairs(
-		world.DefaultRookGuardMonsterLairs(),
+		definitions,
 		server.Content.Monsters(),
 		t0,
 	); err != nil {
 		t.Fatal(err)
 	}
 
-	monsterID := "rookguard_wolf_lair/wolf_north/wolf/1"
-	for existingID := range state.Monsters {
-		if existingID != monsterID {
-			delete(state.Monsters, existingID)
-		}
-	}
+	first := definitions[0]
+	location := first.Locations[0]
+	population := location.Populations[0]
+	spawn := population.SpawnPoints[0]
+	monsterID := first.LairID + "/" + location.LocationID + "/" + population.PopulationID + "/" + spawn.SpawnPointID
 	state.Monsters[monsterID].CurrentHP = 0
 	state.Monsters[monsterID].State = world.MonsterStateDead
 
@@ -39,17 +39,17 @@ func TestMonsterLairRosterRemovalAndRespawnRemainBroadcastable(t *testing.T) {
 	removedMessage := protocol.BuildMonsterStateMessage(
 		server.State.MonsterCopiesInZone(world.ZoneRookGuard2),
 	)
-	if removedMessage.Type != "monster_state" || len(removedMessage.Payload.Monsters) != 0 {
-		t.Fatalf("corpse removal did not build a complete empty roster: %+v", removedMessage)
+	if removedMessage.Type != "monster_state" || len(removedMessage.Payload.Monsters) != 150 {
+		t.Fatalf("corpse removal did not build the 150-monster remaining roster: %+v", removedMessage)
 	}
 
-	if !server.State.UpdateMonsterLairs(t0.Add(10 * time.Second)) {
+	if !server.State.UpdateMonsterLairs(t0.Add(population.RespawnDelay)) {
 		t.Fatal("due lair respawn did not mark the roster changed")
 	}
 	respawnedMessage := protocol.BuildMonsterStateMessage(
 		server.State.MonsterCopiesInZone(world.ZoneRookGuard2),
 	)
-	if len(respawnedMessage.Payload.Monsters) != 20 {
+	if len(respawnedMessage.Payload.Monsters) != 151 {
 		t.Fatalf("expected all independently scheduled slots to return, got %d", len(respawnedMessage.Payload.Monsters))
 	}
 	foundStableID := false

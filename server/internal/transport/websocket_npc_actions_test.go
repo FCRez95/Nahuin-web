@@ -35,12 +35,13 @@ func TestPerformNPCActionRequiresBoundPlayerAndValidCanonicalOffer(t *testing.T)
 		payload    any
 		wantReason string
 	}{
-		{payload: map[string]any{"requestId": "", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal"}, wantReason: "invalid_payload"},
-		{payload: map[string]any{"requestId": strings.Repeat("r", 129), "npcId": content.NPCIDRookGuardHealer, "actionId": "heal"}, wantReason: "invalid_payload"},
-		{payload: map[string]any{"requestId": "request", "npcId": content.NPCIDRookGuardHealer, "actionId": "unknown"}, wantReason: "action_unavailable"},
-		{payload: map[string]any{"requestId": "request", "npcId": content.NPCIDRookGuardCrys, "actionId": "heal"}, wantReason: "action_unavailable"},
-		{payload: map[string]any{"requestId": "request", "npcId": "missing", "actionId": "heal"}, wantReason: "npc_not_found"},
-		{payload: map[string]any{"requestId": "request", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal"}, wantReason: "player_not_in_world"},
+		{payload: map[string]any{"requestId": "", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal"}, wantReason: "invalid_payload"},
+		{payload: map[string]any{"requestId": strings.Repeat("r", 129), "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal"}, wantReason: "invalid_payload"},
+		{payload: map[string]any{"requestId": "legacy", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal"}, wantReason: "invalid_payload"},
+		{payload: map[string]any{"requestId": "request", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "unknown"}, wantReason: "action_unavailable"},
+		{payload: map[string]any{"requestId": "request", "placementId": testNPCPlacementID(content.NPCIDRookGuardCrys), "actionId": "heal"}, wantReason: "action_unavailable"},
+		{payload: map[string]any{"requestId": "request", "placementId": "missing", "actionId": "heal"}, wantReason: "npc_not_found"},
+		{payload: map[string]any{"requestId": "request", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal"}, wantReason: "player_not_in_world"},
 	}
 	for _, test := range tests {
 		sendNPCAction(t, conn, test.payload)
@@ -80,7 +81,12 @@ func TestPerformNPCActionRevalidatesDeadRangeAndZoneAfterDialogue(t *testing.T) 
 				test.mutate(server.State.Players["player"])
 				server.State.Unlock()
 			}
-			sendNPCInteraction(t, conn, "dialogue", content.NPCIDRookGuardHealer)
+			sendNPCInteraction(
+				t,
+				conn,
+				"dialogue",
+				testNPCPlacementID(content.NPCIDRookGuardHealer),
+			)
 			var started protocol.NPCInteractionStartedMessage
 			readJSON(t, conn, &started)
 			if started.Payload.Interaction.Type != content.NPCInteractionTypeActionDialogue ||
@@ -97,7 +103,7 @@ func TestPerformNPCActionRevalidatesDeadRangeAndZoneAfterDialogue(t *testing.T) 
 			server.State.Unlock()
 
 			sendNPCAction(t, conn, map[string]any{
-				"requestId": "perform", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
+				"requestId": "perform", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal",
 				"playerId": "spoofed",
 			})
 			var failed protocol.NPCActionFailedMessage
@@ -137,7 +143,7 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 	defer other.CloseNow()
 
 	sendNPCAction(t, requester, map[string]any{
-		"requestId": "heal-one", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
+		"requestId": "heal-one", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal",
 		"playerId": "observer", "amount": 9999,
 	})
 	requesterMessages := make(map[string]json.RawMessage, 4)
@@ -184,6 +190,7 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 	if !reflect.DeepEqual(requesterHealing, observerHealing) ||
 		requesterHealing.Type != "healing_applied" ||
 		requesterHealing.Payload.SourceKind != "npc" ||
+		requesterHealing.Payload.SourceID != testNPCPlacementID(content.NPCIDRookGuardHealer) ||
 		requesterHealing.Payload.PlayerID != "requester" ||
 		requesterHealing.Payload.Amount != requesterSuccess.Payload.Healing.Amount {
 		t.Fatalf("unexpected zone healing: requester=%+v observer=%+v", requesterHealing, observerHealing)
@@ -206,7 +213,7 @@ func TestPerformNPCActionBroadcastsCappedHealingOnlyToCurrentZoneWithoutSaving(t
 	cancel()
 
 	sendNPCAction(t, requester, map[string]any{
-		"requestId": "heal-two", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
+		"requestId": "heal-two", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal",
 	})
 	readJSON(t, requester, &requesterSuccess)
 	if requesterSuccess.Payload.Healing == nil || requesterSuccess.Payload.Healing.Amount != 0 {
@@ -272,7 +279,12 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()
 
-	sendNPCInteraction(t, conn, "talk", content.NPCIDRookGuardHealer)
+	sendNPCInteraction(
+		t,
+		conn,
+		"talk",
+		testNPCPlacementID(content.NPCIDRookGuardHealer),
+	)
 	var started protocol.NPCInteractionStartedMessage
 	readJSON(t, conn, &started)
 	afterTalk, _ := server.State.PlayerCopy("player")
@@ -282,7 +294,7 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 	}
 
 	sendNPCAction(t, conn, map[string]any{
-		"requestId": "heal", "npcId": content.NPCIDRookGuardHealer, "actionId": "heal",
+		"requestId": "heal", "placementId": testNPCPlacementID(content.NPCIDRookGuardHealer), "actionId": "heal",
 	})
 	var succeeded protocol.NPCActionSucceededMessage
 	readJSON(t, conn, &succeeded)
@@ -295,8 +307,10 @@ func TestHealerInteractionEmitsGenericTalkFactButHealingEmitsNoFurtherFact(t *te
 func installTestHealer(state *world.State) {
 	state.Lock()
 	defer state.Unlock()
-	state.NPCs[content.NPCIDRookGuardHealer] = &world.RuntimeNPC{
-		NPCID: content.NPCIDRookGuardHealer, ZoneID: world.ZoneRookGuard2,
+	placementID := testNPCPlacementID(content.NPCIDRookGuardHealer)
+	state.NPCs[placementID] = &world.RuntimeNPC{
+		PlacementID: placementID,
+		NPCID:       content.NPCIDRookGuardHealer, ZoneID: world.ZoneRookGuard2,
 		Position: world.Position{X: 10, Y: 10}, BodyRadius: 0.35,
 	}
 }

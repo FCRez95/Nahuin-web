@@ -406,8 +406,9 @@ func TestTerminalEntryFailureAfterAuthoritativeAddStopsPipelinedMutation(
 	defer observerConn.CloseNow()
 	server.State.Lock()
 	server.State.NPCs["snapshot-invalid-npc"] = &world.RuntimeNPC{
-		NPCID:  "snapshot-invalid-npc",
-		ZoneID: world.ZoneRookGuard2,
+		PlacementID: "snapshot-invalid-npc",
+		NPCID:       "snapshot-invalid-definition",
+		ZoneID:      world.ZoneRookGuard2,
 	}
 	server.State.Unlock()
 
