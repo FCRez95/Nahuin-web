@@ -113,7 +113,7 @@ See [docs/productionization-plan.md](docs/productionization-plan.md) for the ful
 
 Prerequisites:
 
-- Go 1.24.x
+- Go 1.26.11 or newer
 - Node.js and pnpm
 - Supabase project credentials if you want the normal auth/character flow
 
