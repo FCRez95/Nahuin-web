@@ -4,7 +4,7 @@ This guide covers the current local development workflow for the Nahuin prototyp
 
 ## Prerequisites
 
-- Go 1.24.x
+- Go 1.26.11 or newer
 - Node.js
 - pnpm
 - A Supabase project if you want the normal auth and character persistence flow
