@@ -43,8 +43,12 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 		cancelSession()
 	}
 	defer cancelSession()
-	defer cancelReader()
+	var sessionMonitorDone <-chan struct{}
 	defer func() {
+		cancelReader()
+		if sessionMonitorDone != nil {
+			<-sessionMonitorDone
+		}
 		s.routePublicationMu.RLock()
 		playerID, authorized, ticket, transferred := s.persistenceBindingDetails(client)
 		playerID, wasActive := s.UnregisterClient(client)
@@ -73,7 +77,7 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			clientWriterCleanupTimeout,
 		)
 		defer cancel()
-		if err := client.WaitWriter(waitCtx); err != nil {
+		if err := client.WaitWriter(waitCtx); err != nil && !errors.Is(err, errGameSessionEnded) {
 			log.Printf("client writer cleanup incomplete: %v", err)
 			if errors.Is(err, context.DeadlineExceeded) {
 				client.AbortDelivery(
@@ -99,12 +103,16 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 
 		err := wsjson.Read(readCtx, conn, &msg)
 		if err != nil {
-			if !s.clientReaderStopRequested(client) {
+			if !s.clientReaderStopRequested(client) && (client.gameSession == nil || client.gameSession.permitsGameplay()) {
 				log.Printf("read error: %v", err)
 			}
 			return
 		}
 		if s.shuttingDown.Load() {
+			return
+		}
+		if client.gameSession != nil && !client.gameSession.permitsGameplay() {
+			_ = s.endGameSocketSession(client)
 			return
 		}
 
@@ -125,6 +133,16 @@ func (s *Server) WebsocketHandler(w http.ResponseWriter, r *http.Request) {
 			err = s.EnqueueJSON(client, protocol.Message{Type: "pong"})
 		case "enter_world":
 			err = s.handleEnterWorld(ctx, client, msg.Payload)
+			if err == nil && client.gameSession != nil {
+				done := make(chan struct{})
+				sessionMonitorDone = done
+				go func(session *gameSocketSession) {
+					defer close(done)
+					s.monitorGameSession(readCtx, client, session)
+				}(client.gameSession)
+			}
+		case "refresh_session":
+			err = s.handleRefreshGameSession(ctx, client, msg.Payload)
 		case "save_and_leave_world":
 			err = s.handleSaveAndLeaveWorld(ctx, client)
 		case "advance_rookguard_stage":

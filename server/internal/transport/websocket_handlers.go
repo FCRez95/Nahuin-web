@@ -304,6 +304,14 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	var playerID string
 
 	if err := json.Unmarshal(payloadBytes, &playerID); err == nil {
+		if s.PersistenceCoordinator != nil || s.GameSessionAuthorizer != nil {
+			return s.rejectEnterWorld(
+				client,
+				protocol.BuildEnterWorldFailedMessage("authenticated session required"),
+				websocket.StatusPolicyViolation,
+				entryRejectedCloseReason,
+			)
+		}
 		if !s.TrySetClientPlayerID(client, playerID) {
 			return s.rejectDuplicatePlayerSession(client)
 		}
@@ -395,7 +403,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		)
 	}
 
-	if s.PersistenceCoordinator != nil && s.CharacterAuthorizer == nil {
+	if (s.PersistenceCoordinator == nil) != (s.GameSessionAuthorizer == nil) {
 		return s.rejectEnterWorld(
 			client,
 			protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
@@ -403,12 +411,10 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 			entryUnavailableReason,
 		)
 	}
-	if s.CharacterAuthorizer != nil {
-		if err := s.CharacterAuthorizer.AuthorizeCharacter(
-			ctx,
-			payload.CharacterID,
-			payload.AccessToken,
-		); err != nil {
+	var grant *gameSessionGrant
+	if s.GameSessionAuthorizer != nil {
+		grant = s.checkGameSession(ctx, payload.CharacterID, payload.AccessToken)
+		if grant == nil {
 			return s.rejectEnterWorld(
 				client,
 				protocol.BuildEnterWorldFailedMessage("unauthorized"),
@@ -416,14 +422,9 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 				entryRejectedCloseReason,
 			)
 		}
-		if s.PersistenceCoordinator == nil {
-			return s.rejectEnterWorld(
-				client,
-				protocol.BuildEnterWorldFailedMessage("character persistence is unavailable"),
-				websocket.StatusInternalError,
-				entryUnavailableReason,
-			)
-		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, grant.validUntil)
+		defer cancel()
 	}
 
 	if !s.TrySetClientPlayerID(client, payload.CharacterID) {
@@ -552,6 +553,17 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 	}
 	player.LastPositionUnix = time.Now().UnixMilli()
 	s.routePublicationMu.Lock()
+	if grant != nil && !grant.validAt(time.Now()) {
+		s.routePublicationMu.Unlock()
+		_ = s.PersistenceCoordinator.AbortEntry(persistenceTicket)
+		s.ReleaseClientPlayerID(client)
+		return s.rejectEnterWorld(
+			client,
+			protocol.BuildEnterWorldFailedMessage("session authorization ended"),
+			gameSessionEndedCloseCode,
+			"session authorization ended",
+		)
+	}
 	s.State.AddOrUpdatePlayer(player)
 	if s.PersistenceCoordinator != nil {
 		if err := s.PersistenceCoordinator.ActivateEntry(persistenceTicket); err != nil {
@@ -568,7 +580,7 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		}
 	}
 	if s.PersistenceCoordinator != nil && !s.authorizeClientPersistence(
-		client, player.PlayerID, payload.AccessToken, persistenceTicket,
+		client, player.PlayerID, persistenceTicket,
 	) {
 		frozen, removed := s.State.RemovePlayerForPersistence(player.PlayerID)
 		s.routePublicationMu.Unlock()
@@ -622,6 +634,16 @@ func (s *Server) handleEnterWorld(ctx context.Context, client *Client, payloadBy
 		snapshot,
 	); err != nil {
 		return err
+	}
+	if grant != nil {
+		client.gameSession = &gameSocketSession{
+			characterID: player.PlayerID,
+			grant:       grant,
+			updated:     make(chan struct{}, 1),
+		}
+		if !client.gameSession.permitsGameplay() {
+			return s.endGameSocketSession(client)
+		}
 	}
 
 	if world.IsOnlinePlayerZone(player.ZoneID) {

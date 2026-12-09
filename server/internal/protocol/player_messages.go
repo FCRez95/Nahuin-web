@@ -22,6 +22,10 @@ type EnterWorldPayload struct {
 	WorldRevision string `json:"worldRevision"`
 }
 
+type RefreshSessionPayload struct {
+	AccessToken string `json:"accessToken"`
+}
+
 type EnterWorldFailureCode string
 
 const (

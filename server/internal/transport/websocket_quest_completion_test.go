@@ -285,17 +285,19 @@ func TestSaveAndLeaveFailureReattachesExactDetachedPlayer(t *testing.T) {
 	player := validTransportPlayer("player", world.ZoneRookGuard2, world.RookGuardStageTwoStartPosition)
 	player.Quests = []character.QuestProgress{active}
 	server := newTestServer(t)
-	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{"player": player}}
-	configureTestPersistence(t, server, saver)
 	observer := validTransportPlayer(
 		"observer",
 		world.ZoneRookGuard2,
 		world.Position{X: 2, Y: 2},
 	)
-	server.State.AddOrUpdatePlayer(observer)
+	server.CharacterLoader = questTestLoader{players: map[string]*world.RuntimePlayer{
+		player.PlayerID:   player,
+		observer.PlayerID: observer,
+	}}
+	configureTestPersistence(t, server, saver)
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
-	observerConn := dialLegacyAndEnter(t, httpServer.URL, observer.PlayerID)
+	observerConn := dialAndEnter(t, httpServer.URL, observer.PlayerID)
 	defer observerConn.CloseNow()
 	conn := dialAndEnter(t, httpServer.URL, "player")
 	defer conn.CloseNow()

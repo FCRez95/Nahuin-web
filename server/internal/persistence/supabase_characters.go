@@ -802,6 +802,7 @@ func (store *SupabaseCharacterStore) get(
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("apikey", store.anonKey)
 	request.Header.Set("Authorization", "Bearer "+accessToken)
+	request.Header.Set("Cache-Control", "no-cache")
 
 	response, err := store.httpClient.Do(request)
 	if err != nil {

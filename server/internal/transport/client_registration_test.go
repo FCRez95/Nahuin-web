@@ -246,13 +246,10 @@ func TestClientRegistrationRemovesVisibilityBeforeWriterClose(t *testing.T) {
 		t.Fatal("writer did not report recipient visibility at close")
 	}
 
-	if client.PlayerID != "" ||
-		client.AccessToken != "" ||
-		client.PersistenceAuthorized {
+	if client.PlayerID != "" || client.PersistenceAuthorized {
 		t.Fatalf(
-			"client binding after unregister = (%q, %q, %t), want cleared",
+			"client binding after unregister = (%q, %t), want cleared",
 			client.PlayerID,
-			client.AccessToken,
 			client.PersistenceAuthorized,
 		)
 	}

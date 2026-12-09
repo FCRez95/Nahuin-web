@@ -122,6 +122,7 @@ func main() {
 	if runtimeEnvironment.Mode == persistence.RuntimeEnvironmentPersistent {
 		server.CharacterLoader = runtimeEnvironment.Loader
 		server.CharacterAuthorizer = runtimeEnvironment.Loader
+		server.GameSessionAuthorizer = runtimeEnvironment.Loader
 		persistenceCoordinator, err = persistence.NewRuntimePersistenceCoordinator(
 			persistenceConfig,
 			runtimeEnvironment.Store,

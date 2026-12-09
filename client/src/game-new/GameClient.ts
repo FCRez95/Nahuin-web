@@ -58,6 +58,7 @@ import type { TerminalSessionPresentation } from "./GameClientPageSession";
 import { entryFailurePresentation } from "./entryFailure";
 import {
   GameConnection,
+  type AccessTokenSubscription,
   type ConnectionStatus,
   type ConnectionTermination
 } from "./network/GameConnection";
@@ -98,6 +99,7 @@ export type GameClientOptions = {
   root: HTMLDivElement;
   characterId: string;
   accessToken: string;
+  subscribeToAccessToken?: AccessTokenSubscription;
   loadCharacterSummary: CharacterSummaryLoader;
   isFirstLogin: boolean;
   onFirstLoginSeen?: () => void | Promise<void>;
@@ -294,6 +296,7 @@ export class GameClient {
     return new GameConnection({
       characterId: this.options.characterId,
       accessToken: this.options.accessToken,
+      subscribeToAccessToken: this.options.subscribeToAccessToken,
       worldRevision,
       onStatus: (status) => this.setConnectionStatus(status),
       onMessage: (message) => this.handleServerMessage(message),
@@ -751,6 +754,10 @@ export class GameClient {
         saved: false,
         reason: "disconnected while saving"
       });
+    }
+    if (termination.kind === "session_ended") {
+      this.reportTerminal({ kind: "session_ended" });
+      return;
     }
     console.error("Game connection terminated", termination);
     this.reportTerminal({ kind: "disconnected" });
