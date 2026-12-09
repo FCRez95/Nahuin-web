@@ -1,10 +1,11 @@
 package transport
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
+	"time"
 
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
@@ -85,27 +86,33 @@ func (s *Server) DevPlayerHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 
-	playerID := r.URL.Query().Get("playerId")
+	playerID := parseCharacterSummaryPlayerID(r.URL.RawQuery)
 	if playerID == "" {
-		http.Error(w, "missing playerId", http.StatusBadRequest)
+		http.Error(w, "invalid playerId", http.StatusBadRequest)
 		return
 	}
 	if s.CharacterAuthorizer == nil {
 		http.Error(w, "character authorization unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
-	parts := strings.SplitN(authorization, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+	token := parseCharacterSummaryBearer(r.Header)
+	if token == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if err := s.CharacterAuthorizer.AuthorizeCharacter(r.Context(), playerID, strings.TrimSpace(parts[1])); err != nil {
+	if status := s.characterSummaryLimits.acquire(time.Now(), s.characterSummarySource(r)); status != http.StatusOK {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	if err := s.authorizeCharacterSummary(r.Context(), playerID, token); err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -129,4 +136,14 @@ func (s *Server) CharacterSummaryHandler(w http.ResponseWriter, r *http.Request)
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		log.Printf("failed to encode character summary response: %v", err)
 	}
+}
+
+func (s *Server) authorizeCharacterSummary(ctx context.Context, playerID, token string) error {
+	defer s.characterSummaryLimits.release()
+	lookupCtx, cancel := context.WithTimeout(ctx, characterSummaryLookupTimeout)
+	defer cancel()
+	if err := s.CharacterAuthorizer.AuthorizeCharacter(lookupCtx, playerID, token); err != nil {
+		return err
+	}
+	return lookupCtx.Err()
 }

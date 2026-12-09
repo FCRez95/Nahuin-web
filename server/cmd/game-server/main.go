@@ -105,6 +105,9 @@ func main() {
 		log.Fatalf("failed to construct transport server: %v", err)
 	}
 	server.WorldRevision = activeWorld.Revision
+	if err := server.ConfigureCharacterSummaryTrustedProxies(os.Getenv("NAHUIN_SUMMARY_TRUSTED_PROXIES")); err != nil {
+		log.Fatalf("invalid NAHUIN_SUMMARY_TRUSTED_PROXIES: %v", err)
+	}
 
 	if err := state.InitializeMonsterLairs(
 		lairDefinitions,
