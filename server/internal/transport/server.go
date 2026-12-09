@@ -37,13 +37,13 @@ type CharacterAuthorizer interface {
 type Client struct {
 	Conn                   *websocket.Conn
 	PlayerID               string
-	AccessToken            string
 	PersistenceAuthorized  bool
 	PersistenceTicket      persistence.PersistenceTicket
 	PersistenceTransferred bool
 	sessionCancel          context.CancelFunc
 	readerCancel           context.CancelFunc
 	readerStopRequested    bool
+	gameSession            *gameSocketSession
 
 	enterWorldAttempted bool
 	routeState          clientRouteState
@@ -73,6 +73,7 @@ type Server struct {
 	Content                        *content.Registry
 	CharacterLoader                CharacterLoader
 	CharacterAuthorizer            CharacterAuthorizer
+	GameSessionAuthorizer          GameSessionAuthorizer
 	PersistenceCoordinator         persistence.RuntimePersistenceCoordinator
 	PersistenceSaveAndLeaveTimeout time.Duration
 	ValidatePlayerMovementSpeed    bool
@@ -369,7 +370,6 @@ func (s *Server) ReleaseClientPlayerID(client *Client) {
 
 func clearClientPersistenceBinding(client *Client) {
 	client.PlayerID = ""
-	client.AccessToken = ""
 	client.PersistenceAuthorized = false
 	client.PersistenceTicket = persistence.PersistenceTicket{}
 	client.PersistenceTransferred = false
@@ -378,15 +378,13 @@ func clearClientPersistenceBinding(client *Client) {
 func (s *Server) authorizeClientPersistence(
 	client *Client,
 	playerID string,
-	accessToken string,
 	ticket persistence.PersistenceTicket,
 ) bool {
 	s.clientsMu.Lock()
 	defer s.clientsMu.Unlock()
-	if client == nil || client.PlayerID != playerID || strings.TrimSpace(accessToken) == "" {
+	if client == nil || client.PlayerID != playerID {
 		return false
 	}
-	client.AccessToken = accessToken
 	client.PersistenceAuthorized = true
 	client.PersistenceTicket = ticket
 	return true

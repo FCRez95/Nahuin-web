@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"nahuin/server/internal/persistence"
 	"nahuin/server/internal/protocol"
 	"nahuin/server/internal/world"
 
@@ -36,13 +37,13 @@ type revisionTestAuthorizer struct {
 	calls atomic.Int32
 }
 
-func (authorizer *revisionTestAuthorizer) AuthorizeCharacter(
+func (authorizer *revisionTestAuthorizer) AuthorizeGameSession(
 	context.Context,
 	string,
 	string,
-) error {
+) (persistence.GameSessionAuthorization, error) {
 	authorizer.calls.Add(1)
-	return nil
+	return persistence.GameSessionAuthorization{}, errors.New("unexpected authorization call")
 }
 
 func TestEnterWorldRequiresMatchingActiveWorldRevisionBeforeDependencies(
@@ -61,7 +62,7 @@ func TestEnterWorldRequiresMatchingActiveWorldRevisionBeforeDependencies(
 			loader := &revisionTestLoader{}
 			authorizer := &revisionTestAuthorizer{}
 			server.CharacterLoader = loader
-			server.CharacterAuthorizer = authorizer
+			server.GameSessionAuthorizer = authorizer
 
 			httpServer := httptest.NewServer(serverHandler(server))
 			defer httpServer.Close()

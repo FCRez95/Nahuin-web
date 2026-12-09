@@ -54,6 +54,12 @@ export function mountTerminalSessionModal(
 
 function terminalCopy(presentation: TerminalSessionPresentation) {
   switch (presentation.kind) {
+    case "session_ended":
+      return {
+        title: "Game session ended",
+        description:
+          "We could not verify your sign-in. Return to character selection to enter the world again."
+      };
     case "world_incompatible":
       return {
         title: "World content changed",

@@ -6,6 +6,7 @@ export type ConnectionStatus = "connecting" | "online";
 
 export type ConnectionTerminationKind =
   | "socket_closed"
+  | "session_ended"
   | "socket_error"
   | "protocol_failed"
   | "application_failed";
@@ -16,9 +17,16 @@ export type ConnectionTermination = {
   error?: Error;
 };
 
+export type AccessTokenSubscription = (
+  onChange: (accessToken: string | undefined) => void
+) => () => void;
+
+const sessionEndedCloseCode = 4001;
+
 export type GameConnectionOptions = {
   characterId: string;
   accessToken: string;
+  subscribeToAccessToken?: AccessTokenSubscription;
   worldRevision: string;
   onStatus: (status: Extract<ConnectionStatus, "connecting" | "online">) => void;
   onMessage: (message: ServerMessage) => void | Promise<void>;
@@ -30,8 +38,13 @@ export class GameConnection {
   private state: "new" | "active" | "disposed" = "new";
   private socket?: WebSocket;
   private applicationGate?: ServerMessageApplicationGate;
+  private accessToken: string;
+  private entrySent = false;
+  private unsubscribeAccessToken?: () => void;
 
-  constructor(private readonly options: GameConnectionOptions) {}
+  constructor(private readonly options: GameConnectionOptions) {
+    this.accessToken = options.accessToken;
+  }
 
   connect() {
     if (this.state !== "new") {
@@ -60,11 +73,11 @@ export class GameConnection {
         return;
       }
       this.options.onStatus("online");
-      this.send({
+      this.entrySent = this.send({
         type: "enter_world",
         payload: {
           characterId: this.options.characterId,
-          accessToken: this.options.accessToken,
+          accessToken: this.accessToken,
           worldRevision: this.options.worldRevision
         }
       });
@@ -93,9 +106,10 @@ export class GameConnection {
         return;
       }
 
+      const closeCode = eventCloseCode(event);
       this.terminate(socket, applicationGate, {
-        kind: "socket_closed",
-        closeCode: eventCloseCode(event)
+        kind: closeCode === sessionEndedCloseCode ? "session_ended" : "socket_closed",
+        closeCode
       });
     });
 
@@ -105,6 +119,28 @@ export class GameConnection {
         error: new Error("WebSocket connection failed")
       });
     });
+
+    const unsubscribe = this.options.subscribeToAccessToken?.((accessToken) => {
+      if (!this.isCurrentActiveSocket(socket)) {
+        return;
+      }
+      if (!accessToken) {
+        this.terminate(socket, applicationGate, { kind: "session_ended" });
+        return;
+      }
+      if (accessToken === this.accessToken) {
+        return;
+      }
+      this.accessToken = accessToken;
+      if (this.entrySent) {
+        this.send({ type: "refresh_session", payload: { accessToken } });
+      }
+    });
+    if (this.isCurrentActiveSocket(socket)) {
+      this.unsubscribeAccessToken = unsubscribe;
+    } else {
+      unsubscribe?.();
+    }
   }
 
   close() {
@@ -117,6 +153,7 @@ export class GameConnection {
     this.socket = undefined;
     this.applicationGate?.dispose();
     this.applicationGate = undefined;
+    this.clearAccessTokenSubscription();
     socket?.close();
   }
 
@@ -279,6 +316,12 @@ export class GameConnection {
     return this.state === "active" && this.socket === socket;
   }
 
+  private clearAccessTokenSubscription() {
+    this.unsubscribeAccessToken?.();
+    this.unsubscribeAccessToken = undefined;
+    this.accessToken = "";
+  }
+
   private terminate(
     socket: WebSocket,
     applicationGate: ServerMessageApplicationGate,
@@ -294,6 +337,7 @@ export class GameConnection {
       this.applicationGate = undefined;
     }
     applicationGate.dispose();
+    this.clearAccessTokenSubscription();
     this.options.onTermination(termination);
     socket.close();
   }

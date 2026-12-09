@@ -105,7 +105,8 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
   };
 
   const renderGameRoute = (session: Session | null) => {
-    if (!session) {
+    const supabase = options.supabase;
+    if (!session || !supabase) {
       navigate("/auth", { replace: true });
       return;
     }
@@ -120,14 +121,18 @@ export function createAppRouter(options: AppRouterOptions): AppRouter {
     routeCleanup = createGameClientPage(options.root, {
       characterId: selectedCharacterId,
       accessToken: session.access_token,
-      getAccessToken: async () => (await currentSession(options.supabase))?.access_token,
+      subscribeToAccessToken: (onChange) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+          if (nextSession || event === "SIGNED_OUT" || event === "INITIAL_SESSION") {
+            onChange(nextSession?.access_token);
+          }
+        });
+        return () => subscription.unsubscribe();
+      },
+      getAccessToken: async () => (await currentSession(supabase))?.access_token,
       isFirstLogin: window.localStorage.getItem("nahuin.selectedCharacterIsFirstLogin") === "true",
       onFirstLoginSeen: async () => {
-        if (!options.supabase) {
-          return;
-        }
-
-        await markCharacterFirstLoginSeen(options.supabase, selectedCharacterId);
+        await markCharacterFirstLoginSeen(supabase, selectedCharacterId);
         window.localStorage.setItem("nahuin.selectedCharacterIsFirstLogin", "false");
       },
       onBackToCharacters: () => {

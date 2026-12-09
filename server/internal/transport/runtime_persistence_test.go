@@ -86,7 +86,7 @@ func TestBeginPersistenceShutdownAtomicallyTransfersAuthorizedPlayers(t *testing
 	server.clients[client] = struct{}{}
 	server.clientsMu.Unlock()
 	if !server.TrySetClientPlayerID(client, player.PlayerID) ||
-		!server.authorizeClientPersistence(client, player.PlayerID, "token", ticket) {
+		!server.authorizeClientPersistence(client, player.PlayerID, ticket) {
 		t.Fatal("failed to bind persistence test client")
 	}
 
@@ -239,10 +239,6 @@ func TestEntryBarrierRunsBeforeRevisionFencedLoad(t *testing.T) {
 
 	loader := &countingCharacterLoader{}
 	server.CharacterLoader = loader
-	server.CharacterAuthorizer = testCharacterAuthorizer{
-		characterID: player.PlayerID,
-		token:       "token",
-	}
 	httpServer := httptest.NewServer(serverHandler(server))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

@@ -1,5 +1,6 @@
 export type TerminalSessionPresentation =
   | { kind: "disconnected" }
+  | { kind: "session_ended" }
   | { kind: "entry_failed" }
   | { kind: "persistence_pending" }
   | { kind: "world_incompatible" };

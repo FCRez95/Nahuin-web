@@ -638,7 +638,6 @@ func TestOnlinePersistenceConflictStopsReaderBeforeBlockedWriterDrains(
 		!server.authorizeClientPersistence(
 			client,
 			"conflicted",
-			"token",
 			ticket,
 		) {
 		t.Fatal("failed to prepare conflicted client")

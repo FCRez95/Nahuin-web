@@ -25,17 +25,21 @@ type questTestLoader struct {
 	players map[string]*world.RuntimePlayer
 }
 
-type allowAllTestCharacterAuthorizer struct{}
+type allowTestGameSessions struct{}
 
-func (allowAllTestCharacterAuthorizer) AuthorizeCharacter(
+func (allowTestGameSessions) AuthorizeGameSession(
 	_ context.Context,
-	_ string,
+	characterID string,
 	token string,
-) error {
+) (persistence.GameSessionAuthorization, error) {
 	if strings.TrimSpace(token) == "" {
-		return errors.New("unauthorized")
+		return persistence.GameSessionAuthorization{}, errors.New("unauthorized")
 	}
-	return nil
+	return persistence.GameSessionAuthorization{
+		AccountID: characterID,
+		SessionID: characterID + "-session",
+		ExpiresAt: time.Now().Add(time.Hour),
+	}, nil
 }
 
 func (loader questTestLoader) LoadRuntimePlayer(_ context.Context, id, token string) (*world.RuntimePlayer, error) {
@@ -106,7 +110,7 @@ func configureTestPersistence(
 	}
 	server.PersistenceCoordinator = coordinator
 	server.PersistenceSaveAndLeaveTimeout = config.SaveAndLeaveTimeout
-	server.CharacterAuthorizer = allowAllTestCharacterAuthorizer{}
+	server.GameSessionAuthorizer = allowTestGameSessions{}
 	return coordinator
 }
 

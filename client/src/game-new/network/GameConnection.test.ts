@@ -107,6 +107,64 @@ describe("GameConnection", () => {
     ]);
   });
 
+  it("uses the latest token at entry and forwards only token changes after entry", () => {
+    const socket = new FakeWebSocket();
+    const unsubscribe = vi.fn();
+    let authChanged!: (token: string | undefined) => void;
+    const { connection } = createConnection(socket, {
+      subscribeToAccessToken: (onChange) => {
+        authChanged = onChange;
+        return unsubscribe;
+      }
+    });
+    connection.connect();
+    authChanged("before-entry");
+    socket.emit("open", {});
+    authChanged("during-play");
+    authChanged("during-play");
+    connection.close();
+    authChanged("after-close");
+
+    expect(socket.sent.map((payload) => JSON.parse(payload))).toEqual([
+      {
+        type: "enter_world",
+        payload: { characterId: "character-1", accessToken: "before-entry", worldRevision: "world-123456789abc" }
+      },
+      { type: "refresh_session", payload: { accessToken: "during-play" } }
+    ]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("closes the game connection and unsubscribes on sign-out", () => {
+    const socket = new FakeWebSocket();
+    const unsubscribe = vi.fn();
+    let authChanged!: (token: string | undefined) => void;
+    const { connection, terminations } = createConnection(socket, {
+      subscribeToAccessToken: (onChange) => {
+        authChanged = onChange;
+        return unsubscribe;
+      }
+    });
+    connection.connect();
+    socket.emit("open", {});
+    authChanged(undefined);
+    authChanged(undefined);
+    socket.emit("close", { code: 1000 });
+
+    expect(terminations).toEqual([{ kind: "session_ended" }]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(socket.closeCalls).toBe(1);
+  });
+
+  it("reports a server authorization close as a session ending", () => {
+    const socket = new FakeWebSocket();
+    const { connection, terminations } = createConnection(socket);
+    connection.connect();
+    socket.emit("close", { code: 4001 });
+
+    expect(terminations).toEqual([{ kind: "session_ended", closeCode: 4001 }]);
+  });
+
   it("reports an unexpected close once with its close code", () => {
     const socket = new FakeWebSocket();
     const { connection, terminations } = createConnection(socket);
