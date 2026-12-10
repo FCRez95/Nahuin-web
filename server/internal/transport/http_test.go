@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"nahuin/server/internal/world"
@@ -71,29 +72,26 @@ func TestWorldBundleHandlerRejectsNonGETMethods(t *testing.T) {
 	}
 }
 
-type testCharacterAuthorizer struct {
-	characterID string
-	token       string
-}
-
-func (authorizer testCharacterAuthorizer) AuthorizeCharacter(_ context.Context, characterID, token string) error {
-	if characterID != authorizer.characterID || token != authorizer.token {
-		return errors.New("unauthorized")
-	}
-	return nil
-}
-
 func TestCharacterSummaryRequiresBearerOwnershipBeforeLiveLookup(t *testing.T) {
+	const missingID = "d951afde-65d2-4fd2-97b1-ff4528ec6aeb"
 	server := newTestServer(t)
-	server.State.AddOrUpdatePlayer(testRuntimePlayer("owned", world.Position{X: 1, Y: 1}))
-	server.CharacterAuthorizer = testCharacterAuthorizer{characterID: "owned", token: "current-token"}
+	server.State.AddOrUpdatePlayer(testRuntimePlayer(summaryTestPlayerID, world.Position{X: 1, Y: 1}))
+	server.CharacterAuthorizer = summaryTestAuthorizer(func(_ context.Context, characterID, token string) error {
+		if token != summaryTestToken || (characterID != summaryTestPlayerID && characterID != missingID) {
+			return errors.New("unauthorized")
+		}
+		return nil
+	})
 
-	request := httptest.NewRequest(http.MethodGet, "/dev/player/character-summary?playerId=owned", nil)
-	request.Header.Set("Authorization", "Bearer current-token")
+	request := httptest.NewRequest(http.MethodGet, summaryTestPath+"?playerId="+strings.ToUpper(summaryTestPlayerID), nil)
+	request.Header.Set("Authorization", "bEaReR "+summaryTestToken)
 	recorder := httptest.NewRecorder()
 	server.CharacterSummaryHandler(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("owned summary failed: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("character summary is cacheable")
 	}
 	var summary map[string]any
 	if err := json.Unmarshal(recorder.Body.Bytes(), &summary); err != nil {
@@ -108,13 +106,13 @@ func TestCharacterSummaryRequiresBearerOwnershipBeforeLiveLookup(t *testing.T) {
 		player string
 		header string
 	}{
-		{name: "missing token", player: "owned"},
-		{name: "malformed token", player: "owned", header: "Basic nope"},
-		{name: "other owner", player: "owned", header: "Bearer other-token"},
-		{name: "missing live player", player: "missing", header: "Bearer current-token"},
+		{name: "missing token", player: summaryTestPlayerID},
+		{name: "malformed token", player: summaryTestPlayerID, header: "Basic nope"},
+		{name: "other owner", player: summaryTestPlayerID, header: "Bearer aGVhZGVy.b3RoZXI.c2ln"},
+		{name: "missing live player", player: missingID, header: "Bearer " + summaryTestToken},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, "/dev/player/character-summary?playerId="+test.player, nil)
+			request := httptest.NewRequest(http.MethodGet, summaryTestPath+"?playerId="+test.player, nil)
 			request.Header.Set("Authorization", test.header)
 			recorder := httptest.NewRecorder()
 			server.CharacterSummaryHandler(recorder, request)
@@ -127,7 +125,7 @@ func TestCharacterSummaryRequiresBearerOwnershipBeforeLiveLookup(t *testing.T) {
 
 func TestCharacterSummaryReportsUnavailableAuthorizer(t *testing.T) {
 	server := newTestServer(t)
-	request := httptest.NewRequest(http.MethodGet, "/dev/player/character-summary?playerId=owned", nil)
+	request := newSummaryTestRequest("192.0.2.1:54321")
 	recorder := httptest.NewRecorder()
 	server.CharacterSummaryHandler(recorder, request)
 	if recorder.Code != http.StatusServiceUnavailable {

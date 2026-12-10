@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -78,6 +79,9 @@ type Server struct {
 	PersistenceSaveAndLeaveTimeout time.Duration
 	ValidatePlayerMovementSpeed    bool
 	WorldRevision                  string
+
+	characterSummaryLimits         characterSummaryLimiter
+	characterSummaryTrustedProxies map[netip.Addr]struct{}
 
 	deliveryConfig  DeliveryConfig
 	deliveryMetrics deliveryMetrics
